@@ -131,8 +131,7 @@ export function AdminMarketplacePage() {
     if (isMythicalUrl(cfg.data.url || "")) return;
     locked.current = true;
     ensure.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- lock once when settings load
-  }, [cfg.data]);
+  }, [cfg.data, ensure]);
 
   const idx = useQuery({
     queryKey: ["admin", "addons", "registry"],

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -48,10 +48,10 @@ export function LoginPage() {
     navigate(`/auth/verify-2fa?email=${encodeURIComponent(email)}${params.get("duo") === "1" ? "&duo=1" : ""}`, { replace: true });
   }, [params, navigate]);
 
-  const done = (me: Me) => {
+  const done = useCallback((me: Me) => {
     const from = (loc.state as { from?: string } | null)?.from;
     navigate(from ?? (isStaff(me) ? "/admin" : "/"), { replace: true });
-  };
+  }, [loc.state, navigate]);
 
   const onSubmit = handleSubmit(async (v) => {
     setError(null);
@@ -72,11 +72,11 @@ export function LoginPage() {
     }
   });
 
-  const signedIn = (me: Me) => {
+  const signedIn = useCallback((me: Me) => {
     setCsrfToken(me.csrf_token);
     qc.setQueryData(["me"], me);
     done(me);
-  };
+  }, [qc, done]);
 
   // Passkey autofill on the e-mail field (conditional UI). Aborted when the
   // user picks the explicit button or leaves the page.
@@ -93,8 +93,7 @@ export function LoginPage() {
       });
     });
     return () => { live = false; autofill.current?.abort(); autofill.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pk]);
+  }, [pk, signedIn, tCode]);
 
   /** Typed e-mail → that account's passkeys; empty → any saved passkey. */
   const withPasskey = async () => {

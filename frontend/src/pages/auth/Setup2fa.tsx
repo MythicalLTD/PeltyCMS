@@ -48,8 +48,7 @@ export function Setup2faPage() {
     if (status.data && !status.data.enabled && status.data.available && !setup && !codes && !start.isPending && !start.isError) {
       start.mutate();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.data]);
+  }, [status.data, start, setup, codes]);
 
   if (status.isLoading || start.isPending) {
     return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">{t("common.loading")}</CardContent></Card>;

@@ -48,13 +48,13 @@ fn sys_rng() -> UnwrapErr<SysRng> {
 }
 
 pub enum SigningKey {
-    Rsa(Box<rsa::RsaPrivateKey>),
+    Rsa(Box<rsa::PrivateKey>),
     EcP256(Box<ring::signature::EcdsaKeyPair>),
 }
 
 impl SigningKey {
     pub fn generate_rsa() -> Result<SigningKey, Error> {
-        let k = rsa::RsaPrivateKey::new(&mut sys_rng(), 2048).map_err(|_| Error::Cert("keygen"))?;
+        let k = rsa::PrivateKey::new(&mut sys_rng(), 2048).map_err(|_| Error::Cert("keygen"))?;
         Ok(SigningKey::Rsa(Box::new(k)))
     }
 
@@ -71,7 +71,7 @@ impl SigningKey {
     /// RSA keys only (what the SP stores).
     pub fn rsa_from_pkcs8_pem(pem: &str) -> Result<SigningKey, Error> {
         Ok(SigningKey::Rsa(Box::new(
-            rsa::RsaPrivateKey::from_pkcs8_pem(pem).map_err(|_| Error::Cert("key"))?,
+            rsa::PrivateKey::from_pkcs8_pem(pem).map_err(|_| Error::Cert("key"))?,
         )))
     }
 
@@ -156,7 +156,7 @@ impl SigningKey {
         let signer_rsa = match self {
             SigningKey::Rsa(k) => (**k).clone(),
             SigningKey::EcP256(_) => {
-                issuer_key = rsa::RsaPrivateKey::new(&mut sys_rng(), 2048)
+                issuer_key = rsa::PrivateKey::new(&mut sys_rng(), 2048)
                     .map_err(|_| Error::Cert("keygen"))?;
                 issuer_key
             }

@@ -7,11 +7,16 @@ export function useSecondsLeft(endsAt: string): number {
   const end = new Date(endsAt).getTime();
   const calc = () => (Number.isFinite(end) ? Math.max(0, Math.floor((end - Date.now()) / 1000)) : 0);
   const [left, setLeft] = useState(calc);
-  useEffect(() => {
+  const [trackedEnd, setTrackedEnd] = useState(end);
+  if (trackedEnd !== end) {
+    setTrackedEnd(end);
     setLeft(calc());
-    const id = window.setInterval(() => setLeft(calc()), 1000);
+  }
+  useEffect(() => {
+    const tick = () =>
+      setLeft(Number.isFinite(end) ? Math.max(0, Math.floor((end - Date.now()) / 1000)) : 0);
+    const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [end]);
   return left;
 }

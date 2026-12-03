@@ -21,7 +21,7 @@ hex = { workspace = true }
 subtle = { workspace = true }
 base64 = { workspace = true }
 time = { workspace = true }
-rsa = { version = "0.10.0-rc.18", features = ["sha2"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 crc32fast = "1.5"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

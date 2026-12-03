@@ -21,7 +21,7 @@ const OID_P256: &str = "1.2.840.10045.3.1.7";
 
 #[derive(Debug, Clone)]
 pub enum PublicKey {
-    Rsa(rsa::RsaPublicKey),
+    Rsa(rsa::PublicKey),
     EcP256(Vec<u8>),
 }
 
@@ -68,7 +68,7 @@ impl PublicKey {
             OID_RSA => {
                 use rsa::pkcs1::DecodeRsaPublicKey;
                 use rsa::traits::PublicKeyParts;
-                let k = rsa::RsaPublicKey::from_pkcs1_der(bits).map_err(|_| Error::Cert("rsa"))?;
+                let k = rsa::PublicKey::from_pkcs1_der(bits).map_err(|_| Error::Cert("rsa"))?;
                 if k.n().bit_width() < 2048 {
                     return Err(Error::Cert("rsa_too_small"));
                 }

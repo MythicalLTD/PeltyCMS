@@ -90,13 +90,11 @@ export function AdminEmailTemplatesPage() {
     setBody((b) => `${b}{{${v}}}`);
   };
   // Live preview (server-rendered with sample data) while designing.
-  const previewKey = `${subject}\u0000${body}\u0000${html}`;
   useEffect(() => {
     if (mode !== "visual" || !design) return;
     const h = setTimeout(() => prev.mutate(), 700);
     return () => clearTimeout(h);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewKey, mode]);
+  }, [mode, design, prev]);
 
   return (
     <div className="flex flex-col gap-4">
