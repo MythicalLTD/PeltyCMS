@@ -221,10 +221,17 @@ async fn sql_export_imports_exactly_once() {
             .unwrap();
     assert!(billing);
 
-    // no card data anywhere in the imported customers / users
+    // no card data anywhere in the imported customers. Random ids (uuid
+    // columns) and timestamps are left out: their hex/microsecond digits can
+    // contain "4242"/"5555" by chance and made this check flaky.
     let leaked: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM customers c WHERE c.email LIKE $1 AND (row_to_json(c)::text ~ '4242|5555|DEADBEEF|9F2C11AB')",
-    ).bind(format!("%-{tag}@%")).fetch_one(&pool).await.unwrap();
+        "SELECT count(*) FROM customers c WHERE c.email LIKE $1 AND replace((to_jsonb(c) - ARRAY['id','owner_user_id','client_group_id','legal_entity_id','merged_into','created_at','updated_at','closed_at','vat_checked_at','kyc_reviewed_at'])::text, $2, '') ~ '4242|5555|DEADBEEF|9F2C11AB'",
+    )
+    .bind(format!("%-{tag}@%"))
+    .bind(&tag)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(leaked, 0);
 
     // idempotent: a second run creates nothing

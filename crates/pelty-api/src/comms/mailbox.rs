@@ -45,6 +45,8 @@ impl MailboxConnector for TcpConnector {
                 roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
             };
             let cfg = tokio_rustls::rustls::ClientConfig::builder_with_provider(Arc::new(
+                // rustls 0.23.48 marks the ring provider deprecated (no post-quantum); keep ring until we move to aws-lc-rs.
+                #[allow(deprecated)]
                 tokio_rustls::rustls::crypto::ring::default_provider(),
             ))
             .with_safe_default_protocol_versions()

@@ -14,7 +14,6 @@ hex = { workspace = true }
 tracing = { workspace = true }
 url = "2"
 rand = { workspace = true }
-md-5 = "0.11"
 form_urlencoded = "1"
 base64 = { workspace = true }
 

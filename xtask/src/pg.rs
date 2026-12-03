@@ -68,10 +68,8 @@ pub fn docker_ok() -> bool {
 pub fn start(ctx: &Ctx, db: &DbUrl) -> R {
     let mode = ctx.get("PELTY_DEV_PG").unwrap_or_default();
     let cfg = pg_cfg(ctx);
-    if mode != "docker" {
-        if pelty_pg::find_bin(&cfg).is_some() {
-            return pelty_pg::start(&cfg, db);
-        }
+    if mode != "docker" && pelty_pg::find_bin(&cfg).is_some() {
+        return pelty_pg::start(&cfg, db);
     }
     if mode != "native" && docker_ok() {
         return start_docker(db);
