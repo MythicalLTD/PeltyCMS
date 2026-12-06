@@ -492,6 +492,7 @@ pub fn release(ctx: &Ctx, args: &[String]) -> R {
 fn list_archives(dist: &Path, version: &str) -> R<Vec<(String, String)>> {
     let prefix = format!("pelty-server-{version}-");
     let mut out = vec![];
+    let mut packages = vec![];
     for e in std::fs::read_dir(dist)
         .map_err(|e| e.to_string())?
         .flatten()
@@ -502,9 +503,16 @@ fn list_archives(dist: &Path, version: &str) -> R<Vec<(String, String)>> {
             .and_then(|t| t.strip_suffix(".tar.gz").or_else(|| t.strip_suffix(".zip")));
         if let Some(t) = target {
             out.push((t.to_string(), name));
+            continue;
+        }
+        // Linux packages built by scripts/build-packages.sh (PeltyMail-style).
+        if name.ends_with(".deb") || name.ends_with(".rpm") {
+            packages.push((format!("package:{name}"), name));
         }
     }
     out.sort();
+    packages.sort();
+    out.extend(packages);
     Ok(out)
 }
 

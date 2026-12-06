@@ -52,6 +52,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Workspace path deps under extensions/addons are git submodules.
+          submodules: recursive
 
       - uses: dtolnay/rust-toolchain@stable
 

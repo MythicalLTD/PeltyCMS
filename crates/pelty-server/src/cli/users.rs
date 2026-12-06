@@ -401,6 +401,13 @@ mod tests {
             }
         );
         assert_eq!(
+            parse(&["user", "disable", "a@b.co"]).unwrap(),
+            UserCmd::SetActive {
+                email: "a@b.co".into(),
+                active: false
+            }
+        );
+        assert_eq!(
             parse(&["user", "set-roles", "a@b.co", "staff", "admin"]).unwrap(),
             UserCmd::SetRoles {
                 email: "a@b.co".into(),
@@ -411,11 +418,99 @@ mod tests {
     }
 
     #[test]
+    fn parses_create_flags() {
+        let c = parse(&[
+            "user",
+            "create",
+            "a@b.co",
+            "--role",
+            "staff",
+            "--name",
+            "Ada",
+            "Lovelace",
+            "--password",
+            "secret",
+        ])
+        .unwrap();
+        assert_eq!(
+            c,
+            UserCmd::Create {
+                email: "a@b.co".into(),
+                role: "staff".into(),
+                name: "Ada Lovelace".into(),
+                password: Some("secret".into()),
+            }
+        );
+        assert!(parse(&["user", "create", "a@b.co", "--role", "root"]).is_err());
+        assert!(parse(&["user", "create", "a@b.co", "--password"]).is_err());
+        assert!(parse(&["user", "create", "a@b.co", "--bogus"]).is_err());
+    }
+
+    #[test]
+    fn parses_list_show_and_misc() {
+        assert_eq!(
+            parse(&["user", "list"]).unwrap(),
+            UserCmd::List { limit: 25 }
+        );
+        assert_eq!(
+            parse(&["user", "list", "5"]).unwrap(),
+            UserCmd::List { limit: 5 }
+        );
+        assert!(parse(&["user", "list", "0"]).is_err());
+        assert!(parse(&["user", "list", "nope"]).is_err());
+        assert_eq!(
+            parse(&["user", "show", "a@b.co"]).unwrap(),
+            UserCmd::Show {
+                email: "a@b.co".into()
+            }
+        );
+        assert_eq!(
+            parse(&["user", "set-name", "a@b.co", "New", "Name"]).unwrap(),
+            UserCmd::SetName {
+                email: "a@b.co".into(),
+                name: "New Name".into()
+            }
+        );
+        assert!(parse(&["user", "set-name", "a@b.co"]).is_err());
+        assert_eq!(
+            parse(&["user", "verify-email", "a@b.co"]).unwrap(),
+            UserCmd::VerifyEmail {
+                email: "a@b.co".into()
+            }
+        );
+        assert_eq!(
+            parse(&["user", "unlock", "a@b.co"]).unwrap(),
+            UserCmd::Unlock {
+                email: "a@b.co".into()
+            }
+        );
+        assert_eq!(
+            parse(&["user", "reset-password", "a@b.co", "--password", "x"]).unwrap(),
+            UserCmd::ResetPassword {
+                email: "a@b.co".into(),
+                password: Some("x".into())
+            }
+        );
+        assert!(parse(&["user"]).is_err());
+        assert!(parse(&["user", "wat"]).is_err());
+    }
+
+    #[test]
     fn admin_aliases() {
         let c = parse(&["admin", "create", "a@b.co", "--name", "Ops"]).unwrap();
         assert!(
             matches!(c, UserCmd::Create { role, name, .. } if role == "admin" && name == "Ops")
         );
+        assert_eq!(
+            parse(&["admin", "reset-password", "a@b.co"]).unwrap(),
+            UserCmd::ResetPassword {
+                email: "a@b.co".into(),
+                password: None
+            }
+        );
+        assert!(parse(&["admin"]).is_err());
+        assert!(is_user_invocation(&["admin", "create", "a@b.co"]));
+        assert!(!is_user_invocation(&["admin", "list"]));
     }
 
     #[test]
@@ -423,5 +518,15 @@ mod tests {
         let (p, gen) = resolve_password(Some("abc".into()), &[], "q", false).unwrap();
         assert_eq!(p, "abc");
         assert!(!gen);
+        // Empty `Some("")` is ignored (same as None); do not call without env/generate
+        // here — a TTY would block on an interactive prompt.
+    }
+
+    #[test]
+    fn resolve_password_can_generate() {
+        // Prefer generate over interactive prompt when no TTY / no provided password.
+        let (p, gen) = resolve_password(None, &["PELTY_MISSING_ENV_KEY_XYZ"], "q", true).unwrap();
+        assert!(gen);
+        assert!(p.len() >= 12);
     }
 }

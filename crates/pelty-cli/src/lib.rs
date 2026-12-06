@@ -59,5 +59,24 @@ mod tests {
         assert!(wants_help(&["--help".into()]));
         assert!(wants_help(&["-h".into()]));
         assert!(!wants_help(&["addon".into(), "pack".into()]));
+        assert!(!wants_help(&["version".into()]));
+    }
+
+    #[test]
+    fn addon_cli_usage_and_real_errors() {
+        assert_eq!(run_addon_cli("pelty", &["addon".into()]), ExitCode::from(2));
+        // Unknown subcommand → empty Err → usage exit 2 (same as bare `addon`).
+        assert_eq!(
+            run_addon_cli("pelty", &["addon".into(), "nope".into()]),
+            ExitCode::from(2)
+        );
+        // Real failure path (missing path) → non-usage ExitCode::FAILURE.
+        assert_eq!(
+            run_addon_cli(
+                "pelty",
+                &["addon".into(), "validate".into(), "/no/such/addon".into()]
+            ),
+            ExitCode::FAILURE
+        );
     }
 }

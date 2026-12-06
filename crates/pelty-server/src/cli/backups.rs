@@ -86,8 +86,19 @@ mod tests {
 
     #[test]
     fn parses() {
+        assert_eq!(parse(&["backup"]).unwrap(), BackupCmd::List);
         assert_eq!(parse(&["backup", "list"]).unwrap(), BackupCmd::List);
+        assert_eq!(parse(&["backups", "list"]).unwrap(), BackupCmd::List);
         assert_eq!(parse(&["backup", "create"]).unwrap(), BackupCmd::Create);
+        assert_eq!(parse(&["backup", "now"]).unwrap(), BackupCmd::Create);
+        let id = Uuid::nil();
+        assert_eq!(
+            parse(&["backup", "delete", &id.to_string()]).unwrap(),
+            BackupCmd::Delete { id }
+        );
         assert!(parse(&["backup", "delete", "nope"]).is_err());
+        assert!(parse(&["backup", "wat"]).is_err());
+        assert!(is_backup_invocation(&["backups"]));
+        assert!(!is_backup_invocation(&["restore"]));
     }
 }

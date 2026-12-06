@@ -198,5 +198,11 @@ mod tests {
         print("pelty", "0.1.0", HelpScope::All);
         print("pelty-cli", "0.1.0", HelpScope::AddonOnly);
         assert!(addon_usage_line("pelty").contains("addon pack"));
+        assert!(addon_usage_line("pelty-server").contains("wasm-scaffold"));
+    }
+
+    #[test]
+    fn scopes_differ() {
+        assert_ne!(HelpScope::All, HelpScope::AddonOnly);
     }
 }

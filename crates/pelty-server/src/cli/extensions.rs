@@ -80,11 +80,23 @@ mod tests {
     #[test]
     fn parses() {
         assert_eq!(parse(&["extensions"]).unwrap(), ExtCmd::List);
+        assert_eq!(parse(&["ext"]).unwrap(), ExtCmd::List);
+        assert_eq!(parse(&["extensions", "list"]).unwrap(), ExtCmd::List);
         assert_eq!(
             parse(&["ext", "enable", "stripe"]).unwrap(),
             ExtCmd::Enable {
                 id: "stripe".into()
             }
         );
+        assert_eq!(
+            parse(&["extensions", "disable", "paypal"]).unwrap(),
+            ExtCmd::Disable {
+                id: "paypal".into()
+            }
+        );
+        assert!(parse(&["extensions", "enable"]).is_err());
+        assert!(parse(&["installed-addons", "wat"]).is_err());
+        assert!(is_extensions_invocation(&["installed-addons", "list"]));
+        assert!(!is_extensions_invocation(&["addon", "pack"]));
     }
 }

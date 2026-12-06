@@ -64,8 +64,17 @@ mod tests {
     fn parses() {
         assert_eq!(parse(&["audit"]).unwrap(), AuditCmd::List { limit: 25 });
         assert_eq!(
+            parse(&["audit", "list"]).unwrap(),
+            AuditCmd::List { limit: 25 }
+        );
+        assert_eq!(
             parse(&["audit", "list", "10"]).unwrap(),
             AuditCmd::List { limit: 10 }
         );
+        assert!(parse(&["audit", "list", "0"]).is_err());
+        assert!(parse(&["audit", "list", "x"]).is_err());
+        assert!(parse(&["audit", "wat"]).is_err());
+        assert!(is_audit_invocation(&["audit", "list"]));
+        assert!(!is_audit_invocation(&["log"]));
     }
 }

@@ -85,9 +85,19 @@ mod tests {
     #[test]
     fn parses() {
         assert_eq!(
+            parse(&["settings", "list"]).unwrap(),
+            SettingsCmd::List { prefix: None }
+        );
+        assert_eq!(
             parse(&["settings", "list", "mail."]).unwrap(),
             SettingsCmd::List {
                 prefix: Some("mail.".into())
+            }
+        );
+        assert_eq!(
+            parse(&["setting", "get", "theme.active"]).unwrap(),
+            SettingsCmd::Get {
+                key: "theme.active".into()
             }
         );
         assert_eq!(
@@ -97,7 +107,25 @@ mod tests {
                 value: "\"dark\"".into()
             }
         );
+        assert_eq!(
+            parse(&["settings", "set", "site.name", "Pelty", "CMS"]).unwrap(),
+            SettingsCmd::Set {
+                key: "site.name".into(),
+                value: "Pelty CMS".into()
+            }
+        );
+        assert!(parse(&["settings", "set", "k"]).is_err());
+        assert!(parse(&["settings", "wat"]).is_err());
+        assert!(is_settings_invocation(&["setting", "list"]));
+        assert!(!is_settings_invocation(&["set", "x"]));
+    }
+
+    #[test]
+    fn parse_value_json_or_string() {
         assert!(parse_value("true").as_bool().unwrap());
+        assert_eq!(parse_value("42").as_i64(), Some(42));
+        assert_eq!(parse_value(r#"{"a":1}"#), serde_json::json!({"a": 1}));
         assert_eq!(parse_value("hello"), serde_json::json!("hello"));
+        assert_eq!(parse_value(""), serde_json::json!(""));
     }
 }
