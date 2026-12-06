@@ -62,7 +62,9 @@ pub fn success(msg: &str) {
 }
 
 pub fn failure(msg: &str) {
-    eprintln!("{} {}", err().apply_to("✘"), err().apply_to(msg));
+    // Color decision must follow stderr (not stdout) so redirected logs stay clean.
+    let style = err().for_stderr();
+    eprintln!("{} {}", style.apply_to("✘"), style.apply_to(msg));
 }
 
 pub fn tip(msg: &str) {
@@ -91,5 +93,13 @@ mod tests {
         success("ok");
         tip("tip");
         label("email", "a@b.co");
+        failure("boom");
+    }
+
+    #[test]
+    fn failure_uses_stderr_style() {
+        // for_stderr() is constructible; call must not panic.
+        let _ = err().for_stderr().apply_to("x").to_string();
+        failure("redirect-safe");
     }
 }

@@ -78,5 +78,17 @@ mod tests {
             ),
             ExitCode::FAILURE
         );
+        assert_eq!(
+            run_addon_cli(
+                "pelty",
+                &["addon".into(), "scaffold".into(), "Bad_ID".into()]
+            ),
+            ExitCode::FAILURE
+        );
+    }
+
+    #[test]
+    fn bin_name_is_nonempty() {
+        assert!(!bin_name().is_empty());
     }
 }

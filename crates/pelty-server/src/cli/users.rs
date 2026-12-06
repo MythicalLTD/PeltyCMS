@@ -533,4 +533,49 @@ mod tests {
         assert!(gen);
         assert!(p.len() >= 12);
     }
+
+    #[test]
+    fn create_defaults_display_name_from_email_local_part() {
+        let c = parse(&["user", "create", "ops@example.com"]).unwrap();
+        assert!(matches!(
+            c,
+            UserCmd::Create { name, role, password: None, .. }
+                if name == "ops" && role == "customer"
+        ));
+    }
+
+    #[test]
+    fn admin_create_accepts_password_flag() {
+        assert_eq!(
+            parse(&["admin", "create", "a@b.co", "--password", "unit-test-only"]).unwrap(),
+            UserCmd::Create {
+                email: "a@b.co".into(),
+                role: "admin".into(),
+                name: "Administrator".into(),
+                password: Some("unit-test-only".into()),
+            }
+        );
+        assert!(parse(&["admin", "create", "a@b.co", "--password"]).is_err());
+        assert!(parse(&["admin", "create", "a@b.co", "--bogus"]).is_err());
+    }
+
+    #[test]
+    fn reset_password_rejects_unknown_options() {
+        assert!(parse(&["user", "reset-password", "a@b.co", "--force"]).is_err());
+        assert!(parse(&["admin", "reset-password", "a@b.co", "--password"]).is_err());
+    }
+
+    #[test]
+    fn is_user_invocation_covers_user_family() {
+        assert!(is_user_invocation(&["user", "list"]));
+        assert!(is_user_invocation(&["user"]));
+        assert!(is_user_invocation(&["admin", "reset-password", "a@b.co"]));
+        assert!(!is_user_invocation(&["settings", "list"]));
+        assert!(!is_user_invocation(&[]));
+    }
+
+    #[test]
+    fn roles_constant_is_stable() {
+        assert_eq!(ROLES, &["customer", "staff", "admin"]);
+    }
 }

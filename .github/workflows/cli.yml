@@ -86,7 +86,9 @@ jobs:
           test -x "$PELTY"
           "$CLI" --help | grep -F "Addon tooling"
           "$PELTY" help | grep -F "Users"
-          "$PELTY" help | grep -F "backup"
+          "$PELTY" help | grep -F "backup delete"
+          "$PELTY" help | grep -F "extensions list"
+          "$PELTY" help | grep -F "--public-out"
           "$PELTY" --version | grep -Fi pelty
           # `addon` with no subcommand exits 2 (usage); capture without failing pipefail.
           addon_out="$("$CLI" addon 2>&1 || true)"

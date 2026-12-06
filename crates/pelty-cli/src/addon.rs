@@ -445,6 +445,133 @@ mod tests {
             "pack".into(),
             ".".into()
         ]));
+        assert!(is_addon_invocation(&["addon".into()]));
         assert!(!is_addon_invocation(&["user".into(), "list".into()]));
+        assert!(!is_addon_invocation(&[]));
+    }
+
+    #[test]
+    fn flag_reads_named_values() {
+        let args = ["addon", "x", "--kind", "sso", "--name", "Demo"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        assert_eq!(flag(&args, "--kind").as_deref(), Some("sso"));
+        assert_eq!(flag(&args, "--name").as_deref(), Some("Demo"));
+        assert!(flag(&args, "--missing").is_none());
+        assert!(flag(&args, "--name-extra").is_none());
+    }
+
+    #[test]
+    fn signing_options_validates_required_and_unknown() {
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        // args layout: [0]=addon [1]=cmd [2]=path [3…]=options
+        assert!(signing_options(
+            &a(&[
+                "addon",
+                "keygen",
+                "k.pk8",
+                "--key-id",
+                "release",
+                "--public-out",
+                "t.json"
+            ]),
+            &["--key-id", "--public-out"],
+            &[]
+        )
+        .is_ok());
+        assert!(signing_options(
+            &a(&["addon", "keygen", "k.pk8", "--key-id", "release"]),
+            &["--key-id", "--public-out"],
+            &[]
+        )
+        .is_err());
+        assert!(signing_options(
+            &a(&[
+                "addon",
+                "verify",
+                ".",
+                "--trusted-keys",
+                "t.json",
+                "--require-signed"
+            ]),
+            &["--trusted-keys"],
+            &["--require-signed"]
+        )
+        .is_ok());
+        assert!(signing_options(
+            &a(&["addon", "sign", ".", "--key", "k", "--key-id", "id", "--key", "k2"]),
+            &["--key", "--key-id"],
+            &[]
+        )
+        .is_err());
+        assert!(signing_options(
+            &a(&["addon", "sign", ".", "--key", "--key-id", "id"]),
+            &["--key", "--key-id"],
+            &[]
+        )
+        .is_err());
+        assert!(signing_options(
+            &a(&["addon", "sign", ".", "--key", "k", "--key-id", "id", "--wat"]),
+            &["--key", "--key-id"],
+            &[]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn lint_rejects_select_without_choices_and_orphan_migrations() {
+        let m = serde_json::json!({
+            "id": "good-id",
+            "name": "Good",
+            "version": "1.0.0",
+            "engine": "good-id",
+            "kind": "plugin",
+            "settings": [{"key": "mode", "kind": "select"}],
+            "files": {"README.md": "abc"},
+            "migrations": ["001.sql"]
+        });
+        let errs = lint_manifest(&m);
+        assert!(errs.iter().any(|e| e.contains("choices")));
+        assert!(errs.iter().any(|e| e.contains("migration")));
+    }
+
+    #[test]
+    fn lint_accepts_minimal_valid_manifest() {
+        let m = serde_json::json!({
+            "id": "good-id",
+            "name": "Good",
+            "version": "1.0.0",
+            "engine": "good-id",
+            "kind": "plugin",
+            "permissions": ["ui.extend"],
+            "settings": [{"key": "title", "kind": "text"}],
+            "files": {"README.md": "abc", "001.sql": "def"},
+            "migrations": ["001.sql"]
+        });
+        assert!(lint_manifest(&m).is_empty());
+    }
+
+    #[test]
+    fn run_rejects_bad_key_id_and_unknown_subcommand() {
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let err = run(&a(&[
+            "addon",
+            "keygen",
+            "/tmp/nope.pk8",
+            "--key-id",
+            "BAD ID!",
+            "--public-out",
+            "/tmp/nope.json",
+        ]))
+        .unwrap_err();
+        assert!(err.contains("invalid signing key id"));
+        assert!(run(&a(&["addon", "nope"])).unwrap_err().is_empty());
+        assert!(run(&a(&["addon"])).unwrap_err().is_empty());
+    }
+
+    #[test]
+    fn validate_missing_path_errors() {
+        assert!(validate(Path::new("/no/such/addon/path-xyz")).is_err());
     }
 }

@@ -86,6 +86,7 @@ mod tests {
         assert_eq!(parse(&["extensions"]).unwrap(), ExtCmd::List);
         assert_eq!(parse(&["ext"]).unwrap(), ExtCmd::List);
         assert_eq!(parse(&["extensions", "list"]).unwrap(), ExtCmd::List);
+        assert_eq!(parse(&["installed-addons", "list"]).unwrap(), ExtCmd::List);
         assert_eq!(
             parse(&["ext", "enable", "stripe"]).unwrap(),
             ExtCmd::Enable {
@@ -99,8 +100,11 @@ mod tests {
             }
         );
         assert!(parse(&["extensions", "enable"]).is_err());
+        assert!(parse(&["extensions", "list", "stripe"]).is_err());
         assert!(parse(&["installed-addons", "wat"]).is_err());
         assert!(is_extensions_invocation(&["installed-addons", "list"]));
+        assert!(is_extensions_invocation(&["ext", "disable", "x"]));
         assert!(!is_extensions_invocation(&["addon", "pack"]));
+        assert!(!is_extensions_invocation(&[]));
     }
 }

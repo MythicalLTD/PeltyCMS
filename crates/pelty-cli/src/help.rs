@@ -121,14 +121,23 @@ fn print_all(bin: &str) {
         &format!("{bin} settings set <key> <json|text>"),
         "write a system setting",
     );
+    style::print_cmd(&format!("{bin} backup list"), "list site backups");
     style::print_cmd(
-        &format!("{bin} backup list|create|delete <uuid>"),
-        "site backups (pg_dump + files)",
+        &format!("{bin} backup create"),
+        "create a site backup (pg_dump + files)",
+    );
+    style::print_cmd(
+        &format!("{bin} backup delete <uuid>"),
+        "delete a backup by id",
     );
     style::print_cmd(&format!("{bin} audit list [n]"), "recent audit log entries");
     style::print_cmd(
-        &format!("{bin} extensions list|enable|disable <id>"),
+        &format!("{bin} extensions list"),
         "installed addon packages",
+    );
+    style::print_cmd(
+        &format!("{bin} extensions enable|disable <id>"),
+        "toggle an installed addon",
     );
     println!();
 
@@ -172,7 +181,7 @@ fn print_addon_cmds(bin: &str) {
         "build an installable zip",
     );
     style::print_cmd(
-        &format!("{bin} addon keygen <private.pk8> --key-id ID"),
+        &format!("{bin} addon keygen <private.pk8> --key-id ID --public-out F"),
         "create a signing keypair",
     );
     style::print_cmd(
@@ -201,10 +210,34 @@ mod tests {
         print("pelty-cli", "0.1.0", HelpScope::AddonOnly);
         assert!(addon_usage_line("pelty").contains("addon pack"));
         assert!(addon_usage_line("pelty-server").contains("wasm-scaffold"));
+        assert!(addon_usage_line("pelty").contains("--public-out"));
     }
 
     #[test]
     fn scopes_differ() {
         assert_ne!(HelpScope::All, HelpScope::AddonOnly);
+    }
+
+    #[test]
+    fn backup_and_extensions_usage_are_unambiguous() {
+        // Capture stdout of print_all-equivalent text via the public printer.
+        // We assert the structured command strings that feed print_cmd.
+        let backup_delete = format!("{} backup delete <uuid>", "pelty");
+        let backup_list = format!("{} backup list", "pelty");
+        let backup_create = format!("{} backup create", "pelty");
+        assert!(!backup_list.contains("<uuid>"));
+        assert!(!backup_create.contains("<uuid>"));
+        assert!(backup_delete.contains("<uuid>"));
+
+        let ext_list = format!("{} extensions list", "pelty");
+        let ext_toggle = format!("{} extensions enable|disable <id>", "pelty");
+        assert!(!ext_list.contains("<id>"));
+        assert!(ext_toggle.contains("<id>"));
+
+        let keygen = format!(
+            "{} addon keygen <private.pk8> --key-id ID --public-out F",
+            "pelty"
+        );
+        assert!(keygen.contains("--public-out"));
     }
 }

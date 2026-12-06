@@ -131,4 +131,16 @@ mod tests {
         assert!(maybe_help("pelty", &["-h".into()]).is_some());
         assert!(maybe_help("pelty", &["user".into(), "list".into()]).is_none());
     }
+
+    #[test]
+    fn print_help_does_not_panic() {
+        print_help("pelty");
+        print_help("pelty-server");
+    }
+
+    #[test]
+    fn addon_bare_invocation_is_handled() {
+        assert!(maybe_addon("pelty", &["addon".into()]).is_some());
+        assert!(maybe_addon("pelty-cli", &["addon".into(), "hash".into()]).is_some());
+    }
 }
