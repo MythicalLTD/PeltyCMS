@@ -3,6 +3,8 @@ name = "pelty-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# Prefer the historical binary for unqualified `cargo run -p pelty-server`.
+default-run = "pelty-server"
 
 [lib]
 name = "pelty_server"
@@ -15,9 +17,6 @@ path = "src/main.rs"
 [[bin]]
 name = "pelty"
 path = "src/bin/pelty.rs"
-
-# Prefer the historical binary for unqualified `cargo run -p pelty-server`.
-default-run = "pelty-server"
 
 [dependencies]
 pelty-core = { workspace = true }
