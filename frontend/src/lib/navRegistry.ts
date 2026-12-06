@@ -154,6 +154,7 @@ export const CLIENT_NAV_TREE: NavCategory[] = [
     { to: "/invoices", label: "nav.invoices", desc: "navdesc.invoices", icon: FileTextIcon, primary: true },
     { to: "/quotes", label: "nav.quotes", desc: "navdesc.quotes", icon: NotePencilIcon, primary: true },
     { to: "/billing", label: "nav.credit_methods", desc: "navdesc.billing", icon: WalletIcon, primary: true },
+    { to: "/gift-cards", label: "nav.my_gift_cards", desc: "navdesc.my_gift_cards", icon: GiftIcon },
     { to: "/creator", label: "nav.creator", desc: "navdesc.creator", icon: StorefrontIcon },
   ] },
   { id: "domains", label: "navcat.domains", icon: GlobeIcon, items: [

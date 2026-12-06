@@ -334,8 +334,8 @@ async fn stripe_connect_paypal_payouts_and_reversals() {
         d.body["payout"]
     );
 
-    // Not enabled yet: sending is refused and nothing is debited twice.
-    let po = call(
+    // Not enabled yet: a request is refused so funds are not locked.
+    let r = call(
         &app,
         "POST",
         "/api/v1/client/creator/payouts",
@@ -343,21 +343,13 @@ async fn stripe_connect_paypal_payouts_and_reversals() {
         &carol.h(),
     )
     .await;
-    assert_eq!(po.status, StatusCode::OK, "{:?}", po.body);
-    let po = po.body["id"].as_str().unwrap().to_string();
-    let r = call(
-        &app,
-        "POST",
-        &format!("/api/v1/admin/creator-payouts/{po}/send"),
-        None,
-        &admin.h(),
-    )
-    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
     assert_eq!(
         r.body["error"]["code"], "error.stripe_not_ready",
         "{:?}",
         r.body
     );
+    assert_eq!(eur(&app, &carol).await, Decimal::from(40));
 
     // Signed account.updated webhook: bad signature refused, then enabled, duplicates ignored.
     let ev = json!({"id": format!("evt_acct_{tag}"), "type": "account.updated", "data": {"object": {"id": acct, "capabilities": {"transfers": "active"}, "payouts_enabled": true, "details_submitted": true}}});
@@ -370,6 +362,17 @@ async fn stripe_connect_paypal_payouts_and_reversals() {
     assert_eq!(stripe_hook(&app, &ev, None).await.body["duplicate"], true);
     let d = call(&app, "GET", "/api/v1/client/creator", None, &carol.h()).await;
     assert_eq!(d.body["payout"]["stripe"]["status"], "enabled");
+
+    let po = call(
+        &app,
+        "POST",
+        "/api/v1/client/creator/payouts",
+        Some(json!({"currency": "EUR", "amount": "30"})),
+        &carol.h(),
+    )
+    .await;
+    assert_eq!(po.status, StatusCode::OK, "{:?}", po.body);
+    let po = po.body["id"].as_str().unwrap().to_string();
 
     // Transfer from the platform balance.
     mock.push(200, json!({"id": tr_id, "object": "transfer"}).to_string());
@@ -639,6 +642,28 @@ async fn stripe_connect_paypal_payouts_and_reversals() {
     };
     assert_eq!(st_of(&pa), "paid");
     assert_eq!(st_of(&pb), "processing");
+
+    // Staff must not reject/mark-paid an in-flight PayPal payout (ledger would
+    // be credited while PayPal can still deliver).
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/creator-payouts/{pb}/status"),
+        Some(json!({"status": "rejected", "note": "too late"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+    assert_eq!(r.body["error"]["code"], "error.payout_state");
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/creator-payouts/{pb}/status"),
+        Some(json!({"status": "paid", "note": ""})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
 
     // Webhook: forged deliveries are refused; a verified RETURNED item fails and credits back.
     let ev = json!({"id": format!("WH-EV-{tag}"), "event_type": "PAYMENT.PAYOUTS-ITEM.RETURNED", "resource": {"payout_item_id": item_b, "transaction_status": "RETURNED", "payout_item": {"sender_item_id": pb}}});

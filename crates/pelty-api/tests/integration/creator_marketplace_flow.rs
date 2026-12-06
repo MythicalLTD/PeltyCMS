@@ -1,5 +1,5 @@
 //! Creator marketplace: mode switch, creator approval, listing review,
-//! sale accrual minus commission, payouts (manual, stub provider, reject),
+//! sale accrual minus commission, payouts (manual; unconfigured provider),
 //! and refund reversal. 404 while the module is off.
 use crate::common;
 use crate::modules_flow::{enable, reset_modules};
@@ -38,6 +38,16 @@ async fn balance(app: &axum::Router, s: &Sess) -> Value {
 #[tokio::test]
 async fn creators_listings_sales_and_payouts() {
     let _serial = CREATOR_PAYOUTS.lock().await;
+    // This test asserts the unconfigured-provider path; clear payout env that
+    // another suite under the same lock may have left behind.
+    for k in [
+        "PELTY_STRIPE_CONNECT_SECRET_KEY",
+        "PELTY_STRIPE_CONNECT_KEY",
+        "PELTY_PAYPAL_PAYOUTS_CLIENT_ID",
+        "PELTY_PAYPAL_PAYOUTS_CLIENT_SECRET",
+    ] {
+        std::env::remove_var(k);
+    }
     let (app, st) = app().await;
     reset_modules(&st).await;
     let admin = sess(&app, &st, "admin").await;
@@ -316,53 +326,30 @@ async fn creators_listings_sales_and_payouts() {
         StatusCode::CONFLICT
     );
 
-    // A stub provider refuses; rejecting credits the amount back.
-    let mut pp = profile.clone();
-    pp["payout_method"] = json!("paypal");
-    pp["payout_details"] = json!({"paypal_email": "carol@example.com"});
-    assert_eq!(
-        call(&app, "PUT", "/api/v1/client/creator", Some(pp), &carol.h())
-            .await
-            .status,
-        StatusCode::OK
-    );
-    let po2 = call(
+    // Without PayPal Payouts credentials, the method can be saved but a
+    // request is refused before funds are locked.
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/client/creator/payout-settings",
+        Some(json!({"method": "paypal", "paypal_email": "carol@example.com"})),
+        &carol.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let r = call(
         &app,
         "POST",
         "/api/v1/client/creator/payouts",
         Some(req("10")),
         &carol.h(),
     )
-    .await
-    .body["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let s2 = call(
-        &app,
-        "POST",
-        &format!("/api/v1/admin/creator-payouts/{po2}/send"),
-        None,
-        &admin.h(),
-    )
     .await;
-    assert_eq!(s2.status, StatusCode::CONFLICT);
-    assert!(matches!(
-        s2.body["error"]["code"].as_str().unwrap(),
-        "error.payout_provider_unconfigured" | "error.payout_provider_stub"
-    ));
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
     assert_eq!(
-        dec(&balance(&app, &carol).await["available"]),
-        Decimal::ZERO
+        r.body["error"]["code"],
+        "error.payout_provider_unconfigured"
     );
-    call(
-        &app,
-        "POST",
-        &format!("/api/v1/admin/creator-payouts/{po2}/status"),
-        Some(json!({"status": "rejected", "note": "use bank"})),
-        &admin.h(),
-    )
-    .await;
     assert_eq!(
         dec(&balance(&app, &carol).await["available"]),
         Decimal::from(10)

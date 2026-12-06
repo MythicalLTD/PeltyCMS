@@ -202,6 +202,14 @@ function Schedule({ info }: { info: PayoutInfo }) {
   );
 }
 
+function requestReady(info: PayoutInfo | undefined): boolean {
+  if (!info) return false;
+  if (info.method === "manual") return true;
+  if (info.method === "stripe_connect") return info.stripe.available && stripeReady(info.stripe.status);
+  if (info.method === "paypal") return info.paypal.available && paypalEmailValid(info.paypal_email);
+  return false;
+}
+
 function RequestForm({ d }: { d: Dashboard }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -209,21 +217,30 @@ function RequestForm({ d }: { d: Dashboard }) {
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(d.balances?.[0]?.currency ?? "EUR");
   const avail = d.balances?.find((b) => b.currency === currency)?.available ?? "0";
+  const ready = requestReady(d.payout);
   const req = useMutation({
     mutationFn: () => api("/client/creator/payouts", { method: "POST", body: { currency, amount } }),
     onSuccess: () => { setAmount(""); void qc.invalidateQueries({ queryKey: ["client", "creator"] }); toast.success(t("creator.payout_requested")); },
     onError: fail,
   });
+  const readyHint = !ready && d.payout
+    ? d.payout.method === "stripe_connect"
+      ? (!d.payout.stripe.available ? t("payouts.unavailable") : t("error.stripe_not_ready"))
+      : d.payout.method === "paypal"
+        ? (!d.payout.paypal.available ? t("payouts.unavailable") : t("error.paypal_email_required"))
+        : t("payouts.unavailable")
+    : null;
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">{t("payouts.request_title")}</CardTitle><CardDescription>{t("creator.min_payout", { amount: d.min_payout ?? "0" })}</CardDescription></CardHeader>
-      <CardContent>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); req.mutate(); }}>
+      <CardContent className="flex flex-col gap-2">
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (ready) req.mutate(); }}>
           <div className="w-32"><SelectField id="cr-pcur" label={t("creator.currency")} value={currency} onChange={setCurrency} options={(d.balances ?? [{ currency: "EUR" }]).map((b) => ({ value: b.currency, label: b.currency }))} /></div>
           <div className="w-40"><Field id="cr-pamt" label={t("market.amount")} inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-          <Button type="button" variant="outline" onClick={() => setAmount(avail)} disabled={Number(avail) <= 0}>{t("payouts.max")}</Button>
-          <Button type="submit" disabled={req.isPending || !amount}>{t("creator.request_payout")}</Button>
+          <Button type="button" variant="outline" onClick={() => setAmount(avail)} disabled={Number(avail) <= 0 || !ready}>{t("payouts.max")}</Button>
+          <Button type="submit" disabled={req.isPending || !amount || !ready}>{t("creator.request_payout")}</Button>
         </form>
+        {readyHint && <p className="text-xs text-muted-foreground">{readyHint}</p>}
       </CardContent>
     </Card>
   );

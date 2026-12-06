@@ -86,11 +86,6 @@ async fn get(c: &reqwest::Client, url: &str, binary: bool) -> Result<Vec<u8>, St
     Ok(r.bytes().await.map_err(|e| format!("{url}: {e}"))?.to_vec())
 }
 
-/// Fetch the release (latest, or `version`) from `feed`.
-pub async fn fetch(feed: &str, version: Option<&str>) -> Result<Release, String> {
-    fetch_channel(feed, updates::Channel::Stable, version).await
-}
-
 /// Fetch a release for `channel` (stable Latest, or newest nightly from a list).
 pub async fn fetch_channel(
     feed: &str,
@@ -416,7 +411,9 @@ mod tests {
             ("SHA256SUMS.sig", sig.into_bytes()),
         ])
         .await;
-        let r = fetch(&feed, None).await.unwrap();
+        let r = fetch_channel(&feed, updates::Channel::Stable, None)
+            .await
+            .unwrap();
         assert_eq!(r.version, "9.9.9");
         let mut log = vec![];
         let got = download_verified(&r, TARGET, Some(&key), &mut |m| log.push(m))
@@ -467,7 +464,9 @@ mod tests {
             ),
         ])
         .await;
-        let r = fetch(&feed, None).await.unwrap();
+        let r = fetch_channel(&feed, updates::Channel::Stable, None)
+            .await
+            .unwrap();
         let e = download_verified(&r, TARGET, None, &mut |_| {})
             .await
             .unwrap_err();

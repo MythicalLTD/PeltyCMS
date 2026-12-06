@@ -38,7 +38,7 @@ Sources (public pages read for this note):
 | Listings start as drafts and are approved by staff before going live | `creator_marketplace`: listings start hidden, admin approves |
 | Download license and usage license; downloads can be revoked on refund/violation | `digital_products`: signed downloads, license keys with activations, auto-revoke on refund/fraud |
 | One review per buyer per product, editable; creator can reply; staff moderation | `product_reviews` (verified-purchase option, approval queue, creator replies, Q&A) |
-| Creator earnings, ledger, payouts | Creator balance, ledger, payout requests. Stripe Connect / PayPal Payouts are **not implemented** (they answer `error.payout_provider_stub` even with credentials); pay creators manually and mark payouts paid |
+| Creator earnings, ledger, payouts | Creator balance, ledger, payout requests. Stripe Connect and PayPal Payouts are implemented (env credentials + optional `PELTY_CREATOR_PAYOUTS_LIVE`); manual payouts remain available |
 | Coupons, sale events, referrals | Coupons exist; sales and creator codes are the gaps above |
 | Discord buyer roles | Gap (same as above) |
 | Hosted test server / 3D preview | Not planned |
@@ -103,7 +103,7 @@ Sources added for this pass:
 | Regional prices per currency | Tebex | Existed (prices per currency) |
 | Custom pages | Tebex, MineStore | Existed (page builder) |
 | Fraud checks, chargeback handling | Tebex, MineStore | Existed |
-| Gift cards sold as a store product | Tebex, CraftingStore | **Skipped** for now: gift cards are issued by staff; selling them needs a new fulfilment type (issuing a card on payment) and refund rules |
+| Gift cards sold as a store product | Tebex, CraftingStore | **Built** (`gift_card_products`): catalog product settings issue a sealed code on `service.created`; unused cards void on refund, redeemed cards claw back credit |
 | Cumulative category upgrades with proration (pay the difference VIP → MVP) | Tebex | **Skipped**: hosting-style service upgrades with proration exist; Tebex-style tier categories would need a new category type and command handover |
 | Checkout with only an in-game name (no account) | Tebex | **Skipped**: PeltyCMS keeps accounts for invoices, VAT and refunds; guest checkout with email already exists |
 | Comparison table category layout | MineStore | **Skipped**: grid and list cover it; comparison needs per-package feature rows |

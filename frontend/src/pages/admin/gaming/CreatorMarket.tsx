@@ -309,11 +309,14 @@ function Payouts() {
                         <Button size="sm" variant={confirm.s === "rejected" ? "destructive" : "default"} disabled={busy || (confirm.s === "rejected" && !confirm.note.trim())} onClick={() => status.mutate({ id: p.id, s: confirm.s, note: confirm.note.trim() })}>{t(confirm.s === "paid" ? "market.confirm_paid" : "market.confirm_reject")}</Button>
                         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>{t("common.cancel")}</Button>
                       </div>
-                    ) : <>
-                      {p.status === "requested" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => send.mutate(p.id)}><PaperPlaneTiltIcon aria-hidden />{t("market.send")}</Button>}
-                      {["requested", "processing"].includes(p.status) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ id: p.id, s: "paid", note: "" })}><CheckIcon aria-hidden />{t("market.mark_paid")}</Button>}
-                      {["requested", "processing"].includes(p.status) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ id: p.id, s: "rejected", note: "" })}><XIcon aria-hidden />{t("market.reject")}</Button>}
-                    </>}
+                    ) : (() => {
+                      const staffSettle = p.status === "requested" || (p.status === "processing" && p.method === "manual");
+                      return <>
+                        {p.status === "requested" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => send.mutate(p.id)}><PaperPlaneTiltIcon aria-hidden />{t("market.send")}</Button>}
+                        {staffSettle && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ id: p.id, s: "paid", note: "" })}><CheckIcon aria-hidden />{t("market.mark_paid")}</Button>}
+                        {staffSettle && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ id: p.id, s: "rejected", note: "" })}><XIcon aria-hidden />{t("market.reject")}</Button>}
+                      </>;
+                    })()}
                   </TableCell>
                 </TableRow>
               ))}

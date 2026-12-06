@@ -68,6 +68,34 @@ fn prov(e: ProvErr) -> AppError {
     AppError::Conflict(e.code())
 }
 
+/// Whether this creator can request (or be auto-scheduled) a payout for their
+/// current method. Manual is always ready; Stripe/PayPal need credentials and
+/// a completed setup so funds are not locked in `requested` forever.
+pub fn method_ready(c: &Creator) -> Result<(), AppError> {
+    match c.payout_method.as_str() {
+        "manual" => Ok(()),
+        "stripe_connect" => {
+            if Stripe::from_env().ok().flatten().is_none() {
+                return Err(AppError::Conflict("error.payout_provider_unconfigured"));
+            }
+            if c.stripe_account_id.is_empty() || c.stripe_status != "enabled" {
+                return Err(AppError::Conflict("error.stripe_not_ready"));
+            }
+            Ok(())
+        }
+        "paypal" => {
+            if PayPal::from_env().ok().flatten().is_none() {
+                return Err(AppError::Conflict("error.payout_provider_unconfigured"));
+            }
+            if c.paypal_email.is_empty() || !cp::email_ok(&c.paypal_email) {
+                return Err(AppError::Conflict("error.paypal_email_required"));
+            }
+            Ok(())
+        }
+        _ => Err(AppError::Conflict("error.payout_provider_unconfigured")),
+    }
+}
+
 async fn me(s: &AppState, u: &CurrentUser) -> ApiResult<(Creator, mk::Config)> {
     let c = mk::by_user(&s.pool, u.user_id)
         .await?
@@ -755,6 +783,11 @@ async fn paid_event(s: &AppState, p: &Payout) {
 }
 
 async fn failed_event(s: &AppState, p: &Payout) {
+    emit_payout_failed(s, p).await;
+}
+
+/// Domain event + mail when a payout fails or is rejected (provider or staff).
+pub async fn emit_payout_failed(s: &AppState, p: &Payout) {
     s.emit(DomainEvent::new(
         "creator.payout_failed",
         json!({ "payout_id": p.id, "creator_id": p.creator_id, "amount": p.amount.to_string(), "currency": p.currency, "reason": p.note }),
@@ -1018,6 +1051,9 @@ pub async fn create_due(s: &AppState, cfg: &mk::Config) -> pelty_core::AppResult
     .await?
     {
         let c = mk::get(&s.pool, creator).await?;
+        if method_ready(&c).is_err() {
+            continue;
+        }
         let exp = cp::exponent(&s.pool, &currency).await?;
         let amount = available.round_dp_with_strategy(exp, rust_decimal::RoundingStrategy::ToZero);
         if amount <= rust_decimal::Decimal::ZERO {

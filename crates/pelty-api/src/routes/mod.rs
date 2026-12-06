@@ -10,6 +10,7 @@ pub use finance::credit;
 pub use finance::currencies;
 pub use finance::einvoice;
 pub use finance::gateways;
+pub use finance::gift_card_products;
 pub use finance::invoice_ops;
 pub use finance::invoice_pdf;
 pub use finance::legal_entities;
@@ -237,6 +238,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(billable::router())
         .merge(currencies::router())
         .merge(invoice_ops::router())
+        .merge(gift_card_products::router())
         .merge(api_keys::router())
         .merge(reports::router())
         .merge(gdpr::router())

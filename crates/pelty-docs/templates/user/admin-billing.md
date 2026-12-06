@@ -56,4 +56,6 @@ Bundled gateways:
 
 Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**.
 
+Staff can still create codes by hand. To **sell** gift cards on the store, open the **Store products** tab and attach face value (and optional expiry) to a catalog product. When that product is paid and approved, the buyer gets a sealed code under **My gift cards**; unused codes are voided on refund, and redeemed ones claw the credit back.
+
 Anyone holding a code can check what is left on it at `/gift-card` without signing in or redeeming it. The page shows the balance, the expiry and whether the card is ready to use, already used or expired. Unknown and disabled codes give the same "not valid" answer, and checks are rate limited per IP.

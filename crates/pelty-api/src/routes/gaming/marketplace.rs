@@ -236,6 +236,13 @@ pub async fn apply(
         if m != "manual" && !cfg.payout_methods.iter().any(|x| x == m) {
             return Err(AppError::Validation("error.payout_method_unavailable").into());
         }
+        if m == "paypal"
+            && b.paypal_email()
+                .filter(|e| pelty_database::creator_payouts::email_ok(e))
+                .is_none()
+        {
+            return Err(AppError::Validation("error.paypal_email_required").into());
+        }
     }
     let cust = customer_of(&s, &u).await?;
     let c = mk::apply(&s.pool, u.user_id, cust, &b, cfg.auto_approve_creators).await?;
@@ -262,17 +269,25 @@ pub async fn update_profile(
     Json(b): Json<Profile>,
 ) -> ApiResult<Json<Creator>> {
     let c = me(&s, &u).await?;
+    let cfg = mk::config(&s.pool).await?;
+    let method = b.payout_method.as_deref().unwrap_or(&c.payout_method);
+    let email = b
+        .paypal_email()
+        .unwrap_or(c.paypal_email.as_str())
+        .trim();
     if let Some(m) = b.payout_method.as_deref().filter(|m| *m != c.payout_method) {
         if c.payout_method_locked {
             return Err(AppError::Conflict("error.payout_method_locked").into());
         }
-        if !mk::config(&s.pool)
-            .await?
-            .payout_methods
-            .iter()
-            .any(|x| x == m)
-        {
+        if !cfg.payout_methods.iter().any(|x| x == m) {
             return Err(AppError::Validation("error.payout_method_unavailable").into());
+        }
+    }
+    // Same rules as PUT /payout-settings when the profile touches method/email.
+    if b.payout_method.is_some() || b.paypal_email().is_some() {
+        if method == "paypal" && (email.is_empty() || !pelty_database::creator_payouts::email_ok(email))
+        {
+            return Err(AppError::Validation("error.paypal_email_required").into());
         }
     }
     Ok(Json(mk::update_profile(&s.pool, c.id, &b).await?))
@@ -483,6 +498,7 @@ pub async fn request_payout(
         return Err(AppError::Forbidden.into());
     }
     let cfg = mk::config(&s.pool).await?;
+    super::creator_payouts::method_ready(&c)?;
     let exp = pelty_database::creator_payouts::exponent(&s.pool, &b.currency.to_ascii_uppercase())
         .await?;
     if b.amount.normalize().scale() > exp {
@@ -667,6 +683,8 @@ pub async fn admin_payout_status(
     .await?;
     if p.status == "paid" {
         s.emit(DomainEvent::new("creator.payout_paid", json!({ "payout_id": p.id, "creator_id": p.creator_id, "amount": p.amount.to_string(), "currency": p.currency })));
+    } else if matches!(p.status.as_str(), "rejected" | "failed") {
+        super::creator_payouts::emit_payout_failed(&s, &p).await;
     }
     Ok(Json(p))
 }

@@ -16,7 +16,7 @@
 
 - Add funds to your account credit; credit is used to pay invoices.
 - Save a payment method and make one the default. If your provider uses automatic payments, due invoices are charged to the default method; you get an email when a charge fails.
-- Redeem gift cards. To see a card's balance first without using it, open `/gift-card`.
+- Redeem gift cards. Codes you bought on the store are under **Gift cards** (`/gift-cards`). To see a card's balance first without using it, open `/gift-card`.
 
 ## If you do not pay
 

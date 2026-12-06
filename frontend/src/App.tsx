@@ -41,11 +41,18 @@ import { ClientBillingPage } from "@/pages/client/billing/Billing";
 import { ClientInvoicePage } from "@/pages/client/billing/InvoiceDetail";
 import { ClientPayInvoicePage } from "@/pages/client/billing/PayInvoice";
 import { ClientPayManyPage } from "@/pages/client/billing/PayMany";
+import { PurchasedGiftCardsPage } from "@/pages/client/billing/PurchasedGiftCards";
 import { ClientOrderPage } from "@/pages/client/services/Order";
 import { ClientAffiliatePage } from "@/pages/client/account/Affiliate";
 import { ClientQuotePage, ClientQuotesPage } from "@/pages/client/billing/Quotes";
 import { ClientDownloadsPage } from "@/pages/client/support/Downloads";
 import { AnnouncementsPage, KbArticlePage, KnowledgebasePage } from "@/pages/client/support/Knowledgebase";
+// Already statically imported elsewhere — lazy would be ineffective (same chunk).
+import { AdminBillableItemsPage } from "@/pages/admin/billing/BillableItems";
+import { AdminBillingToolsPage } from "@/pages/admin/billing/BillingTools";
+import { AdminGiftCardsPage } from "@/pages/admin/billing/GiftCards";
+import { AdminUsageMetricsPage } from "@/pages/admin/billing/Usage";
+import { AdminModuleLogPage, AdminModuleQueuePage } from "@/pages/admin/infra/ModuleExtras";
 
 // Admin area is code-split so customers never download it.
 const HubPage = lazy(() => import("@/pages/Hub").then((m) => ({ default: m.HubPage })));
@@ -82,8 +89,6 @@ const AdminCouponsPage = lazy(() => import("@/pages/admin/billing/Coupons").then
 const AdminPluginPage = lazy(() => import("@/pages/PluginPage").then((m) => ({ default: m.AdminPluginPage })));
 const ClientPluginPage = lazy(() => import("@/pages/PluginPage").then((m) => ({ default: m.ClientPluginPage })));
 const AdminCancellationsPage = lazy(() => import("@/pages/admin/clients/Cancellations").then((m) => ({ default: m.AdminCancellationsPage })));
-const AdminModuleQueuePage = lazy(() => import("@/pages/admin/infra/ModuleExtras").then((m) => ({ default: m.AdminModuleQueuePage })));
-const AdminModuleLogPage = lazy(() => import("@/pages/admin/infra/ModuleExtras").then((m) => ({ default: m.AdminModuleLogPage })));
 const AdminServersPage = lazy(() => import("@/pages/admin/infra/Servers").then((m) => ({ default: m.AdminServersPage })));
 const ClientDomainsPage = lazy(() => import("@/pages/client/services/Domains").then((m) => ({ default: m.ClientDomainsPage })));
 const ClientDomainPage = lazy(() => import("@/pages/client/services/Domains").then((m) => ({ default: m.ClientDomainPage })));
@@ -141,15 +146,11 @@ const AdminNetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((
 const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminClientFieldsPage })));
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
 const AdminCsvImportPage = lazy(() => import("@/pages/admin/ops/CsvImport").then((m) => ({ default: m.AdminCsvImportPage })));
-const AdminBillableItemsPage = lazy(() => import("@/pages/admin/billing/BillableItems").then((m) => ({ default: m.AdminBillableItemsPage })));
 const AdminBundlesPage = lazy(() => import("@/pages/admin/catalog/Bundles").then((m) => ({ default: m.AdminBundlesPage })));
-const AdminUsageMetricsPage = lazy(() => import("@/pages/admin/billing/Usage").then((m) => ({ default: m.AdminUsageMetricsPage })));
 const AdminLegalEntitiesPage = lazy(() => import("@/pages/admin/billing/LegalEntities").then((m) => ({ default: m.AdminLegalEntitiesPage })));
 const AdminCurrenciesPage = lazy(() => import("@/pages/admin/billing/Currencies").then((m) => ({ default: m.AdminCurrenciesPage })));
 const AdminStaffPage = lazy(() => import("@/pages/admin/settings/Staff").then((m) => ({ default: m.AdminStaffPage })));
 const AdminTransactionsPage = lazy(() => import("@/pages/admin/billing/Transactions").then((m) => ({ default: m.AdminTransactionsPage })));
-const AdminGiftCardsPage = lazy(() => import("@/pages/admin/billing/GiftCards").then((m) => ({ default: m.AdminGiftCardsPage })));
-const AdminBillingToolsPage = lazy(() => import("@/pages/admin/billing/BillingTools").then((m) => ({ default: m.AdminBillingToolsPage })));
 const AdminCampaignsPage = lazy(() => import("@/pages/admin/messaging/Campaigns").then((m) => ({ default: m.AdminCampaignsPage })));
 const UnsubscribePage = lazy(() => import("@/pages/admin/messaging/Campaigns").then((m) => ({ default: m.UnsubscribePage })));
 const AdminTodosPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminTodosPage })));
@@ -302,6 +303,7 @@ export function App() {
           <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<ClientInvoicesPage />} />
           <Route path="/billing" element={<ClientBillingPage />} />
+          <Route path="/gift-cards" element={<PurchasedGiftCardsPage />} />
           <Route path="/invoices/:id" element={<ClientInvoicePage />} />
           <Route path="/invoices/pay-many" element={<ClientPayManyPage />} />
           <Route path="/invoices/:id/pay" element={<ClientPayInvoicePage />} />

@@ -108,6 +108,7 @@ mod gateway_rules_flow;
 mod gateways_flow;
 mod gdpr_flow;
 mod general_settings_flow;
+mod gift_card_products_flow;
 mod giftcard_balance_flow;
 mod guest_checkout_flow;
 mod housekeeping_flow;

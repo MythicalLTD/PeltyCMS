@@ -1,10 +1,11 @@
 //! Gift cards / prepaid credit codes. Codes are shown once at creation and
 //! stored as SHA-256; redeeming moves the full balance to account credit.
+//! Store products can issue a card on `service.created` (sealed for the buyer).
 use crate::{db_err, invoices};
 use pelty_core::{AppError, AppResult};
 use rand::RngExt;
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -28,10 +29,301 @@ pub struct GiftCard {
     pub redeemed_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    pub product_id: Option<Uuid>,
+    pub service_id: Option<Uuid>,
+    pub issued_to: Option<Uuid>,
 }
 
-const COLS: &str = "id, code_last4, currency::text AS currency, amount, balance, status, note, expires_at, redeemed_by, redeemed_at, created_at";
+const COLS: &str = "id, code_last4, currency::text AS currency, amount, balance, status, note, expires_at, redeemed_by, redeemed_at, created_at, product_id, service_id, issued_to";
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// Product that issues a gift card when its service is created.
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = GiftCardProductSettings)]
+pub struct Settings {
+    #[serde(default)]
+    pub product_id: Uuid,
+    pub currency: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub face_value: Decimal,
+    /// Days from issue; empty = no expiry.
+    pub expiry_days: Option<i32>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            product_id: Uuid::nil(),
+            currency: "EUR".into(),
+            face_value: Decimal::ZERO,
+            expiry_days: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> AppResult<()> {
+        let currency = self.currency.trim();
+        if currency.len() != 3
+            || !currency.bytes().all(|b| b.is_ascii_alphabetic())
+            || self.face_value <= Decimal::ZERO
+            || self.face_value > Decimal::from(1_000_000)
+            || self.expiry_days.is_some_and(|d| !(1..=3650).contains(&d))
+        {
+            return Err(AppError::Validation("error.gift_card_product_invalid"));
+        }
+        Ok(())
+    }
+}
+
+const SETTINGS_COLS: &str =
+    "product_id, currency::text AS currency, face_value, expiry_days";
+
+pub async fn settings<'e, E: sqlx::PgExecutor<'e>>(
+    ex: E,
+    product: Uuid,
+) -> AppResult<Option<Settings>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {SETTINGS_COLS} FROM gift_card_products WHERE product_id = $1"
+    )))
+    .bind(product)
+    .fetch_optional(ex)
+    .await
+    .map_err(db_err)
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ProductRow {
+    pub product_id: Uuid,
+    pub name: String,
+    pub currency: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub face_value: Decimal,
+    pub expiry_days: Option<i32>,
+    pub issued: i64,
+}
+
+pub async fn products(pool: &PgPool) -> AppResult<Vec<ProductRow>> {
+    sqlx::query_as(
+        "SELECT g.product_id, p.name, g.currency::text AS currency, g.face_value, g.expiry_days,
+                (SELECT count(*) FROM gift_cards c WHERE c.product_id = g.product_id) AS issued
+         FROM gift_card_products g JOIN products p ON p.id = g.product_id ORDER BY p.name",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub async fn save_settings(pool: &PgPool, product: Uuid, s: &Settings) -> AppResult<Settings> {
+    s.validate()?;
+    let currency = s.currency.trim().to_ascii_uppercase();
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let exp = invoices::exponent(&mut tx, &currency).await?;
+    if s.face_value.normalize().scale() > exp {
+        return Err(AppError::Validation("error.invalid_amount"));
+    }
+    let row: Settings = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO gift_card_products (product_id, currency, face_value, expiry_days)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (product_id) DO UPDATE SET currency = $2, face_value = $3, expiry_days = $4, updated_at = now()
+         RETURNING {SETTINGS_COLS}"
+    )))
+    .bind(product)
+    .bind(&currency)
+    .bind(s.face_value)
+    .bind(s.expiry_days)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_foreign_key_violation() => AppError::NotFound,
+        _ => db_err(e),
+    })?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(row)
+}
+
+pub async fn delete_settings(pool: &PgPool, product: Uuid) -> AppResult<()> {
+    sqlx::query("DELETE FROM gift_card_products WHERE product_id = $1")
+        .bind(product)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+/// Card bought from the store, with sealed plaintext for the buyer.
+#[derive(Debug, Clone, FromRow)]
+pub struct Purchased {
+    #[sqlx(flatten)]
+    pub card: GiftCard,
+    pub product_name: String,
+    pub code_sealed: Option<Vec<u8>>,
+}
+
+pub async fn for_customer(pool: &PgPool, customer: Uuid) -> AppResult<Vec<Purchased>> {
+    sqlx::query_as(
+        "SELECT c.id, c.code_last4, c.currency::text AS currency, c.amount, c.balance, c.status,
+                c.note, c.expires_at, c.redeemed_by, c.redeemed_at, c.created_at,
+                c.product_id, c.service_id, c.issued_to,
+                COALESCE(p.name, '') AS product_name, c.code_sealed
+         FROM gift_cards c
+         LEFT JOIN products p ON p.id = c.product_id
+         WHERE c.issued_to = $1
+         ORDER BY c.created_at DESC, c.id",
+    )
+    .bind(customer)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Issue one card for a paid service. Idempotent on `service_id`.
+/// `code` is the plaintext shown to the buyer; `code_sealed` is its sealed copy.
+pub async fn issue_for_service(
+    pool: &PgPool,
+    product_id: Uuid,
+    service_id: Uuid,
+    customer_id: Uuid,
+    set: &Settings,
+    code: &str,
+    code_sealed: &[u8],
+) -> AppResult<Option<GiftCard>> {
+    let existing: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM gift_cards WHERE service_id = $1")
+            .bind(service_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_err)?;
+    if existing.is_some() {
+        return Ok(None);
+    }
+    let currency = set.currency.trim().to_ascii_uppercase();
+    let expires_at = set
+        .expiry_days
+        .map(|d| OffsetDateTime::now_utc() + time::Duration::days(d.into()));
+    let n = normalize(code);
+    if n.len() != 16 || code_sealed.is_empty() {
+        return Err(AppError::Validation("error.validation"));
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let exp = invoices::exponent(&mut tx, &currency).await?;
+    if set.face_value <= Decimal::ZERO || set.face_value.normalize().scale() > exp {
+        return Err(AppError::Validation("error.invalid_amount"));
+    }
+    let card: GiftCard = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO gift_cards
+           (id, code_hash, code_last4, currency, amount, balance, note, expires_at,
+            product_id, service_id, issued_to, code_sealed)
+         VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11)
+         RETURNING {COLS}"
+    )))
+    .bind(Uuid::new_v4())
+    .bind(hash(&n))
+    .bind(&n[n.len() - 4..])
+    .bind(&currency)
+    .bind(set.face_value)
+    .bind("")
+    .bind(expires_at)
+    .bind(product_id)
+    .bind(service_id)
+    .bind(customer_id)
+    .bind(code_sealed)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Some(card))
+}
+
+/// What refund did to a sold card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefundAction {
+    None,
+    Voided,
+    Clawed,
+}
+
+/// Void an unused sold card, or claw back credit if it was already redeemed.
+pub async fn refund_for_service(pool: &PgPool, service_id: Uuid) -> AppResult<RefundAction> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let row: Option<(Uuid, String, Decimal, Decimal, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT id, status, amount, balance, redeemed_by, currency::text
+         FROM gift_cards WHERE service_id = $1 FOR UPDATE",
+    )
+    .bind(service_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let Some((id, status, amount, balance, redeemed_by, currency)) = row else {
+        return Ok(RefundAction::None);
+    };
+    if status == "disabled" {
+        return Ok(RefundAction::None);
+    }
+    if status == "active" && balance == amount {
+        sqlx::query("UPDATE gift_cards SET status = 'disabled', code_sealed = NULL WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        tx.commit().await.map_err(db_err)?;
+        return Ok(RefundAction::Voided);
+    }
+    // Redeemed (or partially spent — redeem is all-or-nothing today): claw back.
+    let customer = match redeemed_by {
+        Some(c) => c,
+        None => {
+            sqlx::query(
+                "UPDATE gift_cards SET status = 'disabled', code_sealed = NULL WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            tx.commit().await.map_err(db_err)?;
+            return Ok(RefundAction::Voided);
+        }
+    };
+    sqlx::query("SELECT 1 FROM customers WHERE id = $1 FOR UPDATE")
+        .bind(customer)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    let credit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(sum(amount), 0) FROM credit_ledger WHERE customer_id = $1 AND currency = $2",
+    )
+    .bind(customer)
+    .bind(&currency)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let claw = if credit < amount { credit } else { amount };
+    if claw > Decimal::ZERO {
+        sqlx::query(
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'gift_card',$5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(customer)
+        .bind(&currency)
+        .bind(-claw)
+        .bind(format!("Gift card refund service {service_id}"))
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    sqlx::query("UPDATE gift_cards SET status = 'disabled', code_sealed = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(if claw > Decimal::ZERO {
+        RefundAction::Clawed
+    } else {
+        RefundAction::Voided
+    })
+}
 
 /// Uppercase, strip spaces/dashes.
 pub fn normalize(code: &str) -> String {

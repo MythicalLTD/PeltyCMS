@@ -319,6 +319,7 @@ impl AppState {
             crate::routes::game_delivery::on_event(&state, &event).await;
             crate::routes::discord_roles::on_event(&state, &event).await;
             crate::routes::digital::on_event(&state, &event).await;
+            crate::routes::gift_card_products::on_event(&state, &event).await;
             crate::routes::marketplace::on_event(&state, &event).await;
             crate::routes::creator_payouts::on_event(&state, &event).await;
             crate::routes::credit::auto_apply_on_event(&state, &event).await;

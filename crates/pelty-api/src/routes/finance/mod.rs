@@ -11,6 +11,7 @@ pub mod credit;
 pub mod currencies;
 pub mod einvoice;
 pub mod gateways;
+pub mod gift_card_products;
 pub mod invoice_ops;
 pub mod invoice_pdf;
 pub mod legal_entities;

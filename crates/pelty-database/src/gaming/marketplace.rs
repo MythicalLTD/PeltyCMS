@@ -854,14 +854,23 @@ pub async fn set_payout(
         return Err(AppError::Validation("error.field_too_long"));
     }
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let row: Option<(Uuid, String, Decimal, String)> =
-        sqlx::query_as("SELECT creator_id, currency::text, amount, status FROM creator_payouts WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db_err)?;
-    let (creator, currency, amount, cur) = row.ok_or(AppError::NotFound)?;
+    let row: Option<(Uuid, String, Decimal, String, String)> = sqlx::query_as(
+        "SELECT creator_id, currency::text, amount, status, method FROM creator_payouts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let (creator, currency, amount, cur, method) = row.ok_or(AppError::NotFound)?;
     if !allowed_from.contains(&cur.as_str()) {
+        return Err(AppError::Conflict("error.payout_state"));
+    }
+    // Stripe/PayPal in flight: only the provider webhook/poll may settle. Admin
+    // reject would credit the ledger while money may still arrive.
+    if cur == "processing"
+        && matches!(method.as_str(), "stripe_connect" | "paypal")
+        && matches!(status, "paid" | "rejected" | "failed")
+    {
         return Err(AppError::Conflict("error.payout_state"));
     }
     sqlx::query(
