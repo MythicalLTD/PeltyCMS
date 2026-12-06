@@ -112,11 +112,13 @@ mod tests {
         assert!(is_manage_invocation(&["audit", "list"]));
         assert!(is_manage_invocation(&["extensions", "list"]));
         assert!(is_manage_invocation(&["ext", "enable", "stripe"]));
+        assert!(is_manage_invocation(&["installed-addons", "list"]));
         assert!(is_manage_invocation(&["status"]));
         assert!(is_manage_invocation(&["doctor"]));
         assert!(is_manage_invocation(&["admin", "create", "a@b.co"]));
         assert!(!is_manage_invocation(&["serve"]));
         assert!(!is_manage_invocation(&["migrate"]));
+        assert!(!is_manage_invocation(&["admin", "migrate"]));
         assert!(!is_manage_invocation(&[]));
     }
 

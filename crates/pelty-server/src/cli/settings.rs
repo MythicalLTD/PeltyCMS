@@ -125,8 +125,20 @@ mod tests {
     fn parse_value_json_or_string() {
         assert!(parse_value("true").as_bool().unwrap());
         assert_eq!(parse_value("42").as_i64(), Some(42));
+        assert!(parse_value("null").is_null());
         assert_eq!(parse_value(r#"{"a":1}"#), serde_json::json!({"a": 1}));
         assert_eq!(parse_value("hello"), serde_json::json!("hello"));
         assert_eq!(parse_value(""), serde_json::json!(""));
+    }
+
+    #[test]
+    fn rejects_incomplete_and_detects_invocation() {
+        assert!(parse(&["settings"]).unwrap_err().contains("usage: settings"));
+        assert!(parse(&["settings", "get"]).is_err());
+        assert!(parse(&["setting", "set", "k"]).is_err());
+        assert!(is_settings_invocation(&["settings"]));
+        assert!(is_settings_invocation(&["setting", "get", "x"]));
+        assert!(!is_settings_invocation(&["serve"]));
+        assert!(!is_settings_invocation(&[]));
     }
 }

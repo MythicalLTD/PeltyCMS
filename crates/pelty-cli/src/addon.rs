@@ -460,6 +460,12 @@ mod tests {
         assert_eq!(flag(&args, "--name").as_deref(), Some("Demo"));
         assert!(flag(&args, "--missing").is_none());
         assert!(flag(&args, "--name-extra").is_none());
+        // Trailing flag with no value → None (do not invent an empty string).
+        let trailing = ["addon", "x", "--dir"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        assert!(flag(&trailing, "--dir").is_none());
     }
 
     #[test]

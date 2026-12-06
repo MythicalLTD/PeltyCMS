@@ -524,6 +524,41 @@ mod tests {
     }
 
     #[test]
+    fn resolve_password_reads_env() {
+        let key = "PELTY_TEST_CLI_USER_PASSWORD_UNIT";
+        // Ensure a clean slate even if a prior failed test left the var set.
+        std::env::remove_var(key);
+        std::env::set_var(key, "from-env");
+        let got = resolve_password(None, &[key], "q", false);
+        std::env::remove_var(key);
+        let (p, gen) = got.unwrap();
+        assert_eq!(p, "from-env");
+        assert!(!gen);
+        // Provided password wins over env.
+        std::env::set_var(key, "from-env");
+        let (p, gen) = resolve_password(Some("explicit".into()), &[key], "q", false).unwrap();
+        std::env::remove_var(key);
+        assert_eq!(p, "explicit");
+        assert!(!gen);
+    }
+
+    #[test]
+    fn resolve_password_rejects_empty_without_generate() {
+        // Interactive Password::interact runs when a TTY is attached.
+        if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            return;
+        }
+        let err = resolve_password(
+            Some(String::new()),
+            &["PELTY_MISSING_ENV_KEY_XYZ"],
+            "q",
+            false,
+        )
+        .unwrap_err();
+        assert!(err.contains("password required"));
+    }
+
+    #[test]
     fn resolve_password_can_generate() {
         // Interactive Password::interact runs before generate when a TTY is attached.
         if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
@@ -570,8 +605,22 @@ mod tests {
         assert!(is_user_invocation(&["user", "list"]));
         assert!(is_user_invocation(&["user"]));
         assert!(is_user_invocation(&["admin", "reset-password", "a@b.co"]));
+        assert!(!is_user_invocation(&["admin", "migrate"]));
+        assert!(!is_user_invocation(&["admin", "list"]));
         assert!(!is_user_invocation(&["settings", "list"]));
+        assert!(!is_user_invocation(&["serve"]));
         assert!(!is_user_invocation(&[]));
+    }
+
+    #[test]
+    fn reset_password_without_flag_leaves_password_none() {
+        assert_eq!(
+            parse(&["user", "reset-password", "a@b.co"]).unwrap(),
+            UserCmd::ResetPassword {
+                email: "a@b.co".into(),
+                password: None
+            }
+        );
     }
 
     #[test]

@@ -214,6 +214,23 @@ mod tests {
     }
 
     #[test]
+    fn addon_usage_lists_all_subcommands() {
+        let u = addon_usage_line("pelty");
+        for cmd in [
+            "scaffold",
+            "wasm-scaffold",
+            "hash",
+            "validate",
+            "pack",
+            "keygen",
+            "sign",
+            "verify",
+        ] {
+            assert!(u.contains(cmd), "missing {cmd} in {u}");
+        }
+    }
+
+    #[test]
     fn scopes_differ() {
         assert_ne!(HelpScope::All, HelpScope::AddonOnly);
     }

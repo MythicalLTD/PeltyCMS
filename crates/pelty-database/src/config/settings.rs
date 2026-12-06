@@ -24,6 +24,16 @@ pub async fn set(pool: &PgPool, key: &str, value: serde_json::Value) -> AppResul
     Ok(())
 }
 
+/// Escape a settings-key prefix for `LIKE` (`\`, `%`, `_`) and append `%`.
+pub fn like_prefix(p: &str) -> String {
+    format!(
+        "{}%",
+        p.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
+}
+
 /// All setting keys (optionally prefix-filtered), newest updates first.
 pub async fn list_keys(
     pool: &PgPool,
@@ -31,12 +41,7 @@ pub async fn list_keys(
 ) -> AppResult<Vec<(String, serde_json::Value)>> {
     let rows: Vec<(String, serde_json::Value)> = if let Some(p) = prefix.filter(|p| !p.is_empty()) {
         sqlx::query_as("SELECT key, value FROM system_settings WHERE key LIKE $1 ORDER BY key")
-            .bind(format!(
-                "{}%",
-                p.replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_")
-            ))
+            .bind(like_prefix(p))
             .fetch_all(pool)
             .await
             .map_err(db_err)?
@@ -135,6 +140,14 @@ pub async fn bank_transfer(pool: &PgPool) -> AppResult<BankTransfer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn like_prefix_escapes_wildcards() {
+        assert_eq!(like_prefix("mail."), "mail.%");
+        assert_eq!(like_prefix(r"a%b_c\d"), r"a\%b\_c\\d%");
+        assert_eq!(like_prefix(""), "%");
+    }
+
     #[test]
     fn iban_and_bic() {
         assert!(iban_valid("RO49AAAA1B31007593840000"));
