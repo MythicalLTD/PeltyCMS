@@ -271,10 +271,7 @@ pub async fn update_profile(
     let c = me(&s, &u).await?;
     let cfg = mk::config(&s.pool).await?;
     let method = b.payout_method.as_deref().unwrap_or(&c.payout_method);
-    let email = b
-        .paypal_email()
-        .unwrap_or(c.paypal_email.as_str())
-        .trim();
+    let email = b.paypal_email().unwrap_or(c.paypal_email.as_str()).trim();
     if let Some(m) = b.payout_method.as_deref().filter(|m| *m != c.payout_method) {
         if c.payout_method_locked {
             return Err(AppError::Conflict("error.payout_method_locked").into());
@@ -284,11 +281,11 @@ pub async fn update_profile(
         }
     }
     // Same rules as PUT /payout-settings when the profile touches method/email.
-    if b.payout_method.is_some() || b.paypal_email().is_some() {
-        if method == "paypal" && (email.is_empty() || !pelty_database::creator_payouts::email_ok(email))
-        {
-            return Err(AppError::Validation("error.paypal_email_required").into());
-        }
+    if (b.payout_method.is_some() || b.paypal_email().is_some())
+        && method == "paypal"
+        && (email.is_empty() || !pelty_database::creator_payouts::email_ok(email))
+    {
+        return Err(AppError::Validation("error.paypal_email_required").into());
     }
     Ok(Json(mk::update_profile(&s.pool, c.id, &b).await?))
 }

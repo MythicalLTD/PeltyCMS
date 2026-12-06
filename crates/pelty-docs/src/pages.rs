@@ -663,12 +663,13 @@ pub fn configuration() -> Page {
 
 pub fn cli() -> Page {
     let mut p = Page::new("cli", "CLI", "Reference");
-    p.h(2, "pelty-server");
+    p.p("The unified CLI ships as both `pelty` and `pelty-server` (same binary). System packages and the installer create the `pelty` alias; raw release archives only contain `pelty-server` / `pelty-server.exe`, so substitute that name when you extract an archive by hand. `pelty-cli` remains a lightweight addon-only tool for developer / xtask workflows.");
+    p.h(2, "pelty / pelty-server");
     p.code(
         "text",
-        extract::module_doc(&read("crates/pelty-server/src/main.rs")),
+        extract::module_doc(&read("crates/pelty-server/src/lib.rs")),
     );
-    p.h(2, "pelty-cli");
+    p.h(2, "pelty-cli (addon tooling)");
     p.code(
         "text",
         extract::module_doc(&read("crates/pelty-cli/src/main.rs"))

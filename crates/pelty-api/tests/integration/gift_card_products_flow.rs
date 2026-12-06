@@ -54,7 +54,12 @@ async fn store_gift_card_issue_redeem_and_refund() {
         &admin.h(),
     )
     .await;
-    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", bad.body);
+    assert_eq!(
+        bad.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        bad.body
+    );
 
     let conf = call(
         &app,
@@ -83,13 +88,11 @@ async fn store_gift_card_issue_redeem_and_refund() {
     )
     .await;
     assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
-    assert!(
-        list.body["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["product_id"] == pid.as_str())
-    );
+    assert!(list.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["product_id"] == pid.as_str()));
 
     let o = call(
         &app,
@@ -141,7 +144,10 @@ async fn store_gift_card_issue_redeem_and_refund() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert!(disabled, "redeemed sold card should be disabled after refund");
+    assert!(
+        disabled,
+        "redeemed sold card should be disabled after refund"
+    );
 
     // Second product: unused card is voided on refund (cannot redeem).
     let (pid2, oid2, ch2) = seed_product(&app, &admin).await;
@@ -204,7 +210,12 @@ async fn store_gift_card_issue_redeem_and_refund() {
         &alice.h(),
     )
     .await;
-    assert_eq!(red2.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", red2.body);
+    assert_eq!(
+        red2.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        red2.body
+    );
 
     assert_eq!(
         call(

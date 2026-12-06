@@ -1,0 +1,94 @@
+# Linux packages (.deb / .rpm), built by scripts/build-packages.sh.
+#   peltycms      stable releases (v* tags)
+#   peltycms-dev  nightly builds from develop
+# The two conflict with / replace each other; switching keeps config and data.
+name: "${NFPM_NAME}"
+arch: "${NFPM_ARCH}"
+platform: linux
+version: "${NFPM_VERSION}"
+version_schema: none
+release: "1"
+section: web
+priority: optional
+maintainer: MythicalSystems <support@mythicalsystems.org>
+vendor: MythicalSystems
+description: |-
+  Self-hosted billing, hosting and game-store CMS (PeltyCMS).
+   PeltyCMS is an AGPL billing panel with addons, provisioning, payments,
+   tickets, a client area and an admin API. This package installs the
+   `pelty` / `pelty-server` binary, a systemd unit and a config file.
+homepage: https://github.com/MythicalLTD/PeltyCMS
+license: AGPL-3.0-or-later
+depends:
+  - ca-certificates
+recommends:
+  - systemd
+  # Needed for `pelty backup create` against a remote Postgres.
+  - postgresql-client
+suggests:
+  - postgresql
+  - redis
+conflicts:
+  - "${NFPM_CONFLICT}"
+replaces:
+  - "${NFPM_CONFLICT}"
+provides:
+  - peltycms-server
+
+deb:
+  fields:
+    Bugs: https://github.com/MythicalLTD/PeltyCMS/issues
+    Vcs-Browser: https://github.com/MythicalLTD/PeltyCMS
+    Vcs-Git: https://github.com/MythicalLTD/PeltyCMS.git
+
+overrides:
+  deb:
+    depends:
+      - ca-certificates
+      - passwd
+      - postgresql-client
+  rpm:
+    depends:
+      - ca-certificates
+      - /usr/sbin/useradd
+      - postgresql
+
+rpm:
+  group: Applications/Internet
+  summary: Self-hosted billing and game-store CMS
+
+contents:
+  - src: build/pkg/pelty-server
+    dst: /usr/bin/pelty-server
+    file_info:
+      mode: 0755
+  - src: build/pkg/pelty-server
+    dst: /usr/bin/pelty
+    file_info:
+      mode: 0755
+  - src: build/pkg/peltycms.env
+    dst: /etc/peltycms/peltycms.env
+    type: config|noreplace
+    file_info:
+      mode: 0640
+  - src: packaging/peltycms.service
+    dst: /usr/lib/systemd/system/peltycms.service
+    file_info:
+      mode: 0644
+  - src: packaging/copyright
+    dst: /usr/share/doc/peltycms/copyright
+    file_info:
+      mode: 0644
+  - src: packaging/README.packages.md
+    dst: /usr/share/doc/peltycms/README.md
+    file_info:
+      mode: 0644
+  - dst: /var/lib/peltycms
+    type: dir
+    file_info:
+      mode: 0750
+
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+  postremove: packaging/postremove.sh

@@ -3456,6 +3456,7 @@ dependencies = [
 name = "pelty-cli"
 version = "0.1.0"
 dependencies = [
+ "console",
  "pelty-extensions",
  "serde_json",
 ]
@@ -3630,6 +3631,7 @@ dependencies = [
  "nix 0.32.0",
  "pelty-api",
  "pelty-auth",
+ "pelty-cli",
  "pelty-core",
  "pelty-database",
  "pelty-extensions",

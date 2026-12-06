@@ -25,8 +25,27 @@ Release archives (also what `pelty-server update` downloads):
 | Platform | Archive |
 |----------|---------|
 | Linux x64 / ARM64 | `pelty-server-<v>-{x86_64,aarch64}-unknown-linux-{gnu,musl}.tar.gz` |
-| Windows x64 / ARM64 | `pelty-server-<v>-{x86_64,aarch64}-pc-windows-msvc.zip` |
+| Linux x86 (32-bit) | `pelty-server-<v>-i686-unknown-linux-gnu.tar.gz` |
+| Linux ARMv7 (32-bit, Raspberry Pi 2/3) | `pelty-server-<v>-armv7-unknown-linux-gnueabihf.tar.gz` |
+| Windows x64 / x86 / ARM64 | `pelty-server-<v>-{x86_64,i686,aarch64}-pc-windows-msvc.zip` |
 | macOS Intel / Apple Silicon | `pelty-server-<v>-{x86_64,aarch64}-apple-darwin.tar.gz` |
+
+System packages (apt/dnf — not selected by `pelty-server update`):
+
+| Platform | Package |
+|----------|---------|
+| Debian / Ubuntu | `peltycms_*.deb` (`apt install peltycms` from apt.mythicalsystems.org) |
+| Fedora / RHEL / openSUSE | `peltycms-*.rpm` |
+
+Linux **gnu** archives are built against **glibc 2.28** (Debian 10+, Ubuntu 20.04+, RHEL/Rocky/Alma 8+). Addon WASM uses Wasmtime’s Pulley interpreter on 32-bit hosts.
+
+```bash
+# System package (Linux, root) — same flow as PeltyMail:
+curl -fsSL https://raw.githubusercontent.com/MythicalLTD/PeltyCMS/develop/scripts/install.sh | sudo sh -s -- --package
+# Nightly: … | sudo sh -s -- --package --nightly
+```
+
+See [packaging/README.packages.md](./packaging/README.packages.md).
 
 ## License
 
@@ -59,7 +78,7 @@ Accept the install notice on first start (`eula.txt`, setup wizard, or
 
 ## Stack
 
-- **Server:** `pelty-server` (API, static UI, docs, migrations, scheduler)
+- **CLI / Server:** `pelty` and `pelty-server` (same binary: API, UI, docs, migrations, users, addon packaging). `pelty-cli` is the lightweight addon-only tool used by xtask.
 - **Database:** PostgreSQL 16+
 - **Frontend:** `frontend/` (Vite + React)
 - **Addons:** `extensions/addons/` (WASM packages)

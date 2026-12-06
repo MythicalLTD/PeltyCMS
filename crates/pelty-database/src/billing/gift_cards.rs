@@ -76,8 +76,7 @@ impl Settings {
     }
 }
 
-const SETTINGS_COLS: &str =
-    "product_id, currency::text AS currency, face_value, expiry_days";
+const SETTINGS_COLS: &str = "product_id, currency::text AS currency, face_value, expiry_days";
 
 pub async fn settings<'e, E: sqlx::PgExecutor<'e>>(
     ex: E,

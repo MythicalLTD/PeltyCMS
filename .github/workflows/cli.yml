@@ -1,0 +1,104 @@
+name: CLI
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - "crates/pelty-cli/**"
+      - "crates/pelty-server/src/cli/**"
+      - "crates/pelty-server/src/lib.rs"
+      - "crates/pelty-server/src/main.rs"
+      - "crates/pelty-server/src/bin/**"
+      - "crates/pelty-server/Cargo.toml"
+      - "crates/pelty-extensions/**"
+      - "packaging/**"
+      - "scripts/build-packages.sh"
+      - "scripts/nexus-upload.sh"
+      - "scripts/install.sh"
+      - "Cargo.lock"
+      - ".github/workflows/cli.yml"
+      - ".github/workflows/release.yml"
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "crates/pelty-cli/**"
+      - "crates/pelty-server/src/cli/**"
+      - "crates/pelty-server/src/lib.rs"
+      - "crates/pelty-server/src/main.rs"
+      - "crates/pelty-server/src/bin/**"
+      - "crates/pelty-server/Cargo.toml"
+      - "crates/pelty-extensions/**"
+      - "packaging/**"
+      - "scripts/build-packages.sh"
+      - "scripts/nexus-upload.sh"
+      - "scripts/install.sh"
+      - "Cargo.lock"
+      - ".github/workflows/cli.yml"
+      - ".github/workflows/release.yml"
+
+concurrency:
+  group: cli-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+
+jobs:
+  cli-unit:
+    name: CLI unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Workspace path deps under extensions/addons are git submodules.
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cli
+          cache-targets: true
+
+      - name: Faster linker
+        run: bash scripts/ci-apt-install.sh clang lld
+
+      - name: pelty-cli (lib + bin)
+        run: cargo test -p pelty-cli --locked --lib --bins --tests
+
+      - name: pelty-server CLI modules
+        # Lib-hosted CLI unit tests only (no Postgres / wasmtime / full server suite).
+        # Quote required: bare `cli::` is invalid YAML (colon mapping).
+        run: "cargo test -p pelty-server --locked --lib -- cli::"
+
+      - name: Help / version smoke
+        run: |
+          set -euo pipefail
+          cargo build -q -p pelty-cli --locked
+          cargo build -q -p pelty-server --bin pelty --bin pelty-server --locked
+          # Prefer the real cargo bins; avoid target/debug/build/*/out stubs.
+          CLI=target/debug/pelty-cli
+          PELTY=target/debug/pelty
+          test -x "$CLI"
+          test -x "$PELTY"
+          "$CLI" --help | grep -F -- "Addon tooling"
+          "$PELTY" help | grep -F -- "Users"
+          "$PELTY" help | grep -F -- "backup delete"
+          "$PELTY" help | grep -F -- "extensions list"
+          # `--` so patterns starting with `-` are not treated as grep flags.
+          "$PELTY" help | grep -F -- "--public-out"
+          "$PELTY" --version | grep -Fi -- pelty
+          # `addon` with no subcommand exits 2 (usage); capture without failing pipefail.
+          addon_out="$("$CLI" addon 2>&1 || true)"
+          printf '%s\n' "$addon_out" | grep -qi -- usage
+          bash -n scripts/build-packages.sh
+          bash -n scripts/nexus-upload.sh
+          bash -n scripts/install.sh
+          bash -n packaging/postinstall.sh
+          bash -n packaging/preremove.sh
+          bash -n packaging/postremove.sh
+          test -f packaging/nfpm.yaml
+          test -f packaging/peltycms.service

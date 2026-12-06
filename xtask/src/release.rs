@@ -12,9 +12,9 @@
 //! Targets: `--local` builds only the host target (run it on a Mac or a
 //! Windows machine and upload the archive with `gh release upload`);
 //! `--targets a,b` picks explicitly; otherwise every known target whose
-//! toolchain is present here (Linux gnu always on Linux; musl with
-//! `cargo zigbuild` or musl-gcc; Windows with `cargo xwin` or MinGW; macOS
-//! only on a Mac).
+//! toolchain is present here (Linux via `cargo zigbuild` when available —
+//! gnu/gnueabihf pinned to glibc 2.28; musl-gcc fallback for x86_64 musl;
+//! Windows with `cargo xwin` or MinGW; macOS only on a Mac).
 use crate::util::{self, Ctx, R};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,12 +30,30 @@ const KNOWN: &[&str] = &[
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-gnu",
     "aarch64-unknown-linux-musl",
+    "i686-unknown-linux-gnu",
+    "armv7-unknown-linux-gnueabihf",
     "x86_64-pc-windows-msvc",
+    "i686-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
     "x86_64-pc-windows-gnu",
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
 ];
+
+/// glibc floor for `cargo zigbuild` on Linux gnu targets (PeltyMail-compatible:
+/// Debian 10+, Ubuntu 20.04+, RHEL/Rocky/Alma 8+).
+const ZIG_GLIBC: &str = "2.28";
+
+/// `--target` value for cargo-zigbuild. gnu/gnueabihf get `.<glibc>` so the
+/// binary runs on older distros; musl and other triples are unchanged. The
+/// on-disk crate path stays `target/<triple>/…` without the glibc suffix.
+fn zig_cargo_target(target: &str) -> String {
+    if target.contains("linux-gnu") {
+        format!("{target}.{ZIG_GLIBC}")
+    } else {
+        target.to_string()
+    }
+}
 
 struct Opts {
     version: String,
@@ -153,13 +171,22 @@ fn installed_targets() -> Vec<String> {
 /// How to build `target` here: the cargo subcommand (`build`, `zigbuild`,
 /// `xwin build`), or why it cannot be built.
 fn builder(target: &str, host: &str, installed: &[String]) -> Result<Vec<&'static str>, String> {
+    let has = |p: &str| util::which(p).is_some();
+    let linux = target.contains("linux-gnu") || target.ends_with("linux-musl");
+    // Prefer zigbuild for every Linux target (including the host triple) so
+    // gnu archives link against glibc 2.28 and musl is consistent with CI.
+    if linux && has("cargo-zigbuild") && has("zig") {
+        if target == host || installed.iter().any(|t| t == target) {
+            return Ok(vec!["zigbuild"]);
+        }
+        return Err(format!("rustup target add {target}"));
+    }
     if target == host {
         return Ok(vec!["build"]);
     }
     if !installed.iter().any(|t| t == target) {
         return Err(format!("rustup target add {target}"));
     }
-    let has = |p: &str| util::which(p).is_some();
     if target.contains("apple") {
         return if host.contains("apple") {
             Ok(vec!["build"])
@@ -168,6 +195,11 @@ fn builder(target: &str, host: &str, installed: &[String]) -> Result<Vec<&'stati
         };
     }
     if target.ends_with("windows-msvc") {
+        // Native Windows runners (incl. cross-arch like i686 on x64) use cargo;
+        // cargo-xwin is only for building MSVC targets from Linux/macOS.
+        if host.ends_with("windows-msvc") {
+            return Ok(vec!["build"]);
+        }
         return if has("cargo-xwin") {
             Ok(vec!["xwin", "build"])
         } else {
@@ -180,9 +212,6 @@ fn builder(target: &str, host: &str, installed: &[String]) -> Result<Vec<&'stati
         } else {
             Err("needs MinGW (x86_64-w64-mingw32-gcc)".into())
         };
-    }
-    if has("cargo-zigbuild") && has("zig") {
-        return Ok(vec!["zigbuild"]);
     }
     if target.ends_with("linux-musl")
         && has("musl-gcc")
@@ -492,6 +521,7 @@ pub fn release(ctx: &Ctx, args: &[String]) -> R {
 fn list_archives(dist: &Path, version: &str) -> R<Vec<(String, String)>> {
     let prefix = format!("pelty-server-{version}-");
     let mut out = vec![];
+    let mut packages = vec![];
     for e in std::fs::read_dir(dist)
         .map_err(|e| e.to_string())?
         .flatten()
@@ -502,9 +532,16 @@ fn list_archives(dist: &Path, version: &str) -> R<Vec<(String, String)>> {
             .and_then(|t| t.strip_suffix(".tar.gz").or_else(|| t.strip_suffix(".zip")));
         if let Some(t) = target {
             out.push((t.to_string(), name));
+            continue;
+        }
+        // Linux packages built by scripts/build-packages.sh (PeltyMail-style).
+        if name.ends_with(".deb") || name.ends_with(".rpm") {
+            packages.push((format!("package:{name}"), name));
         }
     }
     out.sort();
+    packages.sort();
+    out.extend(packages);
     Ok(out)
 }
 
@@ -526,9 +563,12 @@ fn write_sums_manifest(
         }));
         println!("[release] {name}");
     }
-    if assets.is_empty() {
+    let has_server = assets
+        .iter()
+        .any(|a| !a["target"].as_str().unwrap_or("").starts_with("package:"));
+    if !has_server {
         return Err(format!(
-            "no pelty-server-{version}-* archives in {}",
+            "no pelty-server-{version}-* archives in {} (packages alone are not enough)",
             dist.display()
         ));
     }
@@ -658,14 +698,25 @@ fn build_and_package(
     for (target, sub) in plan {
         println!("[release] building pelty-server for {target}");
         let mut c = ctx.cargo();
-        c.args(sub)
+        c.args(sub.iter().copied())
             .args(["--release", "-p", "pelty-server"])
             .args(RELEASE_FEATURES);
         // The host target builds into target/release (shares the dev cache).
-        let out_dir = if target == host && sub == &["build"] {
+        // zigbuild always gets an explicit --target (with .2.28 for gnu) and
+        // writes under target/<triple>/release even when triple == host.
+        let use_zig = sub.as_slice() == ["zigbuild"];
+        let out_dir = if target == host && sub.as_slice() == ["build"] {
             ctx.root.join("target/release")
         } else {
-            c.args(["--target", target]);
+            let cargo_target = if use_zig {
+                zig_cargo_target(target)
+            } else {
+                target.clone()
+            };
+            if use_zig && cargo_target != *target {
+                println!("[release] zigbuild --target {cargo_target}");
+            }
+            c.args(["--target", &cargo_target]);
             ctx.root.join("target").join(target).join("release")
         };
         util::run(&mut c)?;
@@ -749,6 +800,50 @@ mod tests {
         let b = bump_manifest(t, "0.2.0").unwrap();
         assert!(b.contains("[workspace.package]\nversion = \"0.2.0\"\n"));
         assert!(b.contains("version = \"keep\""));
+    }
+
+    #[test]
+    fn zig_gnu_targets_pin_glibc_2_28() {
+        assert_eq!(
+            zig_cargo_target("x86_64-unknown-linux-gnu"),
+            "x86_64-unknown-linux-gnu.2.28"
+        );
+        assert_eq!(
+            zig_cargo_target("armv7-unknown-linux-gnueabihf"),
+            "armv7-unknown-linux-gnueabihf.2.28"
+        );
+        assert_eq!(
+            zig_cargo_target("i686-unknown-linux-gnu"),
+            "i686-unknown-linux-gnu.2.28"
+        );
+        assert_eq!(
+            zig_cargo_target("x86_64-unknown-linux-musl"),
+            "x86_64-unknown-linux-musl"
+        );
+        assert!(KNOWN.contains(&"i686-unknown-linux-gnu"));
+        assert!(KNOWN.contains(&"armv7-unknown-linux-gnueabihf"));
+        assert!(KNOWN.contains(&"i686-pc-windows-msvc"));
+    }
+
+    #[test]
+    fn windows_host_builds_msvc_targets_without_xwin() {
+        let installed = vec![
+            "x86_64-pc-windows-msvc".into(),
+            "i686-pc-windows-msvc".into(),
+        ];
+        assert_eq!(
+            builder("i686-pc-windows-msvc", "x86_64-pc-windows-msvc", &installed).unwrap(),
+            vec!["build"]
+        );
+        assert_eq!(
+            builder(
+                "x86_64-pc-windows-msvc",
+                "x86_64-pc-windows-msvc",
+                &installed
+            )
+            .unwrap(),
+            vec!["build"]
+        );
     }
 
     #[test]

@@ -112,6 +112,32 @@ pub async fn set_locale(pool: &PgPool, id: Uuid, locale: Option<&str>) -> AppRes
     Ok(())
 }
 
+pub async fn set_display_name(pool: &PgPool, id: Uuid, name: &str) -> AppResult<()> {
+    let r = sqlx::query("UPDATE users SET display_name = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(pelty_core::AppError::NotFound);
+    }
+    Ok(())
+}
+
+pub async fn set_active(pool: &PgPool, id: Uuid, active: bool) -> AppResult<()> {
+    let r = sqlx::query("UPDATE users SET is_active = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(active)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(pelty_core::AppError::NotFound);
+    }
+    Ok(())
+}
+
 pub async fn roles(pool: &PgPool, id: Uuid) -> AppResult<Vec<String>> {
     sqlx::query_scalar(
         "SELECT r.name FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1 ORDER BY r.name",

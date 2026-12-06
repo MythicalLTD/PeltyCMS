@@ -100,9 +100,13 @@ fn first_start_bootstraps_and_stops_at_eula() {
         text(&o)
     );
 
-    // Other subcommands are not gated.
+    // Other subcommands are not gated (unknown argv prints help + a short error).
     std::fs::remove_file(d.join("eula.txt")).unwrap();
     let o = run(&d, &["bogus"], &[]);
-    assert!(text(&o).contains("usage: pelty-server"), "{}", text(&o));
+    let out = text(&o);
+    assert!(
+        out.contains("unknown command") && out.contains("pelty-server help"),
+        "{out}"
+    );
     std::fs::remove_dir_all(&d).ok();
 }
