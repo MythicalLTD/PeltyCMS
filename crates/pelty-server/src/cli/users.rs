@@ -430,7 +430,7 @@ mod tests {
             "Ada",
             "Lovelace",
             "--password",
-            "secret",
+            "unit-test-only",
         ])
         .unwrap();
         assert_eq!(
@@ -439,7 +439,7 @@ mod tests {
                 email: "a@b.co".into(),
                 role: "staff".into(),
                 name: "Ada Lovelace".into(),
-                password: Some("secret".into()),
+                password: Some("unit-test-only".into()),
             }
         );
         assert!(parse(&["user", "create", "a@b.co", "--role", "root"]).is_err());
