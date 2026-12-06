@@ -210,8 +210,8 @@ pub fn resolve_password(
         }
         return Ok((p, false));
     }
-    // Legacy `admin create` scripts pipe the password on stdin.
-    if stdin_fallback {
+    // Legacy `admin create` scripts pipe the password on stdin (never a TTY).
+    if stdin_fallback && !std::io::stdin().is_terminal() {
         use std::io::BufRead;
         let mut line = String::new();
         std::io::stdin()
@@ -244,10 +244,10 @@ async fn find_email(
 }
 
 pub async fn exec(
-    cfg: Config,
+    mut cfg: Config,
     cmd: UserCmd,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let pool = crate::setup_db(&cfg).await?;
+    let pool = crate::setup_db(&mut cfg).await?;
     let auth = pelty_auth::AuthService {
         pool: pool.clone(),
         idle: time::Duration::minutes(1),

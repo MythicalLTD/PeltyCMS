@@ -94,7 +94,7 @@ pub fn run_cli() -> ExitCode {
     // Setup flags (`--db-url`, …) only for setup / serve — do not strip
     // option-like values from other commands (e.g. `settings set … --db-url`).
     let setup_or_serve = matches!(
-        raw.iter().map(String::as_str).find(|a| !a.starts_with('-')),
+        first_cli_command(&raw),
         None | Some("serve") | Some("setup")
     );
     let headless = if setup_or_serve {
@@ -405,7 +405,7 @@ async fn run(args: Vec<String>, console_flag: Option<bool>, plan: Option<setup::
     } else {
         ExitCode::FAILURE
     };
-    let cfg = match Config::from_env() {
+    let mut cfg = match Config::from_env() {
         Ok(c) => c,
         Err(e) => {
             say_err!("configuration error: {e}");
@@ -420,7 +420,7 @@ async fn run(args: Vec<String>, console_flag: Option<bool>, plan: Option<setup::
         .as_slice()
     {
         [] | ["serve"] => serve(cfg, console_flag, plan).await,
-        ["setup"] => match finish_setup(&cfg, plan).await {
+        ["setup"] => match finish_setup(&mut cfg, plan).await {
             Ok(true) => serve(cfg, console_flag, None).await,
             other => other.map(|_| ()),
         },
@@ -428,14 +428,16 @@ async fn run(args: Vec<String>, console_flag: Option<bool>, plan: Option<setup::
             let root = std::env::current_dir().unwrap_or_default();
             local_pg::cmd(&root, rest).map_err(|e| e.into())
         }
-        ["migrate"] => setup_db(&cfg).await.map(|_| ()),
+        ["migrate"] => setup_db(&mut cfg).await.map(|_| ()),
         args if cli::is_manage_invocation(args) => cli::dispatch_manage(cfg, args).await,
         ["cron", "run", rest @ ..] => cron_run(cfg, rest).await,
         ["mail", "pipe", "--department", department] => pipe_email(cfg, department).await,
         ["update", rest @ ..] => update_cmd(&cfg, rest).await,
         ["template", rest @ ..] => template_cmd(cfg, rest).await,
-        ["import", "whmcs", rest @ ..] => import_whmcs(&cfg, rest).await,
-        ["import", src @ ("blesta" | "paymenter"), rest @ ..] => import_json(&cfg, src, rest).await,
+        ["import", "whmcs", rest @ ..] => import_whmcs(&mut cfg, rest).await,
+        ["import", src @ ("blesta" | "paymenter"), rest @ ..] => {
+            import_json(&mut cfg, src, rest).await
+        }
         _ => {
             let bin = pelty_cli::bin_name();
             cli::print_help(&bin);
@@ -455,11 +457,11 @@ async fn run(args: Vec<String>, console_flag: Option<bool>, plan: Option<setup::
 type BoxErr = Box<dyn std::error::Error + Send + Sync>;
 
 /// `pelty-server template ...`: ready-made store (see `templates.rs`).
-async fn template_cmd(cfg: Config, rest: &[&str]) -> Result<(), BoxErr> {
+async fn template_cmd(mut cfg: Config, rest: &[&str]) -> Result<(), BoxErr> {
     if rest.first() == Some(&"list") {
         return templates::cmd(cfg, None, rest).await;
     }
-    let pool = setup_db(&cfg).await?;
+    let pool = setup_db(&mut cfg).await?;
     templates::cmd(cfg, Some(pool), rest).await
 }
 
@@ -532,20 +534,49 @@ async fn pipe_email(cfg: Config, department: &str) -> Result<(), BoxErr> {
     Ok(())
 }
 
-pub(crate) async fn setup_db(cfg: &Config) -> Result<pelty_database::Pool, BoxErr> {
-    let mut database_url = cfg.database_url.clone();
+pub(crate) async fn setup_db(cfg: &mut Config) -> Result<pelty_database::Pool, BoxErr> {
     if local_pg::enabled() {
         let root = std::env::current_dir().unwrap_or_default();
-        // A no-op when main() already started it; otherwise apply a relocated URL.
+        // A no-op when main() already started it; otherwise apply a relocated URL
+        // into cfg so callers (cron, backup, AppState) use the same host/port.
         if let Some(url) = local_pg::ensure_for_serve(&root)? {
             std::env::set_var("DATABASE_URL", &url);
-            database_url = url;
+            cfg.database_url = url;
         }
     }
-    let pool = pelty_database::connect(&database_url, cfg.db_max_connections).await?;
+    let pool = pelty_database::connect(&cfg.database_url, cfg.db_max_connections).await?;
     pelty_database::migrate(&pool).await?;
     tracing::info!("database connected, migrations applied");
     Ok(pool)
+}
+
+/// First positional CLI command, skipping known flags (and their values).
+/// Used so `--yes --bind 127.0.0.1:8080` still counts as implicit serve.
+fn first_cli_command(raw: &[String]) -> Option<&str> {
+    let mut it = raw.iter().map(String::as_str);
+    while let Some(a) = it.next() {
+        match a {
+            "--accept-eula" | "--local-pg" | "--console" | "--no-console" | "--no-setup"
+            | "--yes" | "-y" => continue,
+            a if a.starts_with("--db-url=")
+                || a.starts_with("--bind=")
+                || a.starts_with("--public-url=")
+                || a.starts_with("--admin-email=")
+                || a.starts_with("--admin-password=")
+                || a.starts_with("--admin-name=") =>
+            {
+                continue;
+            }
+            "--db-url" | "--bind" | "--public-url" | "--admin-email" | "--admin-password"
+            | "--admin-name" => {
+                let _ = it.next();
+                continue;
+            }
+            a if a.starts_with('-') => continue,
+            cmd => return Some(cmd),
+        }
+    }
+    None
 }
 
 /// The addon part of the wizard's plan (needs an initialised app state):
@@ -591,7 +622,7 @@ async fn apply_addons(state: &AppState, plan: &setup::Plan) {
 }
 
 /// Returns true when the user wants the server started right away.
-async fn finish_setup(cfg: &Config, plan: Option<setup::Plan>) -> Result<bool, BoxErr> {
+async fn finish_setup(cfg: &mut Config, plan: Option<setup::Plan>) -> Result<bool, BoxErr> {
     let pool = setup_db(cfg).await?;
     let ask = plan.as_ref().is_some_and(|p| p.ask_start);
     let mut login_token = None;
@@ -635,7 +666,7 @@ async fn finish_setup(cfg: &Config, plan: Option<setup::Plan>) -> Result<bool, B
 }
 
 async fn serve(
-    cfg: Config,
+    mut cfg: Config,
     console_flag: Option<bool>,
     plan: Option<setup::Plan>,
 ) -> Result<(), BoxErr> {
@@ -643,7 +674,7 @@ async fn serve(
     let started = std::time::Instant::now();
     let stdin_tty = std::io::stdin().is_terminal();
     let console_on = console_flag.unwrap_or(stdin_tty);
-    let pool = setup_db(&cfg).await?;
+    let pool = setup_db(&mut cfg).await?;
     if let Some(p) = &plan {
         let login_token = setup::apply(&pool, p).await;
         let root = std::env::current_dir().unwrap_or_default();
@@ -726,14 +757,14 @@ async fn shutdown(stop: Arc<tokio::sync::Notify>) {
 /// overdue, reminders, renewals, escalations, ...; deduplicated, so overlapping
 /// with a running server is harmless), then run queued jobs until none are left
 /// or 10 minutes passed. For system cron when `PELTY_SCHEDULER=false`.
-async fn cron_run(cfg: Config, rest: &[&str]) -> Result<(), BoxErr> {
+async fn cron_run(mut cfg: Config, rest: &[&str]) -> Result<(), BoxErr> {
     let (only, task) = match rest {
         [] => (false, None),
         ["--schedule-only"] => (true, None),
         [t] if !t.starts_with('-') => (false, Some(t.to_string())),
         _ => return Err("usage: pelty-server cron run [<task> | --schedule-only]".into()),
     };
-    let pool = setup_db(&cfg).await?;
+    let pool = setup_db(&mut cfg).await?;
     let i18n = I18n::load(&cfg.locales_dir, &cfg.default_locale)?;
     let n = cfg.worker_concurrency;
     let state = AppState::new(pool, cfg, i18n);
@@ -804,7 +835,7 @@ pub(crate) async fn create_admin(
     .map_err(|e| format!("could not create admin: {} ({})", e, e.code()))
 }
 
-async fn import_whmcs(cfg: &Config, args: &[&str]) -> Result<(), BoxErr> {
+async fn import_whmcs(cfg: &mut Config, args: &[&str]) -> Result<(), BoxErr> {
     let o = whmcs_import::parse_args(args)?;
     let pool = setup_db(cfg).await?;
     print!("{}", whmcs_import::run(&pool, cfg, &o).await?);
@@ -812,7 +843,7 @@ async fn import_whmcs(cfg: &Config, args: &[&str]) -> Result<(), BoxErr> {
 }
 
 /// Blesta / Paymenter: JSON export (table name -> rows), see `make docs`.
-async fn import_json(cfg: &Config, source: &str, args: &[&str]) -> Result<(), BoxErr> {
+async fn import_json(cfg: &mut Config, source: &str, args: &[&str]) -> Result<(), BoxErr> {
     let mut file = None;
     let mut dry_run = false;
     let mut it = args.iter();
@@ -836,4 +867,40 @@ async fn import_json(cfg: &Config, source: &str, args: &[&str]) -> Result<(), Bo
     report.warnings = all;
     print!("{}", report.render());
     Ok(())
+}
+
+#[cfg(test)]
+mod first_cli_command_tests {
+    use super::first_cli_command;
+
+    fn s(args: &[&str]) -> Vec<String> {
+        args.iter().map(|a| (*a).to_string()).collect()
+    }
+
+    #[test]
+    fn skips_setup_flags_and_values_for_implicit_serve() {
+        assert_eq!(
+            first_cli_command(&s(&["--yes", "--accept-eula", "--bind", "127.0.0.1:8080"])),
+            None
+        );
+        assert_eq!(
+            first_cli_command(&s(&["--db-url=postgres://x", "setup"])),
+            Some("setup")
+        );
+    }
+
+    #[test]
+    fn keeps_management_command_and_option_like_values() {
+        assert_eq!(
+            first_cli_command(&s(&[
+                "settings",
+                "set",
+                "example.banner",
+                "Use",
+                "--db-url",
+                "staging"
+            ])),
+            Some("settings")
+        );
+    }
 }

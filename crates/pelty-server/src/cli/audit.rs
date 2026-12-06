@@ -29,10 +29,10 @@ pub fn parse(args: &[&str]) -> Result<AuditCmd, String> {
 }
 
 pub async fn exec(
-    cfg: Config,
+    mut cfg: Config,
     cmd: AuditCmd,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let pool = crate::setup_db(&cfg).await?;
+    let pool = crate::setup_db(&mut cfg).await?;
     match cmd {
         AuditCmd::List { limit } => {
             let (rows, total) = pelty_database::audit::list(&pool, limit, 0).await?;

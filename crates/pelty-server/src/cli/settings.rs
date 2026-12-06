@@ -43,10 +43,10 @@ fn parse_value(raw: &str) -> serde_json::Value {
 }
 
 pub async fn exec(
-    cfg: Config,
+    mut cfg: Config,
     cmd: SettingsCmd,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let pool = crate::setup_db(&cfg).await?;
+    let pool = crate::setup_db(&mut cfg).await?;
     match cmd {
         SettingsCmd::List { prefix } => {
             let rows = pelty_database::settings::list_keys(&pool, prefix.as_deref()).await?;

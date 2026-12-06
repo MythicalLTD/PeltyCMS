@@ -37,10 +37,10 @@ pub fn parse(args: &[&str]) -> Result<ExtCmd, String> {
 }
 
 pub async fn exec(
-    cfg: Config,
+    mut cfg: Config,
     cmd: ExtCmd,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let pool = crate::setup_db(&cfg).await?;
+    let pool = crate::setup_db(&mut cfg).await?;
     match cmd {
         ExtCmd::List => {
             let rows = pelty_database::addon_registry::list(&pool).await?;

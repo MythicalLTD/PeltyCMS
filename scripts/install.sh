@@ -69,10 +69,14 @@ if [ "$PACKAGE" = 1 ]; then
       > /etc/apt/sources.list.d/mythicalsystems.list
     apt-get update -qq
     if [ -n "$TAG" ] && [ "$TAG" != "nightly" ]; then
+      # Match scripts/build-packages.sh + packaging/nfpm.yaml release: "1"
+      # (hyphens → tildes, then Debian revision -1).
       ver="${TAG#v}"
-      say "Installing $pkg=$ver"
-      apt-get install -y "$pkg=$ver" \
-        || die "apt has no $pkg version matching --version $TAG (tried $pkg=$ver)"
+      ver=$(printf '%s' "$ver" | tr '-' '~')
+      pkg_ver="${ver}-1"
+      say "Installing $pkg=$pkg_ver"
+      apt-get install -y "$pkg=$pkg_ver" \
+        || die "apt has no $pkg version matching --version $TAG (tried $pkg=$pkg_ver)"
     else
       say "Installing $pkg"
       apt-get install -y "$pkg"
