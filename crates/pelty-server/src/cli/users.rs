@@ -232,12 +232,13 @@ pub async fn exec(
             name,
             password,
         } => {
-            let (password, generated) = resolve_password(
-                password,
-                &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"],
-                &format!("Password for {email}"),
-                true,
-            )?;
+            let env_keys: &[&str] = if role == "admin" {
+                &["PELTY_ADMIN_PASSWORD", "PELTY_USER_PASSWORD"]
+            } else {
+                &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"]
+            };
+            let (password, generated) =
+                resolve_password(password, env_keys, &format!("Password for {email}"), true)?;
             let user = auth
                 .register(
                     pelty_auth::RegisterInput {
@@ -524,7 +525,10 @@ mod tests {
 
     #[test]
     fn resolve_password_can_generate() {
-        // Prefer generate over interactive prompt when no TTY / no provided password.
+        // Interactive Password::interact runs before generate when a TTY is attached.
+        if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            return;
+        }
         let (p, gen) = resolve_password(None, &["PELTY_MISSING_ENV_KEY_XYZ"], "q", true).unwrap();
         assert!(gen);
         assert!(p.len() >= 12);

@@ -56,7 +56,10 @@ mkdir -p "$OUT"
 echo "Building $name $version ($FORMATS)"
 
 for target in "${!ARCH[@]}"; do
-  archive=$(ls "$ARCHIVES"/pelty-server-"${ARCHIVE_VERSION:-*}"-"$target".tar.gz 2>/dev/null | head -n1 || true)
+  # Do not quote the version glob — `"${ARCHIVE_VERSION:-*}"` would stay literal `*`.
+  ver_glob="${ARCHIVE_VERSION:-*}"
+  # shellcheck disable=SC2086
+  archive=$(ls "$ARCHIVES"/pelty-server-${ver_glob}-"$target".tar.gz 2>/dev/null | head -n1 || true)
   if [[ -z "$archive" ]]; then
     echo "  skip $target (no archive)"
     continue

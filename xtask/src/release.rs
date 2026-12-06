@@ -534,9 +534,12 @@ fn write_sums_manifest(
         }));
         println!("[release] {name}");
     }
-    if assets.is_empty() {
+    let has_server = assets
+        .iter()
+        .any(|a| !a["target"].as_str().unwrap_or("").starts_with("package:"));
+    if !has_server {
         return Err(format!(
-            "no pelty-server-{version}-* archives in {}",
+            "no pelty-server-{version}-* archives in {} (packages alone are not enough)",
             dist.display()
         ));
     }

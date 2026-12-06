@@ -53,8 +53,9 @@ pub async fn exec(
             style::print_section(&format!("Settings ({} keys)", rows.len()));
             for (k, v) in rows {
                 let shown = v.to_string();
-                let shown = if shown.len() > 80 {
-                    format!("{}…", &shown[..77])
+                let shown = if shown.chars().count() > 80 {
+                    let cut: String = shown.chars().take(77).collect();
+                    format!("{cut}…")
                 } else {
                     shown
                 };

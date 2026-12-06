@@ -90,7 +90,7 @@ say "Looking up the ${TAG:-latest} release of $REPO for $target"
 json=$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api") || die "release not found"
 urls=$(printf '%s' "$json" | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*"\(http[^"]*\)"/\1/')
 asset=$(printf '%s\n' "$urls" | grep -- "pelty-server-.*-$target.tar.gz\$" | head -n1)
-sums=$(printf '%s\n' "$urls" | grep 'SHA256SUMS.txt$' | head -n1)
+sums=$(printf '%s\n' "$urls" | grep -E 'SHA256SUMS(\.txt)?$' | head -n1)
 [ -n "$asset" ] || die "this release has no build for $target"
 
 tmp=$(mktemp -d)

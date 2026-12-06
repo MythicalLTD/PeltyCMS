@@ -544,13 +544,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Match PeltyMail coverage for the arches we actually ship (amd64/arm64).
+          # Distros whose glibc matches the ubuntu-latest gnu archives we package.
+          # (Older hosts like Ubuntu 20.04 / Rocky 8 need zig/glibc-2.28 builds — later.)
           - { image: "debian:bookworm", arch: amd64, glob: "*_amd64.deb" }
-          - { image: "ubuntu:20.04", arch: amd64, glob: "*_amd64.deb" }
           - { image: "ubuntu:24.04", arch: amd64, glob: "*_amd64.deb" }
           - { image: "ubuntu:24.04", arch: arm64, glob: "*_arm64.deb", runner: ubuntu-24.04-arm }
           - { image: "fedora:latest", arch: x86_64, glob: "*.x86_64.rpm" }
-          - { image: "rockylinux:8", arch: x86_64, glob: "*.x86_64.rpm" }
           - { image: "rockylinux:9", arch: aarch64, glob: "*.aarch64.rpm", runner: ubuntu-24.04-arm }
           - { image: "opensuse/leap:15", arch: x86_64, glob: "*.x86_64.rpm" }
     steps:

@@ -16,6 +16,9 @@ path = "src/main.rs"
 name = "pelty"
 path = "src/bin/pelty.rs"
 
+# Prefer the historical binary for unqualified `cargo run -p pelty-server`.
+default-run = "pelty-server"
+
 [dependencies]
 pelty-core = { workspace = true }
 pelty-database = { workspace = true }

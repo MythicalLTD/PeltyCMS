@@ -13,8 +13,13 @@ case "${1:-}" in
     fi
     ;;
   purge)
-    rm -rf /etc/peltycms
-    echo "PeltyCMS purged. Data in /var/lib/peltycms was kept; delete it manually if you no longer need it."
+    # Keep /etc/peltycms when the conflicting package (peltycms ↔ peltycms-dev) is still installed.
+    if command -v pelty-server >/dev/null 2>&1; then
+      echo "PeltyCMS package purged, but another PeltyCMS package is still installed; keeping /etc/peltycms."
+    else
+      rm -rf /etc/peltycms
+      echo "PeltyCMS purged. Data in /var/lib/peltycms was kept; delete it manually if you no longer need it."
+    fi
     ;;
 esac
 exit 0

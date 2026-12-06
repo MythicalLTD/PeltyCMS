@@ -62,10 +62,10 @@ if [ "$action" = install ]; then
        sudo nano /etc/peltycms/peltycms.env
   2. Start (or restart) the service:
        sudo systemctl enable --now peltycms
-  3. Create the first admin (if setup did not):
-       sudo -u peltycms -H pelty user create you@example.com --role admin --name Admin
+  3. Create the first admin (from the data dir so `.env` is found):
+       sudo -u peltycms -H bash -lc 'cd /var/lib/peltycms && pelty user create you@example.com --role admin --name Admin'
 
-  CLI:      pelty help
+  CLI:      cd /var/lib/peltycms && sudo -u peltycms -H pelty help
   Logs:     journalctl -u peltycms -f
   Data:     /var/lib/peltycms
   Upgrade:  sudo apt install --only-upgrade peltycms   |   sudo dnf upgrade peltycms

@@ -24,11 +24,12 @@ After changing the configuration: `sudo systemctl restart peltycms`.
 
 1. Set `DATABASE_URL` and `PELTY_PUBLIC_URL` in `/etc/peltycms/peltycms.env`
 2. `sudo systemctl enable --now peltycms`
-3. `sudo -u peltycms -H pelty user create you@example.com --role admin`
+3. Create an admin from the data dir (so the `.env` link is found):
+   `sudo -u peltycms -H bash -lc 'cd /var/lib/peltycms && pelty user create you@example.com --role admin'`
 
 ## Upgrades
 
-Prefer your package manager (the in-binary updater is for bare archives):
+Prefer your package manager (the in-binary updater is for bare `.tar.gz` / `.zip` archives, not `.deb` / `.rpm`):
 
     sudo apt update && sudo apt install --only-upgrade peltycms     # Debian / Ubuntu
     sudo dnf upgrade peltycms                                        # Fedora / RHEL
@@ -37,6 +38,7 @@ Switch to nightly with `sudo apt install peltycms-dev` (or back with `peltycms`)
 
 ## Apt repository
 
+    sudo install -d -m 0755 /etc/apt/keyrings
     curl -fsSL https://apt.mythicalsystems.org/repository/keys/public.gpg \
       | sudo gpg --dearmor -o /etc/apt/keyrings/mythicalsystems.gpg
     echo "deb [signed-by=/etc/apt/keyrings/mythicalsystems.gpg] https://apt.mythicalsystems.org/repository/MythicalSystems/ stable main" \

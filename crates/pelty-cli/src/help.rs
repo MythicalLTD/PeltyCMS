@@ -19,7 +19,9 @@ pub fn print(bin: &str, version: &str, scope: HelpScope) {
     style::tip(
         "Unknown flags print usage. Interactive prompts use the same ColorfulTheme as `setup`.",
     );
-    style::tip("Packages: `curl …/install.sh | sh -s -- --package` or apt/dnf `peltycms`.");
+    style::tip(
+        "Packages (root): `curl …/install.sh | sudo sh -s -- --package` or apt/dnf `peltycms`.",
+    );
 }
 
 fn print_all(bin: &str) {

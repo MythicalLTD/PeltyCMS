@@ -23,6 +23,8 @@ depends:
   - ca-certificates
 recommends:
   - systemd
+  # Needed for `pelty backup create` against a remote Postgres.
+  - postgresql-client
 suggests:
   - postgresql
   - redis
@@ -44,10 +46,12 @@ overrides:
     depends:
       - ca-certificates
       - passwd
+      - postgresql-client
   rpm:
     depends:
       - ca-certificates
       - /usr/sbin/useradd
+      - postgresql
 
 rpm:
   group: Applications/Internet

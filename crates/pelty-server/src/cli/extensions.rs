@@ -62,11 +62,15 @@ pub async fn exec(
             style::tip("Packaging: `pelty addon pack|validate|sign …`. Live console: `addons install` while serving.");
         }
         ExtCmd::Enable { id } => {
-            pelty_database::addon_registry::set_enabled(&pool, &id, true).await?;
+            if !pelty_database::addon_registry::set_enabled(&pool, &id, true).await? {
+                return Err(format!("installed addon not found: {id}").into());
+            }
             style::success(&format!("enabled {id} (restart / reload may be required)"));
         }
         ExtCmd::Disable { id } => {
-            pelty_database::addon_registry::set_enabled(&pool, &id, false).await?;
+            if !pelty_database::addon_registry::set_enabled(&pool, &id, false).await? {
+                return Err(format!("installed addon not found: {id}").into());
+            }
             style::success(&format!("disabled {id}"));
         }
     }
