@@ -67,8 +67,8 @@ jobs:
         run: cargo test -p pelty-cli --locked --lib --bins --tests
 
       - name: pelty-server CLI modules
-        # Only the unified CLI unit tests (no Postgres / wasmtime).
-        run: cargo test -p pelty-server --locked --bin pelty --bin pelty-server -- cli::
+        # Lib-hosted CLI unit tests only (no Postgres / wasmtime / full server suite).
+        run: cargo test -p pelty-server --locked --lib -- cli::
 
       - name: Help / version smoke
         run: |
