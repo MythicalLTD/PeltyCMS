@@ -79,16 +79,21 @@ jobs:
           set -euo pipefail
           cargo build -q -p pelty-cli --locked
           cargo build -q -p pelty-server --bin pelty --bin pelty-server --locked
-          CLI=$(find target -type f -name pelty-cli -perm -u+x | head -n1)
-          PELTY=$(find target -type f -name pelty -perm -u+x | head -n1)
+          CLI=$(find target/debug target/debug/deps -type f -name pelty-cli -perm -u+x 2>/dev/null | head -n1)
+          PELTY=$(find target/debug target/debug/deps -type f -name pelty -perm -u+x 2>/dev/null | head -n1)
           test -n "$CLI" && test -n "$PELTY"
           "$CLI" --help | grep -q "Addon tooling"
           "$PELTY" help | grep -q "Users"
           "$PELTY" help | grep -q "backup"
           "$PELTY" --version | grep -q pelty
-          "$CLI" addon 2>&1 | grep -q "usage:"
+          # `addon` with no subcommand exits 2 (usage); capture without failing pipefail.
+          addon_out="$("$CLI" addon 2>&1 || true)"
+          printf '%s\n' "$addon_out" | grep -qi 'usage'
           bash -n scripts/build-packages.sh
           bash -n scripts/nexus-upload.sh
           bash -n scripts/install.sh
           bash -n packaging/postinstall.sh
+          bash -n packaging/preremove.sh
+          bash -n packaging/postremove.sh
           test -f packaging/nfpm.yaml
+          test -f packaging/peltycms.service
