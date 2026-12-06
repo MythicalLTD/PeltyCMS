@@ -204,11 +204,11 @@ jobs:
             target: x86_64-unknown-linux-musl
             zig: true
           - name: linux-arm64-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             zig: true
           - name: linux-arm64-musl
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             zig: true
           - name: linux-i686-gnu
@@ -216,7 +216,7 @@ jobs:
             target: i686-unknown-linux-gnu
             zig: true
           - name: linux-armv7-gnueabihf
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             target: armv7-unknown-linux-gnueabihf
             zig: true
           - name: windows-x64
@@ -282,6 +282,21 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
+
+      # The Windows/macOS and Linux x86 jobs keep the default release profile.
+      # On Linux ARM, avoid a single fat-LTO codegen unit during the final link.
+      # Keep zigbuild for the existing GNU glibc floor and musl targets.
+      - name: Tune Linux ARM build resources
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          {
+            echo "CARGO_BUILD_JOBS=2"
+            echo "CARGO_PROFILE_RELEASE_LTO=thin"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8"
+          } >> "$GITHUB_ENV"
+          free -h
+          df -h .
 
       - name: Package archive
         shell: bash
