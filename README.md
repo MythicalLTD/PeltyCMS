@@ -32,7 +32,7 @@ Release archives (also what `pelty-server update` downloads):
 | Debian / Ubuntu | `peltycms_*.deb` (`apt install peltycms` from apt.mythicalsystems.org) |
 | Fedora / RHEL / openSUSE | `peltycms-*.rpm` |
 
-Linux **gnu** archives are built against **glibc 2.28** (Debian 10+, Ubuntu 18.04+, RHEL/Rocky/Alma 8+). Addon WASM uses Wasmtime’s Pulley interpreter on 32-bit hosts.
+Linux **gnu** archives are built against **glibc 2.28** (Debian 10+, Ubuntu 20.04+, RHEL/Rocky/Alma 8+). Addon WASM uses Wasmtime’s Pulley interpreter on 32-bit hosts.
 
 ```bash
 # System package (Linux, root) — same flow as PeltyMail:

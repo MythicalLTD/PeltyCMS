@@ -41,7 +41,7 @@ const KNOWN: &[&str] = &[
 ];
 
 /// glibc floor for `cargo zigbuild` on Linux gnu targets (PeltyMail-compatible:
-/// Debian 10+, Ubuntu 18.04+, RHEL/Rocky/Alma 8+).
+/// Debian 10+, Ubuntu 20.04+, RHEL/Rocky/Alma 8+).
 const ZIG_GLIBC: &str = "2.28";
 
 /// `--target` value for cargo-zigbuild. gnu/gnueabihf get `.<glibc>` so the
@@ -195,6 +195,11 @@ fn builder(target: &str, host: &str, installed: &[String]) -> Result<Vec<&'stati
         };
     }
     if target.ends_with("windows-msvc") {
+        // Native Windows runners (incl. cross-arch like i686 on x64) use cargo;
+        // cargo-xwin is only for building MSVC targets from Linux/macOS.
+        if host.ends_with("windows-msvc") {
+            return Ok(vec!["build"]);
+        }
         return if has("cargo-xwin") {
             Ok(vec!["xwin", "build"])
         } else {
@@ -818,6 +823,27 @@ mod tests {
         assert!(KNOWN.contains(&"i686-unknown-linux-gnu"));
         assert!(KNOWN.contains(&"armv7-unknown-linux-gnueabihf"));
         assert!(KNOWN.contains(&"i686-pc-windows-msvc"));
+    }
+
+    #[test]
+    fn windows_host_builds_msvc_targets_without_xwin() {
+        let installed = vec![
+            "x86_64-pc-windows-msvc".into(),
+            "i686-pc-windows-msvc".into(),
+        ];
+        assert_eq!(
+            builder("i686-pc-windows-msvc", "x86_64-pc-windows-msvc", &installed).unwrap(),
+            vec!["build"]
+        );
+        assert_eq!(
+            builder(
+                "x86_64-pc-windows-msvc",
+                "x86_64-pc-windows-msvc",
+                &installed
+            )
+            .unwrap(),
+            vec!["build"]
+        );
     }
 
     #[test]

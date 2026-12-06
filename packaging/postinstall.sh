@@ -65,7 +65,7 @@ if [ "$action" = install ]; then
   3. Create the first admin (from the data dir so `.env` is found):
        sudo -u peltycms -H bash -lc 'cd /var/lib/peltycms && pelty user create you@example.com --role admin --name Admin'
 
-  CLI:      cd /var/lib/peltycms && sudo -u peltycms -H pelty help
+  CLI:      sudo -u peltycms -H bash -lc 'cd /var/lib/peltycms && pelty help'
   Logs:     journalctl -u peltycms -f
   Data:     /var/lib/peltycms
   Upgrade:  sudo apt install --only-upgrade peltycms   |   sudo dnf upgrade peltycms

@@ -237,24 +237,22 @@ mod tests {
 
     #[test]
     fn backup_and_extensions_usage_are_unambiguous() {
-        // Capture stdout of print_all-equivalent text via the public printer.
-        // We assert the structured command strings that feed print_cmd.
-        let backup_delete = format!("{} backup delete <uuid>", "pelty");
-        let backup_list = format!("{} backup list", "pelty");
-        let backup_create = format!("{} backup create", "pelty");
-        assert!(!backup_list.contains("<uuid>"));
-        assert!(!backup_create.contains("<uuid>"));
-        assert!(backup_delete.contains("<uuid>"));
-
-        let ext_list = format!("{} extensions list", "pelty");
-        let ext_toggle = format!("{} extensions enable|disable <id>", "pelty");
-        assert!(!ext_list.contains("<id>"));
-        assert!(ext_toggle.contains("<id>"));
-
-        let keygen = format!(
-            "{} addon keygen <private.pk8> --key-id ID --public-out F",
-            "pelty"
+        // Assert the real help source (print_all / print_addon_cmds), not a
+        // parallel list of strings that could drift from what users see.
+        let src = include_str!("help.rs");
+        let production = src.split("#[cfg(test)]").next().unwrap();
+        assert!(production.contains("backup delete <uuid>"));
+        assert!(production.contains("backup list"));
+        assert!(production.contains("backup create"));
+        assert!(
+            !production.contains("backup list|create|delete"),
+            "ambiguous combined backup usage must not return"
         );
-        assert!(keygen.contains("--public-out"));
+        assert!(production.contains("extensions list"));
+        assert!(production.contains("extensions enable|disable <id>"));
+        assert!(
+            production.contains("--public-out F")
+                || production.contains("--public-out trusted-keys.json")
+        );
     }
 }
