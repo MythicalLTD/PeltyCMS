@@ -281,12 +281,11 @@ pub async fn update_profile(
         }
     }
     // Same rules as PUT /payout-settings when the profile touches method/email.
-    if b.payout_method.is_some() || b.paypal_email().is_some() {
-        if method == "paypal"
-            && (email.is_empty() || !pelty_database::creator_payouts::email_ok(email))
-        {
-            return Err(AppError::Validation("error.paypal_email_required").into());
-        }
+    if (b.payout_method.is_some() || b.paypal_email().is_some())
+        && method == "paypal"
+        && (email.is_empty() || !pelty_database::creator_payouts::email_ok(email))
+    {
+        return Err(AppError::Validation("error.paypal_email_required").into());
     }
     Ok(Json(mk::update_profile(&s.pool, c.id, &b).await?))
 }

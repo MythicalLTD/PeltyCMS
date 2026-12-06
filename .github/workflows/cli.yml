@@ -68,7 +68,8 @@ jobs:
 
       - name: pelty-server CLI modules
         # Lib-hosted CLI unit tests only (no Postgres / wasmtime / full server suite).
-        run: cargo test -p pelty-server --locked --lib -- cli::
+        # Quote required: bare `cli::` is invalid YAML (colon mapping).
+        run: "cargo test -p pelty-server --locked --lib -- cli::"
 
       - name: Help / version smoke
         run: |
