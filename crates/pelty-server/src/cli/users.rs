@@ -232,9 +232,14 @@ pub async fn exec(
             name,
             password,
         } => {
+            // Password for non-interactive `user` / `admin create` when `--password`
+            // is omitted (CI / scripts). Admin create prefers PELTY_ADMIN_PASSWORD;
+            // other roles prefer PELTY_USER_PASSWORD; each falls back to the other.
             let env_keys: &[&str] = if role == "admin" {
+                // PELTY_ADMIN_PASSWORD: password for admin create / reset when no --password.
                 &["PELTY_ADMIN_PASSWORD", "PELTY_USER_PASSWORD"]
             } else {
+                // PELTY_USER_PASSWORD: password for user create / reset when no --password.
                 &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"]
             };
             let (password, generated) =
@@ -344,6 +349,7 @@ pub async fn exec(
             style::success(&format!("{} unlocked (failure counter cleared)", u.email));
         }
         UserCmd::ResetPassword { email, password } => {
+            // Same env keys as create (see PELTY_USER_PASSWORD / PELTY_ADMIN_PASSWORD above).
             let (password, generated) = resolve_password(
                 password,
                 &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"],

@@ -133,7 +133,9 @@ mod tests {
 
     #[test]
     fn rejects_incomplete_and_detects_invocation() {
-        assert!(parse(&["settings"]).unwrap_err().contains("usage: settings"));
+        assert!(parse(&["settings"])
+            .unwrap_err()
+            .contains("usage: settings"));
         assert!(parse(&["settings", "get"]).is_err());
         assert!(parse(&["setting", "set", "k"]).is_err());
         assert!(is_settings_invocation(&["settings"]));
