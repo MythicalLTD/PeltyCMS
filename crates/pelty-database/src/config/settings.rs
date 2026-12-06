@@ -24,6 +24,31 @@ pub async fn set(pool: &PgPool, key: &str, value: serde_json::Value) -> AppResul
     Ok(())
 }
 
+/// All setting keys (optionally prefix-filtered), newest updates first.
+pub async fn list_keys(
+    pool: &PgPool,
+    prefix: Option<&str>,
+) -> AppResult<Vec<(String, serde_json::Value)>> {
+    let rows: Vec<(String, serde_json::Value)> = if let Some(p) = prefix.filter(|p| !p.is_empty()) {
+        sqlx::query_as("SELECT key, value FROM system_settings WHERE key LIKE $1 ORDER BY key")
+            .bind(format!(
+                "{}%",
+                p.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            ))
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?
+    } else {
+        sqlx::query_as("SELECT key, value FROM system_settings ORDER BY key")
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?
+    };
+    Ok(rows)
+}
+
 pub const BANK_TRANSFER_KEY: &str = "billing.bank_transfer";
 
 /// Operator bank details shown with manual-transfer instructions. Not secret.

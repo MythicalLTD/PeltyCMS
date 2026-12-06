@@ -177,7 +177,7 @@ mod tests {
             let m: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(d.join("addon.json")).unwrap())
                     .unwrap();
-            assert!(crate::lint_manifest(&m).is_empty(), "{lang}");
+            assert!(crate::addon::lint_manifest(&m).is_empty(), "{lang}");
             assert_eq!(m["engine"], "wasm");
             assert_eq!(m["abi"], if *lang == "rust" { "0.5.0" } else { "0.4.0" });
             assert!(scaffold(&tmp, &id, "sso", "Demo", lang, "../sdk").is_err());

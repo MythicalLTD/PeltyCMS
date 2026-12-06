@@ -1,0 +1,427 @@
+//! `pelty user …` / `pelty admin …` — full account management from the CLI.
+use dialoguer::{theme::ColorfulTheme, Password};
+use pelty_cli::style;
+use pelty_core::config::Config;
+use std::io::IsTerminal;
+use uuid::Uuid;
+
+pub const ROLES: &[&str] = &["customer", "staff", "admin"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserCmd {
+    Create {
+        email: String,
+        role: String,
+        name: String,
+        password: Option<String>,
+    },
+    List {
+        limit: i64,
+    },
+    Show {
+        email: String,
+    },
+    ResetPassword {
+        email: String,
+        password: Option<String>,
+    },
+    SetActive {
+        email: String,
+        active: bool,
+    },
+    SetName {
+        email: String,
+        name: String,
+    },
+    SetRoles {
+        email: String,
+        roles: Vec<String>,
+    },
+    VerifyEmail {
+        email: String,
+    },
+    Unlock {
+        email: String,
+    },
+}
+
+pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
+    match args {
+        ["admin", "create", email, rest @ ..] => {
+            let (name, password) = parse_named_flags(rest, "Administrator")?;
+            Ok(UserCmd::Create { email: (*email).into(), role: "admin".into(), name, password })
+        }
+        ["user", "create", email, rest @ ..] => {
+            let mut role = "customer".to_string();
+            let mut name = email.split('@').next().unwrap_or("User").to_string();
+            let mut password = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i] {
+                    "--role" => {
+                        let v = rest.get(i + 1).ok_or("missing value for --role")?;
+                        if !ROLES.contains(v) {
+                            return Err(format!("role must be one of {}", ROLES.join(", ")));
+                        }
+                        role = (*v).into();
+                        i += 2;
+                    }
+                    "--name" => {
+                        let (n, next) = take_value_words(rest, i + 1, "--name")?;
+                        name = n;
+                        i = next;
+                    }
+                    "--password" => {
+                        password = Some((*rest.get(i + 1).ok_or("missing value for --password")?).into());
+                        i += 2;
+                    }
+                    other => return Err(format!("unknown user create option {other}")),
+                }
+            }
+            Ok(UserCmd::Create { email: (*email).into(), role, name, password })
+        }
+        ["user", "list"] => Ok(UserCmd::List { limit: 25 }),
+        ["user", "list", n] => {
+            let limit: i64 = n.parse().map_err(|_| "user list takes an optional positive count".to_string())?;
+            if limit < 1 { return Err("user list count must be >= 1".into()); }
+            Ok(UserCmd::List { limit })
+        }
+        ["user", "show", email] => Ok(UserCmd::Show { email: (*email).into() }),
+        ["user", "enable", email] => Ok(UserCmd::SetActive { email: (*email).into(), active: true }),
+        ["user", "disable", email] => Ok(UserCmd::SetActive { email: (*email).into(), active: false }),
+        ["user", "set-name", email, rest @ ..] => {
+            let (name, _) = take_value_words(rest, 0, "set-name")?;
+            Ok(UserCmd::SetName { email: (*email).into(), name })
+        }
+        ["user", "set-roles", email, roles @ ..] if !roles.is_empty() => {
+            let roles: Vec<String> = roles.iter().map(|s| (*s).to_string()).collect();
+            for r in &roles {
+                if !ROLES.contains(&r.as_str()) {
+                    return Err(format!("role must be one of {}", ROLES.join(", ")));
+                }
+            }
+            Ok(UserCmd::SetRoles { email: (*email).into(), roles })
+        }
+        ["user", "verify-email", email] => Ok(UserCmd::VerifyEmail { email: (*email).into() }),
+        ["user", "unlock", email] => Ok(UserCmd::Unlock { email: (*email).into() }),
+        ["user", "reset-password", email, rest @ ..] | ["admin", "reset-password", email, rest @ ..] => {
+            let mut password = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i] {
+                    "--password" => {
+                        password = Some((*rest.get(i + 1).ok_or("missing value for --password")?).into());
+                        i += 2;
+                    }
+                    other => return Err(format!("unknown reset-password option {other}")),
+                }
+            }
+            Ok(UserCmd::ResetPassword { email: (*email).into(), password })
+        }
+        ["user", ..] => Err("usage: user create|list|show|enable|disable|set-name|set-roles|verify-email|unlock|reset-password …".into()),
+        ["admin", ..] => Err("usage: admin create <email> [--name N] [--password P]\n       admin reset-password <email> [--password P]".into()),
+        _ => Err(String::new()),
+    }
+}
+
+fn take_value_words(rest: &[&str], start: usize, flag: &str) -> Result<(String, usize), String> {
+    let mut parts = Vec::new();
+    let mut i = start;
+    while i < rest.len() && !rest[i].starts_with("--") {
+        parts.push(rest[i]);
+        i += 1;
+    }
+    if parts.is_empty() {
+        return Err(format!("missing value for {flag}"));
+    }
+    Ok((parts.join(" "), i))
+}
+
+fn parse_named_flags(
+    rest: &[&str],
+    default_name: &str,
+) -> Result<(String, Option<String>), String> {
+    let mut name = default_name.to_string();
+    let mut password = None;
+    let mut i = 0;
+    while i < rest.len() {
+        match rest[i] {
+            "--name" => {
+                let (n, next) = take_value_words(rest, i + 1, "--name")?;
+                name = n;
+                i = next;
+            }
+            "--password" => {
+                password = Some((*rest.get(i + 1).ok_or("missing value for --password")?).into());
+                i += 2;
+            }
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    Ok((name, password))
+}
+
+pub fn is_user_invocation(args: &[&str]) -> bool {
+    matches!(
+        args,
+        ["user", ..] | ["admin", "create", ..] | ["admin", "reset-password", ..]
+    )
+}
+
+pub fn resolve_password(
+    provided: Option<String>,
+    env_keys: &[&str],
+    prompt: &str,
+    generate: bool,
+) -> Result<(String, bool), String> {
+    if let Some(p) = provided.filter(|p| !p.is_empty()) {
+        return Ok((p, false));
+    }
+    for k in env_keys {
+        if let Ok(p) = std::env::var(k) {
+            if !p.is_empty() {
+                return Ok((p, false));
+            }
+        }
+    }
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        let p = Password::with_theme(&ColorfulTheme::default())
+            .with_prompt(prompt)
+            .with_confirmation("Repeat password", "The two entries differ, try again")
+            .interact()
+            .map_err(|e| e.to_string())?;
+        if p.is_empty() {
+            return Err("password must not be empty".into());
+        }
+        return Ok((p, false));
+    }
+    if generate {
+        return Ok((crate::console::generate_password(), true));
+    }
+    Err(
+        "password required (pass --password, set PELTY_USER_PASSWORD / PELTY_ADMIN_PASSWORD, or run in a TTY)"
+            .into(),
+    )
+}
+
+async fn find_email(
+    pool: &pelty_database::Pool,
+    email: &str,
+) -> Result<pelty_database::users::User, String> {
+    let email = pelty_auth::service::normalize_email(email).map_err(|e| format!("{e}"))?;
+    pelty_database::users::find_by_email(pool, &email)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no user with email {email}"))
+}
+
+pub async fn exec(
+    cfg: Config,
+    cmd: UserCmd,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let pool = crate::setup_db(&cfg).await?;
+    let auth = pelty_auth::AuthService {
+        pool: pool.clone(),
+        idle: time::Duration::minutes(1),
+        absolute: time::Duration::minutes(1),
+    };
+    match cmd {
+        UserCmd::Create {
+            email,
+            role,
+            name,
+            password,
+        } => {
+            let (password, generated) = resolve_password(
+                password,
+                &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"],
+                &format!("Password for {email}"),
+                true,
+            )?;
+            let user = auth
+                .register(
+                    pelty_auth::RegisterInput {
+                        email: &email,
+                        password: &password,
+                        display_name: &name,
+                    },
+                    &role,
+                    None,
+                )
+                .await
+                .map_err(|e| format!("could not create user: {} ({})", e, e.code()))?;
+            style::success(&format!(
+                "user created: {} ({}) role={role}",
+                user.email, user.id
+            ));
+            style::label("email", &user.email);
+            style::label("id", &user.id.to_string());
+            style::label("role", &role);
+            style::label("name", &name);
+            if generated {
+                style::label("password", &password);
+                style::tip("password shown once; change it after signing in");
+            }
+        }
+        UserCmd::List { limit } => {
+            let (users, total) = pelty_database::users::list(&pool, limit, 0).await?;
+            style::print_section(&format!("Users (showing {} of {total})", users.len()));
+            println!(
+                "  {:<36} {:<32} {:<16} {:<7} {}",
+                style::muted().apply_to("id"),
+                style::muted().apply_to("email"),
+                style::muted().apply_to("roles"),
+                style::muted().apply_to("active"),
+                style::muted().apply_to("created")
+            );
+            for u in &users {
+                let roles = pelty_database::users::roles(&pool, u.id).await?.join(",");
+                let created = u
+                    .created_at
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap_or_default();
+                println!(
+                    "  {:<36} {:<32} {:<16} {:<7} {created}",
+                    u.id, u.email, roles, u.is_active
+                );
+            }
+        }
+        UserCmd::Show { email } => {
+            let u = find_email(&pool, &email).await?;
+            let roles = pelty_database::users::roles(&pool, u.id).await?;
+            let perms = pelty_database::users::permissions(&pool, u.id).await?;
+            style::success(&format!("user {}", u.email));
+            style::label("id", &u.id.to_string());
+            style::label("name", &u.display_name);
+            style::label("active", &u.is_active.to_string());
+            style::label("roles", &roles.join(", "));
+            style::label("permissions", &perms.join(", "));
+            style::label(
+                "verified",
+                &u.email_verified_at
+                    .map(|t| {
+                        t.format(&time::format_description::well_known::Rfc3339)
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_else(|| "no".into()),
+            );
+        }
+        UserCmd::SetActive { email, active } => {
+            let u = find_email(&pool, &email).await?;
+            pelty_database::users::set_active(&pool, u.id, active).await?;
+            if !active {
+                let _ = pelty_database::sessions::revoke_all(&pool, u.id).await?;
+            }
+            style::success(&format!(
+                "{} {}",
+                u.email,
+                if active {
+                    "enabled"
+                } else {
+                    "disabled (sessions revoked)"
+                }
+            ));
+        }
+        UserCmd::SetName { email, name } => {
+            let u = find_email(&pool, &email).await?;
+            pelty_database::users::set_display_name(&pool, u.id, &name).await?;
+            style::success(&format!("{} display name set to {name}", u.email));
+        }
+        UserCmd::SetRoles { email, roles } => {
+            let u = find_email(&pool, &email).await?;
+            pelty_database::staff::set_user_roles(&pool, Uuid::nil(), u.id, &roles).await?;
+            style::success(&format!("{} roles → {}", u.email, roles.join(", ")));
+        }
+        UserCmd::VerifyEmail { email } => {
+            let u = find_email(&pool, &email).await?;
+            pelty_database::users::mark_verified(&pool, u.id).await?;
+            style::success(&format!("{} marked email-verified", u.email));
+        }
+        UserCmd::Unlock { email } => {
+            let u = find_email(&pool, &email).await?;
+            pelty_database::users::login_succeeded(&pool, u.id).await?;
+            style::success(&format!("{} unlocked (failure counter cleared)", u.email));
+        }
+        UserCmd::ResetPassword { email, password } => {
+            let (password, generated) = resolve_password(
+                password,
+                &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"],
+                &format!("New password for {email}"),
+                true,
+            )?;
+            let u = find_email(&pool, &email).await?;
+            pelty_auth::policy::load(&pool)
+                .await?
+                .check_password(&password, &u.email)
+                .map_err(|e| format!("{e} ({})", e.code()))?;
+            pelty_database::users::set_password(
+                &pool,
+                u.id,
+                &pelty_auth::password::hash(&password)?,
+            )
+            .await?;
+            let revoked = pelty_database::sessions::revoke_all(&pool, u.id).await?;
+            pelty_database::api_keys::revoke_all(&pool, u.id).await?;
+            pelty_database::audit::record(
+                &pool,
+                None,
+                "auth.password_reset",
+                Some(&u.id.to_string()),
+                None,
+                serde_json::json!({ "sessions_revoked": revoked, "via": "cli" }),
+            )
+            .await?;
+            style::success(&format!(
+                "password of {} changed; {revoked} session(s) signed out",
+                u.email
+            ));
+            if generated {
+                style::label("password", &password);
+                style::tip("password shown once");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_create_and_manage() {
+        assert!(
+            matches!(parse(&["user", "create", "a@b.co"]).unwrap(), UserCmd::Create { role, .. } if role == "customer")
+        );
+        assert_eq!(
+            parse(&["user", "enable", "a@b.co"]).unwrap(),
+            UserCmd::SetActive {
+                email: "a@b.co".into(),
+                active: true
+            }
+        );
+        assert_eq!(
+            parse(&["user", "set-roles", "a@b.co", "staff", "admin"]).unwrap(),
+            UserCmd::SetRoles {
+                email: "a@b.co".into(),
+                roles: vec!["staff".into(), "admin".into()]
+            }
+        );
+        assert!(parse(&["user", "set-roles", "a@b.co", "root"]).is_err());
+    }
+
+    #[test]
+    fn admin_aliases() {
+        let c = parse(&["admin", "create", "a@b.co", "--name", "Ops"]).unwrap();
+        assert!(
+            matches!(c, UserCmd::Create { role, name, .. } if role == "admin" && name == "Ops")
+        );
+    }
+
+    #[test]
+    fn resolve_password_uses_provided() {
+        let (p, gen) = resolve_password(Some("abc".into()), &[], "q", false).unwrap();
+        assert_eq!(p, "abc");
+        assert!(!gen);
+    }
+}

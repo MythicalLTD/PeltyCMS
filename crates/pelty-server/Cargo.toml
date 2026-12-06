@@ -4,11 +4,24 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "pelty_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pelty-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "pelty"
+path = "src/bin/pelty.rs"
+
 [dependencies]
 pelty-core = { workspace = true }
 pelty-database = { workspace = true }
 pelty-auth = { workspace = true }
 pelty-api = { workspace = true }
+pelty-cli = { path = "../pelty-cli" }
 axum = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true }
