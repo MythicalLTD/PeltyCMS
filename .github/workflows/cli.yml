@@ -84,15 +84,16 @@ jobs:
           PELTY=target/debug/pelty
           test -x "$CLI"
           test -x "$PELTY"
-          "$CLI" --help | grep -F "Addon tooling"
-          "$PELTY" help | grep -F "Users"
-          "$PELTY" help | grep -F "backup delete"
-          "$PELTY" help | grep -F "extensions list"
-          "$PELTY" help | grep -F "--public-out"
-          "$PELTY" --version | grep -Fi pelty
+          "$CLI" --help | grep -F -- "Addon tooling"
+          "$PELTY" help | grep -F -- "Users"
+          "$PELTY" help | grep -F -- "backup delete"
+          "$PELTY" help | grep -F -- "extensions list"
+          # `--` so patterns starting with `-` are not treated as grep flags.
+          "$PELTY" help | grep -F -- "--public-out"
+          "$PELTY" --version | grep -Fi -- pelty
           # `addon` with no subcommand exits 2 (usage); capture without failing pipefail.
           addon_out="$("$CLI" addon 2>&1 || true)"
-          printf '%s\n' "$addon_out" | grep -qi 'usage'
+          printf '%s\n' "$addon_out" | grep -qi -- usage
           bash -n scripts/build-packages.sh
           bash -n scripts/nexus-upload.sh
           bash -n scripts/install.sh
