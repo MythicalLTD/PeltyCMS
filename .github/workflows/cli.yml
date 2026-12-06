@@ -79,13 +79,15 @@ jobs:
           set -euo pipefail
           cargo build -q -p pelty-cli --locked
           cargo build -q -p pelty-server --bin pelty --bin pelty-server --locked
-          CLI=$(find target/debug target/debug/deps -type f -name pelty-cli -perm -u+x 2>/dev/null | head -n1)
-          PELTY=$(find target/debug target/debug/deps -type f -name pelty -perm -u+x 2>/dev/null | head -n1)
-          test -n "$CLI" && test -n "$PELTY"
-          "$CLI" --help | grep -q "Addon tooling"
-          "$PELTY" help | grep -q "Users"
-          "$PELTY" help | grep -q "backup"
-          "$PELTY" --version | grep -q pelty
+          # Prefer the real cargo bins; avoid target/debug/build/*/out stubs.
+          CLI=target/debug/pelty-cli
+          PELTY=target/debug/pelty
+          test -x "$CLI"
+          test -x "$PELTY"
+          "$CLI" --help | grep -F "Addon tooling"
+          "$PELTY" help | grep -F "Users"
+          "$PELTY" help | grep -F "backup"
+          "$PELTY" --version | grep -Fi pelty
           # `addon` with no subcommand exits 2 (usage); capture without failing pipefail.
           addon_out="$("$CLI" addon 2>&1 || true)"
           printf '%s\n' "$addon_out" | grep -qi 'usage'
