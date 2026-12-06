@@ -118,7 +118,7 @@ fn help() {
     for (name, about) in COMMANDS {
         println!("  cargo xtask {name:<10} {about}");
     }
-    println!("\nShortcuts (.cargo/config.toml): cargo dev, cargo stop, cargo addons, cargo seed");
+    println!("\nShortcuts (.cargo/config.toml): cargo dev, cargo stop, cargo addons, cargo seed, cargo cli");
 }
 
 /// Docs share the same profile as `xtask build` (`release-fast`) so pelty-api

@@ -34,6 +34,9 @@ addons: ## Build every WASM addon into extensions/addons/dist/*.zip
 addon: ## Scaffold a new WASM addon (NEW=<id> KIND=gateway|provisioning|registrar|captcha|sso|integration)
 	$(XTASK) addon $(NEW) --kind $(or $(KIND),integration)
 
+cli: ## Addon CLI: make cli ARGS='addon validate path' (same as: cargo cli …)
+	cargo run -q -p pelty-cli -- $(ARGS)
+
 test: ## Rust workspace tests (needs TEST_DATABASE_URL) + frontend tests
 	$(XTASK) test
 
@@ -70,4 +73,4 @@ deps-rust-latest: ## Like ncu -u: bump Cargo.toml to latest including majors (of
 clean: ## Remove build outputs (target/, frontend/dist, addon zips)
 	$(XTASK) clean
 
-.PHONY: help dev stop backend frontend build docs addons addon test lint db db-reset seed seed-extra docker deps-rust deps-rust-latest clean
+.PHONY: help dev stop backend frontend build docs addons addon cli test lint db db-reset seed seed-extra docker deps-rust deps-rust-latest clean
