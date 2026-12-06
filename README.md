@@ -25,10 +25,14 @@ Release archives (also what `pelty-server update` downloads):
 | Platform | Archive |
 |----------|---------|
 | Linux x64 / ARM64 | `pelty-server-<v>-{x86_64,aarch64}-unknown-linux-{gnu,musl}.tar.gz` |
-| Windows x64 / ARM64 | `pelty-server-<v>-{x86_64,aarch64}-pc-windows-msvc.zip` |
+| Linux x86 (32-bit) | `pelty-server-<v>-i686-unknown-linux-gnu.tar.gz` |
+| Linux ARMv7 (32-bit, Raspberry Pi 2/3) | `pelty-server-<v>-armv7-unknown-linux-gnueabihf.tar.gz` |
+| Windows x64 / x86 / ARM64 | `pelty-server-<v>-{x86_64,i686,aarch64}-pc-windows-msvc.zip` |
 | macOS Intel / Apple Silicon | `pelty-server-<v>-{x86_64,aarch64}-apple-darwin.tar.gz` |
 | Debian / Ubuntu | `peltycms_*.deb` (`apt install peltycms` from apt.mythicalsystems.org) |
 | Fedora / RHEL / openSUSE | `peltycms-*.rpm` |
+
+Linux **gnu** archives are built against **glibc 2.28** (Debian 10+, Ubuntu 18.04+, RHEL/Rocky/Alma 8+). Addon WASM uses Wasmtime’s Pulley interpreter on 32-bit hosts.
 
 ```bash
 # System package (Linux, root) — same flow as PeltyMail:

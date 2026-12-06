@@ -1,5 +1,8 @@
 # PeltyCMS system packages
 
+Built from the Linux **gnu** release archives (glibc 2.28): `amd64`, `arm64`,
+`i386`, and `armhf` (`.deb` / `.rpm`).
+
 | Package | Channel |
 |---|---|
 | `peltycms` | stable releases (GitHub `v*` tags) |

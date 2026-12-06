@@ -18,10 +18,13 @@ OUT="${OUT_DIR:-dist/packages}"
 FORMATS="${FORMATS:-deb rpm}"
 ARCHIVE_VERSION="${ARCHIVE_VERSION:-}"
 
-# rust target -> nfpm arch
+# rust target -> nfpm arch (nfpm maps these to amd64/arm64/armhf/i386 for deb
+# and x86_64/aarch64/armv7hl/i386 for rpm)
 declare -A ARCH=(
   [x86_64-unknown-linux-gnu]=amd64
   [aarch64-unknown-linux-gnu]=arm64
+  [armv7-unknown-linux-gnueabihf]=arm7
+  [i686-unknown-linux-gnu]=386
 )
 
 cargo_version="$(awk '/^\[workspace.package\]/{p=1} p&&/^version/{gsub(/"/,""); print $3; exit}' Cargo.toml)"

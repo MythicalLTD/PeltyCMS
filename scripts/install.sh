@@ -44,8 +44,11 @@ esac
 case "$(uname -m)" in
   x86_64|amd64) arch=x86_64 ;;
   aarch64|arm64) arch=aarch64 ;;
+  armv7l|armv7|armhf) arch=armv7; os=unknown-linux-gnueabihf ;;
+  i386|i686) arch=i686 ;;
   *) die "unsupported CPU $(uname -m)" ;;
 esac
+# Apple Silicon running a Rosetta shell: prefer the native build.
 if [ "$os" = apple-darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then arch=aarch64; fi
 target="$arch-$os"
 
@@ -68,7 +71,7 @@ if [ "$PACKAGE" = 1 ]; then
     say "Installing $pkg"
     apt-get install -y "$pkg"
   else
-    case "$arch" in x86_64) rarch=x86_64 ;; aarch64) rarch=aarch64 ;; esac
+    case "$arch" in x86_64) rarch=x86_64 ;; aarch64) rarch=aarch64 ;; armv7) rarch=armv7hl ;; i686) rarch=i386 ;; esac
     [ -n "$TAG" ] || TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
     url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$TAG" | grep -o '"browser_download_url": *"[^"]*"' \
       | sed 's/.*"\(http[^"]*\)"/\1/' | grep "/$pkg-[0-9][^/]*\.$rarch\.rpm\$" | head -n1)
