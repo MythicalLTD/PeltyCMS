@@ -66,14 +66,24 @@ pub async fn exec(
         }
         BackupCmd::Create => {
             style::tip("creating full site backup (pg_dump + files)…");
-            let path = pelty_api::backup::backup_now(&pool, &cfg.database_url).await?;
+            // Prefer DATABASE_URL after setup_db / local_pg relocation.
+            let database_url =
+                std::env::var("DATABASE_URL").unwrap_or_else(|_| cfg.database_url.clone());
+            let path = pelty_api::backup::backup_now(&pool, &database_url).await?;
             style::success(&format!("backup written to {}", path.display()));
         }
         BackupCmd::Delete { id } => {
-            let name = pelty_database::admin_ops::delete_backup(&pool, id).await?;
-            if let Some(p) = pelty_api::backup::path_for(&name) {
-                let _ = std::fs::remove_file(p);
+            // Remove the archive first so a filesystem failure leaves the DB
+            // record intact and the delete stays retryable.
+            let b = pelty_database::admin_ops::backup(&pool, id).await?;
+            if let Some(p) = pelty_api::backup::path_for(&b.file_name) {
+                match std::fs::remove_file(&p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
             }
+            let name = pelty_database::admin_ops::delete_backup(&pool, id).await?;
             style::success(&format!("deleted backup {id} ({name})"));
         }
     }

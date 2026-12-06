@@ -91,12 +91,22 @@ pub fn run_cli() -> ExitCode {
     if let Some(code) = cli::maybe_addon(&bin, &raw) {
         return code;
     }
-    let headless = match setup::Headless::take_flags(&mut raw) {
-        Ok(h) => h,
-        Err(e) => {
-            say_err!("{e}");
-            return ExitCode::FAILURE;
+    // Setup flags (`--db-url`, …) only for setup / serve — do not strip
+    // option-like values from other commands (e.g. `settings set … --db-url`).
+    let setup_or_serve = matches!(
+        raw.iter().map(String::as_str).find(|a| !a.starts_with('-')),
+        None | Some("serve") | Some("setup")
+    );
+    let headless = if setup_or_serve {
+        match setup::Headless::take_flags(&mut raw) {
+            Ok(h) => h,
+            Err(e) => {
+                say_err!("{e}");
+                return ExitCode::FAILURE;
+            }
         }
+    } else {
+        setup::Headless::default()
     };
     let args: Vec<String> = raw
         .into_iter()
@@ -244,7 +254,11 @@ pub fn run_cli() -> ExitCode {
     }
     // Start the managed PostgreSQL while still single-threaded: when its port
     // has to move, DATABASE_URL is updated for this run (and saved to .env).
-    if (serves || setup_cmd || argv.as_slice() == ["migrate"]) && local_pg::enabled() {
+    // Management commands (backup, user, …) need the relocated URL before
+    // Config::from_env so pool + pg_dump see the same host/port.
+    if (serves || setup_cmd || argv.as_slice() == ["migrate"] || cli::is_manage_invocation(&argv))
+        && local_pg::enabled()
+    {
         match local_pg::ensure_for_serve(&root) {
             Ok(Some(url)) => std::env::set_var("DATABASE_URL", url),
             Ok(None) => {}
@@ -283,7 +297,7 @@ fn run_wizard(root: &std::path::Path) -> Result<setup::Plan, ExitCode> {
             .filter(|v| !v.trim().is_empty())
             .or_else(|| file.get(k).cloned())
     };
-    let eula_ok = eula::env_accepts(std::env::var("PELTY_EULA").ok().as_deref())
+    let eula_ok = eula::env_accepts(cur("PELTY_EULA").as_deref())
         || std::fs::read_to_string(root.join(eula::FILE))
             .map(|t| eula::accepted_in(&t))
             .unwrap_or(false);
@@ -337,7 +351,9 @@ fn run_headless(root: &std::path::Path, h: &setup::Headless) -> Result<setup::Pl
             .filter(|v| !v.trim().is_empty())
             .or_else(|| file.get(k).cloned())
     };
-    let eula_ok = eula::env_accepts(std::env::var("PELTY_EULA").ok().as_deref())
+    // Prefer a nonempty process env, then `.env` via `cur`, then eula.txt /
+    // `--accept-eula` (checked inside `headless`).
+    let eula_ok = eula::env_accepts(cur("PELTY_EULA").as_deref())
         || std::fs::read_to_string(root.join(eula::FILE))
             .map(|t| eula::accepted_in(&t))
             .unwrap_or(false);
@@ -480,13 +496,23 @@ async fn pipe_email(cfg: Config, department: &str) -> Result<(), BoxErr> {
         return Err("department must be active and have an email address".into());
     }
     let mut raw = Vec::new();
-    tokio::time::timeout(
+    match tokio::time::timeout(
         std::time::Duration::from_secs(30),
         tokio::io::stdin()
             .take(pelty_api::mailbox::MAX_MESSAGE as u64 + 1)
             .read_to_end(&mut raw),
     )
-    .await??;
+    .await
+    {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => return Err(e.into()),
+        Err(_) => {
+            // A still-open stdin can keep Tokio's blocking read alive after the
+            // timeout; exit immediately so the MTA gets EX_TEMPFAIL (75).
+            eprintln!("mail pipe: timed out reading stdin");
+            std::process::exit(75);
+        }
+    }
     if raw.len() > pelty_api::mailbox::MAX_MESSAGE {
         return Err("message too large".into());
     }
@@ -507,12 +533,16 @@ async fn pipe_email(cfg: Config, department: &str) -> Result<(), BoxErr> {
 }
 
 pub(crate) async fn setup_db(cfg: &Config) -> Result<pelty_database::Pool, BoxErr> {
+    let mut database_url = cfg.database_url.clone();
     if local_pg::enabled() {
         let root = std::env::current_dir().unwrap_or_default();
-        // A no-op when main() already started it.
-        local_pg::ensure_for_serve(&root)?;
+        // A no-op when main() already started it; otherwise apply a relocated URL.
+        if let Some(url) = local_pg::ensure_for_serve(&root)? {
+            std::env::set_var("DATABASE_URL", &url);
+            database_url = url;
+        }
     }
-    let pool = pelty_database::connect(&cfg.database_url, cfg.db_max_connections).await?;
+    let pool = pelty_database::connect(&database_url, cfg.db_max_connections).await?;
     pelty_database::migrate(&pool).await?;
     tracing::info!("database connected, migrations applied");
     Ok(pool)

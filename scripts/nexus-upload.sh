@@ -55,7 +55,7 @@ upload() {
       echo "Uploaded $name (HTTP $http_code)"
       return 0
     fi
-    if [[ "$http_code" == 400 || "$http_code" == 409 ]] && grep -qiE "already exists|redeploy" "$resp"; then
+    if [[ "$http_code" == 400 || "$http_code" == 409 ]] && grep -qiE "already exists|redeploy|does not allow updating assets" "$resp"; then
       echo "Skipping $name (already in Nexus)"
       return 2
     fi

@@ -37,18 +37,14 @@ pub async fn exec(cfg: Config) -> Result<(), Box<dyn std::error::Error + Send + 
 
     match pelty_database::connect(&cfg.database_url, 2).await {
         Ok(pool) => {
-            let (users, _) = pelty_database::users::list(&pool, 1, 0)
-                .await
-                .unwrap_or((vec![], 0));
-            let _ = users;
             let total: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
                 .fetch_one(&pool)
                 .await
-                .unwrap_or(0);
+                .map_err(|e| format!("users count failed: {e}"))?;
             let addons = pelty_database::addon_registry::list(&pool)
                 .await
                 .map(|a| a.len())
-                .unwrap_or(0);
+                .map_err(|e| format!("installed addons list failed: {e}"))?;
             style::success("database reachable");
             style::label("users", &total.to_string());
             style::label("installed_addons", &addons.to_string());
@@ -68,7 +64,10 @@ pub async fn exec(cfg: Config) -> Result<(), Box<dyn std::error::Error + Send + 
         let sh = pelty_api::shared::Shared::new(Some(redis.to_string()));
         match sh.ping().await {
             Ok(d) => style::success(&format!("redis ok ({} ms)", d.as_millis())),
-            Err(e) => style::failure(&format!("redis: {e}")),
+            Err(e) => {
+                style::failure(&format!("redis: {e}"));
+                return Err(format!("redis unreachable: {e}").into());
+            }
         }
     } else {
         style::tip("redis not configured");

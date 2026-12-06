@@ -29,6 +29,11 @@ Release archives (also what `pelty-server update` downloads):
 | Linux ARMv7 (32-bit, Raspberry Pi 2/3) | `pelty-server-<v>-armv7-unknown-linux-gnueabihf.tar.gz` |
 | Windows x64 / x86 / ARM64 | `pelty-server-<v>-{x86_64,i686,aarch64}-pc-windows-msvc.zip` |
 | macOS Intel / Apple Silicon | `pelty-server-<v>-{x86_64,aarch64}-apple-darwin.tar.gz` |
+
+System packages (apt/dnf — not selected by `pelty-server update`):
+
+| Platform | Package |
+|----------|---------|
 | Debian / Ubuntu | `peltycms_*.deb` (`apt install peltycms` from apt.mythicalsystems.org) |
 | Fedora / RHEL / openSUSE | `peltycms-*.rpm` |
 

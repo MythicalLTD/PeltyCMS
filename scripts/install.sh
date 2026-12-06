@@ -68,8 +68,15 @@ if [ "$PACKAGE" = 1 ]; then
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/mythicalsystems.gpg] https://apt.mythicalsystems.org/repository/MythicalSystems/ stable main" \
       > /etc/apt/sources.list.d/mythicalsystems.list
     apt-get update -qq
-    say "Installing $pkg"
-    apt-get install -y "$pkg"
+    if [ -n "$TAG" ] && [ "$TAG" != "nightly" ]; then
+      ver="${TAG#v}"
+      say "Installing $pkg=$ver"
+      apt-get install -y "$pkg=$ver" \
+        || die "apt has no $pkg version matching --version $TAG (tried $pkg=$ver)"
+    else
+      say "Installing $pkg"
+      apt-get install -y "$pkg"
+    fi
   else
     case "$arch" in x86_64) rarch=x86_64 ;; aarch64) rarch=aarch64 ;; armv7) rarch=armv7hl ;; i686) rarch=i386 ;; esac
     [ -n "$TAG" ] || TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')

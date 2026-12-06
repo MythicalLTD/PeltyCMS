@@ -14,6 +14,8 @@ pub enum UserCmd {
         role: String,
         name: String,
         password: Option<String>,
+        /// Legacy `admin create`: read the first stdin line before generating.
+        stdin_password: bool,
     },
     List {
         limit: i64,
@@ -49,7 +51,13 @@ pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
     match args {
         ["admin", "create", email, rest @ ..] => {
             let (name, password) = parse_named_flags(rest, "Administrator")?;
-            Ok(UserCmd::Create { email: (*email).into(), role: "admin".into(), name, password })
+            Ok(UserCmd::Create {
+                email: (*email).into(),
+                role: "admin".into(),
+                name,
+                password,
+                stdin_password: true,
+            })
         }
         ["user", "create", email, rest @ ..] => {
             let mut role = "customer".to_string();
@@ -78,7 +86,13 @@ pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
                     other => return Err(format!("unknown user create option {other}")),
                 }
             }
-            Ok(UserCmd::Create { email: (*email).into(), role, name, password })
+            Ok(UserCmd::Create {
+                email: (*email).into(),
+                role,
+                name,
+                password,
+                stdin_password: false,
+            })
         }
         ["user", "list"] => Ok(UserCmd::List { limit: 25 }),
         ["user", "list", n] => {
@@ -173,6 +187,7 @@ pub fn resolve_password(
     env_keys: &[&str],
     prompt: &str,
     generate: bool,
+    stdin_fallback: bool,
 ) -> Result<(String, bool), String> {
     if let Some(p) = provided.filter(|p| !p.is_empty()) {
         return Ok((p, false));
@@ -194,6 +209,19 @@ pub fn resolve_password(
             return Err("password must not be empty".into());
         }
         return Ok((p, false));
+    }
+    // Legacy `admin create` scripts pipe the password on stdin.
+    if stdin_fallback {
+        use std::io::BufRead;
+        let mut line = String::new();
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|e| e.to_string())?;
+        let p = line.trim_end_matches(['\r', '\n']).to_string();
+        if !p.is_empty() {
+            return Ok((p, false));
+        }
     }
     if generate {
         return Ok((crate::console::generate_password(), true));
@@ -231,10 +259,12 @@ pub async fn exec(
             role,
             name,
             password,
+            stdin_password,
         } => {
             // Password for non-interactive `user` / `admin create` when `--password`
             // is omitted (CI / scripts). Admin create prefers PELTY_ADMIN_PASSWORD;
             // other roles prefer PELTY_USER_PASSWORD; each falls back to the other.
+            // Legacy `admin create` also reads a piped stdin password before generating.
             let env_keys: &[&str] = if role == "admin" {
                 // PELTY_ADMIN_PASSWORD: password for admin create / reset when no --password.
                 &["PELTY_ADMIN_PASSWORD", "PELTY_USER_PASSWORD"]
@@ -242,8 +272,13 @@ pub async fn exec(
                 // PELTY_USER_PASSWORD: password for user create / reset when no --password.
                 &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"]
             };
-            let (password, generated) =
-                resolve_password(password, env_keys, &format!("Password for {email}"), true)?;
+            let (password, generated) = resolve_password(
+                password,
+                env_keys,
+                &format!("Password for {email}"),
+                true,
+                stdin_password,
+            )?;
             let user = auth
                 .register(
                     pelty_auth::RegisterInput {
@@ -355,29 +390,48 @@ pub async fn exec(
                 &["PELTY_USER_PASSWORD", "PELTY_ADMIN_PASSWORD"],
                 &format!("New password for {email}"),
                 true,
+                false,
             )?;
             let u = find_email(&pool, &email).await?;
             pelty_auth::policy::load(&pool)
                 .await?
                 .check_password(&password, &u.email)
                 .map_err(|e| format!("{e} ({})", e.code()))?;
-            pelty_database::users::set_password(
-                &pool,
-                u.id,
-                &pelty_auth::password::hash(&password)?,
+            let hash = pelty_auth::password::hash(&password)?;
+            // Password update, session/API-key revokes, and audit stay atomic so a
+            // failed audit cannot hide a committed password change from the operator.
+            let mut tx = pool.begin().await?;
+            sqlx::query(
+                "UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1",
             )
+            .bind(u.id)
+            .bind(&hash)
+            .execute(&mut *tx)
             .await?;
-            let revoked = pelty_database::sessions::revoke_all(&pool, u.id).await?;
-            pelty_database::api_keys::revoke_all(&pool, u.id).await?;
-            pelty_database::audit::record(
-                &pool,
-                None,
-                "auth.password_reset",
-                Some(&u.id.to_string()),
-                None,
-                serde_json::json!({ "sessions_revoked": revoked, "via": "cli" }),
+            let revoked = sqlx::query(
+                "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
             )
+            .bind(u.id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            sqlx::query(
+                "UPDATE api_keys SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+            )
+            .bind(u.id)
+            .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "INSERT INTO audit_logs (actor_id, action, target, ip, metadata) VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(None::<Uuid>)
+            .bind("auth.password_reset")
+            .bind(Some(u.id.to_string()))
+            .bind(None::<String>)
+            .bind(serde_json::json!({ "sessions_revoked": revoked, "via": "cli" }))
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
             style::success(&format!(
                 "password of {} changed; {revoked} session(s) signed out",
                 u.email
@@ -446,6 +500,7 @@ mod tests {
                 role: "staff".into(),
                 name: "Ada Lovelace".into(),
                 password: Some("unit-test-only".into()),
+                stdin_password: false,
             }
         );
         assert!(parse(&["user", "create", "a@b.co", "--role", "root"]).is_err());
@@ -505,9 +560,15 @@ mod tests {
     #[test]
     fn admin_aliases() {
         let c = parse(&["admin", "create", "a@b.co", "--name", "Ops"]).unwrap();
-        assert!(
-            matches!(c, UserCmd::Create { role, name, .. } if role == "admin" && name == "Ops")
-        );
+        assert!(matches!(
+            c,
+            UserCmd::Create {
+                role,
+                name,
+                stdin_password: true,
+                ..
+            } if role == "admin" && name == "Ops"
+        ));
         assert_eq!(
             parse(&["admin", "reset-password", "a@b.co"]).unwrap(),
             UserCmd::ResetPassword {
@@ -522,7 +583,7 @@ mod tests {
 
     #[test]
     fn resolve_password_uses_provided() {
-        let (p, gen) = resolve_password(Some("abc".into()), &[], "q", false).unwrap();
+        let (p, gen) = resolve_password(Some("abc".into()), &[], "q", false, false).unwrap();
         assert_eq!(p, "abc");
         assert!(!gen);
         // Empty `Some("")` is ignored (same as None); do not call without env/generate
@@ -535,14 +596,15 @@ mod tests {
         // Ensure a clean slate even if a prior failed test left the var set.
         std::env::remove_var(key);
         std::env::set_var(key, "from-env");
-        let got = resolve_password(None, &[key], "q", false);
+        let got = resolve_password(None, &[key], "q", false, false);
         std::env::remove_var(key);
         let (p, gen) = got.unwrap();
         assert_eq!(p, "from-env");
         assert!(!gen);
         // Provided password wins over env.
         std::env::set_var(key, "from-env");
-        let (p, gen) = resolve_password(Some("explicit".into()), &[key], "q", false).unwrap();
+        let (p, gen) =
+            resolve_password(Some("explicit".into()), &[key], "q", false, false).unwrap();
         std::env::remove_var(key);
         assert_eq!(p, "explicit");
         assert!(!gen);
@@ -559,6 +621,7 @@ mod tests {
             &["PELTY_MISSING_ENV_KEY_XYZ"],
             "q",
             false,
+            false,
         )
         .unwrap_err();
         assert!(err.contains("password required"));
@@ -566,13 +629,31 @@ mod tests {
 
     #[test]
     fn resolve_password_can_generate() {
-        // Interactive Password::interact runs before generate when a TTY is attached.
-        if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        // Run the assertion in a child with nonterminal stdin so a local TTY
+        // cannot turn this into an interactive Password::interact prompt.
+        if std::env::var_os("PELTY_TEST_RESOLVE_PW_CHILD").is_some() {
+            let (p, gen) =
+                resolve_password(None, &["PELTY_MISSING_ENV_KEY_XYZ"], "q", true, false).unwrap();
+            assert!(gen);
+            assert!(p.len() >= 12);
             return;
         }
-        let (p, gen) = resolve_password(None, &["PELTY_MISSING_ENV_KEY_XYZ"], "q", true).unwrap();
-        assert!(gen);
-        assert!(p.len() >= 12);
+        let exe = std::env::current_exe().expect("current_exe");
+        let status = std::process::Command::new(&exe)
+            .args([
+                "cli::users::tests::resolve_password_can_generate",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("PELTY_TEST_RESOLVE_PW_CHILD", "1")
+            .env_remove("PELTY_MISSING_ENV_KEY_XYZ")
+            .stdin(std::process::Stdio::null())
+            .status()
+            .expect("spawn resolve_password child");
+        assert!(
+            status.success(),
+            "noninteractive generate child failed: {status}"
+        );
     }
 
     #[test]
@@ -580,7 +661,7 @@ mod tests {
         let c = parse(&["user", "create", "ops@example.com"]).unwrap();
         assert!(matches!(
             c,
-            UserCmd::Create { name, role, password: None, .. }
+            UserCmd::Create { name, role, password: None, stdin_password: false, .. }
                 if name == "ops" && role == "customer"
         ));
     }
@@ -594,6 +675,7 @@ mod tests {
                 role: "admin".into(),
                 name: "Administrator".into(),
                 password: Some("unit-test-only".into()),
+                stdin_password: true,
             }
         );
         assert!(parse(&["admin", "create", "a@b.co", "--password"]).is_err());

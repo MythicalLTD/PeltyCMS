@@ -45,9 +45,10 @@ if [ -d /run/systemd/system ]; then
   if [ "$action" = upgrade ]; then
     systemctl try-restart peltycms.service >/dev/null 2>&1 || true
   else
-    systemctl enable peltycms.service >/dev/null 2>&1 || true
-    # Do not start until DATABASE_URL is set — first boot would crash-loop.
+    # Enable/start only when configured — otherwise the next boot would
+    # start an unconfigured service and Restart=always would crash-loop.
     if grep -qE '^DATABASE_URL=.+' /etc/peltycms/peltycms.env 2>/dev/null; then
+      systemctl enable peltycms.service >/dev/null 2>&1 || true
       systemctl restart peltycms.service >/dev/null 2>&1 || true
     fi
   fi

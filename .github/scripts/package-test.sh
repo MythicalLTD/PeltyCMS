@@ -21,6 +21,7 @@ test -f /usr/lib/systemd/system/peltycms.service
 test "$(stat -c %a /etc/peltycms/peltycms.env)" = 640
 test -d /var/lib/peltycms
 test -e /var/lib/peltycms/.env
-pelty help | grep -q Users
+# Read all help output (avoid grep -q early-close / pipefail false fail).
+pelty help | grep Users >/dev/null
 
 echo "package test passed: $pkg"
