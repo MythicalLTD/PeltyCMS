@@ -55,6 +55,8 @@ export default defineConfig({
   customLogger: quietLogger,
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  // Admin + client share helpers; several routes land in one large chunk by design.
+  build: { chunkSizeWarningLimit: 1500 },
   server: {
     // Locale files live in ../locales (shared with the Rust server).
     fs: { allow: [".."] },

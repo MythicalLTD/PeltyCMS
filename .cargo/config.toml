@@ -7,3 +7,8 @@ stop = "xtask stop"
 addons = "xtask addons"
 seed = "xtask seed"
 cli = "run -q -p pelty-cli --"
+
+# macOS ld warns that __eh_frame is too large for compact unwind in big debug
+# binaries (pelty-server). Harmless noise; release builds do not hit it.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-A", "linker_messages"]
