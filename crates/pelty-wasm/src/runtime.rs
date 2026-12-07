@@ -679,15 +679,19 @@ impl HttpTransport for GuardedHttp {
         &self,
         req: HttpRequestSpec,
     ) -> pelty_payments::BoxFuture<'_, Result<(u16, String), String>> {
-        Box::pin(pelty_provisioning::http::fetch(
-            pelty_provisioning::http::RawRequest {
-                method: req.method.into(),
-                url: req.url,
-                headers: req.headers,
-                body: req.body,
-            },
-            HTTP_MAX_BYTES,
-        ))
+        Box::pin(async move {
+            let (status, body, _) = pelty_provisioning::http::fetch(
+                pelty_provisioning::http::RawRequest {
+                    method: req.method.into(),
+                    url: req.url,
+                    headers: req.headers,
+                    body: req.body,
+                },
+                HTTP_MAX_BYTES,
+            )
+            .await?;
+            Ok((status, body))
+        })
     }
 }
 
@@ -933,18 +937,49 @@ impl host::Host for State {
             headers: req.headers,
             body: req.body,
         };
-        let out = if public_only {
-            self.block(pelty_provisioning::http::public_only(t.send(spec)))
+        // Prefer the SSRF-guarded fetch that returns response headers when the
+        // transport is the production GuardedHttp (or any online transport).
+        // Offline mocks keep the scripted (status, body) path with empty headers.
+        let (status, body, headers) = if t.offline() {
+            let out = self
+                .block(t.send(spec))
+                .ok_or_else(|| "http transport not ready".to_string())??;
+            (out.0, out.1, Vec::new())
+        } else if public_only {
+            let out = self
+                .block(pelty_provisioning::http::public_only(async {
+                    pelty_provisioning::http::fetch(
+                        pelty_provisioning::http::RawRequest {
+                            method: method.into(),
+                            url: spec.url.clone(),
+                            headers: spec.headers.clone(),
+                            body: spec.body.clone(),
+                        },
+                        HTTP_MAX_BYTES,
+                    )
+                    .await
+                }))
+                .ok_or_else(|| "http transport not ready".to_string())??;
+            out
         } else {
-            self.block(t.send(spec))
-        }
-        .ok_or_else(|| "http transport not ready".to_string())??;
-        if out.1.len() > HTTP_MAX_BYTES {
+            self.block(pelty_provisioning::http::fetch(
+                pelty_provisioning::http::RawRequest {
+                    method: method.into(),
+                    url: spec.url.clone(),
+                    headers: spec.headers.clone(),
+                    body: spec.body.clone(),
+                },
+                HTTP_MAX_BYTES,
+            ))
+            .ok_or_else(|| "http transport not ready".to_string())??
+        };
+        if body.len() > HTTP_MAX_BYTES {
             return Err("response too large".into());
         }
         Ok(HttpResponse {
-            status: out.0,
-            body: out.1,
+            status,
+            body,
+            headers,
         })
     }
 
