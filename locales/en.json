@@ -4984,7 +4984,7 @@
   "addons.registrar.setting.account_id": "Cloudflare account ID",
   "fraud.http_hook_url": "HTTP fraud hook URL",
   "fraud.http_hook_key": "HTTP fraud hook API key",
-  "fraud.http_hook_hint": "Optional. POST order JSON to an external scorer (MaxMind, FraudLabs, or custom).",
+  "fraud.http_hook_hint": "Optional. POST order JSON to an external scorer (MaxMind, FraudLabs, or custom). Expect hits[] or score.",
   "addons.desc.gateway.authorizenet": "Authorize.net Accept Hosted checkout, webhooks and refunds.",
   "addons.desc.gateway.netopia": "Netopia Payments (mobilPay) redirect checkout for RON and EUR.",
   "addons.market.panel_public": "MythicCloud panel public key",
@@ -6929,5 +6929,6 @@
   "fraud.http_hook_key_fraudlabs_hint": "Sent as the Screen Order API key form field.",
   "fraud.http_hook_fraudlabs_hint": "Posts WHMCS-compatible Screen Order fields to FraudLabs Pro and maps fraudlabspro_score into the order score. Fail-open if the API is down.",
   "fraud.http_hook_provider_fraudlabs": "FraudLabs Pro",
-  "fraud.http_hook_url_fraudlabs_hint": "Optional. Leave empty to use the public FraudLabs Pro Screen API."
+  "fraud.http_hook_url_fraudlabs_hint": "Optional. Leave empty to use the public FraudLabs Pro Screen API.",
+  "addons.registrar.setting.dnssec_records": "DNSSEC DS records (JSON array)"
 }

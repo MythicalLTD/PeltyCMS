@@ -4991,7 +4991,7 @@
   "addons.market.paid": "Paid",
   "addons.market.buy": "Buy on Mythical",
   "error.addon_registry_panel_required": "This addon is paid. Connect MythicCloud from Marketplace, or buy a license on Mythical marketplace.",
-  "fraud.http_hook_hint": "Optional. POST order JSON to an external scorer (MaxMind, FraudLabs, or custom).",
+  "fraud.http_hook_hint": "Optional. Bestell-JSON an einen externen Scorer senden (MaxMind, FraudLabs oder custom). Erwartet hits[] oder score.",
   "fraud.http_hook_key": "HTTP-Fraud-Hook API-Schlüssel",
   "fraud.http_hook_url": "HTTP-Fraud-Hook-URL",
   "nav.vendor_catalog": "Vendor catalog",
@@ -6929,5 +6929,6 @@
   "fraud.http_hook_key_fraudlabs_hint": "Sent as the Screen Order API key form field.",
   "fraud.http_hook_fraudlabs_hint": "Posts WHMCS-compatible Screen Order fields to FraudLabs Pro and maps fraudlabspro_score into the order score. Fail-open if the API is down.",
   "fraud.http_hook_provider_fraudlabs": "FraudLabs Pro",
-  "fraud.http_hook_url_fraudlabs_hint": "Optional. Leave empty to use the public FraudLabs Pro Screen API."
+  "fraud.http_hook_url_fraudlabs_hint": "Optional. Leave empty to use the public FraudLabs Pro Screen API.",
+  "addons.registrar.setting.dnssec_records": "DNSSEC-DS-Einträge (JSON-Array)"
 }

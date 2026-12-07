@@ -4984,7 +4984,7 @@
   "addons.registrar.setting.account_id": "ID cont Cloudflare",
   "fraud.http_hook_url": "URL hook fraud HTTP",
   "fraud.http_hook_key": "Cheie API hook fraud HTTP",
-  "fraud.http_hook_hint": "Opțional. Trimite JSON-ul comenzii către un scorer extern (MaxMind, FraudLabs sau custom).",
+  "fraud.http_hook_hint": "Opțional. Trimite JSON-ul comenzii către un scorer extern (MaxMind, FraudLabs sau custom). Așteaptă hits[] sau score.",
   "addons.desc.gateway.authorizenet": "Authorize.net Accept Hosted: checkout, webhook-uri și refunduri.",
   "addons.desc.gateway.netopia": "Netopia Payments (mobilPay) redirect checkout for RON and EUR.",
   "addons.market.panel_public": "MythicCloud panel public key",
@@ -6929,5 +6929,6 @@
   "fraud.http_hook_key_fraudlabs_hint": "Trimisă ca câmpul key al API-ului Screen Order.",
   "fraud.http_hook_fraudlabs_hint": "Trimite câmpuri Screen Order compatibile WHMCS către FraudLabs Pro și mapează fraudlabspro_score în scorul comenzii. Fail-open dacă API-ul nu răspunde.",
   "fraud.http_hook_provider_fraudlabs": "FraudLabs Pro",
-  "fraud.http_hook_url_fraudlabs_hint": "Opțional. Lasă gol pentru API-ul public FraudLabs Pro Screen."
+  "fraud.http_hook_url_fraudlabs_hint": "Opțional. Lasă gol pentru API-ul public FraudLabs Pro Screen.",
+  "addons.registrar.setting.dnssec_records": "Înregistrări DS DNSSEC (array JSON)"
 }
