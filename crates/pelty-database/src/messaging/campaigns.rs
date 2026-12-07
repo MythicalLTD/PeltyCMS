@@ -424,6 +424,7 @@ mod tests {
             name: "News".into(),
             subject: "Hello".into(),
             body: "Hi {{first_name}}".into(),
+            html: None,
             segment: Segment::default(),
         }
     }
@@ -440,6 +441,12 @@ mod tests {
             ..inp()
         })
         .is_err());
+        assert!(check(&CampaignInput {
+            body: String::new(),
+            html: Some("<p>Hi</p>".into()),
+            ..inp()
+        })
+        .is_ok());
         let mut i = inp();
         i.segment.statuses = vec!["weird".into()];
         assert!(check(&i).is_err());
