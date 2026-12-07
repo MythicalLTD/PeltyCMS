@@ -250,6 +250,115 @@ async fn quote_send_accept_creates_invoice_once() {
     );
 }
 
+#[tokio::test]
+async fn admin_duplicate_and_force_accept() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let alice = sess(&app, &st, "customer").await;
+    let cid = cust_id(&app, &alice).await;
+    let body = json!({"customer_id": cid, "currency": "EUR", "subject": "Clone me", "valid_until": "2099-01-01",
+        "items": [{"description": "Line", "quantity": "1", "unit_price": "25.00"}]});
+    let q = call(&app, "POST", "/api/v1/admin/quotes", Some(body), &admin.h()).await;
+    let qid = q.body["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/quotes/{qid}/send"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    let dup = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/quotes/{qid}/duplicate"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(dup.status, StatusCode::OK, "{:?}", dup.body);
+    assert_ne!(dup.body["id"].as_str().unwrap(), qid);
+    assert_eq!(dup.body["status"], "draft");
+    assert_eq!(dup.body["subject"], "Clone me");
+    assert_eq!(dup.body["total"], "25.00");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/quotes/{qid}/accept"),
+            None,
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let a = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/quotes/{qid}/accept"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
+    let iid = a.body["invoice_id"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/invoices/{iid}"),
+            None,
+            &admin.h(),
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/quotes/{qid}/accept"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
+
+    // Staff can accept past valid_until; clients still cannot.
+    let old = call(
+        &app,
+        "POST",
+        "/api/v1/admin/quotes",
+        Some(json!({"customer_id": cid, "currency": "EUR", "subject": "Expired", "valid_until": "2000-01-01",
+            "items": [{"description": "X", "quantity": "1", "unit_price": "5"}]})),
+        &admin.h(),
+    )
+    .await;
+    let oid = old.body["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/quotes/{oid}/send"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    let staff = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/quotes/{oid}/accept"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(staff.status, StatusCode::OK, "{:?}", staff.body);
+    assert!(staff.body["invoice_id"].as_str().is_some());
+}
+
 async fn upload(
     app: &axum::Router,
     admin: &Sess,
@@ -405,3 +514,60 @@ async fn downloads_are_gated_by_active_service() {
         StatusCode::OK
     );
 }
+async fn quote_expiry_reminders_once_per_threshold() {
+    let ah = admin.h();
+            "PUT",
+            "/api/v1/admin/settings/quote-expiry-reminders",
+            Some(json!({"enabled": true, "days_before": [0]})),
+            &ah
+        StatusCode::UNPROCESSABLE_ENTITY
+    let r = call(
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({"enabled": true, "days_before": [7, 3, 3]})),
+        &ah,
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["days_before"], json!([3, 7]));
+    let today = time::OffsetDateTime::now_utc().date();
+    let until = today + time::Duration::days(2);
+    let q = call(
+        Some(json!({
+            "customer_id": cid,
+            "currency": "EUR",
+            "subject": "Expiring soon",
+            "valid_until": until.to_string(),
+            "items": [{"description": "Line", "quantity": "1", "unit_price": "10"}]
+        })),
+        &ah,
+            &ah
+    let mine = |v: Vec<pelty_database::quotes::ExpiringSoon>| {
+        v.into_iter()
+            .filter(|d| d.quote_id.to_string() == qid)
+            .collect::<Vec<_>>()
+    };
+    let first = mine(
+        pelty_database::quotes::run_expiry_reminders(&st.pool, today)
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].days_left, 2);
+    assert!(
+        mine(
+            pelty_database::quotes::run_expiry_reminders(&st.pool, today)
+        .is_empty(),
+        "sent once"
+    // Full job path mails exactly once for this quote.
+    let before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'quote_expiry_soon' AND payload->>'to' = $1",
+    let out = pelty_api::quote_reminders::run(&st, today).await.unwrap();
+    assert_eq!(out["sent"], 0, "already claimed by run_expiry_reminders");
+    // Remail after clearing claim rows to exercise mail enqueue.
+    sqlx::query("DELETE FROM quote_expiry_reminders WHERE quote_id = $1::uuid")
+        .bind(&qid)
+    let out = pelty_api::quote_reminders::run(&st, today).await.unwrap();
+    assert!(out["sent"].as_u64().unwrap() >= 1, "{out}");
+    let after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'quote_expiry_soon' AND payload->>'to' = $1",
+    assert_eq!(after, before + 1);
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({"enabled": false, "days_before": [3]})),
+        &ah,

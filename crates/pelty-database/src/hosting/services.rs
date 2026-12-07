@@ -12,7 +12,9 @@ use uuid::Uuid;
 const COLS: &str = "s.id, s.customer_id, s.product_id, p.name AS product_name, s.status, s.cycle, s.currency::text AS currency, \
     s.recurring_amount, s.next_due_date, s.suspend_reason, s.activated_at, s.terminated_at, s.created_at, \
     COALESCE((SELECT jsonb_object_agg(e.k, CASE WHEN EXISTS (SELECT 1 FROM product_custom_fields pf WHERE pf.product_id = s.product_id AND pf.kind = 'password' AND pf.id::text = e.k) \
-    THEN to_jsonb('********'::text) ELSE e.v END) FROM jsonb_each(s.custom_fields) AS e(k, v)), '{}'::jsonb) AS custom_fields, s.config";
+    THEN to_jsonb('********'::text) ELSE e.v END) FROM jsonb_each(s.custom_fields) AS e(k, v)), '{}'::jsonb) AS custom_fields, s.config, \
+    (EXISTS (SELECT 1 FROM usage_metrics um WHERE um.product_id = s.product_id AND um.active) \
+      OR EXISTS (SELECT 1 FROM usage_periods up WHERE up.service_id = s.id)) AS has_usage";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Service {
@@ -36,6 +38,8 @@ pub struct Service {
     pub custom_fields: serde_json::Value,
     /// Configurable-option selections (option_id → choice id or qty).
     pub config: serde_json::Value,
+    /// True when the product has active usage metrics or the service already has usage periods.
+    pub has_usage: bool,
 }
 
 pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<Option<Service>> {

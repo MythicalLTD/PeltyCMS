@@ -285,13 +285,29 @@ pub async fn delete(pool: &PgPool, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// Duplicate any quote into a new editable draft (lines and terms copied).
+pub async fn duplicate(pool: &PgPool, id: Uuid) -> AppResult<Uuid> {
+    let q = get(pool, id, None).await?.ok_or(AppError::NotFound)?;
+    let input = QuoteInput {
+        customer_id: q.customer_id,
+        currency: q.currency,
+        subject: q.subject,
+        notes: q.notes,
+        valid_until: q.valid_until,
+        items: q.items,
+    };
+    save(pool, None, &input).await
+}
+
 /// Customer decision. Accept creates a finalized invoice inside the same
 /// transaction; the quote row lock makes double-accept impossible.
+/// Staff may pass `staff_force` to accept past `valid_until`.
 pub async fn decide(
     pool: &PgPool,
     id: Uuid,
     customer: Uuid,
     accept: bool,
+    staff_force: bool,
 ) -> AppResult<Option<Uuid>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     let row: Option<(String, String, Date)> = sqlx::query_as(
@@ -319,7 +335,7 @@ pub async fn decide(
         tx.commit().await.map_err(db_err)?;
         return Ok(None);
     }
-    if valid_until < OffsetDateTime::now_utc().date() {
+    if !staff_force && valid_until < OffsetDateTime::now_utc().date() {
         return Err(AppError::Conflict("error.quote.expired"));
     }
     let items: Vec<QuoteItem> = sqlx::query_as(
@@ -354,4 +370,144 @@ pub async fn decide(
     .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Some(inv))
+}
+
+pub const EXPIRY_KEY: &str = "billing.quote_expiry_reminders";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ExpiryReminderSettings {
+    pub enabled: bool,
+    /// Days before `valid_until` on which a reminder is mailed (1..=60).
+    pub days_before: Vec<i32>,
+}
+
+impl Default for ExpiryReminderSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            days_before: vec![3],
+        }
+    }
+}
+
+impl ExpiryReminderSettings {
+    pub fn normalized(mut self) -> AppResult<Self> {
+        self.days_before.sort_unstable();
+        self.days_before.dedup();
+        if self.days_before.len() > 5
+            || self.days_before.iter().any(|d| !(1..=60).contains(d))
+            || (self.enabled && self.days_before.is_empty())
+        {
+            return Err(AppError::Validation("error.invalid_reminder_days"));
+        }
+        Ok(self)
+    }
+}
+
+pub async fn expiry_settings(pool: &PgPool) -> AppResult<ExpiryReminderSettings> {
+    Ok(crate::settings::get(pool, EXPIRY_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_expiry_settings(
+    pool: &PgPool,
+    s: ExpiryReminderSettings,
+) -> AppResult<ExpiryReminderSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        EXPIRY_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct ExpiringSoon {
+    pub quote_id: Uuid,
+    pub customer_id: Uuid,
+    pub number: String,
+    pub subject: String,
+    pub currency: String,
+    pub valid_until: Date,
+    pub days_left: i32,
+}
+
+/// Sent quotes whose `valid_until` falls within a configured threshold and
+/// whose reminder for that threshold was not sent yet. Marks them (once per
+/// quote per run, at each newly crossed threshold) and returns what to mail.
+pub async fn run_expiry_reminders(pool: &PgPool, today: Date) -> AppResult<Vec<ExpiringSoon>> {
+    let cfg = expiry_settings(pool).await?;
+    if !cfg.enabled || cfg.days_before.is_empty() {
+        return Ok(vec![]);
+    }
+    let max = *cfg.days_before.iter().max().unwrap_or(&0);
+    let rows: Vec<ExpiringSoon> = sqlx::query_as(
+        "SELECT q.id AS quote_id, q.customer_id, q.number, q.subject, q.currency::text AS currency, \
+         q.valid_until, (q.valid_until - $1)::int AS days_left \
+         FROM quotes q WHERE q.status = 'sent' \
+         AND q.valid_until BETWEEN $1 + 1 AND $1 + $2 ORDER BY q.valid_until LIMIT 2000",
+    )
+    .bind(today)
+    .bind(max)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let mut out = vec![];
+    for r in rows {
+        let mut newly = false;
+        for d in cfg.days_before.iter().filter(|d| r.days_left <= **d) {
+            let n = sqlx::query(
+                "INSERT INTO quote_expiry_reminders (quote_id, days) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+            )
+            .bind(r.quote_id)
+            .bind(d)
+            .execute(pool)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+            newly |= n > 0;
+        }
+        if newly {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiry_settings_normalize() {
+        let s = ExpiryReminderSettings {
+            enabled: true,
+            days_before: vec![7, 3, 7],
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(s.days_before, vec![3, 7]);
+        assert!(ExpiryReminderSettings {
+            enabled: true,
+            days_before: vec![]
+        }
+        .normalized()
+        .is_err());
+        assert!(ExpiryReminderSettings {
+            enabled: false,
+            days_before: vec![0]
+        }
+        .normalized()
+        .is_err());
+        assert!(ExpiryReminderSettings {
+            enabled: false,
+            days_before: vec![]
+        }
+        .normalized()
+        .is_ok());
+    }
 }
