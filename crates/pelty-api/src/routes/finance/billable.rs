@@ -32,6 +32,10 @@ pub fn router() -> Router<AppState> {
             get(product_fixed_term).put(set_product_fixed_term),
         )
         .route(
+            "/admin/catalog/products/{id}/trial",
+            get(product_trial).put(set_product_trial),
+        )
+        .route(
             "/admin/catalog/products/{id}/stock",
             axum::routing::put(set_product_stock),
         )
@@ -170,8 +174,9 @@ pub async fn product_billing(
     _p: RequirePermission<perms::CatalogManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
+    let defaults = crate::routes::invoice_gen::load(&s).await?;
     Ok(Json(
-        json!({ "invoice_days_before": bi::product_days(&s.pool, id).await?, "default_days": crate::worker::RENEW_AHEAD_DAYS }),
+        json!({ "invoice_days_before": bi::product_days(&s.pool, id).await?, "default_days": defaults.days_before }),
     ))
 }
 
@@ -228,6 +233,44 @@ pub async fn set_product_fixed_term(
         Some(&id.to_string()),
         u.ip.as_deref(),
         json!({ "auto_terminate_days": b.auto_terminate_days }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FreeTrial {
+    /// Free trial length in days before first paid invoice; null = no trial.
+    pub trial_days: Option<i32>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/catalog/products/{id}/trial", responses((status = 200), (status = 404)))]
+pub async fn product_trial(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        json!({ "trial_days": bi::product_trial(&s.pool, id).await? }),
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/trial", request_body = FreeTrial, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn set_product_trial(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<FreeTrial>,
+) -> ApiResult<Json<Value>> {
+    bi::set_product_trial(&s.pool, id, b.trial_days).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "product.trial_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "trial_days": b.trial_days }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))

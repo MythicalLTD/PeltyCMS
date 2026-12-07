@@ -8,6 +8,7 @@ Each step opens its settings page:
 - Company: `/admin/general-settings`
 - Currency: `/admin/currencies`
 - Outgoing email: `/admin/mail-settings`
+- Outgoing SMS (optional): `/admin/sms-settings`
 - Payment gateway: `/admin/gateways`
 - First product: `/admin/products`
 - Tax (optional): `/admin/tax`

@@ -329,30 +329,6 @@ export function AddLinesDialog({ invoiceId, trigger }: { invoiceId: string; trig
   );
 }
 
-const WELCOME_INHERIT = "__inherit";
-const WELCOME_NONE = "__none";
-
-export interface WelcomeEmailSettings {
-  welcome_email: string | null;
-  group_welcome_email?: string | null;
-  effective: string | null;
-  default: string;
-}
-
-/** Select value for product welcome: inherit / none / template name. */
-export function welcomeSelectValue(welcome: string | null | undefined): string {
-  if (welcome == null) return WELCOME_INHERIT;
-  if (welcome === "") return WELCOME_NONE;
-  return welcome;
-}
-
-/** Body field from the welcome select. */
-export function welcomeSelectBody(value: string): string | null {
-  if (value === WELCOME_INHERIT) return null;
-  if (value === WELCOME_NONE) return "";
-  return value;
-}
-
 /** Per-product "generate the renewal invoice N days before due". */
 export function ProductBillingDialog({ productId, productName }: { productId: string; productName: string }) {
   const { t, tCode } = useI18n();
@@ -363,23 +339,22 @@ export function ProductBillingDialog({ productId, productName }: { productId: st
   const [term, setTerm] = useState<string | null>(null);
   const ft = useQuery({ queryKey: ["admin", "product-fixed-term", productId], enabled: open, queryFn: () => api<{ auto_terminate_days: number | null }>(`/admin/catalog/products/${productId}/fixed-term`) });
   const curTerm = term ?? (ft.data?.auto_terminate_days == null ? "" : String(ft.data.auto_terminate_days));
-  const [welcome, setWelcome] = useState<string | null>(null);
-  const we = useQuery({ queryKey: ["admin", "product-welcome", productId], enabled: open, queryFn: () => api<WelcomeEmailSettings>(`/admin/catalog/products/${productId}/welcome-email`) });
-  const templates = useQuery({ queryKey: ["admin", "email-templates"], enabled: open, queryFn: () => api<{ items: { name: string; category: string }[] }>("/admin/email-templates") });
-  const curWelcome = welcome ?? welcomeSelectValue(we.data?.welcome_email);
-  const productTemplates = (templates.data?.items ?? []).filter((i) => i.category === "product");
+  const [trial, setTrial] = useState<string | null>(null);
+  const tr = useQuery({ queryKey: ["admin", "product-trial", productId], enabled: open, queryFn: () => api<{ trial_days: number | null }>(`/admin/catalog/products/${productId}/trial`) });
+  const curTrial = trial ?? (tr.data?.trial_days == null ? "" : String(tr.data.trial_days));
   const valid = (cur.trim() === "" || (/^\d+$/.test(cur.trim()) && Number(cur) <= 365))
-    && (curTerm.trim() === "" || (/^\d+$/.test(curTerm.trim()) && Number(curTerm) >= 1 && Number(curTerm) <= 3650));
+    && (curTerm.trim() === "" || (/^\d+$/.test(curTerm.trim()) && Number(curTerm) >= 1 && Number(curTerm) <= 3650))
+    && (curTrial.trim() === "" || (/^\d+$/.test(curTrial.trim()) && Number(curTrial) >= 1 && Number(curTrial) <= 3650));
   const m = useMutation({
     mutationFn: async () => {
       await api(`/admin/catalog/products/${productId}/billing`, { method: "PUT", body: { invoice_days_before: cur.trim() === "" ? null : Number(cur) } });
       await api(`/admin/catalog/products/${productId}/fixed-term`, { method: "PUT", body: { auto_terminate_days: curTerm.trim() === "" ? null : Number(curTerm) } });
-      await api(`/admin/catalog/products/${productId}/welcome-email`, { method: "PUT", body: { welcome_email: welcomeSelectBody(curWelcome) } });
+      await api(`/admin/catalog/products/${productId}/trial`, { method: "PUT", body: { trial_days: curTrial.trim() === "" ? null : Number(curTrial) } });
     },
-    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); setWelcome(null); },
+    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); setTrial(null); },
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); setWelcome(null); m.reset(); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); setTrial(null); m.reset(); }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><CalendarCheckIcon aria-hidden />{t("billable.renewals")}</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader><DialogTitle>{productName}</DialogTitle><DialogDescription>{t("billable.renewals_desc")}</DialogDescription></DialogHeader>
@@ -394,16 +369,9 @@ export function ProductBillingDialog({ productId, productName }: { productId: st
           <p className="text-xs text-muted-foreground">{t("billable.fixed_term_hint")}</p>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor={`we-${productId}`}>{t("billable.welcome_email")}</Label>
-          <Select value={curWelcome} onValueChange={setWelcome}>
-            <SelectTrigger id={`we-${productId}`} className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={WELCOME_INHERIT}>{t("billable.welcome_inherit")}</SelectItem>
-              <SelectItem value={WELCOME_NONE}>{t("billable.welcome_none")}</SelectItem>
-              {productTemplates.map((tpl) => <SelectItem key={tpl.name} value={tpl.name}>{tpl.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">{t("billable.welcome_email_hint")}</p>
+          <Label htmlFor={`tr-${productId}`}>{t("billable.trial_days")}</Label>
+          <Input id={`tr-${productId}`} inputMode="numeric" value={curTrial} onChange={(e) => setTrial(e.target.value)} />
+          <p className="text-xs text-muted-foreground">{t("billable.trial_days_hint")}</p>
         </div>
         <FormError message={errMsg(m.error, tCode)} />
         <DialogFooter><Button disabled={!valid || m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button></DialogFooter>
@@ -519,3 +487,39 @@ export function AdminBillableItemsPage() {
     </ListPage>
   );
 }
+const WELCOME_INHERIT = "__inherit";
+const WELCOME_NONE = "__none";
+export interface WelcomeEmailSettings {
+  welcome_email: string | null;
+  group_welcome_email?: string | null;
+  effective: string | null;
+  default: string;
+/** Select value for product welcome: inherit / none / template name. */
+export function welcomeSelectValue(welcome: string | null | undefined): string {
+  if (welcome == null) return WELCOME_INHERIT;
+  if (welcome === "") return WELCOME_NONE;
+  return welcome;
+/** Body field from the welcome select. */
+export function welcomeSelectBody(value: string): string | null {
+  if (value === WELCOME_INHERIT) return null;
+  if (value === WELCOME_NONE) return "";
+  return value;
+  const [welcome, setWelcome] = useState<string | null>(null);
+  const we = useQuery({ queryKey: ["admin", "product-welcome", productId], enabled: open, queryFn: () => api<WelcomeEmailSettings>(`/admin/catalog/products/${productId}/welcome-email`) });
+  const templates = useQuery({ queryKey: ["admin", "email-templates"], enabled: open, queryFn: () => api<{ items: { name: string; category: string }[] }>("/admin/email-templates") });
+  const curWelcome = welcome ?? welcomeSelectValue(we.data?.welcome_email);
+  const productTemplates = (templates.data?.items ?? []).filter((i) => i.category === "product");
+    && (curTerm.trim() === "" || (/^\d+$/.test(curTerm.trim()) && Number(curTerm) >= 1 && Number(curTerm) <= 3650));
+      await api(`/admin/catalog/products/${productId}/welcome-email`, { method: "PUT", body: { welcome_email: welcomeSelectBody(curWelcome) } });
+    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); setWelcome(null); },
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); setWelcome(null); m.reset(); }}>
+          <Label htmlFor={`we-${productId}`}>{t("billable.welcome_email")}</Label>
+          <Select value={curWelcome} onValueChange={setWelcome}>
+            <SelectTrigger id={`we-${productId}`} className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={WELCOME_INHERIT}>{t("billable.welcome_inherit")}</SelectItem>
+              <SelectItem value={WELCOME_NONE}>{t("billable.welcome_none")}</SelectItem>
+              {productTemplates.map((tpl) => <SelectItem key={tpl.name} value={tpl.name}>{tpl.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">{t("billable.welcome_email_hint")}</p>
