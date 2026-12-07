@@ -22,11 +22,13 @@ describe("projects helpers", () => {
     expect(effectiveRate(undefined, "0")).toBe(0);
     const base = { task_id: null, note: "", spent_on: "2026-01-01", user: null };
     // 90m @ 100 + 30m @ project 50 = 150 + 25.
-    expect(unbilledAmount([
+    const rows = [
       { ...base, id: "a", minutes: 90, billable: true, hourly_rate: "100.00", invoice_id: null },
       { ...base, id: "b", minutes: 30, billable: true, hourly_rate: "0.00", invoice_id: null },
       { ...base, id: "c", minutes: 15, billable: false, hourly_rate: "0.00", invoice_id: null },
-    ], "50.00")).toBeCloseTo(175, 5);
+    ];
+    expect(unbilledAmount(rows, "50.00")).toBeCloseTo(175, 5);
+    expect(unbilledAmount(rows, "0.00", "40.00")).toBeCloseTo(170, 5);
     expect(formatAmount(80.833)).toBe("80.83");
     expect(formatAmount(0)).toBe("0.00");
   });
