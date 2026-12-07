@@ -6,7 +6,7 @@ import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { ProductReviews } from "@/components/store/ProductReviews";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowFatLinesUpIcon, ArrowLeftIcon, CreditCardIcon, GiftIcon, PackageIcon, PlusIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, TrashIcon, UserCircleIcon } from "@phosphor-icons/react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -39,39 +39,40 @@ import { UpgradeBadge } from "@/components/store/UpgradeBadge";
 import { useTierUpgrades } from "@/lib/tiers";
 import { CountrySelect } from "@/components/geo/CountryRegionFields";
 import { defaultConfig, OptionField, stockState, type CatalogProduct, type ConfigSel } from "@/pages/client/services/Order";
+import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
 
 const GW = { stripe: "billing.pay_card", paypal: "billing.pay_paypal", manual: "billing.pay_manual" } as const;
 const gwKey = (g: string) => (g in GW ? GW[g as keyof typeof GW] : null);
 
 interface Group { id: string; name: string; slug: string }
-interface Catalog { groups: Group[]; products: (CatalogProduct & { slug: string })[] }
+interface Catalog { groups: Group[]; products: (CatalogProduct & { slug: string; prices: (CatalogProduct["prices"][number] & { converted?: boolean })[] })[] }
 
-export function useCatalog() {
-  return useQuery({ queryKey: ["catalog"], queryFn: () => api<Catalog>("/catalog") });
-}
-function useCurrencies() {
-  return useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
+/** Public catalog; pass the active display currency so the host fills converted prices. */
+export function useCatalog(currency?: string | null) {
+  const qs = currency ? `?currency=${encodeURIComponent(currency)}` : "";
+  return useQuery({ queryKey: ["catalog", currency ?? ""], queryFn: () => api<Catalog>(`/catalog${qs}`) });
 }
 
-/** Active currency: the cart's, else the visitor's last pick, else the first enabled one. */
+/** Active currency: the cart's, else the visitor's last pick / host cookie, else region or default. */
 export function useStoreCurrency() {
   const { view, save } = useStoreCart();
   const { data: cur } = useCurrencies();
-  const { data: catalog } = useCatalog();
+  // Base catalog (no conversion) for region auto-detect of currencies that are actually sold.
+  const { data: catalog } = useQuery({ queryKey: ["catalog", ""], queryFn: () => api<Catalog>("/catalog") });
   const { lang } = useI18n();
-  const [picked, setPicked] = useState<string | null>(() => localStorage.getItem("pelty.currency"));
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<string | null>(() => readStoredCurrency());
   const { enabled } = useModules();
-  // First visit with the game store look on: the browser region's currency, when packages are priced in it.
   const sold = catalog ? pricedCurrencies(cur?.items.map((c) => c.code) ?? [], catalog.products) : [];
   const auto = enabled.has("gaming_storefront") ? detectCurrency(typeof navigator === "undefined" ? [] : navigator.languages ?? [], sold) : null;
-  const fallback = picked ?? auto ?? cur?.items[0]?.code ?? "EUR";
+  const fallback = picked ?? cur?.preferred ?? auto ?? cur?.items.find((c) => c.is_default)?.code ?? cur?.items[0]?.code ?? "EUR";
   const currency = view?.cart.order_id ? fallback : view?.cart.currency ?? fallback;
   const set = (c: string) => {
-    localStorage.setItem("pelty.currency", c);
     setPicked(c);
+    void persistCurrency(c).then(() => { void qc.invalidateQueries({ queryKey: ["catalog"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); });
     if (view && !view.cart.order_id) save.mutate({ ...view.cart, currency: c, locale: lang });
   };
-  return { currency, set, options: cur?.items.map((c) => c.code) ?? [] };
+  return { currency, set, options: cur?.items.map((c) => c.code) ?? [], currencies: cur?.items ?? [] };
 }
 
 export function CurrencySelect() {
@@ -97,8 +98,8 @@ function StockBadge({ p }: { p: CatalogProduct }) {
 export function StorePage() {
   const { t, lang } = useI18n();
   const { group } = useParams();
-  const { data, isLoading } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data, isLoading } = useCatalog(currency);
   const groups = (data?.groups ?? []).filter((g) => data?.products.some((p) => p.group_id === g.id));
   const active = groups.find((g) => g.slug === group) ?? null;
   const products = (data?.products ?? []).filter((p) => (!active || p.group_id === active.id) && fromPrice(p.prices, currency));
@@ -142,8 +143,8 @@ export function StoreProductPage() {
   const { t, tCode, lang } = useI18n();
   const { id = "" } = useParams();
   const nav = useNavigate();
-  const { data } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data } = useCatalog(currency);
   const { view, save } = useStoreCart();
   const product = data?.products.find((p) => p.id === id);
   const extras = useQuery({ queryKey: ["catalog", "extras", id], queryFn: () => api<Extras>(`/catalog/products/${id}/extras`), enabled: !!product });
