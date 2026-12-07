@@ -1,13 +1,13 @@
 //! Admin-managed cancellation reasons; clients list enabled options.
-use crate::error::ApiResult;
-use crate::extract::{perms, RequirePermission};
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
 use axum::extract::{Path, State};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use pelty_database::{audit, cancellation_reasons as cr};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -23,8 +23,8 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-#[utoipa::path(get, path = "/api/v1/client/cancellation-reasons", responses((status = 200)))]
-pub async fn client_list(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+#[utoipa::path(get, path = "/api/v1/client/cancellation-reasons", responses((status = 200), (status = 401)))]
+pub async fn client_list(State(s): State<AppState>, _u: CurrentUser) -> ApiResult<Json<Value>> {
     Ok(Json(json!({ "items": cr::list_enabled(&s.pool).await? })))
 }
 

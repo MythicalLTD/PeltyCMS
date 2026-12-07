@@ -103,11 +103,13 @@ async fn cancellation_reasons_required_and_stored() {
         &admin.h(),
     )
     .await;
-    assert!(list.body["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|i| i["reason"].as_str() == Some("moving")));
+    assert!(
+        list.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["reason"].as_str() == Some("moving"))
+    );
 
     let add = call(
         &app,
@@ -127,6 +129,24 @@ async fn cancellation_reasons_required_and_stored() {
         &admin.h(),
     )
     .await;
+
+    // Shared test DB: restore migration seeds so later suites still see a catalog.
+    sqlx::query(
+        "INSERT INTO cancellation_reasons (id, label, requires_note, sort_order, enabled) VALUES
+            ('a1000000-0000-4000-8000-000000000001', 'No longer needed', false, 10, true),
+            ('a1000000-0000-4000-8000-000000000002', 'Too expensive', false, 20, true),
+            ('a1000000-0000-4000-8000-000000000003', 'Switching provider', false, 30, true),
+            ('a1000000-0000-4000-8000-000000000004', 'Technical problems', true, 40, true),
+            ('a1000000-0000-4000-8000-000000000005', 'Other', true, 50, true)
+         ON CONFLICT (id) DO UPDATE SET
+            label = EXCLUDED.label,
+            requires_note = EXCLUDED.requires_note,
+            sort_order = EXCLUDED.sort_order,
+            enabled = EXCLUDED.enabled",
+    )
+    .execute(&st.pool)
+    .await
+    .unwrap();
 }
 
 async fn service(

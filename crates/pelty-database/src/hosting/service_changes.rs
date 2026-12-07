@@ -346,11 +346,7 @@ pub async fn request_change(
         .map_err(|e| unique_conflict(e, "error.change_pending"))?;
         let paid = fin.status == "paid";
         invoice = Some(fin);
-        if paid {
-            "paid"
-        } else {
-            "awaiting_payment"
-        }
+        if paid { "paid" } else { "awaiting_payment" }
     } else {
         let eff = s
             .next_due
@@ -513,11 +509,14 @@ pub async fn request_cancel(
     if !CANCEL_KINDS.contains(&kind) {
         return Err(AppError::Validation("error.invalid_kind"));
     }
-    let resolved = crate::cancellation_reasons::resolve_submission(pool, reason_id, reason).await?;
     let s = load(pool, sid).await?;
     if lifecycle::is_terminal(&s.status) {
         return Err(AppError::Conflict("error.invalid_transition"));
     }
+    if open_cancel(pool, sid).await?.is_some() {
+        return Err(AppError::Conflict("error.cancellation_pending"));
+    }
+    let resolved = crate::cancellation_reasons::resolve_submission(pool, reason_id, reason).await?;
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO cancellation_requests (id, service_id, customer_id, kind, reason_id, reason, requested_by) VALUES ($1,$2,$3,$4,$5,$6,$7)",
@@ -734,8 +733,7 @@ pub struct OptionChange {
     pub applied_at: Option<OffsetDateTime>,
 }
 
-const OPT_COLS: &str =
-    "id, service_id, old_config, new_config, old_amount, new_amount, credit, charge, \
+const OPT_COLS: &str = "id, service_id, old_config, new_config, old_amount, new_amount, credit, charge, \
     period_start, period_end, invoice_id, status, effective_date, created_at, applied_at";
 
 #[derive(Debug, Clone, Serialize)]
@@ -943,11 +941,7 @@ pub async fn request_option_change(
         .map_err(|e| unique_conflict(e, "error.change_pending"))?;
         let paid = fin.status == "paid";
         invoice = Some(fin);
-        if paid {
-            "paid"
-        } else {
-            "awaiting_payment"
-        }
+        if paid { "paid" } else { "awaiting_payment" }
     } else {
         let eff = s
             .next_due

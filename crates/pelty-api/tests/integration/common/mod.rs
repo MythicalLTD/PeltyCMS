@@ -1,7 +1,7 @@
 #![allow(dead_code)]
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::Router;
 use http_body_util::BodyExt;
 use pelty_api::AppState;
 use pelty_core::config::Config;
@@ -107,6 +107,18 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
             // Jobs left queued by earlier suites or killed runs (hundreds of
             // retrying mails) would starve tests that pump the queue.
             "UPDATE jobs SET status = 'dead' WHERE status IN ('queued', 'running')",
+            // Cancellation reason catalog wiped by cancellation_reasons_flow.
+            "INSERT INTO cancellation_reasons (id, label, requires_note, sort_order, enabled) VALUES
+                ('a1000000-0000-4000-8000-000000000001', 'No longer needed', false, 10, true),
+                ('a1000000-0000-4000-8000-000000000002', 'Too expensive', false, 20, true),
+                ('a1000000-0000-4000-8000-000000000003', 'Switching provider', false, 30, true),
+                ('a1000000-0000-4000-8000-000000000004', 'Technical problems', true, 40, true),
+                ('a1000000-0000-4000-8000-000000000005', 'Other', true, 50, true)
+             ON CONFLICT (id) DO UPDATE SET
+                label = EXCLUDED.label,
+                requires_note = EXCLUDED.requires_note,
+                sort_order = EXCLUDED.sort_order,
+                enabled = true",
         ] {
             if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await {
                 eprintln!("scrub_leftovers: {sql}: {e}");
@@ -257,11 +269,7 @@ pub async fn stale_and_live(state: &AppState, a: String, b: String) -> (String, 
     .fetch_one(&state.pool)
     .await
     .expect("token lookup");
-    if live {
-        (a, b)
-    } else {
-        (b, a)
-    }
+    if live { (a, b) } else { (b, a) }
 }
 
 /// Pull `token=...` out of the first link in a mail body.
