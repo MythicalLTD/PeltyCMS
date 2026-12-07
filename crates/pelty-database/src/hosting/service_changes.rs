@@ -59,6 +59,8 @@ pub struct Cancellation {
     pub product_name: String,
     pub customer_email: String,
     pub kind: String,
+    pub reason_id: Option<Uuid>,
+    pub reason_label: Option<String>,
     pub reason: String,
     pub status: String,
     pub effective_date: Option<Date>,
@@ -71,10 +73,10 @@ pub struct Cancellation {
     pub completed_at: Option<OffsetDateTime>,
 }
 
-const CANCEL_COLS: &str = "r.id, r.service_id, r.customer_id, p.name AS product_name, cu.email::text AS customer_email, r.kind, r.reason, \
-    r.status, r.effective_date, r.decision_note, r.created_at, r.decided_at, r.completed_at";
+const CANCEL_COLS: &str = "r.id, r.service_id, r.customer_id, p.name AS product_name, cu.email::text AS customer_email, r.kind, \
+    r.reason_id, cr.label AS reason_label, r.reason, r.status, r.effective_date, r.decision_note, r.created_at, r.decided_at, r.completed_at";
 const CANCEL_FROM: &str = "cancellation_requests r JOIN services s ON s.id = r.service_id JOIN products p ON p.id = s.product_id \
-    JOIN customers cu ON cu.id = r.customer_id";
+    JOIN customers cu ON cu.id = r.customer_id LEFT JOIN cancellation_reasons cr ON cr.id = r.reason_id";
 
 /// A product the service can move to, with a preview of the change.
 #[derive(Debug, Clone, Serialize)]
@@ -504,30 +506,32 @@ pub async fn request_cancel(
     pool: &PgPool,
     sid: Uuid,
     kind: &str,
+    reason_id: Option<Uuid>,
     reason: &str,
     by: Option<Uuid>,
 ) -> AppResult<Cancellation> {
     if !CANCEL_KINDS.contains(&kind) {
         return Err(AppError::Validation("error.invalid_kind"));
     }
-    if reason.chars().count() > 2000 {
-        return Err(AppError::Validation("error.field_too_long"));
-    }
+    let resolved = crate::cancellation_reasons::resolve_submission(pool, reason_id, reason).await?;
     let s = load(pool, sid).await?;
     if lifecycle::is_terminal(&s.status) {
         return Err(AppError::Conflict("error.invalid_transition"));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO cancellation_requests (id, service_id, customer_id, kind, reason, requested_by) VALUES ($1,$2,$3,$4,$5,$6)")
-        .bind(id)
-        .bind(sid)
-        .bind(s.customer_id)
-        .bind(kind)
-        .bind(reason.trim())
-        .bind(by)
-        .execute(pool)
-        .await
-        .map_err(|e| unique_conflict(e, "error.cancellation_pending"))?;
+    sqlx::query(
+        "INSERT INTO cancellation_requests (id, service_id, customer_id, kind, reason_id, reason, requested_by) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+    )
+    .bind(id)
+    .bind(sid)
+    .bind(s.customer_id)
+    .bind(kind)
+    .bind(resolved.reason_id)
+    .bind(resolved.reason)
+    .bind(by)
+    .execute(pool)
+    .await
+    .map_err(|e| unique_conflict(e, "error.cancellation_pending"))?;
     get_cancel(pool, id).await?.ok_or(AppError::NotFound)
 }
 

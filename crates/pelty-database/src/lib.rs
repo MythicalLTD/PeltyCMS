@@ -83,6 +83,7 @@ pub mod hosting;
 pub use hosting::module_ext;
 pub use hosting::provisioning;
 pub use hosting::server_import;
+pub use hosting::cancellation_reasons;
 pub use hosting::service_changes;
 pub use hosting::services;
 pub use hosting::ssl_checks;
