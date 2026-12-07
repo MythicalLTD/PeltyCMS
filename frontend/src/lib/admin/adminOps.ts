@@ -1,7 +1,24 @@
-export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health"] as const;
+export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "notes", "todos", "calendar", "health"] as const;
 export type Widget = (typeof WIDGETS)[number];
 export interface QuickLink { label: string; url: string }
 export interface Prefs { widgets: Widget[]; quick_links: QuickLink[] }
+export const STICKY_COLORS = ["yellow", "blue", "green", "pink", "purple"] as const;
+export type StickyColor = (typeof STICKY_COLORS)[number];
+export interface StickyNote {
+  id: string;
+  author_id: string | null;
+  author_name: string | null;
+  body: string;
+  color: StickyColor | string;
+  shared: boolean;
+  sort_order: number;
+  mine: boolean;
+  created_at: string;
+  updated_at: string;
+}
+export function stickyColorOk(color: string): boolean {
+  return (STICKY_COLORS as readonly string[]).includes(color);
+}
 export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo"; id: string; date: string; title: string; customer_id: string | null }
 export interface LoginEntry { id: string; user_id: string; email: string; display_name: string; ip: string | null; user_agent: string | null; created_at: string; last_seen_at: string; state: "active" | "expired" | "revoked" }
 export interface OnlineStaff { user_id: string; email: string; display_name: string; last_seen_at: string }
