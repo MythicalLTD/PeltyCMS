@@ -607,6 +607,10 @@ pub fn gateways(mut r: pelty_payments::GatewayRegistry) -> pelty_payments::Gatew
         pelty_addon_gateway_adyen::adyen::factory,
     );
     r.register(
+        pelty_addon_gateway_skrill::skrill::descriptor(),
+        pelty_addon_gateway_skrill::skrill::factory,
+    );
+    r.register(
         pelty_addon_gateway_manual::manual::descriptor(),
         pelty_addon_gateway_manual::manual::factory,
     );

@@ -675,6 +675,81 @@ mod adyen {
     }
 }
 
+mod skrill {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("skrill", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_skrill::skrill::{status_md5sig, *};
+    use pelty_payments::http::form_encode;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn prepare_webhook_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "skrill",
+            serde_json::json!({}),
+            &[
+                ("pay_to_email", "merchant@example.test"),
+                ("merchant_id", "100005"),
+                ("secret_word", "unit-test-only"),
+                ("api_password", "unit-test-mqi-cred"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(200, "d831e9072e8b89c57a3654ddf5fcb907");
+        assert_eq!(
+            gw.create_payment(&req("19.99", "EUR")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://pay.skrill.com/?sid=d831e9072e8b89c57a3654ddf5fcb907".into(),
+                provider_ref: "pay_1".into(),
+            }
+        );
+        let sig = status_md5sig("100005", "pay_1", "unit-test-only", "19.99", "EUR", "2");
+        let body = form_encode(&[
+            ("merchant_id", "100005".into()),
+            ("transaction_id", "pay_1".into()),
+            ("mb_transaction_id", "4585262".into()),
+            ("mb_amount", "19.99".into()),
+            ("mb_currency", "EUR".into()),
+            ("status", "2".into()),
+            ("md5sig", sig),
+            ("pelty_payment_id", "pay_1".into()),
+        ]);
+        let e = gw
+            .parse_webhook(&Headers::new(), body.as_bytes(), 0)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (
+                WebhookKind::PaymentSucceeded,
+                Some("4585262"),
+                Some("pay_1")
+            )
+        );
+        t.push(
+            200,
+            r#"<?xml version="1.0"?><response><sid>refund-sid</sid></response>"#,
+        )
+        .push(
+            200,
+            r#"<?xml version="1.0"?><response><transaction><mb_transaction_id>R1</mb_transaction_id><status>2</status></transaction></response>"#,
+        );
+        assert_eq!(
+            gw.refund("pay_1", money("5.00", "EUR"), "rk")
+                .await
+                .unwrap()
+                .status,
+            "succeeded"
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

@@ -3196,6 +3196,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-skrill"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-gateway-stripe"
 version = "0.1.0"
 dependencies = [
@@ -3375,6 +3389,7 @@ dependencies = [
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
@@ -3676,6 +3691,7 @@ dependencies = [
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
