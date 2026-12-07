@@ -71,10 +71,23 @@ pub fn router() -> Router<AppState> {
             "/admin/settings/domain-defaults",
             get(get_defaults).put(put_defaults),
         )
+        .route(
+            "/admin/domain-ns-templates",
+            get(admin_ns_templates).post(admin_ns_template_create),
+        )
+        .route(
+            "/admin/domain-ns-templates/{id}",
+            put(admin_ns_template_update).delete(admin_ns_template_delete),
+        )
+        .route("/client/domain-ns-templates", get(client_ns_templates))
         .route("/client/domains/check", get(client_check))
         .route("/client/domains", get(client_list).post(client_order))
         .route("/client/domains/{id}", get(client_get))
         .route("/client/domains/{id}/nameservers", put(client_ns))
+        .route(
+            "/client/domains/{id}/apply-ns-template",
+            post(client_apply_ns_template),
+        )
         .route("/client/domains/{id}/contact", put(client_contact))
         .route("/client/domains/{id}/auto-renew", put(client_auto_renew))
         .route("/client/domains/{id}/renew", post(client_renew))
@@ -88,6 +101,11 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains", get(admin_list))
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
+        .route("/admin/domains/{id}/nameservers", put(admin_ns))
+        .route(
+            "/admin/domains/{id}/apply-ns-template",
+            post(admin_apply_ns_template),
+        )
         .route("/admin/domains/{id}/sync", post(admin_sync))
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
@@ -1372,6 +1390,202 @@ pub async fn put_defaults(
     )
     .await?;
     Ok(Json(json!(d)))
+}
+
+// ---- Nameserver templates ----
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyNsTemplateBody {
+    pub template_id: Uuid,
+}
+
+async fn apply_template_to_domain(
+    s: &AppState,
+    u: &CurrentUser,
+    d: &Domain,
+    template_id: Uuid,
+    by_staff: bool,
+) -> ApiResult<Json<Value>> {
+    let tmpl = pelty_database::ns_templates::get_active(&s.pool, template_id).await?;
+    let ns = db::normalize_ns(&tmpl.nameservers)?;
+    let pre = crate::addon_ext::pre_event(
+        s,
+        "domain.before_nameservers",
+        json!({
+            "domain_id": d.id,
+            "name": d.name,
+            "nameservers": ns,
+            "template_id": template_id,
+            "by_staff": by_staff,
+        }),
+    )
+    .await?;
+    let ns = match pre
+        .get("nameservers")
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+    {
+        Some(v) if v != ns => db::normalize_ns(&v)?,
+        _ => ns,
+    };
+    apply_ns(s, d, &ns).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.ns_template_applied",
+        Some(&d.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "template_id": template_id, "template": tmpl.name, "nameservers": ns, "by_staff": by_staff }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.nameservers_changed",
+        json!({ "domain_id": d.id, "nameservers": ns, "template_id": template_id }),
+    ));
+    let fresh = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
+    detail(s, fresh).await
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/domain-ns-templates", responses((status = 200), (status = 403)))]
+pub async fn admin_ns_templates(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+) -> ApiResult<Json<Value>> {
+    // Staff managing domains need the list to apply templates; CRUD stays settings.manage.
+    Ok(Json(json!({
+        "items": pelty_database::ns_templates::list(&s.pool, false).await?
+    })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/domain-ns-templates", request_body = pelty_database::ns_templates::NsTemplateInput, responses((status = 200), (status = 422)))]
+pub async fn admin_ns_template_create(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<pelty_database::ns_templates::NsTemplateInput>,
+) -> ApiResult<Json<Value>> {
+    let t = pelty_database::ns_templates::create(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.ns_template_created",
+        Some(&t.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "name": t.name, "nameservers": t.nameservers }),
+    )
+    .await?;
+    Ok(Json(json!(t)))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/domain-ns-templates/{id}", request_body = pelty_database::ns_templates::NsTemplateInput, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn admin_ns_template_update(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<pelty_database::ns_templates::NsTemplateInput>,
+) -> ApiResult<Json<Value>> {
+    let t = pelty_database::ns_templates::update(&s.pool, id, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.ns_template_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "name": t.name, "nameservers": t.nameservers, "active": t.active }),
+    )
+    .await?;
+    Ok(Json(json!(t)))
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/domain-ns-templates/{id}", responses((status = 200), (status = 404)))]
+pub async fn admin_ns_template_delete(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    pelty_database::ns_templates::delete(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.ns_template_deleted",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(get, path = "/api/v1/client/domain-ns-templates", responses((status = 200)))]
+pub async fn client_ns_templates(
+    State(s): State<AppState>,
+    u: CurrentUser,
+) -> ApiResult<Json<Value>> {
+    let _ = customer_for(&s, &u, "domains").await?;
+    Ok(Json(json!({
+        "items": pelty_database::ns_templates::list(&s.pool, true).await?
+    })))
+}
+
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/apply-ns-template", request_body = ApplyNsTemplateBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn client_apply_ns_template(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ApplyNsTemplateBody>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    apply_template_to_domain(&s, &u, &d, b.template_id, false).await
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/nameservers", request_body = NsBody, responses((status = 200), (status = 422)))]
+pub async fn admin_ns(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<NsBody>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    let ns = db::normalize_ns(&b.nameservers)?;
+    let pre = crate::addon_ext::pre_event(
+        &s,
+        "domain.before_nameservers",
+        json!({ "domain_id": id, "name": d.name, "nameservers": ns, "by_staff": true }),
+    )
+    .await?;
+    let ns = match pre
+        .get("nameservers")
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+    {
+        Some(v) if v != ns => db::normalize_ns(&v)?,
+        _ => ns,
+    };
+    apply_ns(&s, &d, &ns).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.nameservers_changed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "nameservers": ns, "by_staff": true }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.nameservers_changed",
+        json!({ "domain_id": id, "nameservers": ns, "by_staff": true }),
+    ));
+    detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/apply-ns-template", request_body = ApplyNsTemplateBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn admin_apply_ns_template(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ApplyNsTemplateBody>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    apply_template_to_domain(&s, &u, &d, b.template_id, true).await
 }
 
 // ICANN registrant verification

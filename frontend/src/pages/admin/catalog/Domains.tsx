@@ -24,9 +24,10 @@ import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
+import { NsTemplateApply, type NsTemplate } from "@/components/domains/NsTemplateApply";
 import { AdminSslList } from "@/components/domains/SslStatus";
 import { Textarea } from "@/components/ui/textarea";
-import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, parseNameservers, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
 import { DomainStatus } from "@/pages/client/services/Domains";
 import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
 
@@ -257,6 +258,94 @@ function DomainDefaultsCard() {
   );
 }
 
+function NsTemplatesCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin", "domain-ns-templates"], queryFn: () => api<{ items: NsTemplate[] }>("/admin/domain-ns-templates") });
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<NsTemplate | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [ns, setNs] = useState("");
+  const [active, setActive] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const reset = (row?: NsTemplate | null) => {
+    setEdit(row ?? null);
+    setName(row?.name ?? "");
+    setDescription(row?.description ?? "");
+    setNs((row?.nameservers ?? []).join("\n"));
+    setActive(row?.active ?? true);
+    setError(null);
+  };
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name, description, nameservers: parseNameservers(ns), active, sort_order: edit?.sort_order ?? 0 };
+      return edit
+        ? api<NsTemplate>(`/admin/domain-ns-templates/${edit.id}`, { method: "PUT", body })
+        : api<NsTemplate>("/admin/domain-ns-templates", { method: "POST", body });
+    },
+    onSuccess: () => { setOpen(false); qc.invalidateQueries({ queryKey: ["admin", "domain-ns-templates"] }); qc.invalidateQueries({ queryKey: ["domain-ns-templates"] }); toast.success(t("common.saved")); },
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/admin/domain-ns-templates/${id}`, { method: "DELETE" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "domain-ns-templates"] }); qc.invalidateQueries({ queryKey: ["domain-ns-templates"] }); toast.success(t("common.saved")); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const rows = q.data?.items ?? [];
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <div>
+          <CardTitle>{t("domains.ns_templates")}</CardTitle>
+          <CardDescription>{t("domains.ns_templates_hint")}</CardDescription>
+        </div>
+        <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(null); }}>
+          <DialogTrigger asChild>
+            <Button onClick={() => { reset(null); setOpen(true); }}><PlusIcon aria-hidden />{t("domains.ns_templates_add")}</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{edit ? t("common.edit") : t("domains.ns_templates_add")}</DialogTitle></DialogHeader>
+            <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+              <FormError message={error} />
+              <div className="grid gap-2"><Label htmlFor="nst-name">{t("domains.ns_templates_name")}</Label>
+                <Input id="nst-name" required value={name} onChange={(e) => setName(e.target.value)} /></div>
+              <div className="grid gap-2"><Label htmlFor="nst-desc">{t("fields.description")}</Label>
+                <Input id="nst-desc" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+              <div className="grid gap-2"><Label htmlFor="nst-ns">{t("domains.nameservers")}</Label>
+                <Textarea id="nst-ns" rows={4} className="font-mono" required value={ns} onChange={(e) => setNs(e.target.value)} />
+                <p className="text-xs text-muted-foreground">{t("domains.nameservers_hint")}</p></div>
+              <div className="flex items-center gap-2"><Switch id="nst-act" checked={active} onCheckedChange={setActive} /><Label htmlFor="nst-act">{t("domains.field.active")}</Label></div>
+              <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </CardHeader>
+      <CardContent>
+        <ResponsiveTable
+          rows={rows}
+          rowKey={(x) => x.id}
+          emptyTitle={t("domains.ns_templates_empty")}
+          columns={[
+            { header: t("domains.ns_templates_name"), primary: true, cell: (x) => (
+              <span>{x.name}{x.active ? "" : ` (${t("domains.inactive")})`}</span>
+            ) },
+            { header: t("domains.nameservers"), cell: (x) => <span className="font-mono text-xs break-all">{x.nameservers.join(", ")}</span> },
+            { header: "", cell: (x) => (
+              <div className="flex flex-wrap gap-2 justify-end">
+                <Button type="button" size="sm" variant="outline" onClick={() => { reset(x); setOpen(true); }}>{t("common.edit")}</Button>
+                <ConfirmAction description={t("domains.ns_templates_delete_confirm")} onConfirm={() => remove.mutate(x.id)}>
+                  <Button size="icon" variant="ghost" aria-label={t("common.delete")}><TrashIcon aria-hidden /></Button>
+                </ConfirmAction>
+              </div>
+            ) },
+          ]}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminDomainsPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -273,10 +362,12 @@ export function AdminDomainsPage() {
           <TabsTrigger value="sync">{t("domains.tab_sync")}</TabsTrigger>
           <TabsTrigger value="fields">{t("domains.tab_fields")}</TabsTrigger>
           <TabsTrigger value="defaults">{t("domains.defaults")}</TabsTrigger>
+          <TabsTrigger value="ns-templates">{t("domains.ns_templates")}</TabsTrigger>
           <TabsTrigger value="ssl">{t("ssl.title")}</TabsTrigger>
         </TabsList>
         <TabsContent value="ssl"><AdminSslList /></TabsContent>
         <TabsContent value="defaults"><DomainDefaultsCard /></TabsContent>
+        <TabsContent value="ns-templates"><NsTemplatesCard /></TabsContent>
         <TabsContent value="sync"><PriceSyncCard /></TabsContent>
         <TabsContent value="fields"><TldFieldsCard /></TabsContent>
         <TabsContent value="domains"><DomainList /></TabsContent>
@@ -294,13 +385,20 @@ export function AdminDomainPage() {
   const { data } = useQuery({ queryKey: key, queryFn: () => api<DomainDetail>(`/admin/domains/${id}`) });
   const [exp, setExp] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
+  const [ns, setNs] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const onErr = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
-  const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); };
+  const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); setNs(null); };
   const update = useMutation({ mutationFn: (body: Record<string, unknown>) => api<DomainDetail>(`/admin/domains/${id}`, { method: "PATCH", body }), onSuccess: done, onError: onErr });
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
+  const saveNs = useMutation({
+    mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/nameservers`, { method: "PUT", body: { nameservers: parseNameservers(ns ?? "") } }),
+    onSuccess: done,
+    onError: onErr,
+  });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const nsEditable = d.status === "active" || d.status === "pending";
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
@@ -347,7 +445,17 @@ export function AdminDomainPage() {
               <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{tCode(`domains.contact.${k}`)}</span><span className="break-all text-right">{String(v)}</span></div>
             ))}
             <p className="pt-2 font-medium">{t("domains.nameservers")}</p>
-            {d.nameservers.length ? d.nameservers.map((n) => <span key={n} className="break-all">{n}</span>) : <span className="text-muted-foreground">{t("domains.default_ns")}</span>}
+            <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); saveNs.mutate(); }}>
+              <Textarea aria-label={t("domains.nameservers")} rows={4} className="font-mono" disabled={!nsEditable} value={ns ?? d.nameservers.join("\n")} onChange={(e) => setNs(e.target.value)} />
+              <Button type="submit" className="w-fit" disabled={!nsEditable || ns === null || saveNs.isPending}>{t("common.save")}</Button>
+            </form>
+            <NsTemplateApply
+              applyPath={`/admin/domains/${id}/apply-ns-template`}
+              listPath="/admin/domain-ns-templates"
+              disabled={!nsEditable}
+              onApplied={(r) => { done(r as DomainDetail); toast.success(t("common.saved")); }}
+              onError={onErr}
+            />
           </CardContent>
         </Card>
       </div>

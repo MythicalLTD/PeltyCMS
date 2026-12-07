@@ -23,6 +23,7 @@ import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
+import { NsTemplateApply } from "@/components/domains/NsTemplateApply";
 import { effectivePricing, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
 import { Captcha } from "@/components/Captcha";
 import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
@@ -267,6 +268,12 @@ export function ClientDomainPage() {
               <Textarea aria-label={t("domains.nameservers")} rows={4} disabled={!editable} value={ns ?? d.nameservers.join("\n")} onChange={(e) => setNs(e.target.value)} />
               <Button type="submit" className="w-fit" disabled={!editable || ns === null || saveNs.isPending}>{t("common.save")}</Button>
             </form>
+            <NsTemplateApply
+              applyPath={`/client/domains/${id}/apply-ns-template`}
+              disabled={!editable}
+              onApplied={(r) => { done(r as DomainDetail); setNs(null); toast.success(t("common.saved")); }}
+              onError={onErr}
+            />
           </CardContent>
         </Card></Replaceable>
       </div>
