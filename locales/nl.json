@@ -7306,5 +7306,9 @@
   "banners.field_starts": "Start",
   "banners.field_ends": "Einde",
   "banners.field_active": "Actief",
-  "banners.field_dismissible": "Klant mag sluiten"
+  "banners.field_dismissible": "Klant mag sluiten",
+  "client_announcements.filter_all": "Alle",
+  "client_announcements.col_tone": "Toon",
+  "client_announcements.empty_filter": "Geen aankondigingen voor dit filter",
+  "client_announcements.preview": "Voorbeeld"
 }

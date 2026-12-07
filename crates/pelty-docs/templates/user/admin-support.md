@@ -63,6 +63,14 @@ The `support.pipe` task (every 5 minutes) imports mail from the configured mailb
 
 Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Client banners** (`/admin/client-banners`) pin scheduled, dismissible alerts across the signed-in client area (separate from news announcements). **Network status** publishes incidents and maintenance at `/status` and in the client area.
 
+## Client area announcement banners
+
+Admin → Support → **Client banners** (`/admin/client-announcements`) schedules timed banners that signed-in clients see in the client shell (dashboard and account pages). These are separate from public news announcements.
+
+Each banner has a title, message, tone (`info` / `success` / `warning` / `danger`), optional link, start/end window, sort order, enabled flag, and whether clients may dismiss it. Dismissals are stored in the browser (`localStorage`); editing a banner clears prior dismissals for that announcement. Only enabled banners whose window includes now appear on `GET /api/v1/client/announcements/active`.
+
+API (permission `content.manage` for admin routes): `GET/POST /api/v1/admin/client-announcements`, `PUT/DELETE /api/v1/admin/client-announcements/{id}`, `GET /api/v1/client/announcements/active`. Migration **0427_client_announcements.sql**.
+
 ## Live chat
 
 Admin → Support → **Live chat** answers website visitors and clients in real time.

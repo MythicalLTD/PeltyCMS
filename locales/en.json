@@ -7313,5 +7313,9 @@
   "banners.field_starts": "Starts at",
   "banners.field_ends": "Ends at",
   "banners.field_active": "Active",
-  "banners.field_dismissible": "Clients can dismiss"
+  "banners.field_dismissible": "Clients can dismiss",
+  "client_announcements.filter_all": "All",
+  "client_announcements.col_tone": "Tone",
+  "client_announcements.empty_filter": "No announcements match this filter",
+  "client_announcements.preview": "Preview"
 }

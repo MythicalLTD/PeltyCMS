@@ -7306,5 +7306,9 @@
   "banners.field_starts": "Début",
   "banners.field_ends": "Fin",
   "banners.field_active": "Active",
-  "banners.field_dismissible": "Le client peut masquer"
+  "banners.field_dismissible": "Le client peut masquer",
+  "client_announcements.filter_all": "Toutes",
+  "client_announcements.col_tone": "Ton",
+  "client_announcements.empty_filter": "Aucune annonce ne correspond à ce filtre",
+  "client_announcements.preview": "Aperçu"
 }

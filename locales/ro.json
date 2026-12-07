@@ -7306,5 +7306,9 @@
   "banners.field_starts": "Începe la",
   "banners.field_ends": "Se termină la",
   "banners.field_active": "Activ",
-  "banners.field_dismissible": "Clientul poate închide"
+  "banners.field_dismissible": "Clientul poate închide",
+  "client_announcements.filter_all": "Toate",
+  "client_announcements.col_tone": "Ton",
+  "client_announcements.empty_filter": "Niciun anunț nu se potrivește acestui filtru",
+  "client_announcements.preview": "Previzualizare"
 }

@@ -7306,5 +7306,9 @@
   "banners.field_starts": "Beginn",
   "banners.field_ends": "Ende",
   "banners.field_active": "Aktiv",
-  "banners.field_dismissible": "Kunden können schließen"
+  "banners.field_dismissible": "Kunden können schließen",
+  "client_announcements.filter_all": "Alle",
+  "client_announcements.col_tone": "Stil",
+  "client_announcements.empty_filter": "Keine Ankündigungen für diesen Filter",
+  "client_announcements.preview": "Vorschau"
 }
