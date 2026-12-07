@@ -714,6 +714,8 @@ mod tests {
         assert_eq!(maturity("manual"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
+        assert_eq!(maturity("square"), "mock");
+        assert_eq!(maturity("braintree"), "mock");
     }
 
     #[test]
@@ -764,3 +766,11 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         "checkout" | "nuvei" => "sandbox",
         assert_eq!(maturity("checkout"), "sandbox");
         assert_eq!(maturity("nuvei"), "sandbox");
+        assert_eq!(default_maturity("unknown-gateway"), "mock");
+        assert_eq!(vendored_gateway_maturity("adyen"), Some("mock"));
+        assert_eq!(vendored_gateway_maturity("stripe"), Some("sandbox"));
+    fn stripe_descriptor_capabilities() {
+        let d = pelty_addon_gateway_stripe::stripe::descriptor();
+        let c = d.capabilities;
+        assert!(c.checkout && c.webhooks && c.refunds && c.recurring);
+        assert_eq!(maturity("amazon-pay"), "mock");

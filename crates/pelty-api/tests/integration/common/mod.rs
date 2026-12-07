@@ -91,7 +91,7 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
     cell.get_or_init(|| async {
         for sql in [
             // Global settings with a non-default value in some suite.
-            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
             // addon_power_flow's external-login user: wrong-password checks
             // of earlier runs lock it out for a while.
             "UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE email = 'alice@ext.test'",
@@ -763,5 +763,17 @@ pub async fn call_from(
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.invoice_generation')",
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'domains.premium')",
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
+        pelty_addon_gateway_paysafecard::paysafecard::descriptor(),
+        pelty_addon_gateway_paysafecard::paysafecard::factory,
+        pelty_addon_gateway_bitpay::bitpay::descriptor(),
+        pelty_addon_gateway_bitpay::bitpay::factory,
+        pelty_addon_gateway_coinbase::coinbase::descriptor(),
+        pelty_addon_gateway_coinbase::coinbase::factory,
+        pelty_addon_gateway_alipay::alipay::descriptor(),
+        pelty_addon_gateway_alipay::alipay::factory,
+        pelty_addon_gateway_wechatpay::wechatpay::descriptor(),
+        pelty_addon_gateway_wechatpay::wechatpay::factory,
+        pelty_addon_gateway_amazon_pay::amazon_pay::descriptor(),
+        pelty_addon_gateway_amazon_pay::amazon_pay::factory,
         pelty_addon_gateway_wise::wise::descriptor(),
         pelty_addon_gateway_wise::wise::factory,

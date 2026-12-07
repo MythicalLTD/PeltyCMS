@@ -284,30 +284,11 @@ pub async fn admin_usage(
 /// Softaculous / Installatron product gates (`auto_installer` + `installer_enabled`).
 fn installer_action_allowed(product_cfg: &Value, action: &str) -> bool {
     let kind = match action {
-        "softaculous" => "softaculous",
-        "installatron" => "installatron",
+        "softaculous" => pelty_provisioning::installer::INSTALLER_SOFTACULOUS,
+        "installatron" => pelty_provisioning::installer::INSTALLER_INSTALLATRON,
         _ => return true,
     };
-    let enabled = match product_cfg.get("installer_enabled") {
-        Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => {
-            let t = s.trim();
-            t.is_empty() || matches!(t, "1" | "true" | "yes" | "on")
-        }
-        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
-        None => true,
-        _ => true,
-    };
-    if !enabled {
-        return false;
-    }
-    let auto = product_cfg
-        .get("auto_installer")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("none");
-    matches!(auto, "both") || auto == kind
+    pelty_provisioning::installer::kind_enabled(product_cfg, kind)
 }
 
 fn client_actions(
