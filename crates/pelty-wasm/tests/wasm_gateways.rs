@@ -728,8 +728,16 @@ mod worldpay {
             )
             .unwrap();
         assert_eq!(
-            (e.kind, e.provider_ref.as_deref()),
-            (WebhookKind::PaymentSucceeded, Some("pay_wp_1"))
+            (
+                e.kind,
+                e.provider_ref.as_deref(),
+                e.payment_id.as_deref()
+            ),
+            (
+                WebhookKind::PaymentSucceeded,
+                Some("pay_wp_1"),
+                Some("pay_1")
+            )
         );
         t.push(200, r#"{"refundId":"rf_1"}"#);
         let r = gw.refund("pay_wp_1", money("5", "GBP"), "k").await.unwrap();
@@ -792,8 +800,16 @@ mod twocheckout {
             .parse_webhook(&Headers::new(), form.as_bytes(), 0)
             .unwrap();
         assert_eq!(
-            (e.kind, e.provider_ref.as_deref()),
-            (WebhookKind::PaymentSucceeded, Some("1000037"))
+            (
+                e.kind,
+                e.provider_ref.as_deref(),
+                e.payment_id.as_deref()
+            ),
+            (
+                WebhookKind::PaymentSucceeded,
+                Some("1000037"),
+                Some("pay_1")
+            )
         );
         t.push(200, r#"{"RefNo":"1000037"}"#);
         let r = gw.refund("1000037", money("5", "USD"), "k").await.unwrap();

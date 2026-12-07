@@ -48,7 +48,11 @@ pub fn descriptor() -> GatewayDescriptor {
         },
         secrets: &["username", "password", "webhook_secret"],
         settings: SETTINGS,
-        currencies: &[],
+        currencies: &[
+            "AED", "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF",
+            "ILS", "INR", "JPY", "MXN", "NOK", "NZD", "PLN", "RON", "SEK", "SGD", "TRY", "USD",
+            "ZAR",
+        ],
     }
 }
 
@@ -101,8 +105,22 @@ fn event_kind(ty: &str) -> WebhookKind {
         "sentForSettlement" | "settled" | "authorized" => WebhookKind::PaymentSucceeded,
         "refused" | "cancelled" | "error" | "expired" => WebhookKind::PaymentFailed,
         "sentForRefund" | "refunded" => WebhookKind::Refunded,
+        "refundFailed" => WebhookKind::PaymentFailed,
         _ => WebhookKind::Ignored,
     }
+}
+
+fn provider_ref_from_response(v: &serde_json::Value, payment_id: &str) -> String {
+    obj_str(v, "paymentId").or_else(|| {
+        obj_str(v, "_links.self.href").and_then(|href| {
+            href.trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+    })
+    .unwrap_or_else(|| payment_id.to_string())
 }
 
 impl PaymentGateway for WorldpayGateway {
@@ -160,10 +178,7 @@ impl PaymentGateway for WorldpayGateway {
             .await?;
             let url =
                 obj_str(&v, "url").ok_or_else(|| GatewayError::Provider("missing url".into()))?;
-            // Prefer a payment id from HAL links when present; else use our reference.
-            let provider_ref = obj_str(&v, "paymentId")
-                .or_else(|| obj_str(&v, "_links.self.href"))
-                .unwrap_or_else(|| r.payment_id.clone());
+            let provider_ref = provider_ref_from_response(&v, &r.payment_id);
             Ok(PaymentInit::Redirect { url, provider_ref })
         })
     }
@@ -239,6 +254,15 @@ mod tests {
     use super::*;
     use pelty_payments::test_util::*;
 
+    #[test]
+    fn provider_ref_from_hal_link() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"{"_links":{"self":{"href":"https://try.access.worldpay.com/payments/pay_99"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(provider_ref_from_response(&v, "fallback"), "pay_99");
+    }
+
     #[tokio::test]
     async fn hpp_webhook_refund() {
         let t = MockTransport::new();
@@ -295,6 +319,17 @@ mod tests {
         assert!(gw
             .parse_webhook(&hdrs(&[("event-signature", "00")]), body.as_bytes(), 0)
             .is_err());
+
+        let refund_body = r#"{"eventId":"ev2","eventDetails":{"transactionReference":"pay_1","type":"refunded"},"paymentId":"pay_wp_1"}"#;
+        let refund_sig = hex::encode(hmac_sha256(b"test_webhook_replace_me", refund_body.as_bytes()));
+        let e_ref = gw
+            .parse_webhook(
+                &hdrs(&[("event-signature", &refund_sig)]),
+                refund_body.as_bytes(),
+                0,
+            )
+            .unwrap();
+        assert_eq!(e_ref.kind, WebhookKind::Refunded);
 
         t.push(200, r#"{"refundId":"rf_1"}"#);
         let r = gw.refund("pay_wp_1", money("5", "GBP"), "k").await.unwrap();
