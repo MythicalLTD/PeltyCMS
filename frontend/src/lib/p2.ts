@@ -23,3 +23,6 @@ export function fileSize(n: number): string {
 export function referralUrl(link: string, origin: string): string {
   return `${origin.replace(/\/$/, "")}${link}`;
 }
+export interface AffiliateField { id: string; name: string; description: string; field_type: string; options: string[]; required: boolean; admin_only: boolean; sort_order: number }
+  | { enrolled: false; fields: AffiliateField[] }
+  | { enrolled: true; affiliate: Affiliate; link: string; balances: Balance[]; commissions: Commission[]; payouts: Payout[]; fields: AffiliateField[]; field_values: Record<string, string> };

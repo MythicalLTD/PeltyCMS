@@ -7069,5 +7069,9 @@
   "invoice_gen.continuous_hint": "Weitere Verlängerungsrechnungen auch bei offenen Vorrechnungen erstellen.",
   "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
   "registrant.suspension_risk_badge": "Suspension risk",
-  "registrant.registrar_synced": "synced from registrar"
+  "registrant.registrar_synced": "synced from registrar",
+  "affiliate.signup_fields": "Anmeldefelder",
+  "affiliate.signup_fields_hint": "Bitte füllen Sie diese Felder aus, um dem Partnerprogramm beizutreten.",
+  "affiliate.signup_fields_edit": "Bei der Anmeldung erfasste Angaben. Sie können sie jederzeit aktualisieren.",
+  "affiliate.signup_fields_help": "Zusatzfelder, die angezeigt werden, wenn ein Kunde dem Partnerprogramm beitritt."
 }

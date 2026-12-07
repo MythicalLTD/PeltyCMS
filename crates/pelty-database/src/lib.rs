@@ -24,6 +24,7 @@ pub use billing::usage;
 pub use billing::InvoiceService;
 pub mod clients;
 pub use clients::affiliate_extras;
+pub use clients::affiliate_fields;
 pub use clients::affiliates;
 pub use clients::avatars;
 pub use clients::banned_emails;

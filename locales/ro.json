@@ -7069,5 +7069,9 @@
   "invoice_gen.continuous_hint": "Continuă să creeze facturi de reînnoire chiar dacă există o factură anterioară neplătită.",
   "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
   "registrant.suspension_risk_badge": "Suspension risk",
-  "registrant.registrar_synced": "synced from registrar"
+  "registrant.registrar_synced": "synced from registrar",
+  "affiliate.signup_fields": "Câmpuri înscriere",
+  "affiliate.signup_fields_hint": "Completați aceste câmpuri pentru a vă alătura programului de afiliere.",
+  "affiliate.signup_fields_edit": "Detalii colectate la înscriere. Le puteți actualiza oricând.",
+  "affiliate.signup_fields_help": "Câmpuri personalizate afișate când un client se înscrie ca afiliat."
 }

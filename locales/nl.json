@@ -7069,5 +7069,9 @@
   "invoice_gen.continuous_hint": "Blijf verlengingsfacturen maken, ook als een eerdere factuur onbetaald is.",
   "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
   "registrant.suspension_risk_badge": "Suspension risk",
-  "registrant.registrar_synced": "synced from registrar"
+  "registrant.registrar_synced": "synced from registrar",
+  "affiliate.signup_fields": "Aanmeldvelden",
+  "affiliate.signup_fields_hint": "Vul deze velden in om lid te worden van het affiliateprogramma.",
+  "affiliate.signup_fields_edit": "Gegevens bij aanmelding. U kunt ze altijd bijwerken.",
+  "affiliate.signup_fields_help": "Extra velden die getoond worden wanneer een klant zich als affiliate aanmeldt."
 }

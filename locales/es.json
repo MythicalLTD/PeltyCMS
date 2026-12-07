@@ -7069,5 +7069,9 @@
   "invoice_gen.continuous_hint": "Seguir creando facturas de renovación aunque haya una factura previa sin pagar.",
   "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
   "registrant.suspension_risk_badge": "Suspension risk",
-  "registrant.registrar_synced": "synced from registrar"
+  "registrant.registrar_synced": "synced from registrar",
+  "affiliate.signup_fields": "Campos de registro",
+  "affiliate.signup_fields_hint": "Complete estos campos para unirse al programa de afiliados.",
+  "affiliate.signup_fields_edit": "Datos recogidos al unirse. Puede actualizarlos en cualquier momento.",
+  "affiliate.signup_fields_help": "Campos personalizados mostrados al unirse al programa de afiliados."
 }

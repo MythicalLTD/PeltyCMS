@@ -140,3 +140,31 @@ export function AdminAffiliatesPage() {
     </div>
   );
 }
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Affiliate, AffiliateField, Payout } from "@/lib/p2";
+import { FieldInputs } from "@/pages/admin/clients/ClientExtras";
+  const [vals, setVals] = useState<Record<string, string> | null>(null);
+  const fields = useQuery({
+    queryKey: ["admin", "affiliates", a.id, "fields"],
+    enabled: open,
+    queryFn: () => api<{ fields: AffiliateField[]; values: Record<string, string> }>(`/admin/affiliates/${a.id}/fields`),
+    mutationFn: async () => {
+      await api(`/admin/affiliates/${a.id}`, { method: "PUT", body: { commission_percent: rate, status: active ? "active" : "suspended" } });
+      if (vals) await api(`/admin/affiliates/${a.id}/fields`, { method: "PUT", body: { values: vals } });
+    },
+    onSuccess: () => { setOpen(false); setVals(null); onDone(); },
+  const current = vals ?? fields.data?.values ?? {};
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setRate(a.commission_percent); setActive(a.status === "active"); setVals(null); setError(null); } }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+          {(fields.data?.fields?.length ?? 0) > 0 && (
+            <div className="grid gap-3">
+              <Label>{t("affiliate.signup_fields")}</Label>
+              <FieldInputs fields={fields.data!.fields} values={current} onChange={setVals} />
+            </div>
+          )}
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "affiliates"] });
+            { header: "", cell: (p) => p.status === "requested" ? (
+              <div className="flex justify-end gap-1">
+                <Button size="sm" variant="outline" onClick={() => process.mutate({ id: p.id, status: "rejected" })}>{t("affiliate.reject")}</Button>
+                <Button size="sm" onClick={() => process.mutate({ id: p.id, status: "paid" })}>{t("affiliate.mark_paid")}</Button>
+              </div>) : null },

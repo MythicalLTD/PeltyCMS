@@ -3,6 +3,7 @@
 //! Re-exported at the crate root. Covered by the clients/customers integration tests.
 
 pub mod affiliate_extras;
+pub mod affiliate_fields;
 pub mod affiliates;
 pub mod avatars;
 pub mod banned_emails;

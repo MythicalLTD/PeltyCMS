@@ -104,6 +104,8 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
             "DELETE FROM tax_rules",
             // Client custom fields are global (a required one blocks every profile save).
             "DELETE FROM client_fields",
+            // Affiliate signup fields are global (a required one blocks enroll).
+            "DELETE FROM affiliate_fields",
             // Jobs left queued by earlier suites or killed runs (hundreds of
             // retrying mails) would starve tests that pump the queue.
             "UPDATE jobs SET status = 'dead' WHERE status IN ('queued', 'running')",

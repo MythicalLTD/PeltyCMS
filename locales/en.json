@@ -7069,5 +7069,9 @@
   "invoice_gen.continuous_hint": "Keep creating renewal invoices even when a prior invoice for the service is unpaid.",
   "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
   "registrant.suspension_risk_badge": "Suspension risk",
-  "registrant.registrar_synced": "synced from registrar"
+  "registrant.registrar_synced": "synced from registrar",
+  "affiliate.signup_fields": "Signup fields",
+  "affiliate.signup_fields_hint": "Please complete these fields to join the affiliate program.",
+  "affiliate.signup_fields_edit": "Details collected when you joined. You can update them any time.",
+  "affiliate.signup_fields_help": "Custom fields shown when a client joins the affiliate program (WHMCS affiliate fields)."
 }
