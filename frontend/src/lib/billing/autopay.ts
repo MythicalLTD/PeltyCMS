@@ -66,10 +66,18 @@ export function expiry(m: Pick<PaymentMethod, "exp_month" | "exp_year">): string
   return `${String(m.exp_month).padStart(2, "0")}/${m.exp_year}`;
 }
 
-/** Client-side token check mirroring the server (Stripe `pm_…`). */
+const SAVE_METHOD_TOKEN_MAX: Record<string, number> = { authorizenet: 8192 };
+const DEFAULT_SAVE_METHOD_TOKEN_MAX = 255;
+
+export function saveMethodTokenMax(gateway: string): number {
+  return SAVE_METHOD_TOKEN_MAX[gateway] ?? DEFAULT_SAVE_METHOD_TOKEN_MAX;
+}
+
+/** Client-side token check mirroring the server (Stripe `pm_…`, ANet opaque data). */
 export function tokenError(gateway: string, token: string): string | null {
   const v = token.trim();
-  if (!v || v.length > 255) return "error.invalid_token";
+  if (!v || v.length > saveMethodTokenMax(gateway)) return "error.invalid_token";
   if (gateway === "stripe" && !/^pm_[A-Za-z0-9_]+$/.test(v)) return "error.invalid_token";
+  if (gateway === "authorizenet" && /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)) return "error.invalid_token";
   return null;
 }

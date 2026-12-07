@@ -23,3 +23,7 @@ describe("autopay", () => {
     expect(captureSchedule({ process_days_before_due: 0, attempt_only_once: false, retry_every_week_for: 0, retry_days: [5, 0, 5] })).toEqual([0, 5]);
   });
 });
+import { expiry, isExpired, saveMethodTokenMax, tokenError } from "./autopay";
+    expect(saveMethodTokenMax("authorizenet")).toBe(8192);
+    expect(tokenError("authorizenet", "COMMON.ACCEPT.INAPP.PAYMENT|" + "x".repeat(300))).toBeNull();
+    expect(tokenError("stripe", "pm_" + "x".repeat(300))).toBe("error.invalid_token");

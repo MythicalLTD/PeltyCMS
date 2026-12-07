@@ -433,6 +433,15 @@ pub fn header<'a>(h: &'a Headers, k: &str) -> Option<&'a str> {
     h.get(k).map(String::as_str)
 }
 
+/// Max length of a client token passed to [`PaymentGateway::save_method`].
+pub fn save_method_token_max(gateway_id: &str) -> usize {
+    match gateway_id {
+        // Accept.js opaque payloads (descriptor|value) can be large.
+        "authorizenet" => 8192,
+        _ => 255,
+    }
+}
+
 #[doc(hidden)]
 pub fn obj_str(v: &serde_json::Value, path: &str) -> Option<String> {
     let mut cur = v;
