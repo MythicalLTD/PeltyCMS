@@ -103,6 +103,10 @@ fn headers(mut h: Vec<(String, String)>) -> Vec<(String, String)> {
     h
 }
 impl HttpTransport for StrictHttp {
+    fn offline(&self) -> bool {
+        true
+    }
+
     fn send(&self, req: HttpRequestSpec) -> BoxFuture<'_, Result<(u16, String), String>> {
         let mut tape = self.0.lock().unwrap();
         let index = tape.calls;

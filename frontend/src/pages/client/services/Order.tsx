@@ -142,7 +142,10 @@ export function ClientOrderPage() {
     setCoupon(null);
     setCart([]);
     setBundleId(null);
-    void persistCurrency(c).then(() => { void qc.invalidateQueries({ queryKey: ["catalog"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); });
+    void persistCurrency(c).then(() => {
+      void qc.invalidateQueries({ queryKey: ["catalog"] });
+      return qc.invalidateQueries({ queryKey: ["currencies"] });
+    });
   };
   const [pid, setPid] = useState<string | null>(null);
   const [params] = useSearchParams();

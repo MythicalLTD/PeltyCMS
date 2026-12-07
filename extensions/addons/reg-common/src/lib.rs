@@ -152,10 +152,24 @@ pub fn xml_attr(xml: &str, tag: &str, attr: &str) -> Option<String> {
     let start = xml
         .find(&format!("<{tag} "))
         .or_else(|| xml.find(&format!("<{tag}\n")))?;
-    let end = start + xml[start..].find('>')?;
+    // Callers sometimes pass a slice that already ends before `>`; treat that
+    // as the element too so attribute reads still work.
+    let end = xml[start..]
+        .find('>')
+        .map(|i| start + i)
+        .unwrap_or(xml.len());
     let el = &xml[start..end];
     let key = format!("{attr}=\"");
-    let i = el.find(&key)? + key.len();
+    // Require a name boundary so `name="` does not match inside `data-name="`.
+    let mut from = 0;
+    let i = loop {
+        let rel = el[from..].find(&key)?;
+        let abs = from + rel;
+        if abs == 0 || el.as_bytes()[abs - 1].is_ascii_whitespace() {
+            break abs + key.len();
+        }
+        from = abs + 1;
+    };
     let j = i + el[i..].find('"')?;
     Some(xml_unescape(&el[i..j]))
 }
@@ -269,6 +283,14 @@ mod tests {
         assert_eq!(
             xml_text("<a><B x=\"1\">hi &amp; yo</B></a>", "b").as_deref(),
             Some("hi & yo")
+        );
+        assert_eq!(
+            xml_attr(r#"<host data-name="wrong" name="right"/>"#, "host", "name").as_deref(),
+            Some("right")
+        );
+        assert_eq!(
+            xml_attr(r#"<host data-name="only"/>"#, "host", "name"),
+            None
         );
     }
 }

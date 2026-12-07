@@ -5,6 +5,7 @@ use serde_json::json;
 
 #[tokio::test]
 async fn currencies_rates_default_and_price_sync() {
+    let _serial = CURRENCY_SYNC.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let staff = sess(&app, &st, "staff").await;
@@ -209,6 +210,7 @@ async fn currencies_rates_default_and_price_sync() {
 
 #[tokio::test]
 async fn currency_preference_cookie_and_catalog_conversion() {
+    let _serial = CURRENCY_SYNC.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let (pid, _oid, _ch) = seed_product(&app, &admin).await;
@@ -302,11 +304,10 @@ async fn currency_preference_cookie_and_catalog_conversion() {
     let via_cookie = call(&app, "GET", "/api/v1/catalog", None, &[("cookie", &ck)]).await;
     assert_eq!(via_cookie.body["display_currency"], code.as_str());
 
-    // Feed falls back to a converted, formatted amount (JS body, not JSON).
-    let raw = {
+    // Feeds only emit stored prices (no live FX) — missing currency → 404.
+    {
         use axum::body::Body;
         use axum::http::Request;
-        use http_body_util::BodyExt;
         use tower::ServiceExt;
         let slug = prod["slug"].as_str().unwrap();
         let req = Request::builder()
@@ -317,11 +318,8 @@ async fn currency_preference_cookie_and_catalog_conversion() {
             .body(Body::empty())
             .unwrap();
         let res = app.clone().oneshot(req).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap()
-    };
-    assert!(raw.contains("49.75"), "{raw}");
-    assert!(raw.contains('D'), "{raw}");
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
 
     assert_eq!(
         call(

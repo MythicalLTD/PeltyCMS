@@ -189,6 +189,11 @@ impl Drop for Cancelled {
     }
 }
 impl HttpTransport for PendingHttp {
+    fn offline(&self) -> bool {
+        // Route through `t.send` (not production fetch) so the cancel guard runs.
+        true
+    }
+
     fn send(&self, _: HttpRequestSpec) -> BoxFuture<'_, Result<(u16, String), String>> {
         let guard = Cancelled(self.0.clone());
         Box::pin(async move {
@@ -233,7 +238,7 @@ async fn host_network_wait_obeys_call_deadline_and_recovers() {
     );
     // Drop of the timed-out transport future can land a tick after `call_async`
     // returns under multi-thread CI load — poll briefly instead of asserting once.
-    let deadline = Instant::now() + Duration::from_millis(500);
+    let deadline = Instant::now() + Duration::from_secs(2);
     while !cancelled.load(Ordering::SeqCst) && Instant::now() < deadline {
         tokio::task::yield_now().await;
         tokio::time::sleep(Duration::from_millis(10)).await;

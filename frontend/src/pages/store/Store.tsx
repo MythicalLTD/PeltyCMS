@@ -69,7 +69,10 @@ export function useStoreCurrency() {
   const currency = view?.cart.order_id ? fallback : view?.cart.currency ?? fallback;
   const set = (c: string) => {
     setPicked(c);
-    void persistCurrency(c).then(() => { void qc.invalidateQueries({ queryKey: ["catalog"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); });
+    void persistCurrency(c).then(() => {
+      void qc.invalidateQueries({ queryKey: ["catalog"] });
+      return qc.invalidateQueries({ queryKey: ["currencies"] });
+    });
     if (view && !view.cart.order_id) save.mutate({ ...view.cart, currency: c, locale: lang });
   };
   return { currency, set, options: cur?.items.map((c) => c.code) ?? [], currencies: cur?.items ?? [] };

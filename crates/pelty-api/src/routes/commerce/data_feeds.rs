@@ -9,7 +9,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use pelty_core::AppError;
-use pelty_database::currencies::{self as cur, convert, format_currency};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -86,20 +85,21 @@ pub async fn product_feed(
         "price" => {
             let code = currency_of(&q)?;
             let cycle = q.cycle.as_deref().unwrap_or("monthly");
-            let amount: Option<Decimal> = sqlx::query_scalar("SELECT amount FROM product_prices WHERE product_id = $1 AND currency = $2 AND cycle = $3")
-                .bind(id).bind(&code).bind(cycle).fetch_optional(&s.pool).await.map_err(pelty_database::db_err)?;
-            if let Some(a) = amount {
-                let rates = cur::list(&s.pool).await?;
-                if let Some(c) = rates.iter().find(|c| c.code == code) {
-                    format_currency(a, c)
-                } else {
-                    format!("{} {code}", money(a))
-                }
-            } else if let Some(text) = converted_product_price(&s, id, &code, cycle).await? {
-                text
-            } else {
+            // Only emit a price when one is stored for that currency — no live
+            // FX conversion (WHMCS productsinfo is the same; embeds stay stable).
+            let amount: Option<Decimal> = sqlx::query_scalar(
+                "SELECT amount FROM product_prices WHERE product_id = $1 AND currency = $2 AND cycle = $3",
+            )
+            .bind(id)
+            .bind(&code)
+            .bind(cycle)
+            .fetch_optional(&s.pool)
+            .await
+            .map_err(pelty_database::db_err)?;
+            let Some(a) = amount else {
                 return Ok(StatusCode::NOT_FOUND.into_response());
-            }
+            };
+            format!("{} {code}", money(a))
         }
         _ => return Err(AppError::Validation("error.validation").into()),
     };
@@ -129,40 +129,6 @@ pub async fn tld_feed(
 
 const TLD_SQL: &str =
     "SELECT register_price FROM tld_pricing WHERE tld = $1 AND currency = $2 AND active";
-
-/// When a product has no stored price in `code`, convert the default-currency
-/// amount using the live rate and format with that currency's prefix/suffix.
-async fn converted_product_price(
-    s: &AppState,
-    product_id: uuid::Uuid,
-    code: &str,
-    cycle: &str,
-) -> ApiResult<Option<String>> {
-    let rates = cur::list(&s.pool).await?;
-    let Some(target) = rates.iter().find(|c| c.enabled && c.code == code) else {
-        return Ok(None);
-    };
-    let Some(default) = rates.iter().find(|c| c.is_default) else {
-        return Ok(None);
-    };
-    if default.code == target.code {
-        return Ok(None);
-    }
-    let amount: Option<Decimal> = sqlx::query_scalar(
-        "SELECT amount FROM product_prices WHERE product_id = $1 AND currency = $2 AND cycle = $3",
-    )
-    .bind(product_id)
-    .bind(&default.code)
-    .bind(cycle)
-    .fetch_optional(&s.pool)
-    .await
-    .map_err(pelty_database::db_err)?;
-    let Some(a) = amount else {
-        return Ok(None);
-    };
-    let converted = convert(a, default.rate, target.rate, target.exponent.max(0) as u32);
-    Ok(Some(format_currency(converted, target)))
-}
 
 /// Two decimals at least, trailing zeros beyond that trimmed (exact Decimal).
 pub fn money(a: Decimal) -> String {

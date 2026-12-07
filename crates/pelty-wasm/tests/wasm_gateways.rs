@@ -657,9 +657,14 @@ mod adyen {
         let e = gw
             .parse_webhook(&Headers::new(), body.as_bytes(), 0)
             .unwrap();
+        // AUTHORISATION promotes provider_ref to the PSP; merchant ref stays on payment_id.
         assert_eq!(
-            (e.kind, e.provider_ref.as_deref()),
-            (WebhookKind::PaymentSucceeded, Some("pay_1"))
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (
+                WebhookKind::PaymentSucceeded,
+                Some("7914073381342284"),
+                Some("pay_1")
+            )
         );
         assert_eq!(
             gw.parse_webhook(&Headers::new(), body.replace("1050", "1").as_bytes(), 0)

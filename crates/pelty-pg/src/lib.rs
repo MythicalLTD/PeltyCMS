@@ -1083,19 +1083,28 @@ mod tests {
 
     #[test]
     fn busy_port_is_detected_and_skipped() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
+        let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = busy.local_addr().unwrap().port();
         assert!(port_in_use(port));
-        // `free_port` only samples; another process can claim the candidate
-        // between the probe and our assert on crowded CI runners. Hold the
-        // listener so the busy port stays busy, then bind the candidate.
-        let free = free_port(port).expect("nearby free port");
-        assert_ne!(free, port);
-        let held = std::net::TcpListener::bind(("127.0.0.1", free));
-        assert!(
-            held.is_ok(),
-            "free_port({port}) returned {free} but bind failed: {held:?}"
-        );
+        // `free_port` only probes; another process can steal a candidate
+        // between probe and bind on crowded CI. Keep `busy` held and retry
+        // until we successfully bind a different port.
+        let mut start = port;
+        let mut bound = false;
+        for _ in 0..64 {
+            let Some(free) = free_port(start) else {
+                break;
+            };
+            assert_ne!(free, port, "free_port must skip the held port");
+            match std::net::TcpListener::bind(("127.0.0.1", free)) {
+                Ok(_held) => {
+                    bound = true;
+                    break;
+                }
+                Err(_) => start = free.saturating_add(1),
+            }
+        }
+        assert!(bound, "no bindable free_port near {port}");
     }
 
     #[test]
