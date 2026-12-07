@@ -37,6 +37,7 @@ mod addon_upload_flow;
 mod addons_flow;
 mod admin_add_staff_flow;
 mod admin_create_client_flow;
+mod admin_notification_center_flow;
 mod admin_ops_flow;
 mod admin_security_flow;
 mod admin_tools_flow;
