@@ -224,7 +224,7 @@ pub async fn set_notes(pool: &PgPool, id: Uuid, admin: &str, client: &str) -> Ap
     Ok(())
 }
 
-/// Update a line's client-facing description and/or note.
+/// Update a line description and/or staff note.
 /// Allowed after issue: amounts and linked service periods stay locked by the DB guard.
 pub async fn set_item_text(
     pool: &PgPool,

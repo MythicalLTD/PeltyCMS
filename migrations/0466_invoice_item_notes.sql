@@ -1,4 +1,4 @@
--- Per-line client-visible notes, and allow description/notes edits after issue.
+-- Per-line staff notes (optionally shown to clients via invoice branding), and allow description/notes edits after issue.
 -- Financial fields on finalized invoice lines stay immutable.
 ALTER TABLE invoice_items
     ADD COLUMN notes TEXT NOT NULL DEFAULT '' CHECK (length(notes) <= 5000);

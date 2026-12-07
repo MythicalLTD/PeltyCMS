@@ -110,5 +110,8 @@ panic = "abort"
     "skrill",
     "checkout",
     "nuvei",
+    "paysafecard",
+    "square",
+    "braintree",
     "bitpay",
     "coinbase",

@@ -1330,6 +1330,19 @@ mod nuvei {
                 Some("1000037"),
             r#"{"status":"SUCCESS","transactionStatus":"APPROVED"}"#,
             gw.complete_payment("ord_1", &HashMap::new()).await.unwrap(),
+mod paysafecard {
+        crate::test_util::wasm_factory("paysafecard", c)
+    use pelty_addon_gateway_paysafecard::paysafecard::*;
+    async fn create_and_webhook_capture() {
+            "paysafecard",
+            &[("api_key", "psc_test_key")],
+        t.push(201, r#"{"id":"pay_test_EUR","status":"INITIATED","redirect":{"auth_url":"https://customer.paysafecard.com/pay/pay_test_EUR"}}"#);
+                url: "https://customer.paysafecard.com/pay/pay_test_EUR".into(),
+                provider_ref: "pay_test_EUR".into()
+        let body = b"mtid=pay_test_EUR&eventType=ASSIGN_CARDS";
+            r#"{"id":"pay_test_EUR","status":"AUTHORIZED","customer":{"id":"p1"}}"#,
+            r#"{"id":"pay_test_EUR","status":"SUCCESS","customer":{"id":"p1"}}"#,
+            (WebhookKind::PaymentSucceeded, Some("p1"))
 mod bitpay {
         crate::test_util::wasm_factory("bitpay", c)
     use pelty_addon_gateway_bitpay::bitpay::*;
