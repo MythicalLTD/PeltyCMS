@@ -3,9 +3,9 @@
 //! outages never block a request and failures retry with backoff.
 use crate::AppState;
 use pelty_core::{AppError, AppResult};
-use pelty_notifications::template::{def, render, render_html, text_to_html};
 use pelty_notifications::Email;
-use serde_json::{json, Value};
+use pelty_notifications::template::{def, render, render_html, text_to_html};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub const JOB_KIND: &str = "email.send";
@@ -198,7 +198,7 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
                 email.subject = subject;
             }
             Err(AppError::Conflict(_)) => {
-                return Ok(json!({ "template": name, "cancelled": true }))
+                return Ok(json!({ "template": name, "cancelled": true }));
             }
             Err(e) => return Err(e.to_string()),
         }
@@ -288,10 +288,24 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
 
 /// Locale to write to a user in: their preference, else the default.
 pub fn user_locale(s: &AppState, u: &pelty_database::users::User) -> String {
-    u.locale
-        .clone()
+    resolve_locale(s, u.locale.clone())
+}
+
+/// Prefer a stored locale when it is a known language; else the site default.
+pub fn resolve_locale(s: &AppState, locale: Option<String>) -> String {
+    locale
         .filter(|l| s.i18n.has(l))
         .unwrap_or_else(|| s.cfg.default_locale.clone())
+}
+
+/// Owner preferred locale for a customer (same source as overdue::recipient / PDFs).
+pub async fn customer_locale(s: &AppState, customer_id: uuid::Uuid) -> AppResult<String> {
+    Ok(resolve_locale(
+        s,
+        pelty_database::overdue::recipient(&s.pool, customer_id)
+            .await?
+            .and_then(|r| r.2),
+    ))
 }
 
 /// Re-send a logged mail exactly as it was rendered (WHMCS "Resend").
@@ -328,6 +342,7 @@ pub const SENSITIVE: &[&str] = &[
     "client_invite",
     "client_welcome",
     "staff_invite",
+    "domain_epp_code",
 ];
 
 pub const RAW_JOB_KIND: &str = "email.send_raw";
