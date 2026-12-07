@@ -76,13 +76,13 @@ function UploadDialog({
             <p className="text-sm text-muted-foreground">{t("client_documents.limits")}</p>
           </div>
           {staff && (
-            <label className="flex items-start gap-2 text-sm">
-              <Checkbox checked={adminOnly} onCheckedChange={(v) => setAdminOnly(!!v)} className="mt-0.5" />
-              <span>
+            <div className="flex items-start gap-2 text-sm">
+              <Checkbox id="cd-admin-only" checked={adminOnly} onCheckedChange={(v) => setAdminOnly(!!v)} className="mt-0.5" />
+              <Label htmlFor="cd-admin-only" className="font-normal">
                 <span className="font-medium">{t("client_documents.admin_only")}</span>
                 <span className="block text-muted-foreground">{t("client_documents.admin_only_hint")}</span>
-              </span>
-            </label>
+              </Label>
+            </div>
           )}
           <DialogFooter><Button type="submit" disabled={up.isPending}>{t("client_documents.upload")}</Button></DialogFooter>
         </form>
