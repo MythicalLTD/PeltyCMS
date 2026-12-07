@@ -9,12 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FormError } from "@/components/Field";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { BackupCodesPanel } from "@/components/account/BackupCodesPanel";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-interface Status { enabled: boolean; backup_codes_remaining: number; available: boolean }
+interface Status { enabled: boolean; backup_codes_remaining: number; backup_download_pending?: boolean; available: boolean }
 
-/** FeatherPanel-shaped enrolment page: `/auth/setup-2fa` (QR + verify). */
+/** FeatherPanel-shaped enrolment page: `/auth/setup-2fa` (QR + verify + recovery codes). */
 export function Setup2faPage() {
   const { t, tCode } = useI18n();
   const navigate = useNavigate();
@@ -32,10 +33,10 @@ export function Setup2faPage() {
     onError: fail,
   });
   const enable = useMutation({
-    mutationFn: () => api<{ backup_codes: string[] }>("/auth/mfa/enable", { method: "POST", body: { code } }),
+    mutationFn: () => api<{ backup_codes: string[]; recovery_codes?: string[] }>("/auth/mfa/enable", { method: "POST", body: { code } }),
     onSuccess: (r) => {
       setSetup(null);
-      setCodes(r.backup_codes);
+      setCodes(r.recovery_codes ?? r.backup_codes);
       setCode("");
       void qc.invalidateQueries({ queryKey: ["mfa"] });
       void qc.invalidateQueries({ queryKey: ["me"] });
@@ -75,15 +76,9 @@ export function Setup2faPage() {
           <CardTitle>{t("mfa.backup_codes")}</CardTitle>
           <CardDescription>{t("mfa.codes_once")}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <ul className="grid grid-cols-2 gap-1 font-mono text-sm" aria-label={t("mfa.backup_codes")}>
-            {codes.map((c) => <li key={c}>{c}</li>)}
-          </ul>
-          <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(codes.join("\n")).then(() => toast.success(t("mfa.copied")))}>{t("mfa.copy")}</Button>
+        <CardContent>
+          <BackupCodesPanel codes={codes} onDone={() => navigate("/sessions", { replace: true })} />
         </CardContent>
-        <CardFooter>
-          <Button onClick={() => navigate("/sessions", { replace: true })}>{t("mfa.back_account")}</Button>
-        </CardFooter>
       </Card>
     );
   }
