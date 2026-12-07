@@ -31,6 +31,10 @@ pub struct Coupon {
     #[schema(value_type = Option<String>)]
     pub expires_at: Option<OffsetDateTime>,
     pub active: bool,
+    /// When true, eligible carts get this promo without the customer typing a code.
+    #[serde(default)]
+    #[sqlx(default)]
+    pub auto_apply: bool,
     #[serde(default)]
     #[sqlx(default)]
     pub product_ids: Vec<Uuid>,
@@ -59,7 +63,7 @@ pub struct Coupon {
 }
 
 const COLS: &str = "c.id, c.code, c.description, c.kind, c.value, c.currency::text AS currency, c.recurring, c.max_uses,
-    c.max_uses_per_customer, c.uses, c.starts_at, c.expires_at, c.active,
+    c.max_uses_per_customer, c.uses, c.starts_at, c.expires_at, c.active, c.auto_apply,
     c.recurring_cycles, c.applies_addons, c.applies_domains, c.tlds, c.customer_ids, c.client_group_ids,
     COALESCE((SELECT array_agg(product_id) FROM coupon_products WHERE coupon_id = c.id), '{}') AS product_ids";
 
@@ -88,6 +92,8 @@ pub struct CouponInput {
     pub expires_at: Option<OffsetDateTime>,
     #[serde(default = "yes")]
     pub active: bool,
+    #[serde(default)]
+    pub auto_apply: bool,
     #[serde(default)]
     pub product_ids: Vec<Uuid>,
     #[serde(default)]
@@ -205,21 +211,21 @@ pub async fn save(pool: &PgPool, id: Option<Uuid>, i: &CouponInput) -> AppResult
         None => {
             let id = Uuid::new_v4();
             sqlx::query(
-                "INSERT INTO coupons (id, code, description, kind, value, currency, recurring, max_uses, max_uses_per_customer, starts_at, expires_at, active)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                "INSERT INTO coupons (id, code, description, kind, value, currency, recurring, max_uses, max_uses_per_customer, starts_at, expires_at, active, auto_apply)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
             )
             .bind(id).bind(&code).bind(&i.description).bind(&i.kind).bind(i.value).bind(&currency).bind(i.recurring)
-            .bind(i.max_uses).bind(i.max_uses_per_customer).bind(i.starts_at).bind(i.expires_at).bind(i.active)
+            .bind(i.max_uses).bind(i.max_uses_per_customer).bind(i.starts_at).bind(i.expires_at).bind(i.active).bind(i.auto_apply)
             .execute(&mut *tx).await.map_err(db_err)?;
             id
         }
         Some(id) => {
             let n = sqlx::query(
                 "UPDATE coupons SET code=$2, description=$3, kind=$4, value=$5, currency=$6, recurring=$7, max_uses=$8,
-                     max_uses_per_customer=$9, starts_at=$10, expires_at=$11, active=$12 WHERE id = $1",
+                     max_uses_per_customer=$9, starts_at=$10, expires_at=$11, active=$12, auto_apply=$13 WHERE id = $1",
             )
             .bind(id).bind(&code).bind(&i.description).bind(&i.kind).bind(i.value).bind(&currency).bind(i.recurring)
-            .bind(i.max_uses).bind(i.max_uses_per_customer).bind(i.starts_at).bind(i.expires_at).bind(i.active)
+            .bind(i.max_uses).bind(i.max_uses_per_customer).bind(i.starts_at).bind(i.expires_at).bind(i.active).bind(i.auto_apply)
             .execute(&mut *tx).await.map_err(db_err)?;
             if n.rows_affected() == 0 {
                 return Err(AppError::NotFound);
@@ -336,6 +342,49 @@ pub async fn check(pool: &PgPool, code: &str, customer: Uuid, currency: &str) ->
         }
     }
     Ok(c)
+}
+
+/// Best scheduled auto-apply promo for this customer and currency, if any.
+/// When `products` is non-empty, skip promos that do not apply to at least one
+/// cart line (so a scoped sale never poisons unrelated checkouts).
+pub async fn best_auto_apply(
+    pool: &PgPool,
+    customer: Uuid,
+    currency: &str,
+    products: &[Uuid],
+) -> AppResult<Option<Coupon>> {
+    let currency = currency.to_ascii_uppercase();
+    let now = OffsetDateTime::now_utc();
+    let rows: Vec<Coupon> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLS} FROM coupons c
+         WHERE c.auto_apply = true AND c.active = true
+           AND (c.starts_at IS NULL OR c.starts_at <= $1)
+           AND (c.expires_at IS NULL OR c.expires_at > $1)
+           AND (c.max_uses IS NULL OR c.uses < c.max_uses)
+         ORDER BY CASE WHEN c.kind = 'percent' THEN c.value ELSE 0 END DESC, c.created_at ASC"
+    )))
+    .bind(now)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for c in rows {
+        if check_usable(&c, &currency, now).is_err() {
+            continue;
+        }
+        if !products.is_empty() && !products.iter().any(|p| c.applies_to(*p)) {
+            continue;
+        }
+        if check_eligible(pool, &c, customer).await.is_err() {
+            continue;
+        }
+        if let Some(m) = c.max_uses_per_customer {
+            if customer_uses(pool, c.id, customer).await? >= i64::from(m) {
+                continue;
+            }
+        }
+        return Ok(Some(c));
+    }
+    Ok(None)
 }
 
 /// Lock and validate a coupon inside the order transaction.
@@ -467,6 +516,7 @@ mod tests {
             starts_at: None,
             expires_at: None,
             active: true,
+            auto_apply: false,
             product_ids: vec![],
             recurring_cycles: None,
             applies_addons: false,

@@ -14,11 +14,13 @@ import { useMe } from "@/lib/auth";
 import { WorkspaceOverview, BoundedListNotice } from "@/components/customer-workspace/WorkspaceOverview";
 import { WorkspaceActivity } from "@/components/customer-workspace/WorkspaceActivity";
 import { WorkspaceNotes } from "@/components/customer-workspace/WorkspaceNotes";
+import { StaffFollowUps } from "@/pages/admin/clients/ClientExtras";
 import { WORKSPACE_TABS, activityKey, canViewTab, effectiveAccess, selectedTab, tabSearch, workspaceKey, type CustomerWorkspace, type WorkspaceTab } from "@/lib/admin/customerWorkspace";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { BillingContactEditButton } from "@/components/billing/BillingContactEdit";
 import { ClientAccountActions } from "@/components/account/ClientAccountActions";
+import { SendCustomerEmail } from "@/components/account/SendCustomerEmail";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -146,7 +148,8 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           <ResponsiveTable rows={d.credit_ledger} rowKey={(x) => x.id} columns={[
             { header: t("client.date"), cell: (x) => formatDateTime(x.created_at, lang), primary: true },
             { header: t("client.stat.credit"), cell: (x) => `${x.amount} ${x.currency}` },
-            { header: t("client.note"), cell: (x) => x.note || x.kind },
+            { header: t("credit.kind_col"), cell: (x) => tCode(`credit.kind.${x.kind}`) },
+            { header: t("credit.reason"), cell: (x) => x.note || "-" },
           ]} />
         </Replaceable></TabsContent>}
         {tab === "tickets" && access.support && <TabsContent value="tickets" className="pt-2"><Replaceable section="tab-tickets" ctx={{ customer_id: c.id, status: c.status }}>
@@ -162,6 +165,12 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           {d.notes.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : d.notes.map((n) => (
             <WorkspaceNoteCard key={n.id} customerId={c.id} note={n} manage={manage} lang={lang} onChanged={refresh} />
           ))}
+          {manage && (
+            <Card>
+              <CardHeader><CardTitle>{t("todos.followups")}</CardTitle></CardHeader>
+              <CardContent><StaffFollowUps customerId={c.id} compact /></CardContent>
+            </Card>
+          )}
         </Replaceable></TabsContent>}
         {tab === "chats" && access.support && <TabsContent value="chats" className="pt-2"><Replaceable section="tab-chats" ctx={{ customer_id: c.id, status: c.status }}>
           <ResponsiveTable rows={d.chats} rowKey={x => x.id} columns={[
@@ -171,6 +180,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           ]} />
         </Replaceable></TabsContent>}
         {tab === "emails" && <TabsContent value="emails" className="pt-2"><Replaceable section="tab-emails" ctx={{ customer_id: c.id, status: c.status }}>
+          {manage && <div className="mb-3 flex flex-wrap justify-end gap-2"><SendCustomerEmail customerId={c.id} onSent={() => void refresh()} /></div>}
           <ResponsiveTable rows={d.emails} rowKey={x => x.id} columns={[
             { header: t("client.date"), cell: x => formatDateTime(x.created_at, lang), primary: true },
             { header: t("client.subject"), cell: x => x.subject || tCode("workspace.kind.email") },

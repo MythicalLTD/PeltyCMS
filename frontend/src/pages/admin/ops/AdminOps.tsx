@@ -135,6 +135,7 @@ function useCalendar(month: string) {
 
 function itemLink(x: CalendarItem): string {
   if (x.kind === "todo") return "/admin/todos";
+  if (x.kind === "appointment") return "/admin/appointments";
   if (x.kind === "invoice") return `/admin/invoices/${x.id}`;
   return x.customer_id ? `/admin/customers/${x.customer_id}` : "/admin";
 }

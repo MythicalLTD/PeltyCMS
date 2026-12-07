@@ -17,6 +17,23 @@ export interface Tld {
   epp_required: boolean;
   tld_group: "" | "hot" | "new" | "sale";
   sort_order: number;
+  /** When false, premium registry names are refused for this TLD. */
+  allow_premium: boolean;
+}
+
+/** Stable selection key for a TLD price row (`tld:currency`). */
+export function tldRowKey(t: Pick<Tld, "tld" | "currency">): string {
+  return `${t.tld}:${t.currency}`;
+}
+
+/** Parse `tldRowKey` back into a bulk-edit key. */
+export function parseTldRowKey(key: string): { tld: string; currency: string } | null {
+  const i = key.lastIndexOf(":");
+  if (i <= 0 || i === key.length - 1) return null;
+  const tld = key.slice(0, i).trim().toLowerCase().replace(/^\./, "");
+  const currency = key.slice(i + 1).trim().toUpperCase();
+  if (!tld || currency.length !== 3) return null;
+  return { tld, currency };
 }
 
 export interface Contact {
@@ -50,6 +67,7 @@ export interface Domain {
   created_at: string;
   dns_management?: boolean;
   registrar_lock?: boolean;
+  dnssec?: boolean;
   admin_notes?: string;
   synced_at?: string | null;
   premium?: boolean;
@@ -75,13 +93,17 @@ export function missingFields(fields: TldField[], values: Record<string, string 
 }
 
 export const DOMAIN_STATUSES = ["pending", "active", "grace", "redemption", "expired", "transferring", "transferred_away", "cancelled", "fraud", "failed"] as const;
-export const TLD_DEFAULTS = { grace_days: 30, grace_fee: "0.00", redemption_days: 30, redemption_fee: "0.00", id_protection_price: "0.00", dns_management_price: "0.00", epp_required: true, tld_group: "" as const, sort_order: 0 };
+export const TLD_DEFAULTS = { grace_days: 30, grace_fee: "0.00", redemption_days: 30, redemption_fee: "0.00", id_protection_price: "0.00", dns_management_price: "0.00", epp_required: true, tld_group: "" as const, sort_order: 0, allow_premium: true };
 export const RENEWABLE = ["active", "grace", "redemption", "expired"];
 export const TLD_GROUPS = ["", "hot", "new", "sale"] as const;
 
 export interface DnsRecord { id?: string; rtype: string; host: string; value: string; ttl: number; priority?: number | null }
 export const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS", "URL", "FRAME"] as const;
 export const needsPriority = (t: string) => t === "MX" || t === "SRV";
+
+export interface DsRecord { id?: string; key_tag: number; algorithm: number; digest_type: number; digest: string }
+export interface DsOption { value: number; label: string }
+export interface DnssecState { enabled: boolean; items: DsRecord[]; algorithms: DsOption[]; digest_types: DsOption[] }
 
 export interface PublicCheck { name: string; supported: boolean; available: boolean; pricing?: Tld | null }
 export interface WhoisInfo { registered: boolean; registrar?: string | null; created?: string | null; expires?: string | null; status: string[]; nameservers: string[] }

@@ -30,8 +30,8 @@ import { useCatalog, useStoreCurrency } from "@/pages/store/Store";
 
 /** Price label from the public catalog in the visitor's currency. */
 function usePrice() {
-  const { data } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data } = useCatalog(currency);
   const { t, lang } = useI18n();
   return (id: string) => {
     const p = data?.products.find((x) => x.id === id);
