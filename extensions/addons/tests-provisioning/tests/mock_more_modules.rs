@@ -915,6 +915,12 @@ async fn virtualizor_and_solusvm() {
         ),
         (
             "POST",
+            "/index.php?act=sso",
+            200,
+            json!({"token_key": "tokABC", "sid": "sidXYZ"}),
+        ),
+        (
+            "POST",
             "/api/admin/command.php",
             200,
             json!({"status": "success", "vserverid": "17", "mainipaddress": "9.9.9.9"}),
@@ -948,6 +954,35 @@ async fn virtualizor_and_solusvm() {
         "https://vnc"
     );
     assert!(reqs(&m).iter().any(|x| x.path.contains("suspend=88")));
+    let sso = v.sso_url(&c, &s, "pelty").await.unwrap().unwrap();
+    assert_eq!(sso, format!("{url}/tokABC/?as=sidXYZ&svs=88"));
+    let after_sso = reqs(&m);
+    let sso_req = find(&after_sso, "POST", "/index.php?act=sso");
+    assert!(sso_req.path.contains("svs=88"));
+    assert_eq!(
+        run_custom(v.as_ref(), "login", &c, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/tokABC/?as=sidXYZ&svs=88")
+    );
+    let enduser = conn(
+        &url,
+        "akey:apass",
+        json!({ "enduser_url": "https://vz.panel:4083/" }),
+    );
+    assert_eq!(
+        v.sso_url(&enduser, &s, "x").await.unwrap().unwrap(),
+        "https://vz.panel:4083/tokABC/?as=sidXYZ&svs=88"
+    );
+    let templated = conn(
+        &url,
+        "akey:apass",
+        json!({ "sso_url": "{base_url}/gate?vm={remote_id}&t={token}" }),
+    );
+    assert_eq!(
+        v.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=88&t=SSO")
+    );
     // SolusVM
     let sv = reg.get("solusvm").unwrap();
     let sc = conn(&url, "apiid:apikey", json!({}));
@@ -1098,6 +1133,34 @@ async fn amp_docker_openstack_ssl() {
         json!({"image": "nginx", "memory": 512}),
         Some("abc123def"),
         json!({}),
+    );
+    assert!(d.sso_url(&c, &s, "tok").await.unwrap().is_none());
+    let ui = conn(
+        &url,
+        "k",
+        json!({ "ui_url": "{base_url}/#!/containers/{remote_id}" }),
+    );
+    assert_eq!(
+        d.sso_url(&ui, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/#!/containers/abc123def")
+    );
+    assert_eq!(
+        run_custom(d.as_ref(), "login", &ui, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/#!/containers/abc123def")
+    );
+    let templated = conn(
+        &url,
+        "k",
+        json!({
+            "sso_url": "{base_url}/sso?c={remote_id}&t={token}",
+            "ui_url": "{base_url}/#!/containers/{remote_id}"
+        }),
+    );
+    assert_eq!(
+        d.sso_url(&templated, &s, "PEL").await.unwrap().unwrap(),
+        format!("{url}/sso?c=abc123def&t=PEL")
     );
     run(d.as_ref(), "change_package", &c, &s).await.unwrap();
     run(d.as_ref(), "terminate", &c, &s).await.unwrap();
