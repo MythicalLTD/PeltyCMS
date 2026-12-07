@@ -5,7 +5,9 @@ pub mod mailer;
 pub mod providers;
 pub mod template;
 
-pub use mailer::{Email, LogMailer, Mailer, MemoryMailer, SmtpMailer, SmtpSecurity};
+pub use mailer::{Email, LogMailer, Mailer, MemoryMailer};
+#[cfg(not(target_family = "wasm"))]
+pub use mailer::{SmtpMailer, SmtpSecurity};
 pub use providers::brevo::{BounceEvent as BrevoBounceEvent, BrevoMailer};
 pub use providers::mailgun::{BounceEvent as MailgunBounceEvent, MailgunMailer};
 pub use template::{render, render_html, TemplateDef, TEMPLATES};
