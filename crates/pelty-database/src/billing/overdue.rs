@@ -445,15 +445,13 @@ async fn charge_late_fee(
     };
     invoices::add_items(&mut tx, fee, currency, &[line]).await?;
     invoices::finalize(&mut tx, fee, 7).await?;
-    sqlx::query(
-        "UPDATE overdue_actions SET ref_id = $3 WHERE invoice_id = $1 AND action = $2",
-    )
-    .bind(invoice_id)
-    .bind(action)
-    .bind(fee)
-    .execute(&mut *tx)
-    .await
-    .map_err(db_err)?;
+    sqlx::query("UPDATE overdue_actions SET ref_id = $3 WHERE invoice_id = $1 AND action = $2")
+        .bind(invoice_id)
+        .bind(action)
+        .bind(fee)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Some(LateFee {
         invoice_id,

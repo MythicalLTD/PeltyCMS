@@ -409,13 +409,12 @@ async fn recurring_percentage_interest_on_interval() {
     assert_eq!(second[0].amount, interest);
     let fee2 = second[0].fee_invoice_id;
     assert_ne!(fee1, fee2);
-    let (kind, credit_for, reason): (String, Option<Uuid>, Option<String>) = sqlx::query_as(
-        "SELECT kind, credit_for, note_reason FROM invoices WHERE id = $1",
-    )
-    .bind(fee2)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let (kind, credit_for, reason): (String, Option<Uuid>, Option<String>) =
+        sqlx::query_as("SELECT kind, credit_for, note_reason FROM invoices WHERE id = $1")
+            .bind(fee2)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(kind, "debit_note");
     assert_eq!(credit_for, Some(inv));
     assert!(
@@ -432,7 +431,10 @@ async fn recurring_percentage_interest_on_interval() {
     .fetch_all(pool)
     .await
     .unwrap();
-    assert_eq!(actions, vec!["late_fee".into(), "late_fee:35".into()]);
+    assert_eq!(
+        actions,
+        vec!["late_fee".to_string(), "late_fee:35".to_string()]
+    );
 
     // Idempotent on the same day.
     assert!(!run(35)
