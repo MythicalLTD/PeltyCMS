@@ -61,6 +61,44 @@ async fn metered_usage_billed_once_at_cycle_end() {
         .status,
         StatusCode::CONFLICT
     );
+    // Product filter returns only this product's metrics.
+    let filtered = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/usage-metrics?product_id={pid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(filtered.status, StatusCode::OK, "{:?}", filtered.body);
+    let keys: Vec<&str> = filtered.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["key"].as_str().unwrap())
+        .collect();
+    assert!(keys.contains(&"bw") && keys.contains(&"cpu") && keys.contains(&"idle"));
+    // Unused metric still appears in open-period reporting with quantity 0.
+    let unused = call(
+        &app,
+        "POST",
+        "/api/v1/admin/usage-metrics",
+        Some(json!({"product_id": pid, "key": "disk", "name": "Disk", "unit": "GB", "unit_price": "0.2", "included_quantity": "50"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(unused.status, StatusCode::OK, "{:?}", unused.body);
+    // Service detail exposes has_usage once metrics exist.
+    let svc = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/services/{sid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(svc.status, StatusCode::OK, "{:?}", svc.body);
+    assert_eq!(svc.body["has_usage"], true, "{:?}", svc.body);
 
     let rec = |metric: &str, q: &str, key: &str| json!({"metric": metric, "quantity": q, "idempotency_key": key});
     let url = format!("/api/v1/admin/services/{sid}/usage");
@@ -134,6 +172,12 @@ async fn metered_usage_billed_once_at_cycle_end() {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK);
+    let catalog = r.body["catalog"].as_array().expect("catalog");
+    assert!(
+        catalog.iter().any(|m| m["key"] == "bw" && m["included_quantity"] == "10"),
+        "{:?}",
+        r.body["catalog"]
+    );
     let m = &r.body["items"][0]["metrics"];
     let bwm = m
         .as_array()
@@ -143,6 +187,16 @@ async fn metered_usage_billed_once_at_cycle_end() {
         .unwrap();
     assert_eq!(d(bwm["quantity"].as_str().unwrap()), d("1010.5"));
     assert_eq!(d(bwm["billable"].as_str().unwrap()), d("1000.5"));
+    // Open period reports zero lines for unused active metrics (allowances).
+    let disk = m
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["key"] == "disk")
+        .expect("unused disk metric zero-filled");
+    assert_eq!(d(disk["quantity"].as_str().unwrap()), d("0"));
+    assert_eq!(d(disk["included"].as_str().unwrap()), d("50"));
+    assert_eq!(d(disk["charge"].as_str().unwrap()), d("0"));
     assert_eq!(
         call(
             &app,
