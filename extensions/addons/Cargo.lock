@@ -1957,6 +1957,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-registrar-hexonet"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-registrar-common",
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-registrar-mock"
 version = "0.1.0"
 dependencies = [
@@ -1998,6 +2010,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "pelty-addon-registrar-realtimeregister"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-registrar-common",
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

@@ -352,6 +352,130 @@ mod registrars {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn realtimeregister_flow() {
+        let (r, t) = reg(
+            "realtimeregister",
+            json!({
+                "api_key": "k",
+                "customer": "cust1",
+                "registrant": "reg1",
+                "test_mode": true
+            }),
+        );
+        t.push(200, r#"{"available":true}"#);
+        assert!(r.available("pelty.nl").await.unwrap());
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api.yoursrs-ote.com/v2/domains/pelty.nl/check"));
+        assert_eq!(t.requests()[0].header("Authorization"), Some("ApiKey k"));
+        t.push(
+            201,
+            r#"{"domainName":"pelty.nl","expiryDate":"2028-01-01T00:00:00Z"}"#,
+        );
+        r.register(
+            "pelty.nl",
+            1,
+            "",
+            &contact(),
+            &["ns1.x".into(), "ns2.x".into()],
+        )
+        .await
+        .unwrap();
+        let body: Value = serde_json::from_str(&t.requests()[1].body).unwrap();
+        assert_eq!(body["period"], 12);
+        assert_eq!(body["customer"], "cust1");
+        t.push(
+            200,
+            r#"{"records":[{"name":"@","type":"A","content":"9.9.9.9","ttl":300}]}"#,
+        );
+        assert_eq!(r.get_dns("pelty.nl").await.unwrap()[0].value, "9.9.9.9");
+        t.push(200, "{}");
+        r.replace_dns(
+            "pelty.nl",
+            &[DnsZoneRecord {
+                rtype: "A".into(),
+                host: "@".into(),
+                value: "1.2.3.4".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert!(t
+            .requests()
+            .last()
+            .unwrap()
+            .url
+            .ends_with("/v2/domains/pelty.nl/zone/update"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hexonet_flow() {
+        let (r, t) = reg(
+            "hexonet",
+            json!({
+                "login": "l",
+                "password": "p",
+                "contact_handle": "P-ABC1",
+                "test_mode": true
+            }),
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 210\ndescription = Domain name available\nEOF\n",
+        );
+        assert!(r.available("pelty.com").await.unwrap());
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api-ote.ispapi.net/api/call.cgi?"));
+        assert_eq!(t.requests()[0].query("s_entity").as_deref(), Some("1234"));
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.register(
+            "pelty.com",
+            1,
+            "",
+            &contact(),
+            &["ns1.h".into(), "ns2.h".into()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            t.requests()[1].query("command").as_deref(),
+            Some("AddDomain")
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\nproperty[rr][0] = pelty.com. 300 IN A 9.9.9.9\nEOF\n",
+        );
+        assert_eq!(r.get_dns("pelty.com").await.unwrap()[0].value, "9.9.9.9");
+        t.push(200, "[RESPONSE]\ncode = 200\ndescription = OK\nEOF\n");
+        r.replace_dns(
+            "pelty.com",
+            &[DnsZoneRecord {
+                rtype: "A".into(),
+                host: "@".into(),
+                value: "8.8.8.8".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            t.requests().last().unwrap().query("command").as_deref(),
+            Some("UpdateDNSZone")
+        );
+        assert_eq!(
+            t.requests().last().unwrap().query("rr0").as_deref(),
+            Some("pelty.com. 600 IN A 8.8.8.8")
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn generic_signs_body() {
         let (r, t) = reg(
             "generic",
