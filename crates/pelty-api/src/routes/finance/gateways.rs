@@ -766,3 +766,10 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         "checkout" | "nuvei" => "sandbox",
         assert_eq!(maturity("checkout"), "sandbox");
         assert_eq!(maturity("nuvei"), "sandbox");
+        assert_eq!(default_maturity("unknown-gateway"), "mock");
+        assert_eq!(vendored_gateway_maturity("adyen"), Some("mock"));
+        assert_eq!(vendored_gateway_maturity("stripe"), Some("sandbox"));
+    fn stripe_descriptor_capabilities() {
+        let d = pelty_addon_gateway_stripe::stripe::descriptor();
+        let c = d.capabilities;
+        assert!(c.checkout && c.webhooks && c.refunds && c.recurring);

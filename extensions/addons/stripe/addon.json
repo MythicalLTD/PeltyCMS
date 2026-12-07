@@ -9,8 +9,20 @@
   "wasm": "addon.wasm",
   "description": "addons.desc.gateway.stripe",
   "author": "MythicalSystems",
-  "permissions": ["payments.process", "network.outbound"],
-  "capabilities": { "http": ["api.stripe.com", "$setting:api_base"], "secrets": ["secret_key", "webhook_secret"] },
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.stripe.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "secret_key",
+      "webhook_secret"
+    ]
+  },
   "settings": [],
-  "maturity": "mock"
+  "maturity": "sandbox"
 }
