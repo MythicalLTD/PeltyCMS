@@ -58,3 +58,5 @@ export function formatBytes(n: number | null): string {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${i === 0 ? v : v.toFixed(1)} ${u[i]}`;
 }
+export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health", "orders_today", "overdue_invoices", "open_tickets", "expiring_domains"] as const;
+export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo"; id: string; date: string; title: string; customer_id: string | null }

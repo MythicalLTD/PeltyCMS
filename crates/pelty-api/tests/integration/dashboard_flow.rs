@@ -152,3 +152,68 @@ async fn client_dashboard_counts_open_tickets_and_domains_expiring() {
     assert_eq!(domains[0]["auto_renew"], true);
     assert_eq!(home.body["tickets"].as_array().unwrap().len(), 1);
 }
+//! Also covers WHMCS-style home counts (orders today, open tickets, expiring domains).
+async fn admin_dashboard_whmcs_home_widgets() {
+    let before = call(&app, "GET", path, None, &admin.h()).await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body);
+    for key in [
+        "orders_today",
+        "open_tickets",
+        "expiring_domains",
+        "orders_today_items",
+        "overdue_invoice_items",
+        "open_ticket_items",
+        "expiring_domain_items",
+        assert!(before.body.get(key).is_some(), "missing {key}");
+    let orders_today = before.body["orders_today"].as_i64().unwrap();
+    let open_tickets = before.body["open_tickets"].as_i64().unwrap();
+    let expiring = before.body["expiring_domains"].as_i64().unwrap();
+    let order_id = Uuid::new_v4();
+        "INSERT INTO orders(id, customer_id, status, currency, total) VALUES ($1,$2,'pending','EUR',10)",
+    .bind(order_id)
+    let dep: Uuid =
+        sqlx::query_scalar("SELECT id FROM ticket_departments ORDER BY sort_order LIMIT 1")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    let ticket_id = Uuid::new_v4();
+        "INSERT INTO tickets(id, customer_id, department_id, subject, status) VALUES ($1,$2,$3,'dash widget', 'open')",
+    .bind(ticket_id)
+    .bind(dep)
+    let domain_id = Uuid::new_v4();
+    let expires = OffsetDateTime::now_utc().date() + time::Duration::days(10);
+        "INSERT INTO domains(id, customer_id, name, tld, kind, status, registrar, years, expires_on)
+         VALUES ($1,$2,'dash-widget.example','example','register','active','mock',1,$3)",
+    .bind(domain_id)
+    .bind(expires)
+    let after = call(&app, "GET", path, None, &admin.h()).await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert_eq!(
+        after.body["orders_today"].as_i64().unwrap(),
+        orders_today + 1
+    );
+    assert_eq!(
+        after.body["open_tickets"].as_i64().unwrap(),
+        open_tickets + 1
+    );
+    assert_eq!(
+        after.body["expiring_domains"].as_i64().unwrap(),
+        expiring + 1
+    );
+    assert!(after.body["orders_today_items"]
+        .any(|o| o["id"] == order_id.to_string()));
+    assert!(after.body["open_ticket_items"]
+        .any(|t| t["id"] == ticket_id.to_string()));
+    assert!(after.body["expiring_domain_items"]
+        .any(|d| d["id"] == domain_id.to_string() && d["name"] == "dash-widget.example"));
+    let prefs = call(&app, "GET", "/api/v1/admin/prefs", None, &admin.h()).await;
+    assert_eq!(prefs.status, StatusCode::OK, "{}", prefs.body);
+    let widgets = prefs.body["widgets"].as_array().unwrap();
+    for w in [
+        "orders_today",
+        "overdue_invoices",
+        "open_tickets",
+        "expiring_domains",
+        assert!(
+            widgets.iter().any(|x| x == w),
+            "prefs catalog missing {w}: {widgets:?}"

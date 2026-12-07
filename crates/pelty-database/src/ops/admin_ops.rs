@@ -426,3 +426,12 @@ mod tests {
 }
 /// service renewals and staff to-dos.
            UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, t.customer_id::text FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
+pub const WIDGETS: [&str; 12] = [
+    "orders_today",
+    "overdue_invoices",
+    "open_tickets",
+    "expiring_domains",
+                "orders_today",
+                "overdue_invoices",
+                "open_tickets",
+                "expiring_domains",

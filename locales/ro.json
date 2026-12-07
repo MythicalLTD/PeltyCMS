@@ -7004,5 +7004,12 @@
   "quote_reminders.hint": "Trimite email clienților înainte ca o ofertă trimisă să ajungă la data de valabilitate. Fiecare prag este trimis o singură dată per ofertă.",
   "quote_reminders.enabled": "Trimite remindere înainte de expirarea ofertei",
   "quote_reminders.days_before": "Zile înainte de expirare (1-60, maxim 5)",
-  "automation.task.billing.quote_expiry_reminders": "Remindere expirare oferte"
+  "automation.task.billing.quote_expiry_reminders": "Remindere expirare oferte",
+  "admin.dashboard.orders_today": "Comenzi azi",
+  "admin.dashboard.open_tickets": "Tichete deschise",
+  "admin.dashboard.expiring_domains": "Domenii pe cale să expire",
+  "ops.widget.orders_today": "Comenzi azi",
+  "ops.widget.overdue_invoices": "Facturi restante",
+  "ops.widget.open_tickets": "Tichete deschise",
+  "ops.widget.expiring_domains": "Domenii pe cale să expire"
 }

@@ -7004,5 +7004,12 @@
   "quote_reminders.hint": "Mail clients before a sent quote reaches its valid-until date. Each threshold is sent once per quote.",
   "quote_reminders.enabled": "Send reminders before quote expiry",
   "quote_reminders.days_before": "Days before expiry (1-60, up to 5)",
-  "automation.task.billing.quote_expiry_reminders": "Quote expiry reminders"
+  "automation.task.billing.quote_expiry_reminders": "Quote expiry reminders",
+  "admin.dashboard.orders_today": "Bestellingen vandaag",
+  "admin.dashboard.open_tickets": "Open tickets",
+  "admin.dashboard.expiring_domains": "Verlopende domeinen",
+  "ops.widget.orders_today": "Bestellingen vandaag",
+  "ops.widget.overdue_invoices": "Achterstallige facturen",
+  "ops.widget.open_tickets": "Open tickets",
+  "ops.widget.expiring_domains": "Verlopende domeinen"
 }
