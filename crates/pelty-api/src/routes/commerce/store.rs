@@ -229,6 +229,8 @@ pub async fn checkout(
         return Err(AppError::Validation("error.cart_invalid").into());
     }
     crate::routes::games::apply_checkout_identity(&s, &u, cid, &items, &b.identity).await?;
+    // Affiliate cookie at checkout (WHMCS-style conversion attribution).
+    crate::routes::affiliates::attribute_signup(&s, &headers, u.user_id).await;
     let input = CheckoutInput {
         fields: b.fields,
         country: b.country,

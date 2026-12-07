@@ -366,6 +366,8 @@ pub async fn guest_checkout(
         api_key: false,
         signals: g.signals.clone(),
     };
+    // Shadow accounts skip /auth/register, so attribute from the cookie here.
+    crate::routes::affiliates::attribute_signup(&s, &headers, user_id).await;
     let input = CheckoutInput {
         fields: b.fields,
         country: b.country,

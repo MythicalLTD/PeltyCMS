@@ -356,3 +356,60 @@ pub async fn admin_set_values(
     RequirePermission(u, _): Aff,
 pub async fn admin_payouts(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
     RequirePermission(u, _): Aff,
+//! WHMCS-parity cookie duration / first vs last-click attribution settings.
+use pelty_database::affiliates::{self, AffiliateSettings, AffiliateUpdate, AttributionMode};
+            "/admin/settings/affiliates",
+            get(get_settings).put(put_settings),
+/// Signup or checkout: attribute the user when a tracking cookie is present.
+    let Some(code) = crate::extract::cookie(headers, REF_COOKIE) else {
+        return;
+    };
+    let mode = affiliates::get_settings(&s.pool)
+        .await
+        .map(|c| c.mode)
+        .unwrap_or_default();
+    if let Err(e) = affiliates::attribute(&s.pool, user_id, &code, mode).await {
+        tracing::warn!(error = %e, "affiliate attribution failed");
+/// Whether first-click mode should keep an existing valid referral cookie.
+async fn keep_existing_cookie(s: &AppState, headers: &HeaderMap, cfg: &AffiliateSettings) -> bool {
+    if cfg.mode != AttributionMode::FirstClick {
+        return false;
+    let Some(existing) = crate::extract::cookie(headers, REF_COOKIE) else {
+        return false;
+    };
+    affiliates::code_exists(&s.pool, &existing)
+        .await
+        .unwrap_or(false)
+async fn set_ref_cookie(
+    s: &AppState,
+    headers: &HeaderMap,
+    code: &str,
+    res: &mut Response,
+) -> ApiResult<()> {
+    let cfg = affiliates::get_settings(&s.pool).await?;
+    if keep_existing_cookie(s, headers, &cfg).await {
+        return Ok(());
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        crate::routes::auth::cookie_header(s, REF_COOKIE, code, cfg.cookie_max_age_secs(), true),
+    );
+/// Referral link: remembers the code for the configured lifetime, then sends
+/// the visitor to signup.
+pub async fn track(
+    headers: HeaderMap,
+    Path(code): Path<String>,
+        set_ref_cookie(&s, &headers, &code, &mut res).await?;
+    headers: HeaderMap,
+        set_ref_cookie(&s, &headers, &b.code, &mut res).await?;
+#[utoipa::path(get, path = "/api/v1/admin/settings/affiliates", responses((status = 200, body = AffiliateSettings), (status = 403)))]
+pub async fn get_settings(
+    Ok(Json(affiliates::get_settings(&s.pool).await?))
+#[utoipa::path(put, path = "/api/v1/admin/settings/affiliates", request_body = AffiliateSettings, responses((status = 200, body = AffiliateSettings), (status = 422)))]
+pub async fn put_settings(
+    let b = b.normalized().map_err(AppError::Validation)?;
+    affiliates::put_settings(&s.pool, &b).await?;
+        "settings.affiliates",
+        json!(b),
+    Ok(Json(b))
+        "balances": balances, "commissions": commissions, "payouts": payouts
+        None => Ok(Json(json!({ "enrolled": false }))),

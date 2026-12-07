@@ -414,3 +414,95 @@ mod tests {
         assert!(super::AffiliateSettings::default().validate().is_ok());
     }
 }
+//! Affiliates: referral codes, signup/checkout attribution, commissions
+//! (accrued by a DB trigger when a referred customer's invoice is paid) and
+//! payouts. Cookie lifetime and first/last-click mode live in settings.
+use crate::{db_err, settings};
+pub const SETTINGS_KEY: &str = "affiliates.attribution";
+/// How a second affiliate click is resolved before (and at) conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AttributionMode {
+    /// Keep the first tracking cookie / referral (do not overwrite).
+    FirstClick,
+    /// WHMCS default: each new click overwrites the cookie and referral.
+    #[default]
+    LastClick,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+    /// Tracking cookie lifetime in days (WHMCS default is 90).
+    pub cookie_days: i32,
+    pub mode: AttributionMode,
+            cookie_days: 90,
+            mode: AttributionMode::LastClick,
+    pub fn normalized(self) -> Result<Self, &'static str> {
+        if !(1..=3650).contains(&self.cookie_days) {
+            return Err("error.invalid_cookie_days");
+        Ok(self)
+    pub fn cookie_max_age_secs(&self) -> i64 {
+        i64::from(self.cookie_days) * 86_400
+pub async fn get_settings(pool: &PgPool) -> AppResult<AffiliateSettings> {
+    Ok(settings::get(pool, SETTINGS_KEY)
+pub async fn put_settings(pool: &PgPool, s: &AffiliateSettings) -> AppResult<()> {
+    settings::set(
+        serde_json::to_value(s).map_err(|e| AppError::Internal(e.to_string()))?,
+    let n: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM affiliates WHERE code = $1 AND status = 'active'")
+            .bind(code)
+            .fetch_optional(pool)
+    Ok(n.is_some())
+/// Attribute a user to the affiliate owning `code`. Self-referrals and unknown
+/// codes are ignored. `FirstClick` keeps an existing referral; `LastClick`
+/// overwrites it (WHMCS-style).
+pub async fn attribute(
+    user_id: Uuid,
+    code: &str,
+    mode: AttributionMode,
+) -> AppResult<bool> {
+    let sql = match mode {
+        AttributionMode::FirstClick => {
+            "INSERT INTO affiliate_referrals (user_id, affiliate_id)
+             SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
+             ON CONFLICT (user_id) DO NOTHING"
+        AttributionMode::LastClick => {
+            "INSERT INTO affiliate_referrals (user_id, affiliate_id)
+             SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
+             ON CONFLICT (user_id) DO UPDATE
+               SET affiliate_id = EXCLUDED.affiliate_id
+             WHERE affiliate_referrals.affiliate_id IS DISTINCT FROM EXCLUDED.affiliate_id"
+    let r = sqlx::query(sql)
+/// Current affiliate id for a referred user, if any.
+pub async fn referral_affiliate(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Uuid>> {
+    sqlx::query_scalar("SELECT affiliate_id FROM affiliate_referrals WHERE user_id = $1")
+        .fetch_optional(pool)
+/// cannot both spend the same balance.
+/// Admin: settle (`paid`) or reject a requested payout.
+    if !matches!(status, "paid" | "rejected") || note.len() > 1000 {
+        "UPDATE affiliate_payouts SET status = $2, note = $3, processed_at = now() WHERE id = $1 AND status = 'requested'",
+        return Err(AppError::Conflict("error.affiliate.payout_processed"));
+    use super::*;
+        assert!(valid_code("abc123def0"));
+        assert!(!valid_code("ABC123"));
+        assert!(!valid_code("abc"));
+        assert!(!valid_code("abc-123-x"));
+    fn settings_default_matches_whmcs() {
+        let s = AffiliateSettings::default();
+        assert_eq!(s.cookie_days, 90);
+        assert_eq!(s.mode, AttributionMode::LastClick);
+        assert_eq!(s.cookie_max_age_secs(), 90 * 86_400);
+    fn settings_reject_out_of_range_days() {
+        assert!(AffiliateSettings {
+            cookie_days: 0,
+            ..Default::default()
+        .normalized()
+        .is_err());
+        assert!(AffiliateSettings {
+            cookie_days: 3651,
+            ..Default::default()
+        .normalized()
+        .is_err());
+        assert!(AffiliateSettings {
+            cookie_days: 30,
+            mode: AttributionMode::FirstClick,
+        .normalized()
+        .is_ok());

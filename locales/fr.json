@@ -7319,5 +7319,14 @@
   "domain_reminders.title": "Renewal reminders",
   "domain_reminders.hint": "Mail clients before a domain expires. Each threshold is sent once per registration term (default 30, 14, 7).",
   "domain_reminders.enabled": "Send renewal reminder emails",
-  "domain_reminders.days_before": "Days before expiry (1-60, up to 5)"
+  "domain_reminders.days_before": "Days before expiry (1-60, up to 5)",
+  "affiliate.settings_title": "Attribution settings",
+  "affiliate.settings_hint": "Cookie lifetime and whether a later affiliate click replaces the first one (WHMCS Affiliates parity).",
+  "affiliate.cookie_days": "Cookie duration (days)",
+  "affiliate.cookie_days_hint": "How long the referral cookie lasts after a click (1–3650). WHMCS default is 90 days.",
+  "affiliate.attribution_mode": "Attribution mode",
+  "affiliate.attribution_mode_hint": "Last click overwrites the cookie and referral; first click keeps the original affiliate until the cookie expires.",
+  "affiliate.mode.last_click": "Last click",
+  "affiliate.mode.first_click": "First click",
+  "error.invalid_cookie_days": "Cookie duration must be between 1 and 3650 days"
 }

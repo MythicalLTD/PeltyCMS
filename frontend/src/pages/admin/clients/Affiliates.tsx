@@ -168,3 +168,50 @@ import { FieldInputs } from "@/pages/admin/clients/ClientExtras";
                 <Button size="sm" variant="outline" onClick={() => process.mutate({ id: p.id, status: "rejected" })}>{t("affiliate.reject")}</Button>
                 <Button size="sm" onClick={() => process.mutate({ id: p.id, status: "paid" })}>{t("affiliate.mark_paid")}</Button>
               </div>) : null },
+import { toast } from "sonner";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { AffiliateAttributionSettings, AttributionMode } from "@/lib/admin/affiliateAttribution";
+import type { Affiliate, Payout } from "@/lib/p2";
+/** Cookie lifetime and first/last-click attribution (WHMCS Affiliates parity). */
+function AttributionSettingsCard() {
+  const key = ["admin", "settings", "affiliates"];
+  const q = useQuery({ queryKey: key, queryFn: () => api<AffiliateAttributionSettings>("/admin/settings/affiliates") });
+  const [seen, setSeen] = useState(q.data);
+  const [days, setDays] = useState(String(q.data?.cookie_days ?? 90));
+  const [mode, setMode] = useState<AttributionMode>(q.data?.mode ?? "last_click");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data) {
+      setDays(String(q.data.cookie_days));
+      setMode(q.data.mode);
+    }
+  }
+    mutationFn: () => api<AffiliateAttributionSettings>("/admin/settings/affiliates", {
+      method: "PUT",
+      body: { cookie_days: Number(days) || 0, mode },
+    }),
+    onSuccess: (v) => {
+      setDays(String(v.cookie_days));
+      setMode(v.mode);
+      qc.setQueryData(key, v);
+      toast.success(t("common.saved"));
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+        <CardTitle>{t("affiliate.settings_title")}</CardTitle>
+        <CardDescription>{t("affiliate.settings_hint")}</CardDescription>
+        <form className="grid max-w-xl gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <div className="grid gap-2">
+            <Label htmlFor="aff-cookie-days">{t("affiliate.cookie_days")}</Label>
+            <Input id="aff-cookie-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            <p className="text-sm text-muted-foreground">{t("affiliate.cookie_days_hint")}</p>
+          <div className="grid gap-2">
+            <Label>{t("affiliate.attribution_mode")}</Label>
+            <Select value={mode} onValueChange={(v) => setMode(v as AttributionMode)}>
+              <SelectTrigger className="w-full" aria-label={t("affiliate.attribution_mode")}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="last_click">{t("affiliate.mode.last_click")}</SelectItem>
+                <SelectItem value="first_click">{t("affiliate.mode.first_click")}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">{t("affiliate.attribution_mode_hint")}</p>
+          <div><Button type="submit" disabled={save.isPending || !q.data}>{t("common.save")}</Button></div>
+      <AttributionSettingsCard />

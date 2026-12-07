@@ -7319,5 +7319,14 @@
   "domain_reminders.title": "Remindere reînnoire",
   "domain_reminders.hint": "Trimite email clienților înainte ca un domeniu să expire. Fiecare prag este trimis o dată pe termen (implicit 30, 14, 7).",
   "domain_reminders.enabled": "Trimite emailuri de reminder pentru reînnoire",
-  "domain_reminders.days_before": "Zile înainte de expirare (1-60, maxim 5)"
+  "domain_reminders.days_before": "Zile înainte de expirare (1-60, maxim 5)",
+  "affiliate.settings_title": "Setări de atribuire",
+  "affiliate.settings_hint": "Durata cookie-ului și dacă un click ulterior de afiliat înlocuiește primul (paritate WHMCS Affiliates).",
+  "affiliate.cookie_days": "Durata cookie-ului (zile)",
+  "affiliate.cookie_days_hint": "Cât durează cookie-ul de referral după un click (1–3650). Implicitul WHMCS este 90 de zile.",
+  "affiliate.attribution_mode": "Mod de atribuire",
+  "affiliate.attribution_mode_hint": "Ultimul click suprascrie cookie-ul și referral-ul; primul click păstrează afiliatul original până expiră cookie-ul.",
+  "affiliate.mode.last_click": "Ultimul click",
+  "affiliate.mode.first_click": "Primul click",
+  "error.invalid_cookie_days": "Durata cookie-ului trebuie să fie între 1 și 3650 de zile"
 }
