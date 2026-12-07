@@ -45,6 +45,10 @@ pub struct Tld {
     pub tld_group: String,
     #[serde(default)]
     pub sort_order: i32,
+    /// When false, premium registry names for this TLD are refused even if
+    /// global premium settings are enabled (WHMCS per-extension flag).
+    #[serde(default = "yes")]
+    pub allow_premium: bool,
 }
 
 fn d30() -> i32 {
@@ -55,7 +59,7 @@ fn yes() -> bool {
 }
 
 const TLD_COLS: &str = "tld, currency::text AS currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active, \
-    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order";
+    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order, allow_premium";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Domain {
@@ -218,14 +222,14 @@ pub async fn upsert_tld(pool: &PgPool, t: &Tld) -> AppResult<Tld> {
     }
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO tld_pricing (tld, currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active,
-           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
-         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order, allow_premium)
+         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
          ON CONFLICT (tld, currency) DO UPDATE SET register_price = EXCLUDED.register_price, renew_price = EXCLUDED.renew_price,
            transfer_price = EXCLUDED.transfer_price, min_years = EXCLUDED.min_years, max_years = EXCLUDED.max_years,
            registrar = EXCLUDED.registrar, active = EXCLUDED.active, grace_days = EXCLUDED.grace_days, grace_fee = EXCLUDED.grace_fee,
            redemption_days = EXCLUDED.redemption_days, redemption_fee = EXCLUDED.redemption_fee, id_protection_price = EXCLUDED.id_protection_price,
            dns_management_price = EXCLUDED.dns_management_price, epp_required = EXCLUDED.epp_required, tld_group = EXCLUDED.tld_group,
-           sort_order = EXCLUDED.sort_order
+           sort_order = EXCLUDED.sort_order, allow_premium = EXCLUDED.allow_premium
          RETURNING {TLD_COLS}"
     )))
     .bind(&tl)
@@ -246,6 +250,7 @@ pub async fn upsert_tld(pool: &PgPool, t: &Tld) -> AppResult<Tld> {
     .bind(t.epp_required)
     .bind(&t.tld_group)
     .bind(t.sort_order)
+    .bind(t.allow_premium)
     .fetch_one(pool)
     .await
     .map_err(|e| match &e {
@@ -1105,14 +1110,15 @@ pub async fn copy_currency(
     }
     let r = sqlx::query(
         "INSERT INTO tld_pricing (tld, currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active,
-           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order, allow_premium)
          SELECT tld, upper($2), round(register_price*$3,2), round(renew_price*$3,2), round(transfer_price*$3,2), min_years, max_years, registrar, active,
            grace_days, round(grace_fee*$3,2), redemption_days, round(redemption_fee*$3,2), round(id_protection_price*$3,2), round(dns_management_price*$3,2),
-           epp_required, tld_group, sort_order
+           epp_required, tld_group, sort_order, allow_premium
          FROM tld_pricing WHERE currency = upper($1)
          ON CONFLICT (tld, currency) DO UPDATE SET register_price = EXCLUDED.register_price, renew_price = EXCLUDED.renew_price,
            transfer_price = EXCLUDED.transfer_price, grace_fee = EXCLUDED.grace_fee, redemption_fee = EXCLUDED.redemption_fee,
-           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price
+           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price,
+           allow_premium = EXCLUDED.allow_premium
          WHERE $4",
     )
     .bind(from)
@@ -1123,6 +1129,131 @@ pub async fn copy_currency(
     .await
     .map_err(db_err)?;
     Ok(r.rows_affected())
+}
+
+/// One TLD price-list key (`tld` + `currency`) for bulk field edits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TldKey {
+    pub tld: String,
+    pub currency: String,
+}
+
+/// Optional field patch applied to every matching TLD price row (WHMCS
+/// "with selected…" on Domain Pricing). At least one field must be set.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TldBulkPatch {
+    pub active: Option<bool>,
+    pub allow_premium: Option<bool>,
+    pub epp_required: Option<bool>,
+    pub registrar: Option<String>,
+    pub tld_group: Option<String>,
+    pub grace_days: Option<i32>,
+    pub redemption_days: Option<i32>,
+}
+
+impl TldBulkPatch {
+    pub fn validate(&self) -> AppResult<()> {
+        let any = self.active.is_some()
+            || self.allow_premium.is_some()
+            || self.epp_required.is_some()
+            || self.registrar.is_some()
+            || self.tld_group.is_some()
+            || self.grace_days.is_some()
+            || self.redemption_days.is_some();
+        if !any {
+            return Err(AppError::Validation("error.validation"));
+        }
+        if let Some(g) = self.tld_group.as_deref() {
+            if !matches!(g, "" | "hot" | "new" | "sale") {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        if let Some(d) = self.grace_days {
+            if !(0..=90).contains(&d) {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        if let Some(d) = self.redemption_days {
+            if !(0..=90).contains(&d) {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        if let Some(r) = self.registrar.as_deref() {
+            let ok = !r.is_empty()
+                && r.len() <= 64
+                && r.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+            if !ok {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Per-key outcome of [`bulk_edit_tlds`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TldBulkResult {
+    pub tld: String,
+    pub currency: String,
+    pub ok: bool,
+}
+
+/// Apply [`TldBulkPatch`] to every `(tld, currency)` in `keys`. Missing rows
+/// are reported as `ok: false`; returns `(updated_count, per_key)`.
+pub async fn bulk_edit_tlds(
+    pool: &PgPool,
+    keys: &[TldKey],
+    patch: &TldBulkPatch,
+) -> AppResult<(u64, Vec<TldBulkResult>)> {
+    patch.validate()?;
+    if keys.is_empty() || keys.len() > 500 {
+        return Err(AppError::Validation("error.validation"));
+    }
+    let mut n = 0u64;
+    let mut results = Vec::with_capacity(keys.len());
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    for k in keys {
+        let tld = k.tld.trim().trim_start_matches('.').to_ascii_lowercase();
+        let cur = k.currency.trim().to_ascii_uppercase();
+        if tld.is_empty() || cur.len() != 3 {
+            return Err(AppError::Validation("error.validation"));
+        }
+        let r = sqlx::query(
+            "UPDATE tld_pricing SET
+               active = COALESCE($3, active),
+               allow_premium = COALESCE($4, allow_premium),
+               epp_required = COALESCE($5, epp_required),
+               registrar = COALESCE($6, registrar),
+               tld_group = COALESCE($7, tld_group),
+               grace_days = COALESCE($8, grace_days),
+               redemption_days = COALESCE($9, redemption_days)
+             WHERE tld = $1 AND currency = $2",
+        )
+        .bind(&tld)
+        .bind(&cur)
+        .bind(patch.active)
+        .bind(patch.allow_premium)
+        .bind(patch.epp_required)
+        .bind(patch.registrar.as_deref())
+        .bind(patch.tld_group.as_deref())
+        .bind(patch.grace_days)
+        .bind(patch.redemption_days)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let ok = r.rows_affected() > 0;
+        if ok {
+            n += 1;
+        }
+        results.push(TldBulkResult {
+            tld,
+            currency: cur,
+            ok,
+        });
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok((n, results))
 }
 
 /// Smallest reminder threshold covering `days_left` (thresholds ascending
@@ -1162,6 +1293,36 @@ pub async fn expiring(pool: &PgPool, today: Date, within: i64) -> AppResult<Vec<
 mod tests {
     use super::*;
     use time::macros::date;
+    #[test]
+    fn bulk_patch_validation() {
+        assert!(TldBulkPatch::default().validate().is_err());
+        assert!(TldBulkPatch {
+            active: Some(true),
+            ..Default::default()
+        }
+        .validate()
+        .is_ok());
+        assert!(TldBulkPatch {
+            tld_group: Some("weird".into()),
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(TldBulkPatch {
+            grace_days: Some(91),
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(TldBulkPatch {
+            allow_premium: Some(false),
+            tld_group: Some("hot".into()),
+            grace_days: Some(30),
+            ..Default::default()
+        }
+        .validate()
+        .is_ok());
+    }
     #[test]
     fn names() {
         assert_eq!(

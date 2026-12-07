@@ -91,7 +91,7 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
     cell.get_or_init(|| async {
         for sql in [
             // Global settings with a non-default value in some suite.
-            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
             // addon_power_flow's external-login user: wrong-password checks
             // of earlier runs lock it out for a while.
             "UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE email = 'alice@ext.test'",
@@ -107,6 +107,18 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
             // Jobs left queued by earlier suites or killed runs (hundreds of
             // retrying mails) would starve tests that pump the queue.
             "UPDATE jobs SET status = 'dead' WHERE status IN ('queued', 'running')",
+            // Cancellation reason catalog wiped by cancellation_reasons_flow.
+            "INSERT INTO cancellation_reasons (id, label, requires_note, sort_order, enabled) VALUES
+                ('a1000000-0000-4000-8000-000000000001', 'No longer needed', false, 10, true),
+                ('a1000000-0000-4000-8000-000000000002', 'Too expensive', false, 20, true),
+                ('a1000000-0000-4000-8000-000000000003', 'Switching provider', false, 30, true),
+                ('a1000000-0000-4000-8000-000000000004', 'Technical problems', true, 40, true),
+                ('a1000000-0000-4000-8000-000000000005', 'Other', true, 50, true)
+             ON CONFLICT (id) DO UPDATE SET
+                label = EXCLUDED.label,
+                requires_note = EXCLUDED.requires_note,
+                sort_order = EXCLUDED.sort_order,
+                enabled = true",
         ] {
             if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await {
                 eprintln!("scrub_leftovers: {sql}: {e}");
@@ -587,6 +599,10 @@ pub fn gateways(mut r: pelty_payments::GatewayRegistry) -> pelty_payments::Gatew
         pelty_addon_gateway_mollie::mollie::factory,
     );
     r.register(
+        pelty_addon_gateway_payu::payu::descriptor(),
+        pelty_addon_gateway_payu::payu::factory,
+    );
+    r.register(
         pelty_addon_gateway_razorpay::razorpay::descriptor(),
         pelty_addon_gateway_razorpay::razorpay::factory,
     );
@@ -607,12 +623,8 @@ pub fn gateways(mut r: pelty_payments::GatewayRegistry) -> pelty_payments::Gatew
         pelty_addon_gateway_adyen::adyen::factory,
     );
     r.register(
-        pelty_addon_gateway_checkout::checkout::descriptor(),
-        pelty_addon_gateway_checkout::checkout::factory,
-    );
-    r.register(
-        pelty_addon_gateway_nuvei::nuvei::descriptor(),
-        pelty_addon_gateway_nuvei::nuvei::factory,
+        pelty_addon_gateway_klarna::klarna::descriptor(),
+        pelty_addon_gateway_klarna::klarna::factory,
     );
     r.register(
         pelty_addon_gateway_manual::manual::descriptor(),
@@ -730,3 +742,16 @@ pub async fn call_from(
         location,
     }
 }
+        pelty_addon_gateway_paystack::paystack::descriptor(),
+        pelty_addon_gateway_paystack::paystack::factory,
+        pelty_addon_gateway_worldpay::worldpay::descriptor(),
+        pelty_addon_gateway_worldpay::worldpay::factory,
+        pelty_addon_gateway_twocheckout::twocheckout::descriptor(),
+        pelty_addon_gateway_twocheckout::twocheckout::factory,
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+        pelty_addon_gateway_skrill::skrill::descriptor(),
+        pelty_addon_gateway_skrill::skrill::factory,
+        pelty_addon_gateway_checkout::checkout::descriptor(),
+        pelty_addon_gateway_checkout::checkout::factory,
+        pelty_addon_gateway_nuvei::nuvei::descriptor(),
+        pelty_addon_gateway_nuvei::nuvei::factory,
