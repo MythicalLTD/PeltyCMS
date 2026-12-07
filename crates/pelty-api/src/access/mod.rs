@@ -10,6 +10,7 @@ pub mod game_sso;
 pub mod geoip;
 pub mod oauth;
 pub mod oidc_provider;
+pub mod password_expiry;
 pub mod saml;
 pub mod security;
 pub mod security_headers;

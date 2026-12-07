@@ -3,10 +3,22 @@ export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 export interface ProjectSummary {
   id: string; customer_id: string | null; customer_email: string | null; title: string; status: ProjectStatus;
-  due_date: string | null; client_visible: boolean; hourly_rate: string; tasks_total: number; tasks_done: number; minutes_total: number; created_at: string;
+  due_date: string | null; client_visible: boolean; hourly_rate: string; tasks_total: number; tasks_done: number;
+  minutes_total: number; minutes_billable?: number; minutes_unbilled?: number; created_at: string;
 }
 export interface ProjectTask { id: string; title: string; done: boolean; due_date: string | null; assignee: string | null }
-export interface TimeEntry { id: string; task_id: string | null; minutes: number; note: string; billable: boolean; spent_on: string; invoice_id: string | null; user: string | null }
+export interface TimeEntry {
+  id: string;
+  task_id: string | null;
+  minutes: number;
+  note: string;
+  billable: boolean;
+  /** Entry override; "0.00" means use the project hourly rate. */
+  hourly_rate: string;
+  spent_on: string;
+  invoice_id: string | null;
+  user: string | null;
+}
 export interface ProjectLink { kind: "ticket" | "invoice"; target_id: string; label: string | null }
 export interface ProjectDetail { project: ProjectSummary & { description: string }; tasks: ProjectTask[]; time: TimeEntry[]; links: ProjectLink[] }
 
@@ -35,4 +47,30 @@ export function parseMinutes(s: string): number | null {
 /** Unbilled billable minutes. */
 export function unbilledMinutes(time: TimeEntry[]): number {
   return time.filter((e) => e.billable && !e.invoice_id).reduce((a, e) => a + e.minutes, 0);
+}
+
+/** Effective hourly rate for an entry (entry override, else project rate). */
+export function effectiveRate(entryRate: string | null | undefined, projectRate: string): number {
+  const entry = Number(entryRate ?? 0);
+  if (Number.isFinite(entry) && entry > 0) return entry;
+  const project = Number(projectRate);
+  return Number.isFinite(project) && project > 0 ? project : 0;
+}
+
+/** Estimated unbilled amount using entry rates, project rate, then invoice fallback. */
+export function unbilledAmount(time: TimeEntry[], projectRate: string, invoiceFallbackRate = ""): number {
+  const fallback = Number(invoiceFallbackRate);
+  const fb = Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+  return time
+    .filter((e) => e.billable && !e.invoice_id)
+    .reduce((a, e) => {
+      const rate = effectiveRate(e.hourly_rate, projectRate);
+      const r = rate > 0 ? rate : fb;
+      return a + (r * e.minutes) / 60;
+    }, 0);
+}
+
+/** Format a money amount to two decimals; empty when zero or not finite. */
+export function formatAmount(n: number): string {
+  return Number.isFinite(n) && n > 0 ? n.toFixed(2) : "0.00";
 }

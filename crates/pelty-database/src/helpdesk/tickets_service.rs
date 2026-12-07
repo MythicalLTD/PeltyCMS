@@ -78,10 +78,11 @@ impl TicketService {
         customer: Option<Uuid>,
         status: Option<&str>,
         q: Option<&str>,
+        tag: Option<&str>,
         limit: i64,
         offset: i64,
     ) -> AppResult<(Vec<Ticket>, i64)> {
-        tickets::list(&self.pool, customer, status, q, limit, offset).await
+        tickets::list(&self.pool, customer, status, q, tag, limit, offset).await
     }
 
     /// Same as [`tickets::messages`].

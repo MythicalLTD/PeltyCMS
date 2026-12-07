@@ -3,6 +3,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { lazy, Suspense, type ReactNode } from "react";
 import { isStaff, useMe } from "@/lib/auth";
+import type { Me } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { ClientLayout } from "@/layouts/ClientLayout";
@@ -98,6 +99,7 @@ const ClientTicketsPage = lazy(() => import("@/pages/client/support/Tickets").th
 const ClientTicketPage = lazy(() => import("@/pages/client/support/Tickets").then((m) => ({ default: m.ClientTicketPage })));
 const AdminTicketsPage = lazy(() => import("@/pages/admin/support/Tickets").then((m) => ({ default: m.AdminTicketsPage })));
 const AdminTicketPage = lazy(() => import("@/pages/admin/support/Tickets").then((m) => ({ default: m.AdminTicketPage })));
+const AdminTicketFollowupsPage = lazy(() => import("@/pages/admin/support/TicketFollowups").then((m) => ({ default: m.AdminTicketFollowupsPage })));
 const AdminSupportSettingsPage = lazy(() => import("@/pages/admin/support/SupportSettings").then((m) => ({ default: m.AdminSupportSettingsPage })));
 const AdminJobsPage = lazy(() => import("@/pages/admin/billing/Billing").then((m) => ({ default: m.AdminJobsPage })));
 const AdminMailSettingsPage = lazy(() => import("@/pages/admin/messaging/MailSettings").then((m) => ({ default: m.AdminMailSettingsPage })));
@@ -129,8 +131,10 @@ const CreatorPage = lazy(() => import("@/pages/client/Creator").then((m) => ({ d
 const GameAccountsPage = lazy(() => import("@/pages/client/GameAccounts").then((m) => ({ default: m.GameAccountsPage })));
 const AdminModulesPage = lazy(() => import("@/pages/admin/gaming/Modules").then((m) => ({ default: m.AdminModulesPage })));
 const AdminNoticeboardPage = lazy(() => import("@/pages/admin/support/Noticeboard").then((m) => ({ default: m.AdminNoticeboardPage })));
+const AdminAppointmentsPage = lazy(() => import("@/pages/admin/support/Appointments").then((m) => ({ default: m.AdminAppointmentsPage })));
 const AdminKycPage = lazy(() => import("@/pages/admin/clients/Kyc").then((m) => ({ default: m.AdminKycPage })));
 const ClientVerificationPage = lazy(() => import("@/pages/client/account/Verification").then((m) => ({ default: m.ClientVerificationPage })));
+const ClientDocumentsPage = lazy(() => import("@/pages/client/account/Documents").then((m) => ({ default: m.ClientDocumentsPage })));
 const AdminPremiumPage = lazy(() => import("@/pages/admin/premium/Premium").then((m) => ({ default: m.AdminPremiumPage })));
 const AdminMarketplacePage = lazy(() => import("@/pages/admin/extensions/Marketplace").then((m) => ({ default: m.AdminMarketplacePage })));
 const AdminMarketplaceFinishPage = lazy(() => import("@/pages/admin/extensions/Marketplace").then((m) => ({ default: m.AdminMarketplaceFinishPage })));
@@ -143,11 +147,13 @@ const AdminGettingStartedPage = lazy(() => import("@/pages/admin/settings/Gettin
 const AdminTrackedLinksPage = lazy(() => import("@/pages/admin/messaging/TrackedLinks").then((m) => ({ default: m.AdminTrackedLinksPage })));
 const AdminMyNotesPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminMyNotesPage })));
 const AdminNotificationsPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminNotificationsPage })));
+const AdminNotificationCenterPage = lazy(() => import("@/pages/admin/ops/NotificationCenter").then((m) => ({ default: m.AdminNotificationCenterPage })));
 const AdminNetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.AdminNetworkStatusPage })));
 const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminClientFieldsPage })));
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
 const AdminCsvImportPage = lazy(() => import("@/pages/admin/ops/CsvImport").then((m) => ({ default: m.AdminCsvImportPage })));
 const AdminBundlesPage = lazy(() => import("@/pages/admin/catalog/Bundles").then((m) => ({ default: m.AdminBundlesPage })));
+const AdminProductAddonsPage = lazy(() => import("@/pages/admin/catalog/ProductAddons").then((m) => ({ default: m.AdminProductAddonsPage })));
 const AdminLegalEntitiesPage = lazy(() => import("@/pages/admin/billing/LegalEntities").then((m) => ({ default: m.AdminLegalEntitiesPage })));
 const AdminCurrenciesPage = lazy(() => import("@/pages/admin/billing/Currencies").then((m) => ({ default: m.AdminCurrenciesPage })));
 const AdminStaffPage = lazy(() => import("@/pages/admin/settings/Staff").then((m) => ({ default: m.AdminStaffPage })));
@@ -157,6 +163,8 @@ const UnsubscribePage = lazy(() => import("@/pages/admin/messaging/Campaigns").t
 const AdminTodosPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminTodosPage })));
 const MyDetailsPage = lazy(() => import("@/pages/client/account/MyDetails").then((m) => ({ default: m.MyDetailsPage })));
 const NetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.NetworkStatusPage })));
+const StatusConfirmPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.StatusConfirmPage })));
+const StatusUnsubscribePage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.StatusUnsubscribePage })));
 const DeveloperDocsPage = lazy(() => import("@/pages/admin/extensions/DeveloperDocs").then((m) => ({ default: m.DeveloperDocsPage })));
 const AdminWebhooksPage = lazy(() => import("@/pages/admin/messaging/Webhooks").then((m) => ({ default: m.AdminWebhooksPage })));
 const AdminApiKeysPage = lazy(() => import("@/pages/admin/settings/AllApiKeys").then((m) => ({ default: m.AdminApiKeysPage })));
@@ -207,19 +215,30 @@ function GuestPad() {
   return me ? <Outlet /> : <StoreContent />;
 }
 
+function passwordChangePath(me: Me) {
+  return isStaff(me) ? "/admin/sessions" : "/sessions";
+}
+
 function RequireAuth({ children, staff }: { children: ReactNode; staff?: boolean }) {
   const { data: me, isLoading } = useMe();
   const loc = useLocation();
   if (isLoading) return <Loading />;
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (staff && !isStaff(me)) return <Navigate to="/" replace />;
+  if (me.must_change_password) {
+    const dest = passwordChangePath(me);
+    if (loc.pathname !== dest) return <Navigate to={dest} replace />;
+  }
   return <>{children}</>;
 }
 
 function GuestOnly({ children }: { children: ReactNode }) {
   const { data: me, isLoading } = useMe();
   if (isLoading) return <Loading />;
-  if (me) return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+  if (me) {
+    if (me.must_change_password) return <Navigate to={passwordChangePath(me)} replace />;
+    return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+  }
   return <>{children}</>;
 }
 
@@ -258,6 +277,8 @@ export function App() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/verify-registrant" element={<VerifyRegistrantPage />} />
         <Route path="/status" element={<Suspense fallback={<Loading />}><NetworkStatusPage /></Suspense>} />
+        <Route path="/status/confirm/:token" element={<Suspense fallback={<Loading />}><StatusConfirmPage /></Suspense>} />
+        <Route path="/status/unsubscribe/:token" element={<Suspense fallback={<Loading />}><StatusUnsubscribePage /></Suspense>} />
         <Route path="/oauth/authorize" element={<RequireAuth><OAuthAuthorizePage /></RequireAuth>} />
         <Route path="/unsubscribe/:token" element={<Suspense fallback={<Loading />}><UnsubscribePage /></Suspense>} />
       </Route>
@@ -316,6 +337,7 @@ export function App() {
           <Route path="/tickets/:id" element={<ClientTicketPage />} />
           <Route path="/projects" element={<ClientProjectsPage />} />
           <Route path="/verification" element={<ClientVerificationPage />} />
+          <Route path="/documents" element={<ClientDocumentsPage />} />
           <Route path="/projects/:id" element={<ClientProjectDetailPage />} />
           <Route path="/quotes" element={<ClientQuotesPage />} />
           <Route path="/quotes/:id" element={<ClientQuotePage />} />
@@ -352,6 +374,7 @@ export function App() {
         <Route path="domains/:id" element={<AdminDomainPage />} />
         <Route path="tickets" element={<AdminTicketsPage />} />
         <Route path="tickets/:id" element={<AdminTicketPage />} />
+        <Route path="ticket-followups" element={<AdminTicketFollowupsPage />} />
         <Route path="support-settings" element={<AdminSupportSettingsPage />} />
         <Route path="coupons" element={<AdminCouponsPage />} />
         <Route path="order-forms" element={<AdminOrderFormsPage />} />
@@ -396,6 +419,7 @@ export function App() {
         <Route path="customers/:id" element={<AdminClientSummaryPage />} />
         <Route path="my-notes" element={<AdminMyNotesPage />} />
         <Route path="noticeboard" element={<AdminNoticeboardPage />} />
+        <Route path="appointments" element={<AdminAppointmentsPage />} />
         <Route path="modules" element={<AdminModulesPage />} />
         <Route path="game-servers" element={<RequireModule id="game_profiles"><AdminGameServersPage /></RequireModule>} />
         <Route path="game-delivery" element={<RequireModule id="game_delivery"><AdminGameDeliveryPage /></RequireModule>} />
@@ -414,6 +438,7 @@ export function App() {
         <Route path="login-history" element={<AdminLoginHistoryPage />} />
         <Route path="backups" element={<AdminBackupsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />
+        <Route path="notification-center" element={<AdminNotificationCenterPage />} />
         <Route path="client-fields" element={<AdminClientFieldsPage />} />
         <Route path="todos" element={<AdminTodosPage />} />
         <Route path="projects" element={<AdminProjectsPage />} />
@@ -432,6 +457,7 @@ export function App() {
         <Route path="csv-import" element={<AdminCsvImportPage />} />
         <Route path="live-chat" element={<AdminLiveChatPage />} />
         <Route path="bundles" element={<AdminBundlesPage />} />
+        <Route path="product-addons" element={<AdminProductAddonsPage />} />
         <Route path="usage-metrics" element={<AdminUsageMetricsPage />} />
         <Route path="settings" element={<HubPage scope="admin" id="system" />} />
         <Route path="hub/:id" element={<HubPage scope="admin" />} />
@@ -444,3 +470,8 @@ export function App() {
     </>
   );
 }
+const AdminClientAnnouncementsPage = lazy(() => import("@/pages/admin/support/ClientAnnouncements").then((m) => ({ default: m.AdminClientAnnouncementsPage })));
+        <Route path="client-announcements" element={<AdminClientAnnouncementsPage />} />
+const AdminClientBannersPage = lazy(() => import("@/pages/admin/support/ClientBanners").then((m) => ({ default: m.AdminClientBannersPage })));
+  if (me) return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+        <Route path="client-banners" element={<AdminClientBannersPage />} />
