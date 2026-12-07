@@ -6536,5 +6536,15 @@
   "tickets.merge_confirm": "Îmbinați acest tichet în tichetul {number} ({subject})? Mesajele se mută la tichetul țintă și acest tichet se închide.",
   "options.edit": "Editează opțiunea",
   "options.move_up": "Mută opțiunea în sus",
-  "options.move_down": "Mută opțiunea în jos"
+  "options.move_down": "Mută opțiunea în jos",
+  "billing.credit_note_help": "Creditează liniile selectate sau o sumă brută. Lasă gol pentru un storno complet.",
+  "billing.credit_note_full": "Storno complet",
+  "billing.credit_note_lines": "Linii selectate",
+  "billing.credit_note_amount": "Sumă",
+  "billing.credit_note_amount_label": "Sumă brută de creditat",
+  "billing.credit_note_issue": "Emite storno",
+  "error.credit_note_mode": "Alege fie linii, fie o sumă, nu ambele.",
+  "error.credit_note_amount": "Suma trebuie să fie pozitivă și în limita restului facturii.",
+  "error.credit_note_lines": "Una sau mai multe linii selectate nu există pe această factură.",
+  "error.invoice_fully_credited": "Această factură a fost deja stornată complet."
 }

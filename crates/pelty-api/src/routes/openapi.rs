@@ -1278,7 +1278,9 @@ use utoipa::OpenApi;
         pelty_database::quotes::QuoteInput,
         pelty_database::quotes::QuoteItem,
         super::billing::DebitNoteBody,
+        super::billing::CreditNoteBody,
         pelty_database::invoices::DebitLine,
+        pelty_database::invoices::CreditNoteOpts,
         crate::einvoice::Settings,
         super::headless::HeadlessCart
     )),

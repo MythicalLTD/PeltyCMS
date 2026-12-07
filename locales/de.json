@@ -6536,5 +6536,15 @@
   "tickets.merge_confirm": "Merge this ticket into ticket {number} ({subject})? Messages move to the target ticket and this ticket will close.",
   "options.edit": "Option bearbeiten",
   "options.move_up": "Option nach oben",
-  "options.move_down": "Option nach unten"
+  "options.move_down": "Option nach unten",
+  "billing.credit_note_help": "Credit selected lines or a gross amount. Leave empty for a full credit note.",
+  "billing.credit_note_full": "Full credit note",
+  "billing.credit_note_lines": "Selected lines",
+  "billing.credit_note_amount": "Amount",
+  "billing.credit_note_amount_label": "Gross amount to credit",
+  "billing.credit_note_issue": "Issue credit note",
+  "error.credit_note_mode": "Choose either invoice lines or an amount, not both.",
+  "error.credit_note_amount": "Credit amount must be positive and within the remaining invoice total.",
+  "error.credit_note_lines": "One or more selected lines were not found on this invoice.",
+  "error.invoice_fully_credited": "This invoice has already been fully credited."
 }
