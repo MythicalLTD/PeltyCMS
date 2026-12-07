@@ -238,11 +238,11 @@ pub async fn process(s: &AppState) -> AppResult<ProcessStats> {
         match r {
             Ok(()) if d.kind == "transfer" => {
                 db::mark_transferring(&s.pool, d.id, exp).await?;
-                let fresh = db::get(&s.pool, d.id).await?.unwrap_or(d);
+                let fresh = db::get(&s.pool, d.id).await?.unwrap_or_else(|| d.clone());
                 mail_transfer(s, &fresh, "domain_transfer_initiated", None).await;
                 s.emit(pelty_extensions::events::DomainEvent::new(
                     "domain.transfer_initiated",
-                    json!({ "domain_id": d.id, "name": d.name }),
+                    json!({ "domain_id": fresh.id, "name": fresh.name }),
                 ));
                 match poll_transfer(s, &fresh).await? {
                     TransferPoll::Completed => st.registered += 1,
