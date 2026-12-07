@@ -11,7 +11,7 @@ export function notePinBody(sticky: boolean): { sticky: boolean } {
 export function sortNotesByPin<T extends { sticky: boolean; pinned_at?: string | null; created_at: string; id: string }>(
   notes: T[],
 ): T[] {
-  return [...notes].sort((a, b) => {
+  return notes.toSorted((a, b) => {
     if (a.sticky !== b.sticky) return a.sticky ? -1 : 1;
     const ap = a.pinned_at ?? "";
     const bp = b.pinned_at ?? "";
