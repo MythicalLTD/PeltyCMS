@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use ipnet::IpNet;
-use pelty_auth::policy::{self, SecurityPolicy};
+use pelty_auth::policy::{self, ClientPasswordPolicy, SecurityPolicy};
 use pelty_core::AppError;
 use pelty_database::{audit, customers, security as db, settings, users};
 use serde::Deserialize;
@@ -29,6 +29,10 @@ pub const RETURN_COOKIE: &str = "pelty_imp_return";
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/security/policy", get(get_policy).put(put_policy))
+        .route(
+            "/admin/security/client-password-policy",
+            get(get_client_password_policy).put(put_client_password_policy),
+        )
         .route("/admin/security/ip-rules", get(list_rules).post(add_rule))
         .route(
             "/admin/security/trusted-proxies",
@@ -206,6 +210,36 @@ pub async fn put_policy(
         &s.pool,
         Some(u.user_id),
         "security.policy_updated",
+        None,
+        u.ip.as_deref(),
+        p.to_value(),
+    )
+    .await?;
+    Ok(Json(json!({ "policy": p.to_value() })))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/security/client-password-policy", responses((status = 200), (status = 403)))]
+pub async fn get_client_password_policy(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<Value>> {
+    let p = policy::load_client(&s.pool).await?;
+    Ok(Json(json!({ "policy": p.to_value() })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/security/client-password-policy", responses((status = 200), (status = 422)))]
+pub async fn put_client_password_policy(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let p = ClientPasswordPolicy::from_value(&b)?;
+    settings::set(&s.pool, policy::CLIENT_SETTING_KEY, p.to_value()).await?;
+    policy::invalidate_client();
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "security.client_password_policy_updated",
         None,
         u.ip.as_deref(),
         p.to_value(),

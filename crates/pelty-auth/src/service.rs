@@ -54,9 +54,9 @@ impl AuthService {
         ip: Option<&str>,
     ) -> AppResult<users::User> {
         let email = normalize_email(i.email)?;
-        crate::policy::load(&self.pool)
-            .await?
-            .check_password(i.password, &email)?;
+        // Customer (and guest/sub-account) passwords use the client policy;
+        // staff boot roles use the staff security policy.
+        crate::policy::check_password(&self.pool, i.password, &email, role == "customer").await?;
         let name = i.display_name.trim();
         if name.chars().count() > 100 {
             return Err(AppError::Validation("error.name_too_long"));
