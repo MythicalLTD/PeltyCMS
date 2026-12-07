@@ -897,9 +897,23 @@ impl host::Host for State {
             .clone()
             .unwrap_or_else(|| self.services.http.clone());
         let public_only = wildcard && !self.caps.http_private;
-        // Mock transports never dial. Reserved names such as `*.example` have no DNS.
-        if public_only && !t.offline() {
-            self.check_public(&req.url)?;
+        // Offline mocks never dial and skip DNS (reserved `*.example` hosts), but
+        // still refuse literal private/loopback so power_caps SSRF asserts hold.
+        if public_only {
+            if t.offline() {
+                let host = host_of(&req.url).ok_or_else(|| "invalid url".to_string())?;
+                match host.parse::<std::net::IpAddr>() {
+                    Ok(ip) if is_private_ip(ip) => {
+                        return Err("private address refused (needs http_private)".into());
+                    }
+                    Err(_) if host == "localhost" || host.ends_with(".localhost") => {
+                        return Err("private address refused (needs http_private)".into());
+                    }
+                    _ => {}
+                }
+            } else {
+                self.check_public(&req.url)?;
+            }
         }
         if req.body.len() > HTTP_MAX_BYTES || req.headers.len() > 64 {
             return Err("request too large".into());
