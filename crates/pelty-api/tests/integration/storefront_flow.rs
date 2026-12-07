@@ -821,6 +821,30 @@ async fn admin_manual_order_detail_notes_and_refund() {
     .unwrap();
     assert_eq!(audited, 2);
 
+    let client_view = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/orders/{order}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(client_view.status, StatusCode::OK, "{:?}", client_view.body);
+    assert!(
+        client_view.body.get("notes").is_none(),
+        "staff notes must not leak to the client: {:?}",
+        client_view.body
+    );
+
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'order.note_added' AND target = $1",
+    )
+    .bind(&order)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 2);
+
     // The detail route also resolves the human order number shown in lists.
     let num = d.body["order"]["number"].as_i64().unwrap();
     let byn = call(
