@@ -82,9 +82,16 @@ pub async fn put_code(
 pub async fn public_general(State(s): State<AppState>) -> ApiResult<Json<Value>> {
     let g = gs::load(&s.pool).await?;
     let c = gs::load_code(&s.pool).await?;
+    // Public support subset: never expose scanner webhook/command.
+    let support = json!({
+        "attachment_max_mb": g.support.attachment_max_mb,
+        "attachments_per_message": g.support.attachments_per_message,
+        "live_chat": g.support.live_chat,
+        "attachment_scan_enabled": g.support.attachment_scan_enabled,
+    });
     Ok(Json(json!({
         "company_name": g.general.company_name, "logo_url": g.general.logo_url,
-        "maintenance": g.maintenance, "localisation": g.localisation, "ordering": g.ordering, "support": g.support,
+        "maintenance": g.maintenance, "localisation": g.localisation, "ordering": g.ordering, "support": support,
         "urls": { "terms": g.system_urls.terms_url, "privacy": g.system_urls.privacy_url, "support": g.system_urls.support_url },
         "custom_code": c,
         // Server capabilities, so the UI hides what cannot work here.
