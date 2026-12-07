@@ -32,6 +32,10 @@ pub struct ClientDashboard {
     pub active_services: i64,
     pub unpaid_invoices: i64,
     pub overdue_invoices: i64,
+    /// Open (non-closed) support tickets for this customer.
+    pub open_tickets: i64,
+    /// Active domains expiring within the next 60 days (WHMCS-style panel).
+    pub domains_expiring: i64,
     /// Balance due per currency (total - paid of unpaid invoices).
     pub due: Vec<CurrencyTotal>,
     pub upcoming: Vec<UpcomingService>,
@@ -40,15 +44,20 @@ pub struct ClientDashboard {
 }
 
 pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboard> {
-    let (active, unpaid, overdue): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
+    let (active, unpaid, overdue, open_tickets, domains_expiring): (i64, i64, i64, i64, i64) =
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
                 (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid'),
-                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now())",
-    )
-    .bind(customer_id)
-    .fetch_one(pool)
-    .await
-    .map_err(db_err)?;
+                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now()),
+                (SELECT count(*) FROM tickets WHERE customer_id = $1 AND status <> 'closed'),
+                (SELECT count(*) FROM domains WHERE customer_id = $1 AND status = 'active'
+                   AND expires_on IS NOT NULL AND expires_on >= CURRENT_DATE
+                   AND expires_on <= CURRENT_DATE + 60)",
+        )
+        .bind(customer_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
     let due = sqlx::query_as(
         "SELECT currency, sum(total - amount_paid) AS amount, count(*) AS count FROM invoices
          WHERE customer_id = $1 AND status = 'unpaid' GROUP BY currency ORDER BY currency",
@@ -86,6 +95,8 @@ pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboa
         active_services: active,
         unpaid_invoices: unpaid,
         overdue_invoices: overdue,
+        open_tickets,
+        domains_expiring,
         due,
         upcoming,
         spend_series,
@@ -303,3 +314,82 @@ pub async fn admin(pool: &PgPool) -> AppResult<AdminDashboard> {
         revenue_series,
     })
 }
+/// Cap for the WHMCS-style client to-do checklist (per kind and overall).
+const CLIENT_TODO_LIMIT: i64 = 10;
+pub struct ClientTodo {
+    /// `unpaid_invoice` | `pending_domain` | `unverified_email` | `ticket_reply`
+    pub kind: String,
+    pub id: Option<Uuid>,
+    /// Invoice number, domain name, ticket subject, or empty for email verify.
+    pub title: String,
+    /// Client-area path that resolves the item.
+    pub href: String,
+    /// Actionable WHMCS-parity checklist (unpaid invoices, pending domains,
+    /// unverified email, tickets awaiting the client's reply).
+    pub todos: Vec<ClientTodo>,
+pub async fn client(pool: &PgPool, customer_id: Uuid, user_id: Uuid) -> AppResult<ClientDashboard> {
+    let (active, unpaid, overdue): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
+                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now())",
+    let todos = client_todos(pool, customer_id, user_id).await?;
+        todos,
+/// Compose actionable client-area to-dos from invoices, domains, tickets and
+/// the signed-in user's email verification state (no extra persistence).
+pub async fn client_todos(
+    pool: &PgPool,
+    customer_id: Uuid,
+    user_id: Uuid,
+) -> AppResult<Vec<ClientTodo>> {
+    let mut todos = Vec::new();
+    let verified: bool =
+        sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .map_err(db_err)?;
+    if !verified {
+        todos.push(ClientTodo {
+            kind: "unverified_email".into(),
+            id: Some(user_id),
+            title: String::new(),
+            href: "/verify-email".into(),
+        });
+    let invoices: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id, number FROM invoices
+         WHERE customer_id = $1 AND status = 'unpaid'
+         ORDER BY due_at NULLS LAST, created_at, id LIMIT $2",
+    .bind(CLIENT_TODO_LIMIT)
+    for (id, number) in invoices {
+        todos.push(ClientTodo {
+            kind: "unpaid_invoice".into(),
+            id: Some(id),
+            title: number.unwrap_or_else(|| id.to_string()),
+            href: format!("/invoices/{id}"),
+        });
+    let domains: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM domains
+         WHERE customer_id = $1 AND status IN ('pending','transferring')
+         ORDER BY created_at, id LIMIT $2",
+    .bind(CLIENT_TODO_LIMIT)
+    for (id, name) in domains {
+        todos.push(ClientTodo {
+            kind: "pending_domain".into(),
+            id: Some(id),
+            title: name,
+            href: format!("/domains/{id}"),
+        });
+    let tickets: Vec<(Uuid, i64, String)> = sqlx::query_as(
+        "SELECT id, number, subject FROM tickets
+         WHERE customer_id = $1 AND status = 'answered' AND merged_into IS NULL
+         ORDER BY last_reply_at DESC, id LIMIT $2",
+    .bind(CLIENT_TODO_LIMIT)
+    for (id, number, subject) in tickets {
+        todos.push(ClientTodo {
+            kind: "ticket_reply".into(),
+            id: Some(id),
+            title: format!("#{number} {subject}"),
+            href: format!("/tickets/{id}"),
+        });
+    Ok(todos)
+    let (active_services, pending_orders, failed_jobs): (i64, i64, i64) = sqlx::query_as(
+                (SELECT count(*) FROM jobs WHERE status IN ('failed','dead'))",
