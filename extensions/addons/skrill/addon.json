@@ -1,0 +1,37 @@
+{
+  "id": "gateway-skrill",
+  "name": "Skrill",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "skrill",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.skrill",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "pay.skrill.com",
+      "www.skrill.com",
+      "www.moneybookers.com",
+      "$setting:api_base",
+      "$setting:refund_base"
+    ],
+    "secrets": [
+      "pay_to_email",
+      "merchant_id",
+      "secret_word",
+      "api_password"
+    ]
+  },
+  "settings": [
+    { "key": "api_base", "label": "gateways.setting.api_base", "kind": "text", "required": false },
+    { "key": "refund_base", "label": "gateways.setting.refund_base", "kind": "text", "required": false },
+    { "key": "language", "label": "gateways.setting.language", "kind": "text", "required": false, "default": "EN" }
+  ],
+  "maturity": "sandbox"
+}

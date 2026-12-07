@@ -34,13 +34,16 @@ export function ContactPage() {
           {send.isSuccess ? (
             <p className="flex items-center gap-2 text-sm"><CheckCircleIcon aria-hidden className="text-primary" />{t("contact.sent")}</p>
           ) : (
-            <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); setError(null); send.mutate(); }}>
+            <form className="relative grid gap-3" onSubmit={(e) => { e.preventDefault(); setError(null); send.mutate(); }}>
               <div className="grid gap-1.5"><Label htmlFor="c-name">{t("contact.name")}</Label><Input id="c-name" autoComplete="name" maxLength={100} value={f.name} onChange={set("name")} required /></div>
               <div className="grid gap-1.5"><Label htmlFor="c-email">{t("contact.email")}</Label><Input id="c-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} required /></div>
               <div className="grid gap-1.5"><Label htmlFor="c-subject">{t("contact.subject")}</Label><Input id="c-subject" maxLength={200} value={f.subject} onChange={set("subject")} /></div>
               <div className="grid gap-1.5"><Label htmlFor="c-msg">{t("contact.message")}</Label><Textarea id="c-msg" rows={6} maxLength={10000} value={f.message} onChange={set("message")} required /></div>
-              {/* Honeypot: hidden from people and assistive tech, bots fill it. */}
-              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" value={f.website} onChange={set("website")} />
+              {/* Honeypot: off-screen (not display:none) so naive bots still fill it; people and AT skip it. */}
+              <div aria-hidden="true" className="pointer-events-none absolute -left-[10000px] h-px w-px overflow-hidden opacity-0">
+                <label htmlFor="c-website">Website</label>
+                <input id="c-website" type="text" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} />
+              </div>
               <Captcha form="contact" />
               <FormError message={error} />
               <Button type="submit" disabled={!ok || send.isPending}>{t("contact.send")}</Button>

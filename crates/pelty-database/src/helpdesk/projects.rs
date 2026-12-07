@@ -46,13 +46,7 @@ pub fn check(p: &ProjectInput) -> AppResult<()> {
     {
         return Err(v());
     }
-    if p.hourly_rate < Decimal::ZERO
-        || p.hourly_rate > Decimal::from(1_000_000)
-        || p.hourly_rate.scale() > 2
-    {
-        return Err(AppError::Validation("error.invalid_amount"));
-    }
-    Ok(())
+    check_rate(p.hourly_rate)
 }
 
 /// Price of an entry: rate × minutes / 60, rounded half-up to cents.
@@ -65,7 +59,9 @@ const SUMMARY: &str = "SELECT p.id, p.customer_id, c.email::text AS customer_ema
     p.hourly_rate::text AS hourly_rate, p.created_at, p.updated_at,
     (SELECT count(*) FROM project_tasks t WHERE t.project_id = p.id) AS tasks_total,
     (SELECT count(*) FROM project_tasks t WHERE t.project_id = p.id AND t.done) AS tasks_done,
-    (SELECT COALESCE(sum(minutes),0) FROM project_time_entries e WHERE e.project_id = p.id) AS minutes_total
+    (SELECT COALESCE(sum(minutes),0) FROM project_time_entries e WHERE e.project_id = p.id) AS minutes_total,
+    (SELECT COALESCE(sum(minutes),0) FROM project_time_entries e WHERE e.project_id = p.id AND e.billable) AS minutes_billable,
+    (SELECT COALESCE(sum(minutes),0) FROM project_time_entries e WHERE e.project_id = p.id AND e.billable AND e.invoice_id IS NULL) AS minutes_unbilled
   FROM projects p LEFT JOIN customers c ON c.id = p.customer_id";
 
 /// Staff list (all, or one client's); `client` restricts to visible ones.
@@ -90,7 +86,7 @@ pub async fn detail(pool: &PgPool, id: Uuid, customer: Option<Uuid>) -> AppResul
                      'assignee_id', t.assignee_id, 'assignee', u.display_name) ORDER BY t.created_at)
                      FROM project_tasks t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.project_id = p.id), '[]'::jsonb),
            'time', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'task_id', e.task_id, 'minutes', e.minutes, 'note', e.note,
-                     'billable', e.billable, 'spent_on', e.spent_on, 'invoice_id', e.invoice_id, 'user', u.display_name) ORDER BY e.spent_on DESC, e.created_at DESC)
+                     'billable', e.billable, 'hourly_rate', e.hourly_rate::text, 'spent_on', e.spent_on, 'invoice_id', e.invoice_id, 'user', u.display_name) ORDER BY e.spent_on DESC, e.created_at DESC)
                      FROM project_time_entries e LEFT JOIN users u ON u.id = e.user_id WHERE e.project_id = p.id), '[]'::jsonb),
            'links', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', l.kind, 'target_id', l.target_id,
                      'label', CASE l.kind WHEN 'ticket' THEN (SELECT '#' || t.number || ' ' || t.subject FROM tickets t WHERE t.id = l.target_id)
@@ -232,6 +228,13 @@ pub async fn delete_task(pool: &PgPool, project: Uuid, task: Uuid) -> AppResult<
     Ok(())
 }
 
+fn check_rate(rate: Decimal) -> AppResult<()> {
+    if rate < Decimal::ZERO || rate > Decimal::from(1_000_000) || rate.scale() > 2 {
+        return Err(AppError::Validation("error.invalid_amount"));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct TimeInput {
     pub minutes: i32,
@@ -241,6 +244,10 @@ pub struct TimeInput {
     pub note: String,
     #[serde(default = "yes")]
     pub billable: bool,
+    /// Optional hourly rate for this entry (0 = use the project's rate).
+    #[serde(default)]
+    #[schema(value_type = String)]
+    pub hourly_rate: Decimal,
     #[serde(default)]
     #[schema(value_type = Option<String>)]
     pub spent_on: Option<Date>,
@@ -253,6 +260,7 @@ pub async fn add_time(pool: &PgPool, project: Uuid, user: Uuid, t: &TimeInput) -
     if !(1..=1440).contains(&t.minutes) || t.note.chars().count() > 500 {
         return Err(v());
     }
+    check_rate(t.hourly_rate)?;
     if let Some(task) = t.task_id {
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM project_tasks WHERE id = $1 AND project_id = $2)",
@@ -267,8 +275,8 @@ pub async fn add_time(pool: &PgPool, project: Uuid, user: Uuid, t: &TimeInput) -
         }
     }
     sqlx::query_scalar(
-        "INSERT INTO project_time_entries (project_id, task_id, user_id, minutes, note, billable, spent_on)
-         SELECT id, $2, $3, $4, $5, $6, COALESCE($7, CURRENT_DATE) FROM projects WHERE id = $1 RETURNING id",
+        "INSERT INTO project_time_entries (project_id, task_id, user_id, minutes, note, billable, hourly_rate, spent_on)
+         SELECT id, $2, $3, $4, $5, $6, $7, COALESCE($8, CURRENT_DATE) FROM projects WHERE id = $1 RETURNING id",
     )
     .bind(project)
     .bind(t.task_id)
@@ -276,6 +284,7 @@ pub async fn add_time(pool: &PgPool, project: Uuid, user: Uuid, t: &TimeInput) -
     .bind(t.minutes)
     .bind(t.note.trim())
     .bind(t.billable)
+    .bind(t.hourly_rate)
     .bind(t.spent_on)
     .fetch_optional(pool)
     .await
@@ -285,6 +294,19 @@ pub async fn add_time(pool: &PgPool, project: Uuid, user: Uuid, t: &TimeInput) -
 
 /// Invoiced entries are kept (they back an invoice line).
 pub async fn delete_time(pool: &PgPool, project: Uuid, entry: Uuid) -> AppResult<()> {
+    let locked: Option<bool> = sqlx::query_scalar(
+        "SELECT invoice_id IS NOT NULL FROM project_time_entries WHERE id = $2 AND project_id = $1",
+    )
+    .bind(project)
+    .bind(entry)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    match locked {
+        None => return Err(AppError::NotFound),
+        Some(true) => return Err(AppError::Conflict("error.time_entry_locked")),
+        Some(false) => {}
+    }
     let r = sqlx::query(
         "DELETE FROM project_time_entries WHERE id = $2 AND project_id = $1 AND invoice_id IS NULL",
     )
@@ -337,7 +359,15 @@ pub async fn unlink(pool: &PgPool, project: Uuid, kind: &str, target: Uuid) -> A
 }
 
 /// Invoice all unbilled billable time (one line per entry) and link it.
-pub async fn invoice_time(pool: &PgPool, project: Uuid, due_days: i64) -> AppResult<Uuid> {
+/// Each entry uses its own `hourly_rate` when set; otherwise the project rate
+/// (or `fallback_rate` when the project rate is also 0).
+pub async fn invoice_time(
+    pool: &PgPool,
+    project: Uuid,
+    fallback_rate: Decimal,
+    due_days: i64,
+) -> AppResult<Uuid> {
+    check_rate(fallback_rate)?;
     let mut tx = pool.begin().await.map_err(db_err)?;
     let row: Option<(Option<Uuid>, Decimal, String)> = sqlx::query_as(
         "SELECT customer_id, hourly_rate, title FROM projects WHERE id = $1 FOR UPDATE",
@@ -346,13 +376,34 @@ pub async fn invoice_time(pool: &PgPool, project: Uuid, due_days: i64) -> AppRes
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_err)?;
-    let (cust, rate, title) = row.ok_or(AppError::NotFound)?;
+    let (cust, project_rate, title) = row.ok_or(AppError::NotFound)?;
     let cust = cust.ok_or(AppError::Conflict("error.project_no_client"))?;
-    let entries: Vec<(Uuid, i32, String, Date)> = sqlx::query_as(
-        "SELECT id, minutes, note, spent_on FROM project_time_entries WHERE project_id = $1 AND billable AND invoice_id IS NULL ORDER BY spent_on, created_at FOR UPDATE",
+    let entries: Vec<(Uuid, i32, String, Decimal, Date)> = sqlx::query_as(
+        "SELECT id, minutes, note, hourly_rate, spent_on FROM project_time_entries
+         WHERE project_id = $1 AND billable AND invoice_id IS NULL
+         ORDER BY spent_on, created_at FOR UPDATE",
     )
-    .bind(project).fetch_all(&mut *tx).await.map_err(db_err)?;
-    if entries.is_empty() || rate.is_zero() {
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if entries.is_empty() {
+        return Err(AppError::Conflict("error.project_nothing_to_bill"));
+    }
+    let priced: Vec<(Uuid, i32, String, Decimal, Date)> = entries
+        .into_iter()
+        .map(|(id, m, note, rate, day)| {
+            let rate = if !rate.is_zero() {
+                rate
+            } else if !project_rate.is_zero() {
+                project_rate
+            } else {
+                fallback_rate
+            };
+            (id, m, note, rate, day)
+        })
+        .collect();
+    if priced.iter().any(|e| e.3.is_zero()) {
         return Err(AppError::Conflict("error.project_nothing_to_bill"));
     }
     let cur: String = sqlx::query_scalar("SELECT currency::text FROM customers WHERE id = $1")
@@ -360,9 +411,9 @@ pub async fn invoice_time(pool: &PgPool, project: Uuid, due_days: i64) -> AppRes
         .fetch_one(&mut *tx)
         .await
         .map_err(db_err)?;
-    let lines: Vec<NewItem> = entries
+    let lines: Vec<NewItem> = priced
         .iter()
-        .map(|(_, m, note, d)| NewItem {
+        .map(|(_, m, note, rate, d)| NewItem {
             description: format!(
                 "{title}: {d} {}h{:02}m{}",
                 m / 60,
@@ -377,7 +428,7 @@ pub async fn invoice_time(pool: &PgPool, project: Uuid, due_days: i64) -> AppRes
             .take(500)
             .collect(),
             quantity: Decimal::ONE,
-            unit_price: entry_amount(rate, *m),
+            unit_price: entry_amount(*rate, *m),
             tax_rate: Decimal::ZERO,
             service_id: None,
             period: None,
@@ -387,7 +438,7 @@ pub async fn invoice_time(pool: &PgPool, project: Uuid, due_days: i64) -> AppRes
     let inv = invoices::create_draft(&mut tx, cust, &cur, None).await?;
     invoices::add_items(&mut tx, inv, &cur, &lines).await?;
     invoices::finalize(&mut tx, inv, due_days).await?;
-    let ids: Vec<Uuid> = entries.iter().map(|e| e.0).collect();
+    let ids: Vec<Uuid> = priced.iter().map(|e| e.0).collect();
     sqlx::query("UPDATE project_time_entries SET invoice_id = $2 WHERE id = ANY($1)")
         .bind(&ids)
         .bind(inv)
@@ -433,5 +484,7 @@ mod tests {
         p.status = "active".into();
         p.hourly_rate = "1.234".parse().unwrap();
         assert!(check(&p).is_err());
+        assert!(check_rate("90.00".parse().unwrap()).is_ok());
+        assert!(check_rate("-1".parse().unwrap()).is_err());
     }
 }
