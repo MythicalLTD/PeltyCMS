@@ -111,3 +111,5 @@ panic = "abort"
     "checkout",
     "nuvei",
     "paysafecard",
+    "square",
+    "braintree",
