@@ -24,6 +24,7 @@ import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { Captcha } from "@/components/Captcha";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
+import { TicketCcCard } from "@/components/support/TicketCcCard";
 import { canRate, PRIORITIES, suggestText, priorityVariant, type Department, type Ticket, type TicketDetail } from "@/lib/support/support";
 
 export function TicketStatus({ status }: { status: string }) {
@@ -203,6 +204,7 @@ export function ClientTicketPage() {
       <FormError message={error} />
       {tk.merged_into && <p className="text-sm text-muted-foreground"><Link className="underline" to={`/tickets/${tk.merged_into}`}>{t("tickets.merged_notice")}</Link></p>}
       <TicketThread ticketId={tk.id} messages={data.messages} area="client" />
+      {!tk.merged_into && <TicketCcCard ticketId={tk.id} area="client" />}
       <RateCard ticket={tk} />
       {!tk.merged_into && (
         <Card>

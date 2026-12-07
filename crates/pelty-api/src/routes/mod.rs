@@ -69,6 +69,7 @@ pub use helpdesk::support;
 pub use helpdesk::support_ext;
 pub use helpdesk::ticket_ai;
 pub use helpdesk::ticket_attachments;
+pub use helpdesk::ticket_cc;
 pub use helpdesk::ticket_macros;
 pub use helpdesk::ticket_sla;
 pub use helpdesk::ticket_statuses;
@@ -213,6 +214,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(refunds::router())
         .merge(tickets::router())
         .merge(ticket_attachments::router())
+        .merge(ticket_cc::router())
         .merge(email_templates::router())
         .merge(content::router())
         .merge(network_status::router())

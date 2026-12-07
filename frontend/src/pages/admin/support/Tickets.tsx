@@ -26,6 +26,7 @@ import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/SupportExt";
+import { TicketCcCard } from "@/components/support/TicketCcCard";
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
@@ -204,6 +205,7 @@ export function AdminTicketPage() {
             </CardContent>
           </Card>
           {data && <TicketTimeCard ticketId={data.ticket.id} />}
+          {data && <TicketCcCard ticketId={data.ticket.id} area="admin" />}
           {data && <TicketWatchersCard ticketId={data.ticket.id} />}
           <Card>
             <CardHeader><CardTitle>{t("tickets.tags")}</CardTitle></CardHeader>

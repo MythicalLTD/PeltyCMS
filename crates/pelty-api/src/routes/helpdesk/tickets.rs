@@ -286,7 +286,49 @@ pub(crate) async fn notify_staff(
 
 /// Mail the customer's login (or billing e-mail) that staff replied.
 async fn notify_customer(s: &AppState, t: &tickets::Ticket) -> ApiResult<()> {
-    notify_customer_with(s, t, "ticket_reply").await
+    notify_customer_with(s, t, "ticket_reply").await?;
+    notify_ccs(s, t, None).await
+}
+
+/// Mail ticket CC recipients with the same client-facing ticket template.
+/// Skips addresses matching `skip` (case-insensitive) and the ticket owner email.
+pub(crate) async fn notify_ccs(
+    s: &AppState,
+    t: &tickets::Ticket,
+    skip: Option<&str>,
+) -> ApiResult<()> {
+    let ccs = pelty_database::ticket_cc::emails(&s.pool, t.id).await?;
+    if ccs.is_empty() {
+        return Ok(());
+    }
+    let owner = t.customer_email.trim().to_lowercase();
+    let skip = skip.map(|x| x.trim().to_lowercase()).unwrap_or_default();
+    let link = format!("{}/tickets/{}", s.cfg.public_url, t.id);
+    let num = t.number.to_string();
+    let mut seen = std::collections::HashSet::new();
+    for email in ccs {
+        let key = email.trim().to_lowercase();
+        if key.is_empty() || key == owner || (!skip.is_empty() && key == skip) {
+            continue;
+        }
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        mail::enqueue(
+            s,
+            "ticket_reply",
+            &s.cfg.default_locale,
+            &email,
+            mail::vars(&[
+                ("name", &email),
+                ("ticket_number", &num),
+                ("subject", &t.subject),
+                ("link", &link),
+            ]),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Mail the ticket's customer with a ticket template (`name`, `ticket_number`, `subject`, `link`).
@@ -519,6 +561,8 @@ pub async fn client_reply(
         .await?
         .ok_or(AppError::NotFound)?;
     notify_staff(&s, &t, &body).await?;
+    // Client already knows they replied; CCs still get a ticket_reply notice.
+    notify_ccs(&s, &t, None).await?;
     detail(&s, t, false).await
 }
 
