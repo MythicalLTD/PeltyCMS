@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { NotePencilIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -188,12 +188,100 @@ function MaterialsCard() {
   );
 }
 
+function AffFieldDialog({ field, trigger }: { field?: { id: string; name: string; description: string; field_type: string; options: string[]; required: boolean; admin_only: boolean; sort_order: number }; trigger: React.ReactNode }) {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const empty = { name: "", description: "", field_type: "text", options: "", required: false, admin_only: false, sort_order: 0 };
+  const [d, setD] = useState(empty);
+  const m = useMutation({
+    mutationFn: () => api(field ? `/admin/affiliate-fields/${field.id}` : "/admin/affiliate-fields", {
+      method: field ? "PUT" : "POST",
+      body: {
+        name: d.name.trim(), description: d.description.trim(), field_type: d.field_type,
+        options: d.field_type === "dropdown" ? d.options.split("\n").map((o) => o.trim()).filter(Boolean) : [],
+        required: d.required, admin_only: d.admin_only, sort_order: d.sort_order,
+      },
+    }),
+    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: [...KEY, "fields"] }); },
+  });
+  const onOpen = (o: boolean) => {
+    setOpen(o);
+    if (o) {
+      m.reset();
+      setD(field ? { name: field.name, description: field.description, field_type: field.field_type, options: field.options.join("\n"), required: field.required, admin_only: field.admin_only, sort_order: field.sort_order } : empty);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpen}>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{field ? t("fields.edit") : t("fields.add")}</DialogTitle></DialogHeader>
+        <div className="grid gap-3">
+          <div className="grid gap-1.5"><Label htmlFor="af-name">{t("fields.name")}</Label><Input id="af-name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="af-desc">{t("fields.description")}</Label><Input id="af-desc" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></div>
+          <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
+            <div className="grid gap-1.5"><Label>{t("fields.type")}</Label>
+              <Select value={d.field_type} onValueChange={(v) => setD({ ...d, field_type: v })}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{["text", "textarea", "dropdown", "checkbox", "link"].map((x) => <SelectItem key={x} value={x}>{tCode(`fields.type.${x}`)}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5"><Label htmlFor="af-sort">{t("fields.sort")}</Label><Input id="af-sort" type="number" value={d.sort_order} onChange={(e) => setD({ ...d, sort_order: Number(e.target.value) || 0 })} /></div>
+          </div>
+          {d.field_type === "dropdown" && <div className="grid gap-1.5"><Label htmlFor="af-opts">{t("fields.options")}</Label><Textarea id="af-opts" value={d.options} onChange={(e) => setD({ ...d, options: e.target.value })} /></div>}
+          <Label className="flex items-center gap-2"><Switch checked={d.required} onCheckedChange={(v) => setD({ ...d, required: v })} />{t("fields.required")}</Label>
+          <Label className="flex items-center gap-2"><Switch checked={d.admin_only} onCheckedChange={(v) => setD({ ...d, admin_only: v })} />{t("fields.admin_only")}</Label>
+          <FormError message={m.error instanceof ApiError ? tCode(m.error.code) : m.error ? t("error.internal") : null} />
+        </div>
+        <DialogFooter><Button disabled={!d.name.trim() || m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SignupFieldsCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: [...KEY, "fields"], queryFn: () => api<{ items: { id: string; name: string; description: string; field_type: string; options: string[]; required: boolean; admin_only: boolean; sort_order: number }[] }>("/admin/affiliate-fields") });
+  const del = useMutation({
+    mutationFn: (id: string) => api(`/admin/affiliate-fields/${id}`, { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [...KEY, "fields"] }),
+  });
+  return (
+    <div className="flex flex-col gap-3 xl:col-span-2">
+      <Card className="gap-0 overflow-hidden py-0 shadow-sm">
+        <CardHeader className="py-4">
+          <CardTitle>{t("affiliate.signup_fields")}</CardTitle>
+          <CardDescription>{t("affiliate.signup_fields_help")}</CardDescription>
+          <CardAction><AffFieldDialog trigger={<Button size="sm"><PlusIcon aria-hidden />{t("fields.add")}</Button>} /></CardAction>
+        </CardHeader>
+      </Card>
+      <FormError message={del.error instanceof ApiError ? tCode(del.error.code) : null} />
+      <ListCard rows={data?.items} rowKey={(r) => r.id} loading={isLoading} emptyTitle={t("fields.empty")}
+        columns={[
+          { header: t("fields.name"), primary: true, cell: (r) => r.name },
+          { header: t("fields.type"), cell: (r) => tCode(`fields.type.${r.field_type}`) },
+          { header: t("fields.required"), cell: (r) => r.required ? t("fields.required") : "—" },
+          { header: t("fields.admin_only"), cell: (r) => r.admin_only ? t("fields.admin_only") : "—" },
+          { header: "", cell: (r) => (
+            <div className="flex justify-end gap-1">
+              <AffFieldDialog field={r} trigger={<Button size="icon" variant="ghost" aria-label={t("fields.edit")}><NotePencilIcon aria-hidden /></Button>} />
+              <Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => del.mutate(r.id)}><TrashIcon aria-hidden /></Button>
+            </div>
+          ) },
+        ]} />
+    </div>
+  );
+}
+
 export function AffiliateExtrasAdmin() {
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <ProductRatesCard />
       <TiersCard />
       <div className="xl:col-span-2"><MaterialsCard /></div>
+      <SignupFieldsCard />
     </div>
   );
 }
