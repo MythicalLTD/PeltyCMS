@@ -554,6 +554,32 @@ async fn security_suite() {
     .await;
     let r = call(
         &app,
+        "GET",
+        &format!("/api/v1/admin/customers/{a}/merge-preview?into={a}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/customers/{a}/merge-preview?into={b}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["into"]["id"], b.as_str());
+    let moves = r.body["moves"].as_array().expect("moves");
+    let notes = moves
+        .iter()
+        .find(|m| m["key"] == "notes")
+        .expect("notes bucket");
+    assert_eq!(notes["count"], 1);
+    assert!(r.body["total"].as_i64().unwrap_or(0) >= 1);
+    let r = call(
+        &app,
         "POST",
         &format!("/api/v1/admin/customers/{a}/merge"),
         Some(json!({"into": a})),
