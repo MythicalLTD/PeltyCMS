@@ -91,6 +91,7 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/calendar", label: "nav.calendar", desc: "navdesc.admin_calendar", icon: CalendarDotsIcon },
     { to: "/admin/appointments", label: "nav.appointments", desc: "navdesc.admin_appointments", icon: CalendarDotsIcon },
     { to: "/admin/todos", label: "nav.todos", desc: "navdesc.admin_todos", icon: CheckSquareIcon },
+    { to: "/admin/notification-center", label: "nav.notification_center", desc: "navdesc.admin_notification_center", icon: BellRingingIcon },
     { to: "/admin/projects", label: "nav.projects", desc: "navdesc.admin_projects", icon: KanbanIcon },
     { to: "/admin/kyc", label: "nav.kyc", desc: "navdesc.admin_kyc", icon: IdentificationCardIcon },
     { to: "/admin/getting-started", label: "nav.getting_started", desc: "navdesc.admin_getting_started", icon: RocketLaunchIcon },

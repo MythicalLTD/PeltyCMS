@@ -1,4 +1,4 @@
-export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health"] as const;
+export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health", "notifications"] as const;
 export type Widget = (typeof WIDGETS)[number];
 export interface QuickLink { label: string; url: string }
 export interface Prefs { widgets: Widget[]; quick_links: QuickLink[] }

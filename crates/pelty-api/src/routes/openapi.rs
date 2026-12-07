@@ -1494,3 +1494,11 @@ mod coverage {
         assert!(missing.is_empty(), "routes missing from the OpenAPI document (annotate with #[utoipa::path] and list in ApiDoc): {missing:#?}");
     }
 }
+        super::admin_tools::notification_center_feed,
+        super::admin_tools::notification_center_badges,
+        super::admin_tools::notification_center_read,
+        super::admin_tools::notification_center_read_all,
+        pelty_database::admin_notifications::FeedItem,
+        pelty_database::admin_notifications::Badges,
+        super::admin_tools::MarkReadBody,
+        super::admin_tools::MarkAllReadBody,

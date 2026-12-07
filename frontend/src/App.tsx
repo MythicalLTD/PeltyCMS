@@ -143,6 +143,7 @@ const AdminGettingStartedPage = lazy(() => import("@/pages/admin/settings/Gettin
 const AdminTrackedLinksPage = lazy(() => import("@/pages/admin/messaging/TrackedLinks").then((m) => ({ default: m.AdminTrackedLinksPage })));
 const AdminMyNotesPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminMyNotesPage })));
 const AdminNotificationsPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminNotificationsPage })));
+const AdminNotificationCenterPage = lazy(() => import("@/pages/admin/ops/NotificationCenter").then((m) => ({ default: m.AdminNotificationCenterPage })));
 const AdminNetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.AdminNetworkStatusPage })));
 const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminClientFieldsPage })));
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
@@ -414,6 +415,7 @@ export function App() {
         <Route path="login-history" element={<AdminLoginHistoryPage />} />
         <Route path="backups" element={<AdminBackupsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />
+        <Route path="notification-center" element={<AdminNotificationCenterPage />} />
         <Route path="client-fields" element={<AdminClientFieldsPage />} />
         <Route path="todos" element={<AdminTodosPage />} />
         <Route path="projects" element={<AdminProjectsPage />} />

@@ -59,6 +59,7 @@ pub use messaging::link_tracking;
 pub use messaging::plugin_webhooks;
 pub use messaging::webhook_endpoints;
 pub mod ops;
+pub use ops::admin_notifications;
 pub use ops::admin_ops;
 pub use ops::admin_tools;
 pub use ops::audit;
