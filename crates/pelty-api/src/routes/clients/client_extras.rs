@@ -239,6 +239,10 @@ pub async fn client_set_values(
 pub struct TodoQuery {
     /// open | pending | in_progress | done (omit for all)
     pub status: Option<String>,
+    /// Restrict to follow-ups for one client.
+    pub customer_id: Option<Uuid>,
+    /// Restrict to follow-ups for one ticket.
+    pub ticket_id: Option<Uuid>,
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/todos", params(TodoQuery), responses((status = 200)))]
@@ -247,9 +251,12 @@ pub async fn list_todos(
     _p: Tm,
     Query(q): Query<TodoQuery>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": cx::todos(&s.pool, q.status.as_deref().filter(|x| !x.is_empty())).await? }),
-    ))
+    let filter = cx::TodoFilter {
+        status: q.status.filter(|x| !x.is_empty()),
+        customer_id: q.customer_id,
+        ticket_id: q.ticket_id,
+    };
+    Ok(Json(json!({ "items": cx::todos(&s.pool, &filter).await? })))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/todos", request_body = TodoInput, responses((status = 200), (status = 422)))]
@@ -265,7 +272,7 @@ pub async fn create_todo(
         "todo.created",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({}),
+        json!({ "customer_id": b.customer_id, "ticket_id": b.ticket_id }),
     )
     .await?;
     Ok(Json(json!({ "id": id })))
@@ -285,7 +292,7 @@ pub async fn update_todo(
         "todo.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status }),
+        json!({ "status": b.status, "customer_id": b.customer_id, "ticket_id": b.ticket_id }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))

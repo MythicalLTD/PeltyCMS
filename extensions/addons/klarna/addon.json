@@ -1,0 +1,29 @@
+{
+  "id": "gateway-klarna",
+  "name": "Klarna",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "klarna",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.klarna",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.playground.klarna.com",
+      "api.klarna.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "username",
+      "password"
+    ]
+  },
+  "settings": [],
+  "maturity": "sandbox"
+}
