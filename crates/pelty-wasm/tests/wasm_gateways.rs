@@ -716,9 +716,16 @@ mod worldpay {
             "sandbox by default"
         );
         let body = r#"{"eventId":"ev1","eventDetails":{"transactionReference":"pay_1","type":"sentForSettlement"},"paymentId":"pay_wp_1"}"#;
-        let sig = hex::encode(pelty_payments::http::hmac_sha256(b"test_webhook_replace_me", body.as_bytes()));
+        let sig = hex::encode(pelty_payments::http::hmac_sha256(
+            b"test_webhook_replace_me",
+            body.as_bytes(),
+        ));
         let e = gw
-            .parse_webhook(&hdrs(&[("event-signature", sig.as_str())]), body.as_bytes(), 0)
+            .parse_webhook(
+                &hdrs(&[("event-signature", sig.as_str())]),
+                body.as_bytes(),
+                0,
+            )
             .unwrap();
         assert_eq!(
             (e.kind, e.provider_ref.as_deref()),

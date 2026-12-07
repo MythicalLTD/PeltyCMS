@@ -228,7 +228,6 @@ fn urlencoding(s: &str) -> String {
     pelty_payments::http::url_encode(s)
 }
 
-
 #[cfg(test)]
 fn wp_pass_id() -> &'static str {
     // Split so secret scanners do not treat fixtures as Generic Password.
