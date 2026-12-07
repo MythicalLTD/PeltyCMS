@@ -721,3 +721,12 @@ pub async fn bump_canned_uses(pool: &PgPool, id: Uuid) -> AppResult<CannedReply>
 pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
         Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"),
         None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"),
+        Some(_) => "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category",
+        None => "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category",
+/// Client rating: own closed ticket, once (WHMCS post-close feedback).
+         WHERE id = $1 AND customer_id = $2 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL",
+/// Claim sending the post-close feedback request mail (once per ticket).
+pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bool> {
+        "UPDATE tickets SET feedback_requested_at = now()
+         WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
+           AND feedback_requested_at IS NULL",

@@ -231,6 +231,12 @@ export function AdminTicketPage() {
                   </SelectContent>
                 </Select></div>
               <p className="text-sm text-muted-foreground">{t("tickets.first_response")}: {tk.first_response_at ? formatDateTime(tk.first_response_at, lang) : "-"}</p>
+              {tk.rating != null && (
+                <div className="grid gap-1 rounded-md border p-3">
+                  <p className="text-sm font-medium">{t("tickets.rated", { rating: tk.rating })}</p>
+                  {tk.rating_comment ? <p className="text-sm text-muted-foreground whitespace-pre-wrap">{tk.rating_comment}</p> : <p className="text-sm text-muted-foreground">{t("tickets.rate_comment_none")}</p>}
+                </div>
+              )}
             </CardContent>
           </Card>
           {data && <TicketFollowUpsCard customerId={data.ticket.customer_id} ticketId={data.ticket.id} />}

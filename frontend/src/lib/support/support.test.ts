@@ -21,9 +21,10 @@ describe("support helpers", () => {
     expect(minutes(1440 + 180)).toBe("1d 3h");
   });
   it("decides when a client may rate", () => {
-    expect(canRate({ first_response_at: "x", merged_into: null, rating: null })).toBe(true);
-    expect(canRate({ first_response_at: null, merged_into: null, rating: null })).toBe(false);
-    expect(canRate({ first_response_at: "x", merged_into: null, rating: 3 })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: null, rating: null })).toBe(true);
+    expect(canRate({ status: "answered", merged_into: null, rating: null })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: "x", rating: null })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: null, rating: 3 })).toBe(false);
   });
 });
 

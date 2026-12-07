@@ -55,9 +55,9 @@ export function priorityVariant(p: string): "destructive" | "default" | "seconda
   return p === "urgent" ? "destructive" : p === "high" ? "default" : p === "low" ? "outline" : "secondary";
 }
 
-/** Ratable by the client: answered at least once, not merged, not yet rated. */
-export function canRate(t: Pick<Ticket, "first_response_at" | "merged_into" | "rating">): boolean {
-  return t.first_response_at != null && t.merged_into == null && t.rating == null;
+/** Ratable by the client: closed, not merged, not yet rated (WHMCS post-close feedback). */
+export function canRate(t: Pick<Ticket, "status" | "merged_into" | "rating">): boolean {
+  return t.status === "closed" && t.merged_into == null && t.rating == null;
 }
 
 /** Groups canned replies for the ticket picker (empty category last). */
