@@ -87,6 +87,9 @@ export function AdminAddonsPage({ embedded = false }: { embedded?: boolean } = {
                   )}
                   {a.permissions.map((p) => <Badge key={p} variant="outline" className="font-mono text-[11px]">{p}</Badge>)}
                 </div>
+                {a.maturity && a.maturity !== "live" && a.maturity !== "local" && (
+                  <p className="text-xs text-muted-foreground">{t("addons.maturity_hint")}</p>
+                )}
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   {a.integrity_ok ? <ShieldCheckIcon className="size-4" /> : <ShieldWarningIcon className="size-4 text-destructive" />}
                   {a.integrity_ok ? t("addons.integrity_ok") : t("addons.integrity_bad")}
