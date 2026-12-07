@@ -1,5 +1,5 @@
 /** Client dashboard layout: order, visibility and size of each widget (persisted per user). */
-export const CLIENT_WIDGETS = ["quick_actions", "quotes", "addons", "stats", "spend_chart", "recent_invoices", "home", "upcoming"] as const;
+export const CLIENT_WIDGETS = ["todos", "quick_actions", "quotes", "addons", "stats", "spend_chart", "recent_invoices", "home", "upcoming"] as const;
 export type WidgetId = (typeof CLIENT_WIDGETS)[number];
 export interface LayoutWidget { id: WidgetId; visible: boolean; size: "full" | "half" }
 export interface DashboardLayout { widgets: LayoutWidget[] }

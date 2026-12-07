@@ -8,7 +8,7 @@ use pelty_database::autopay::{self, Claim};
 use pelty_database::invoices;
 use pelty_extensions::events::DomainEvent;
 use pelty_payments::{ChargeOutcome, PaymentGateway, PaymentRequest};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use time::Date;
 
 pub const JOB_KIND: &str = "billing.autopay";
@@ -91,9 +91,7 @@ pub async fn card_expiry_notices(s: &AppState, today: Date) -> AppResult<usize> 
         else {
             continue;
         };
-        let locale = locale
-            .filter(|l| s.i18n.has(l))
-            .unwrap_or_else(|| s.cfg.default_locale.clone());
+        let locale = crate::mail::resolve_locale(s, locale);
         let card = format!("{} •••• {}", c.brand, c.last4);
         let expires = format!("{:02}/{}", c.exp_month, c.exp_year);
         let link = format!("{}/billing", s.cfg.public_url);
@@ -231,9 +229,7 @@ async fn dunning(s: &AppState, c: &Claim, number: &str, reason: &str, link: &str
     else {
         return Ok(());
     };
-    let locale = locale
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::resolve_locale(s, locale);
     let next = match c.next_retry {
         Some(d) => d.to_string(),
         None => s.i18n.t(&locale, "autopay.no_more_retries").to_string(),
