@@ -71,6 +71,7 @@ pub use ops::csv_import;
 pub use ops::dashboard;
 pub use ops::exports;
 pub use ops::housekeeping;
+pub use ops::ssl_renew_settings;
 pub use ops::job_stats;
 pub use ops::jobs;
 pub use ops::mass;

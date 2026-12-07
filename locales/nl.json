@@ -7710,5 +7710,22 @@
   "usage.graph_last_days": "Last {n} days",
   "usage.graph_empty": "No sampled usage yet. Hourly module samples appear here after usage metrics are configured.",
   "usage.graph_error": "Usage history could not be loaded.",
-  "fields.bad_choice": "Choose one of the listed options."
+  "fields.bad_choice": "Choose one of the listed options.",
+  "ssl.tab.domains": "Domain TLS checks",
+  "ssl.tab.products": "SSL products",
+  "ssl.product.cert": "Certificate",
+  "ssl.product.empty": "No SSL certificates due soon",
+  "ssl.product.admin_hint": "Purchased SSL reseller certificates expiring within your configured window.",
+  "ssl.product.client_hint": "Your SSL orders and when the issued certificate expires.",
+  "ssl.product.auto_renew_off": "Auto-renew skipped: service is scheduled to cancel before expiry.",
+  "ssl.product.renew_failed": "Last auto-renew attempt failed",
+  "ssl.renew.settings_title": "SSL product auto-renew",
+  "ssl.renew.reminders": "Expiry reminder emails",
+  "ssl.renew.reminders_hint": "Notify clients at 30, 14, 7, and 1 days before valid_until (once each).",
+  "ssl.renew.auto_renew": "Vendor auto-renew",
+  "ssl.renew.auto_renew_hint": "Call the SSL reseller renew action within the lead time when the service is still active.",
+  "ssl.renew.lead_days": "Renew lead (days)",
+  "ssl.renew.lead_days_hint": "How many days before expiry ssl.daily attempts vendor auto-renew.",
+  "ssl.renew.within_days": "List window (days)",
+  "ssl.renew.within_days_hint": "How far ahead admin and client SSL product views include certificates."
 }

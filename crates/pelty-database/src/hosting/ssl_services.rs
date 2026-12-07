@@ -69,6 +69,114 @@ pub async fn expiring(pool: &PgPool, today: Date, within: i64) -> AppResult<Vec<
     Ok(out)
 }
 
+/// WHMCS-style status for a stored certificate expiry date.
+pub fn cert_status(valid_until: Date, today: Date, expiring_within: i64) -> &'static str {
+    let left = (valid_until - today).whole_days();
+    if left < 0 {
+        "expired"
+    } else if left <= expiring_within {
+        "expiring"
+    } else {
+        "valid"
+    }
+}
+
+/// SSL reseller product row for admin/client lists.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SslProduct {
+    pub service_id: uuid::Uuid,
+    pub customer_id: uuid::Uuid,
+    pub customer_email: String,
+    pub product_name: String,
+    pub domain: String,
+    pub valid_until: Date,
+    pub status: String,
+    pub auto_renew_ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_renew_ok: Option<bool>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub last_renew_error: String,
+}
+
+/// Active SSL reseller services with a certificate expiry in the next `within` days (or already expired).
+pub async fn list_products(
+    pool: &PgPool,
+    customer_id: Option<uuid::Uuid>,
+    today: Date,
+    within: i64,
+) -> AppResult<Vec<SslProduct>> {
+    let rows: Vec<(
+        uuid::Uuid,
+        uuid::Uuid,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<Date>,
+        Option<bool>,
+        String,
+    )> = sqlx::query_as(
+        "SELECT s.id, s.customer_id, u.email, p.name,
+                NULLIF(trim(COALESCE(s.module_data->>'domain', s.module_data->>'common_name', '')), ''),
+                NULLIF(trim(COALESCE(s.module_data->>'valid_until', '')), ''),
+                s.cancel_at,
+                r.ok,
+                COALESCE(r.error, '')
+         FROM services s
+         JOIN products p ON p.id = s.product_id
+         JOIN customers c ON c.id = s.customer_id
+         JOIN users u ON u.id = c.owner_user_id
+         LEFT JOIN ssl_service_renewals r ON r.service_id = s.id
+             AND r.for_expiry = NULLIF(trim(s.module_data->>'valid_until'), '')::date
+         WHERE s.status = 'active'
+           AND p.module = 'ssl_reseller'
+           AND s.module_data ? 'valid_until'
+           AND NULLIF(trim(s.module_data->>'valid_until'), '') IS NOT NULL
+           AND ($1::uuid IS NULL OR s.customer_id = $1)",
+    )
+    .bind(customer_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let mut out = Vec::new();
+    for (
+        service_id,
+        customer_id,
+        customer_email,
+        product_name,
+        domain,
+        raw,
+        cancel_at,
+        renew_ok,
+        renew_err,
+    ) in rows
+    {
+        let Some(raw) = raw else { continue };
+        let Some(valid_until) = parse_valid_until(&raw) else {
+            continue;
+        };
+        if valid_until > today + time::Duration::days(within) {
+            continue;
+        }
+        let auto_renew_ok = cancel_at.map(|c| c > valid_until).unwrap_or(true);
+        let status = cert_status(valid_until, today, 30.min(within)).to_string();
+        out.push(SslProduct {
+            service_id,
+            customer_id,
+            customer_email,
+            product_name,
+            domain: domain.unwrap_or_default(),
+            valid_until,
+            status,
+            auto_renew_ok,
+            last_renew_ok: renew_ok,
+            last_renew_error: renew_err,
+        });
+    }
+    out.sort_by(|a, b| a.valid_until.cmp(&b.valid_until));
+    Ok(out)
+}
+
 /// Parse reseller `valid_until` (`YYYY-MM-DD` or RFC3339 date prefix).
 pub fn parse_valid_until(raw: &str) -> Option<Date> {
     let s = raw.trim();
@@ -168,5 +276,9 @@ mod tests {
         assert_eq!(threshold(0, &[30, 14, 7, 1]), Some(1));
         assert_eq!(threshold(40, &[30, 14, 7, 1]), None);
         assert_eq!(threshold(-1, &[30, 14, 7, 1]), None);
+        let today = date!(2026 - 06 - 01);
+        assert_eq!(cert_status(date!(2026 - 05 - 01), today, 30), "expired");
+        assert_eq!(cert_status(date!(2026 - 06 - 10), today, 30), "expiring");
+        assert_eq!(cert_status(date!(2026 - 08 - 01), today, 30), "valid");
     }
 }

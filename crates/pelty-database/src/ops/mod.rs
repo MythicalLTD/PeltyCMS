@@ -16,3 +16,4 @@ pub mod mass;
 pub mod report_library;
 pub mod reports;
 pub mod sticky_notes;
+pub mod ssl_renew_settings;
