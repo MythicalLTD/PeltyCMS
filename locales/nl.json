@@ -6577,5 +6577,9 @@
   "coupons.auto_apply": "Auto-apply",
   "coupons.auto_apply_hint": "Applies at checkout during the schedule window—customers do not enter a code.",
   "order.promo_auto": "Auto: {code}",
-  "affiliate.landing_checkout": "Continue to checkout"
+  "affiliate.landing_checkout": "Continue to checkout",
+  "discord_roles.product_group": "Product group",
+  "discord_roles.group_rules": "Group defaults",
+  "discord_roles.group_rules_hint": "Roles for every product in a group that does not have its own rule. Product rules override these.",
+  "discord_roles.no_group_rules": "No group defaults yet."
 }

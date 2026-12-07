@@ -519,9 +519,12 @@ what they bought, such as a VIP role for a VIP rank, and takes them away again.
   - Enter the server (guild) ID and the bot token. The token is stored
     encrypted with the encryption key and is never shown again. Leave the field
     empty to keep it.
-- **Rules**: up to 10 role IDs per product, and whether roles are removed when
-  the service expires (suspended, terminated or cancelled). Refunds and
-  chargebacks always remove them.
+- **Rules**: up to 10 role IDs per product, or a **group default** for every
+  product in a catalog group that does not have its own rule (product rules
+  override group defaults). Choose whether roles are removed when the service
+  expires (suspended, terminated or cancelled). Refunds and chargebacks always
+  remove them. Roles are granted when a service is created or staff activates it
+  (`service.activated`).
 - **Who gets roles**: buyers are matched by the Discord account linked to
   their login (Discord sign-in). A buyer who hasn't linked one sees their
   changes as *Waiting*; these continue on their own once the account is linked.
