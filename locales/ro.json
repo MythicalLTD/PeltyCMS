@@ -1500,7 +1500,7 @@
   "groups.new": "Grup nou",
   "groups.no_members": "Niciun client în acest grup",
   "groups.remove": "Scoate din grup",
-  "groups.subtitle": "Segmentează clienții cu o culoare, o reducere și excepții de la automatizări.",
+  "groups.subtitle": "Segmentează clienții cu o culoare, o reducere procentuală la coș și facturi și scutiri de automatizare.",
   "groups.title": "Grupuri de clienți",
   "home.active_services": "Servicii active",
   "home.kb_suggestions": "Articole sugerate",

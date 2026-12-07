@@ -1500,7 +1500,7 @@
   "groups.new": "New group",
   "groups.no_members": "No customers in this group",
   "groups.remove": "Remove from group",
-  "groups.subtitle": "Segment customers with a colour, a discount and automation exemptions.",
+  "groups.subtitle": "Segment customers with a colour, a percentage discount on cart and invoices, and automation exemptions.",
   "groups.title": "Client groups",
   "home.active_services": "Active services",
   "home.kb_suggestions": "Suggested articles",

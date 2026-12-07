@@ -254,21 +254,41 @@ async fn renew_locked(
     .map_err(db_err)?;
     if !already {
         let inv = invoices::create_draft(tx, cust, cur, None).await?;
-        invoices::add_items(
-            tx,
-            inv,
-            cur,
-            &[NewItem {
-                description: format!("{pname} ({start}, {end})"),
-                quantity: Decimal::ONE,
-                unit_price: amount,
-                tax_rate: Decimal::ZERO,
-                service_id: Some(sid),
-                period: Some((start, end)),
-                auto_tax: true,
-            }],
+        let mut lines = vec![NewItem {
+            description: format!("{pname} ({start}, {end})"),
+            quantity: Decimal::ONE,
+            unit_price: amount,
+            tax_rate: Decimal::ZERO,
+            service_id: Some(sid),
+            period: Some((start, end)),
+            auto_tax: true,
+        }];
+        // Client-group % off renewals (WHMCS parity): looked up at bill time
+        // from the customer's current group, same as cart / first invoice.
+        let group: Option<(String, Decimal)> = sqlx::query_as(
+            "SELECT g.name, g.discount_percent FROM customers c JOIN client_groups g ON g.id = c.client_group_id
+             WHERE c.id = $1 AND g.discount_percent > 0",
         )
-        .await?;
+        .bind(cust)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        if let Some((name, pct)) = group {
+            let exp = invoices::exponent(tx, cur).await?;
+            let d = crate::coupons::line_discount("percent", pct, amount, exp);
+            if d > Decimal::ZERO {
+                lines.push(NewItem {
+                    description: format!("Client group discount: {name} ({}%)", pct.normalize()),
+                    quantity: Decimal::ONE,
+                    unit_price: -d,
+                    tax_rate: Decimal::ZERO,
+                    service_id: None,
+                    period: None,
+                    auto_tax: true,
+                });
+            }
+        }
+        invoices::add_items(tx, inv, cur, &lines).await?;
         crate::billable::attach_next(tx, cust, cur, inv).await?;
         invoices::finalize(tx, inv, due_days).await?;
         created = Some(inv);
