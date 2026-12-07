@@ -201,6 +201,34 @@ pub async fn delivery(pool: &PgPool, id: Uuid) -> AppResult<Option<Delivery>> {
     .map_err(db_err)
 }
 
+/// When a pending delivery is waiting on the job queue, the next attempt time.
+pub async fn next_retry_at(pool: &PgPool, id: Uuid) -> AppResult<Option<OffsetDateTime>> {
+    sqlx::query_scalar(
+        "SELECT run_at FROM jobs WHERE kind = 'webhook.deliver' AND idempotency_key = $1 AND status = 'queued'",
+    )
+    .bind(format!("webhook-delivery:{id}"))
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Most recent failed deliveries for an endpoint (for bulk redelivery).
+pub async fn failed_for_endpoint(
+    pool: &PgPool,
+    endpoint: Uuid,
+    limit: i64,
+) -> AppResult<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM webhook_deliveries WHERE endpoint_id = $1 AND status = 'failed'
+         ORDER BY created_at DESC, id LIMIT $2",
+    )
+    .bind(endpoint)
+    .bind(limit.clamp(1, 50))
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
 /// Delivery log, newest first, optionally per endpoint / status / event.
 pub async fn deliveries(
     pool: &PgPool,

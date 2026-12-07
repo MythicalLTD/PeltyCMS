@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@/lib/i18n";
 import { ProductDialog, slugify } from "./ProductDialog";
 
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("slugify", () => {
   it("makes server-valid slugs", () => {
@@ -33,7 +34,7 @@ describe("ProductDialog", () => {
     fireEvent.submit(document.getElementById("pd-name")!.closest("form")!);
     await waitFor(() => expect(calls.length).toBe(3));
     expect(calls[0]).toMatchObject({ method: "POST", body: { name: "Cloud", slug: "cloud" } });
-    expect(calls[1]).toMatchObject({ method: "POST", body: { group_id: "g1", name: "VPS Small", slug: "vps-small", status: "active" } });
+    expect(calls[1]).toMatchObject({ method: "POST", body: { group_id: "g1", name: "VPS Small", slug: "vps-small", status: "active", featured: false } });
     expect(calls[2]).toMatchObject({ method: "PUT", body: { prices: [{ currency: "EUR", cycle: "monthly", amount: "9.99", setup_fee: "0" }] } });
     expect(calls[2]!.url).toMatch(/\/products\/p1\/prices$/);
   });

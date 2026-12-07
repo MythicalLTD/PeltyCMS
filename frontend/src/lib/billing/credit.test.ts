@@ -3,7 +3,6 @@ import {
   adjustPayload,
   applicable,
   applyCreditBody,
-  applyCreditDefault,
   cmpDec,
   creditIn,
   creditKindLabel,
@@ -14,7 +13,7 @@ import {
   pdfUrl,
 } from "./credit";
 
-function labelTCode(k: string) {
+function labelT(k: string): string {
   return k === "credit.kind.applied" ? "Applied to invoice" : k;
 }
 
@@ -39,11 +38,6 @@ describe("credit helpers", () => {
     expect(applicable("50", "30.00")).toBe("30.00");
     expect(applicable("0", "30")).toBe("0");
     expect(applicable("5", "0.00")).toBe("0");
-  });
-  it("defaults pay-path apply-credit from preference and balances", () => {
-    expect(applyCreditDefault("10", "5", true)).toBe(true);
-    expect(applyCreditDefault("0", "5", true)).toBe(false);
-    expect(applyCreditDefault("10", "5", false)).toBe(false);
   });
   it("validates adjustments", () => {
     expect(isAdjustment("5")).toBe(true);
@@ -77,11 +71,26 @@ describe("credit helpers", () => {
     expect(isApplyAmount("-1", "20")).toBe(false);
   });
   it("labels ledger rows from reason or kind", () => {
-    expect(creditKindLabel("applied", "goodwill", labelTCode)).toBe("goodwill");
-    expect(creditKindLabel("applied", "  ", labelTCode)).toBe("Applied to invoice");
-    expect(creditKindLabel("mystery", "", labelTCode)).toBe("mystery");
+    expect(creditKindLabel("applied", "goodwill", labelT)).toBe("goodwill");
+    expect(creditKindLabel("applied", "  ", labelT)).toBe("Applied to invoice");
+    expect(creditKindLabel("mystery", "", labelT)).toBe("mystery");
   });
   it("builds pdf urls", () => {
     expect(pdfUrl("client", "abc")).toBe("/api/v1/client/invoices/abc/pdf");
   });
 });
+    expect(applyCreditBody("  ")).toEqual({});
+    expect(isApplyAmount("20.00", "20")).toBe(true);
+    expect(isApplyAmount("1.001", "20")).toBe(false);
+import { applicable, applyCreditDefault, cmpDec, creditIn, isAdjustment, pdfUrl } from "./credit";
+  it("defaults apply-credit from preference and balances", () => {
+    expect(applyCreditDefault("10", "5", true)).toBe(true);
+    expect(applyCreditDefault("10", "5", false)).toBe(false);
+    expect(applyCreditDefault("0", "5", true)).toBe(false);
+    expect(applyCreditDefault("10", "0", true)).toBe(false);
+  applyCreditDefault,
+function labelTCode(k: string) {
+  it("defaults pay-path apply-credit from preference and balances", () => {
+    expect(creditKindLabel("applied", "goodwill", labelTCode)).toBe("goodwill");
+    expect(creditKindLabel("applied", "  ", labelTCode)).toBe("Applied to invoice");
+    expect(creditKindLabel("mystery", "", labelTCode)).toBe("mystery");

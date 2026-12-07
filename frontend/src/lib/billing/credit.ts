@@ -10,15 +10,15 @@ export interface CreditState {
   auto_apply_effective?: boolean
 }
 
-/** WHMCS-style staff adjustment: add or remove a positive amount with a reason. */
-export type CreditAction = "add" | "remove";
-
-export const CREDIT_REASON_MAX = 500;
-
 /** Whether the pay form should default the apply-credit checkbox on. */
 export function applyCreditDefault(available: string, balance: string, prefer: boolean): boolean {
   return prefer && cmpDec(available, "0") > 0 && cmpDec(balance, "0") > 0
 }
+
+/** WHMCS-style staff adjustment: add or remove a positive amount with a reason. */
+export type CreditAction = "add" | "remove";
+
+export const CREDIT_REASON_MAX = 500;
 
 const DEC = /^-?\d+(\.\d+)?$/;
 const POS = /^\d+(?:\.\d+)?$/;
@@ -104,3 +104,5 @@ export function creditKindLabel(kind: string, note: string, tCode: (k: string) =
 }
 
 export const pdfUrl = (scope: "client" | "admin", id: string) => `/api/v1/${scope}/invoices/${id}/pdf`;
+/** Positive decimal for a partial apply amount (at most `exp` fractional digits). */
+/** Optional apply-credit body: empty means “as much as credit and the invoice allow”. */

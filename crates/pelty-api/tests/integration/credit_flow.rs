@@ -391,3 +391,27 @@ async fn credit_remove_with_reason_and_apply_ledger() {
         "error.invalid_action"
     );
 }
+    // Staff only; validation; can't go negative.
+            Some(json!({"currency": "EUR", "amount": "5"})),
+            Some(json!({"currency": "EUR", "amount": "0"})),
+            Some(json!({"currency": "EUR", "amount": "1.001"})),
+            Some(json!({"currency": "EUR", "amount": "-1"})),
+        Some(json!({"currency": "eur", "amount": "50.00", "note": "goodwill"})),
+        Some(json!({"currency": "EUR", "amount": "10"})),
+/// Explicit apply amount larger than the invoice due is clamped (WHMCS-style).
+async fn credit_apply_amount_over_due_clamps_to_balance() {
+    let credit = format!("/api/v1/admin/customers/{aid}/credit");
+        &credit,
+        Some(json!({"currency": "EUR", "amount": "100.00", "note": "float"})),
+    let inv = invoice(&app, &admin, &aid, "40.00").await;
+        &format!("/api/v1/client/invoices/{inv}/apply-credit"),
+        Some(json!({"amount": "75.00"})),
+        ("40".into(), "60".into(), Some("paid"), "40".into())
+    // Admin partial leave-unpaid: apply less than remaining credit and due.
+    let inv2 = invoice(&app, &admin, &aid, "50.00").await;
+        &format!("/api/v1/admin/invoices/{inv2}/apply-credit"),
+        Some(json!({"amount": "12.25"})),
+            "12.25".into(),
+            "47.75".into(),
+            Some("unpaid"),
+            "12.25".into()
