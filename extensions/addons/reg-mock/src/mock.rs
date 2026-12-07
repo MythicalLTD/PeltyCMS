@@ -364,3 +364,13 @@ mod tests {
         ));
     }
 }
+    /// Test hook: make the remote report a different transfer lock.
+    pub fn set_remote_lock(&self, domain: &str, locked: bool) {
+                e.locked = locked;
+    fn get_lock<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        let r = self.with(|m| Ok(m.get(domain).ok_or(RegistrarError::UnknownDomain)?.locked));
+        assert!(m.get_lock("example.com").await.unwrap());
+        m.set_lock("example.com", false).await.unwrap();
+        assert!(!m.get_lock("example.com").await.unwrap());
+        m.set_remote_lock("example.com", true);
+        assert!(m.get_lock("example.com").await.unwrap());

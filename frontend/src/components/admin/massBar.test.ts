@@ -27,3 +27,7 @@ import { massBody } from "./MassBar";
     expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "billing")).toEqual({ ids: ["a"], action: "suspend", value: "billing" });
     expect(massBody({ key: "sync_contacts", label: "" }, ["a"], null)).toEqual({ ids: ["a"], action: "sync_contacts" });
     expect(massEndpoint({ key: "sync_contacts", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");
+  it("builds domain bulk lock bodies", () => {
+    expect(massBody({ key: "lock", label: "", body: (ids, value) => ({ ids, action: "lock", value: value === "true" }) }, ["a"], "true")).toEqual({ ids: ["a"], action: "lock", value: true });
+    expect(massBody({ key: "lock", label: "", body: (ids, value) => ({ ids, action: "lock", value: value === "true" }) }, ["a", "b"], "false")).toEqual({ ids: ["a", "b"], action: "lock", value: false });
+    expect(massEndpoint({ key: "lock", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");

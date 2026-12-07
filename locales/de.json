@@ -4312,7 +4312,7 @@
   "error.time_entry_locked": "Invoiced time entries cannot be deleted.",
   "error.project_link_invalid": "That ticket or invoice does not belong to this project's client.",
   "error.project_no_client": "Assign a client to the project first.",
-  "error.project_nothing_to_bill": "Es gibt keine unabgerechnete abrechenbare Zeit oder keinen Stundensatz.",
+  "error.project_nothing_to_bill": "There is no unbilled billable time, or the hourly rate is 0.",
   "nav.getting_started": "Getting started",
   "navdesc.admin_getting_started": "First-run setup checklist",
   "setup.banner_title": "Finish setting up your store",
@@ -6889,5 +6889,11 @@
   "project.entry_rate": "Satz (Eintrag)",
   "project.rate_label": "@ {rate}/h",
   "project.unbilled_amount": "Unabgerechnet: {time} · {amount}",
-  "audit.event.project.time_invoiced": "Projektzeit abgerechnet"
+  "audit.event.project.time_invoiced": "Projektzeit abgerechnet",
+  "domains.lock_hint": "Prevents unauthorized transfers at the registry. Unlock before moving the domain to another registrar.",
+  "domains.lock_unlock_for_transfer": "Unlock the registrar lock before starting a transfer away.",
+  "domains.lock_enabled": "Registrar lock enabled.",
+  "domains.lock_disabled": "Registrar lock disabled.",
+  "domains.locked": "Locked",
+  "domains.unlocked": "Unlocked"
 }

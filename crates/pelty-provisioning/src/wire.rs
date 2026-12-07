@@ -279,6 +279,9 @@ pub fn call_registrar(
                 m.set_lock(d, locked).await.map(|_| Value::Null).map_err(e)
             }))?
         }
+        "get_lock" => block_on(Box::pin(async move {
+            m.get_lock(d).await.map(|v| json!(v)).map_err(e)
+        }))?,
         "set_id_protection" => {
             let enabled = input["enabled"].as_bool().unwrap_or(true);
             block_on(Box::pin(async move {

@@ -22,3 +22,4 @@ Registrars are addons of kind `registrar`. Install, then configure their API cre
 {{addons:registrar}}
 
 Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`.
+Clients manage nameservers, contacts, DNS, auto-renew, registrar transfer lock, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can toggle the lock on a domain (or in bulk); sync also refreshes the lock state from the registrar when supported.

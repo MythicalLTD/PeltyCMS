@@ -330,3 +330,25 @@ import { ArrowClockwiseIcon, ArrowLeftIcon, CopyIcon, GlobeIcon, KeyIcon, Magnif
             <div className="flex items-center gap-2"><Switch id="c-priv" checked={privacy ?? d.privacy} onCheckedChange={(v) => { setPrivacy(v); if (!contact) setContact(d.contact); }} /><Label htmlFor="c-priv">{t("domains.privacy")}</Label></div>
             <Button type="submit" className="w-fit" disabled={!contact || saveContact.isPending}>{t("common.save")}</Button>
           </form>
+  const lock = useMutation({
+    mutationFn: (locked: boolean) => api<DomainDetail>(`/client/domains/${id}/lock`, { method: "PUT", body: { locked } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.registrar_lock ? t("domains.lock_enabled") : t("domains.lock_disabled")); },
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} />{d.status === "active" && <Badge variant={d.registrar_lock ? "default" : "outline"}>{d.registrar_lock ? t("domains.locked") : t("domains.unlocked")}</Badge>}</div>} />
+              <div className="grid gap-3 border-t pt-3">
+                <div className="grid gap-2">
+                  <div className="flex items-center justify-between gap-2"><Label htmlFor="d-lock">{t("domains.registrar_lock")}</Label>
+                    <Switch id="d-lock" checked={!!d.registrar_lock} disabled={lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+                  <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
+                <div className="grid gap-2 border-t pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-muted-foreground"><KeyIcon aria-hidden />{t("domains.epp_code")}</span>
+                    {!epp && <Button size="sm" variant="outline" disabled={reveal.isPending} onClick={() => reveal.mutate()}>{t("domains.epp_reveal")}</Button>}
+                  {epp && (
+                    <div className="flex items-center gap-2">
+                      <Input readOnly value={epp} className="font-mono" aria-label={t("domains.epp_code")} onFocus={(e) => e.currentTarget.select()} />
+                      <Button size="icon" variant="outline" aria-label={t("domains.epp_copy")} onClick={() => { void navigator.clipboard?.writeText(epp); toast.success(t("domains.epp_copied")); }}><CopyIcon aria-hidden /></Button>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">{t("domains.epp_hint")}</p>
+                  {!!d.registrar_lock && <p className="text-xs text-muted-foreground">{t("domains.lock_unlock_for_transfer")}</p>}
+        <CardHeader><CardTitle>{t("domains.whois")}</CardTitle></CardHeader>

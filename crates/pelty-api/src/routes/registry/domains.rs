@@ -1757,3 +1757,46 @@ pub async fn admin_rv_settings_put(
     .await?;
     admin_rv_settings(State(s), RequirePermission(u, p)).await
 }
+/// Transfer-lock change via the registrar module. Requires an active domain and
+/// a configured registrar; `Unsupported` still updates the local flag (same as
+/// addons / bulk) so operators can track lock intent for registrars without API
+/// lock support.
+async fn apply_lock(s: &AppState, d: &Domain, locked: bool) -> ApiResult<()> {
+    match reg.set_lock(&d.name, locked).await {
+        Ok(()) | Err(RegistrarError::Unsupported) => {}
+        .set_flags(d.id, None, Some(locked), None)
+        .route("/client/domains/{id}/lock", put(client_lock))
+        .route("/admin/domains/{id}/lock", put(admin_lock))
+        premium_for(&s, reg.as_ref(), &name, &cur).await
+/// Premium sell prices (register, renew) for `name`, per the premium settings.
+        match premium_for(&s, reg.as_ref(), &name, &cur).await? {
+pub struct LockBody {
+    pub locked: bool,
+/// Enable or disable the registrar transfer lock for a client-owned domain.
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/lock", request_body = LockBody, responses((status = 200), (status = 422)))]
+pub async fn client_lock(
+    Json(b): Json<LockBody>,
+    apply_lock(&s, &d, b.locked).await?;
+        "domain.lock_changed",
+        json!({ "locked": b.locked }),
+        "domain.lock_changed",
+        json!({ "domain_id": id, "locked": b.locked, "by_staff": false }),
+/// Enable or disable the registrar transfer lock (staff).
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/lock", request_body = LockBody, responses((status = 200), (status = 422)))]
+pub async fn admin_lock(
+    Json(b): Json<LockBody>,
+    apply_lock(&s, &d, b.locked).await?;
+        "domain.lock_changed",
+        json!({ "locked": b.locked, "by": "admin" }),
+        "domain.lock_changed",
+        json!({ "domain_id": id, "locked": b.locked, "by_staff": true }),
+        items.push(json!({ "id": r.id, "name": r.name, "enabled": enabled, "addon_id": crate::addons::builtin_id("registrar", r.id) }));
+    if let Ok(locked) = reg.get_lock(&d.name).await {
+        let _ = s.domains().set_flags(id, None, Some(locked), None).await;
+        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
+    s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
+    /// `nameservers` | `auto_renew` | `lock` | `renew` (client); admin also `status`, `sync`.
+/// Pull the registrar's view (expiry, status, nameservers, transfer lock) into the database.
+    if let Ok(locked) = reg.get_lock(&d.name).await {
+        let _ = s.domains().set_flags(d.id, None, Some(locked), None).await;

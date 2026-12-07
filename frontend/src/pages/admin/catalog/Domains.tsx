@@ -442,3 +442,24 @@ function TldTools() {
               <ArrowClockwiseIcon aria-hidden />{t("domains.refresh_whois")}
             </Button>
           </CardHeader>
+import { Badge } from "@/components/ui/badge";
+        {
+          key: "lock",
+          label: t("domains.registrar_lock"),
+          endpoint: "/admin/domains/bulk",
+          options: [
+            { value: "true", label: t("domains.lock_enable") },
+            { value: "false", label: t("domains.lock_disable") },
+          ],
+          body: (ids, value) => ({ ids, action: "lock", value: value === "true" }),
+        },
+          { header: t("domains.registrar_lock"), cell: (x) => (x.registrar_lock ? t("domains.locked") : t("domains.unlocked")) },
+  const lock = useMutation({
+    mutationFn: (locked: boolean) => api<DomainDetail>(`/admin/domains/${id}/lock`, { method: "PUT", body: { locked } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.registrar_lock ? t("domains.lock_enabled") : t("domains.lock_disabled")); },
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><Badge variant={d.registrar_lock ? "default" : "outline"}>{d.registrar_lock ? t("domains.locked") : t("domains.unlocked")}</Badge><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={d.status !== "active" || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
+            </div>

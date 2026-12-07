@@ -226,6 +226,10 @@ pub trait RegistrarModule: Send + Sync {
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
+    /// Read transfer lock at the registry. Default: unsupported.
+    fn get_lock<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
     /// WHOIS / ID protection. Default: unsupported.
     fn set_id_protection<'a>(
         &'a self,
