@@ -28,11 +28,14 @@ export function RegistrantAlert({ domainId, v }: { domainId: string; v?: Registr
   const overdue = v.status === "overdue";
   const vars = { email: v.email, deadline: formatDate(v.deadline, lang) };
   return (
-    <Alert variant={overdue ? "destructive" : "default"} data-testid="registrant-alert">
-      {overdue ? <WarningIcon aria-hidden /> : <EnvelopeSimpleIcon aria-hidden />}
+    <Alert variant={overdue || v.pending_suspension ? "destructive" : "default"} data-testid="registrant-alert">
+      {overdue || v.pending_suspension ? <WarningIcon aria-hidden /> : <EnvelopeSimpleIcon aria-hidden />}
       <AlertTitle>{t(overdue ? "registrant.overdue" : "registrant.pending")}</AlertTitle>
       <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <span className="break-words">{t(overdue ? "registrant.overdue_desc" : "registrant.pending_desc", vars)}</span>
+        <span className="break-words">
+          {t(overdue ? "registrant.overdue_desc" : "registrant.pending_desc", vars)}
+          {v.pending_suspension && !overdue ? ` ${t("registrant.suspension_risk")}` : null}
+        </span>
         <Button size="sm" variant="outline" disabled={resend.isPending} onClick={() => resend.mutate()}>{t("registrant.resend")}</Button>
       </AlertDescription>
     </Alert>
@@ -56,8 +59,10 @@ export function AdminRegistrantCard({ domainId, v, onDone }: { domainId: string;
   });
   return (
     <Card>
-      <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">{t("registrant.setting")}<RegistrantBadge v={v} /></CardTitle>
-        {v && <CardDescription className="break-words">{v.email} · {formatDate(v.deadline, lang)}</CardDescription>}</CardHeader>
+      <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">{t("registrant.setting")}<RegistrantBadge v={v} />
+        {v?.pending_suspension && v.status !== "verified" ? <Badge variant="destructive">{t("registrant.suspension_risk_badge")}</Badge> : null}
+      </CardTitle>
+        {v && <CardDescription className="break-words">{v.email} · {formatDate(v.deadline, lang)}{v.registrar_synced_at ? ` · ${t("registrant.registrar_synced")}` : ""}</CardDescription>}</CardHeader>
       <CardContent className="flex flex-wrap gap-2">
         {v && v.status !== "verified" && <Button size="sm" onClick={() => act.mutate("verify")} disabled={act.isPending}>{t("registrant.admin_verify")}</Button>}
         {v && v.status !== "verified" && <Button size="sm" variant="outline" onClick={() => act.mutate("resend")} disabled={act.isPending}>{t("registrant.resend")}</Button>}

@@ -6,6 +6,8 @@
 
 Clients open tickets from the client area (or by email, see below). Staff work them in Admin → Support → **Tickets**: reply, add internal notes that clients never see, change status, assign and close. Ticket statuses and departments are configured in **Support settings**. Clients can rate a closed ticket.
 
+**Transfer** moves a ticket to another department (WHMCS Transfer Ticket). Optionally escalate it (sets `escalated_at` and the `escalated` tag), change priority, clear the assignee (default), and post a client-visible message. An internal note always records the from/to departments. Mass actions can change department for many tickets at once (`set_department`).
+
 The `tickets.escalate` task (every 5 minutes) applies the escalation rules. Tickets that wait for a client reply can be closed automatically after the configured time.
 
 ## Optional AI suggested replies
@@ -61,7 +63,7 @@ The `support.pipe` task (every 5 minutes) imports mail from the configured mailb
 
 ## Knowledge base, announcements and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area. Issues may optionally link a provisioning server and/or catalog product; signed-in clients with matching services see an “affects your services” highlight.
 
 ## Live chat
 
