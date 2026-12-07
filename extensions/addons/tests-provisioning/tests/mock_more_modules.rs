@@ -140,6 +140,7 @@ fn registry_lists_all_new_modules_with_actions() {
         "licensing",
         "pterodactyl",
         "pelican",
+        "softaculous",
     ] {
         assert!(ids.contains(&id), "missing {id}");
     }
@@ -1464,4 +1465,153 @@ async fn licensing_mints_key_and_reissue_clears_binding() {
         .actions
         .iter()
         .any(|a| a.id == "reissue" && a.danger && a.fields.is_empty()));
+}
+
+#[tokio::test]
+async fn softaculous_remote_user_install_sso_and_terminate() {
+    // Softaculous always hits `/index.php`; one GET/POST stub must satisfy
+    // auth, createSession, deluser, adduser, adddomain and software install.
+    let (m, url) = start(vec![
+        (
+            "GET",
+            "/index.php",
+            200,
+            json!({
+                "done": true,
+                "rsid": "sess-soft-1",
+                "redirect_url": "https://soft.test/index.php?rsid=sess-soft-1"
+            }),
+        ),
+        (
+            "POST",
+            "/index.php",
+            200,
+            json!({"done": true, "insid": "26_1001"}),
+        ),
+    ])
+    .await;
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("softaculous").unwrap();
+    let c = conn(
+        &url,
+        "TESTAPIKEYREMOTE",
+        json!({"api_pass": "PASSPASSPASSPASSPASSPASSPASSPASS"}),
+    );
+    p.test_connection(&c).await.unwrap();
+    assert!(
+        p.test_connection(&conn(&url, "TESTAPIKEYREMOTE", json!({})))
+            .await
+            .is_err(),
+        "api_pass required"
+    );
+
+    let cfg = json!({
+        "soft": "26",
+        "ftp_host": "ftp.alice.example",
+        "ftp_user": "alice",
+        "ftp_pass": "FtpSecret1!",
+        "directory": "blog",
+        "site_name": "Alice Blog"
+    });
+    let created = run(p.as_ref(), "create", &c, &svc(cfg.clone(), None, json!({})))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(created.remote_id, "alic0b7a");
+    assert_eq!(created.module_data["soft"], "26");
+    assert_eq!(created.module_data["insid"], "26_1001");
+
+    let r = reqs(&m);
+    let adduser = find(&r, "POST", "/index.php");
+    assert!(
+        adduser.path.contains("api_key=TESTAPIKEYREMOTE")
+            && adduser
+                .path
+                .contains("api_pass=PASSPASSPASSPASSPASSPASSPASSPASS")
+            && adduser.path.contains("api=json")
+            && adduser.path.contains("act=adduser"),
+        "{}",
+        adduser.path
+    );
+    assert!(
+        adduser.body.contains("saveuser=1")
+            && adduser.body.contains("username=alic0b7a")
+            && adduser.body.contains("user_email=alice%40example.com"),
+        "{}",
+        adduser.body
+    );
+    let domain_req = r
+        .iter()
+        .find(|x| x.method == "POST" && x.path.contains("act=adddomain"))
+        .expect("adddomain");
+    assert!(
+        domain_req.path.contains("useuser=alic0b7a")
+            && domain_req.body.contains("domain=alice.example")
+            && domain_req.body.contains("ftp_user=alice"),
+        "{} {}",
+        domain_req.path,
+        domain_req.body
+    );
+    let install = r
+        .iter()
+        .find(|x| {
+            x.method == "POST" && x.path.contains("act=software") && x.path.contains("soft=26")
+        })
+        .expect("software install");
+    assert!(
+        install.body.contains("softsubmit=1")
+            && install.body.contains("softdomain=alice.example")
+            && install.body.contains("softdirectory=blog"),
+        "{}",
+        install.body
+    );
+
+    let s = svc(cfg, Some("alic0b7a"), created.module_data.clone());
+    run(p.as_ref(), "suspend", &c, &s).await.unwrap();
+    run(p.as_ref(), "unsuspend", &c, &s).await.unwrap();
+    let before = reqs(&m).len();
+    run(p.as_ref(), "suspend", &c, &s).await.unwrap();
+    assert_eq!(reqs(&m).len(), before, "suspend is a no-op");
+
+    let login = run_custom(p.as_ref(), "login", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(login["url"], "https://soft.test/index.php?rsid=sess-soft-1");
+    let sso = p.sso_url(&c, &s, "tok").await.unwrap().unwrap();
+    assert!(sso.contains("rsid=sess-soft-1"), "{sso}");
+
+    run(p.as_ref(), "terminate", &c, &s).await.unwrap();
+    let after = reqs(&m);
+    assert!(
+        after.iter().any(|x| {
+            x.method == "POST" && x.path.contains("act=remove") && x.body.contains("insid=26_1001")
+        }),
+        "expected remove install"
+    );
+    assert!(
+        after.iter().any(|x| {
+            x.method == "GET"
+                && x.path.contains("act=listuser")
+                && x.path.contains("deluser=alic0b7a")
+        }),
+        "expected deluser"
+    );
+
+    // Softaculous error object on HTTP 200 must surface as Rejected.
+    let (m2, url2) = start(vec![(
+        "POST",
+        "/index.php",
+        200,
+        json!({"error": {"username": "user already exists"}}),
+    )])
+    .await;
+    let c2 = conn(&url2, "KEY", json!({"api_pass": "PASS"}));
+    let e = run(p.as_ref(), "create", &c2, &svc(json!({}), None, json!({})))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, ProvisionError::Rejected { .. }) && e.to_string().contains("already exists"),
+        "{e}"
+    );
+    let _ = m2;
 }

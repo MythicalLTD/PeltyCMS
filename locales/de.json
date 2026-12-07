@@ -6859,5 +6859,18 @@
   "domains.refresh_whois": "Refresh from registrar",
   "domains.bulk_sync_contacts": "Bulk refresh WHOIS",
   "domains.bulk_sync_contacts_hint": "Pull registrant / WHOIS contacts from the registrar for each selected domain.",
-  "domains.whois_refreshed": "WHOIS contact refreshed from the registrar."
+  "domains.whois_refreshed": "WHOIS contact refreshed from the registrar.",
+  "addons.desc.provisioning.softaculous": "Softaculous Remote users, optional script auto-install and one-click login",
+  "provisioning.field.api_pass": "API password",
+  "provisioning.field.soft": "Softaculous script ID",
+  "provisioning.field.directory": "Install directory",
+  "provisioning.field.ftp_host": "FTP host",
+  "provisioning.field.ftp_user": "FTP username",
+  "provisioning.field.ftp_pass": "FTP password",
+  "provisioning.field.ftp_path": "FTP path",
+  "provisioning.field.ftp_protocol": "FTP protocol",
+  "provisioning.field.ftp_port": "FTP port",
+  "provisioning.field.admin_username": "App admin username",
+  "provisioning.field.site_name": "Site name",
+  "provisioning.field.language": "Install language"
 }
