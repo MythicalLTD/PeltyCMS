@@ -22,10 +22,10 @@ describe("fraud page helpers", () => {
 
   it("normalizes the HTTP fraud provider", () => {
     expect(fraudHttpProvider("maxmind")).toBe("maxmind");
-    expect(fraudHttpProvider("fraudlabs")).toBe("fraudlabs");
-    expect(fraudHttpProvider("fraudlabspro")).toBe("fraudlabs");
     expect(fraudHttpProvider("custom")).toBe("custom");
     expect(fraudHttpProvider(undefined)).toBe("custom");
     expect(fraudHttpProvider("other")).toBe("custom");
   });
 });
+    expect(fraudHttpProvider("fraudlabs")).toBe("fraudlabs");
+    expect(fraudHttpProvider("fraudlabspro")).toBe("fraudlabs");

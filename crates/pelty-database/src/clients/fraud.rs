@@ -46,18 +46,18 @@ pub struct FraudSettings {
     pub max_customers_per_ip: u32,
     /// Score for the shared-IP rule.
     pub shared_ip_score: u8,
-    /// Optional HTTP fraud network endpoint (MaxMind / FraudLabs / custom).
-    /// For `custom`, PeltyCMS POSTs the order context as JSON and expects
+    /// Optional HTTP fraud network endpoint (MaxMind / FraudLabs-style or custom).
+    /// PeltyCMS POSTs the order context as JSON and expects
     /// `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`.
-    /// For `maxmind` / `fraudlabs`, an empty URL uses the public Score / Screen API.
+    /// For `http_hook_provider = "maxmind"`, an empty URL uses the public minFraud Score API.
     #[serde(default)]
     pub http_hook_url: String,
-    /// Bearer / API key for `custom`. For `maxmind`, use `accountId:licenseKey`
-    /// (Basic auth). For `fraudlabs`, the FraudLabs Pro license key (form field).
+    /// Bearer / API key sent as `Authorization: Bearer …` for `custom`.
+    /// For `maxmind`, use `accountId:licenseKey` (Basic auth).
     #[serde(default)]
     pub http_hook_key: String,
-    /// How to shape the HTTP fraud request/response: `custom` (generic JSON),
-    /// `maxmind` (minFraud Score), or `fraudlabs` (FraudLabs Pro Screen Order).
+    /// How to shape the HTTP fraud request/response: `custom` (generic JSON) or
+    /// `maxmind` (minFraud Score API: `risk_score` → hit).
     #[serde(default = "default_http_hook_provider")]
     pub http_hook_provider: String,
 }
@@ -176,16 +176,10 @@ impl FraudSettings {
         self.http_hook_url = self.http_hook_url.trim().to_string();
         self.http_hook_key = self.http_hook_key.trim().to_string();
         self.http_hook_provider = self.http_hook_provider.trim().to_ascii_lowercase();
-        if self.http_hook_provider == "fraudlabspro" {
-            self.http_hook_provider = "fraudlabs".into();
-        }
         if self.http_hook_provider.is_empty() {
             self.http_hook_provider = default_http_hook_provider();
         }
-        if !matches!(
-            self.http_hook_provider.as_str(),
-            "custom" | "maxmind" | "fraudlabs"
-        ) {
+        if !matches!(self.http_hook_provider.as_str(), "custom" | "maxmind") {
             return Err("error.fraud_http_provider");
         }
         if !self.http_hook_url.is_empty() {
@@ -385,64 +379,53 @@ pub async fn decide(
     }
     get(pool, id).await
 }
-
+    /// Optional HTTP fraud network endpoint (MaxMind / FraudLabs / custom).
+    /// For `custom`, PeltyCMS POSTs the order context as JSON and expects
+    /// For `maxmind` / `fraudlabs`, an empty URL uses the public Score / Screen API.
+    /// Bearer / API key for `custom`. For `maxmind`, use `accountId:licenseKey`
+    /// (Basic auth). For `fraudlabs`, the FraudLabs Pro license key (form field).
+    /// How to shape the HTTP fraud request/response: `custom` (generic JSON),
+    /// `maxmind` (minFraud Score), or `fraudlabs` (FraudLabs Pro Screen Order).
+        if self.http_hook_provider == "fraudlabspro" {
+            self.http_hook_provider = "fraudlabs".into();
+        if !matches!(
+            self.http_hook_provider.as_str(),
+            "custom" | "maxmind" | "fraudlabs"
+        ) {
+    /// Bearer / API key sent as `Authorization: Bearer …` (empty = no header).
 /// WHMCS-style clear hold / manual override: mark the latest undecided check
 /// for `order` as approved (review queue hold or automatic reject).
 pub async fn clear_hold(
-    pool: &PgPool,
     order: Uuid,
-    actor: Uuid,
-    note: &str,
 ) -> AppResult<Option<Check>> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM fraud_checks WHERE order_id = $1 AND decision IS NULL \
          AND verdict IN ('review', 'reject') ORDER BY created_at DESC, id LIMIT 1",
-    )
     .bind(order)
-    .fetch_optional(pool)
-    .await
-    .map_err(db_err)?;
     let Some(id) = id else {
         return Ok(None);
     };
     let n = sqlx::query(
         "UPDATE fraud_checks SET decision = 'approved', reviewed_by = $2, reviewed_at = now(), review_note = $3 \
          WHERE id = $1 AND decision IS NULL",
-    )
-    .bind(id)
     .bind(actor)
     .bind(note)
     .execute(pool)
-    .await
-    .map_err(db_err)?
     .rows_affected();
-    if n == 0 {
         return Ok(None);
-    }
     Ok(Some(get(pool, id).await?))
-}
-
 /// When staff mark an order as fraud, close any open review on that order.
 pub async fn reject_open(
-    pool: &PgPool,
     order: Uuid,
-    actor: Uuid,
-    note: &str,
 ) -> AppResult<Option<Check>> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM fraud_checks WHERE order_id = $1 AND verdict = 'review' AND decision IS NULL \
          ORDER BY created_at DESC, id LIMIT 1",
-    )
     .bind(order)
-    .fetch_optional(pool)
-    .await
-    .map_err(db_err)?;
     let Some(id) = id else {
         return Ok(None);
-    }
+    };
     match decide(pool, id, "rejected", actor, note).await {
         Ok(c) => Ok(Some(c)),
         Err(AppError::Conflict(_)) => Ok(None),
         Err(e) => Err(e),
-    }
-}

@@ -14,7 +14,7 @@ use pelty_core::money::{Currency, Money};
 use pelty_core::AppError;
 use pelty_database::invoices::{self, NewItem};
 use pelty_database::orders::{self, CartItem};
-use pelty_database::{audit, fraud, invoice_ops, jobs, services};
+use pelty_database::{audit, invoice_ops, jobs, services};
 use pelty_extensions::events::DomainEvent;
 use pelty_payments::{PaymentInit, PaymentRequest};
 use rust_decimal::Decimal;
@@ -60,7 +60,15 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/admin/orders/{id}/notes",
-            post(crate::routes::store::admin_add_note),
+            get(crate::routes::store::admin_list_notes).post(crate::routes::store::admin_add_note),
+        )
+        .route(
+            "/admin/orders/{id}/resend-confirmation",
+            post(crate::routes::store::admin_resend_confirmation),
+        )
+        .route(
+            "/admin/orders/{id}/resend-confirmation",
+            post(crate::routes::store::admin_resend_confirmation),
         )
         .route(
             "/admin/invoices",
@@ -72,6 +80,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/invoices/{id}/credit-note", post(admin_credit_note))
         .route("/admin/invoices/{id}/debit-note", post(admin_debit_note))
         .route("/admin/invoices/{id}/payments", post(admin_record_payment))
+        .route(
+            "/admin/invoices/{id}/resend-payment-confirmation",
+            post(admin_resend_payment_confirmation),
+        )
         .route("/admin/services", get(admin_services))
         .route("/admin/services/{id}", get(admin_service))
         .route("/admin/services/{id}/action", post(admin_service_action))
@@ -115,10 +127,32 @@ async fn invoice_detail(s: &AppState, inv: invoices::Invoice) -> ApiResult<Value
     };
     let (_, client_notes, merged_into, split_from) =
         pelty_database::invoice_ops::notes(&s.pool, inv.id).await?;
+    // Late fee debit note (or legacy fee invoice) linked via overdue_actions.
+    let late_fee = pelty_database::overdue::late_fee_document(&s.pool, inv.id)
+        .await?
+        .map(|f| {
+            json!({
+                "id": f.id,
+                "number": f.number,
+                "kind": f.kind,
+                "status": f.status,
+                "total": f.total,
+                "currency": f.currency,
+                "balance": f.balance(),
+            })
+        });
+    let late_fee_for = if late_fee.is_none() {
+        pelty_database::overdue::late_fee_source(&s.pool, inv.id)
+            .await?
+            .map(|o| json!({ "id": o.id, "number": o.number, "kind": o.kind }))
+    } else {
+        None
+    };
     Ok(
         json!({ "invoice": inv, "items": items, "payments": payments, "balance": inv.balance(),
         "debit_notes": debit_notes, "related": related, "note_reason": reason,
-        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from }),
+        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from,
+        "late_fee": late_fee, "late_fee_for": late_fee_for }),
     )
 }
 
@@ -151,6 +185,7 @@ pub struct PlaceOrder {
 pub async fn client_place_order(
     State(s): State<AppState>,
     u: CurrentUser,
+    headers: axum::http::HeaderMap,
     Json(b): Json<PlaceOrder>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_for(&s, &u, "orders").await?;
@@ -185,6 +220,8 @@ pub async fn client_place_order(
         }
         None => None,
     };
+    // Cookie still present at conversion: attribute (or re-attribute) now.
+    crate::routes::affiliates::attribute_signup(&s, &headers, u.user_id).await;
     let (order, invoice) = place_order(
         &s,
         &u,
@@ -276,6 +313,7 @@ pub(crate) async fn place_order(
     creator: Option<&str>,
 ) -> ApiResult<(orders::Order, invoices::Invoice)> {
     pelty_database::kyc::ensure_can_order(&s.pool, cid).await?;
+    pelty_database::users::ensure_verified_for_order(&s.pool, cid).await?;
     // Pre-event: addons may cancel, or set/clear the coupon code.
     let pre = crate::addon_ext::pre_event(
         s,
@@ -283,11 +321,17 @@ pub(crate) async fn place_order(
         json!({ "customer_id": cid, "currency": currency, "items": items, "coupon": coupon }),
     )
     .await?;
-    let coupon_owned: Option<String> = match pre.get("coupon") {
+    let mut coupon_owned: Option<String> = match pre.get("coupon") {
         Some(Value::String(c)) if !c.trim().is_empty() && c.len() <= 64 => Some(c.clone()),
         Some(Value::Null) => None,
         _ => coupon.map(String::from),
     };
+    if coupon_owned.is_none() {
+        let products: Vec<Uuid> = items.iter().map(|i| i.product_id).collect();
+        coupon_owned = pelty_database::coupons::best_auto_apply(&s.pool, cid, currency, &products)
+            .await?
+            .map(|c| c.code);
+    }
     let coupon = coupon_owned.as_deref();
     let mut discounts = addon_discounts(s, cid, currency, items).await?;
     let sale_discounts =
@@ -364,7 +408,7 @@ pub(crate) async fn place_order(
     {
         match f.verdict {
             "reject" => {
-                s.orders().cancel(order.id, true).await?;
+                s.orders().cancel(order.id, true, None::<Uuid>).await?;
                 audit::record(
                     &s.pool,
                     None,
@@ -480,6 +524,10 @@ pub async fn client_invoice(
 #[serde(deny_unknown_fields)]
 pub struct PayBody {
     pub gateway: String,
+    /// Apply available credit first. Defaults to the client's Automatic Credit
+    /// Use preference (or the global setting).
+    #[serde(default)]
+    pub apply_credit: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -510,6 +558,19 @@ async fn load_pay_many(s: &AppState, cid: Uuid, ids: &[Uuid]) -> ApiResult<Vec<i
             .await?
             .ok_or(AppError::NotFound)?;
         invs.push(inv);
+    }
+    let first = &invs[0];
+    for inv in &invs {
+        if inv.currency != first.currency {
+            return Err(AppError::Validation("error.merge_mixed").into());
+        }
+        if inv.status != "unpaid"
+            || inv.amount_paid > Decimal::ZERO
+            || inv.kind != "invoice"
+            || inv.balance() <= Decimal::ZERO
+        {
+            return Err(AppError::Conflict("error.invoice_not_payable").into());
+        }
     }
     Ok(invs)
 }
@@ -590,11 +651,26 @@ pub async fn client_pay_many_gateways(
     let currency = invs[0].currency.clone();
     let amount = invs.iter().fold(Decimal::ZERO, |a, i| a + i.balance());
     let items = crate::routes::gateways::eligible_for(&s, &currency, amount).await?;
+    let invoices = invs
+        .iter()
+        .map(|i| {
+            json!({
+                "id": i.id,
+                "number": i.number,
+                "total": i.total,
+                "amount_paid": i.amount_paid,
+                "balance": i.balance(),
+                "currency": i.currency,
+                "due_at": i.due_at,
+            })
+        })
+        .collect::<Vec<_>>();
     Ok(Json(json!({
         "items": items,
         "currency": currency,
         "amount": amount,
         "invoice_ids": invs.iter().map(|i| i.id).collect::<Vec<_>>(),
+        "invoices": invoices,
         "count": invs.len(),
     })))
 }
@@ -699,11 +775,21 @@ pub async fn client_pay(
     Json(b): Json<PayBody>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_for(&s, &u, "invoices").await?;
+    let credit_applied = crate::routes::credit::maybe_auto_apply(&s, cid, id, b.apply_credit).await;
     let inv = s
         .invoices()
         .get_owned(id, cid)
         .await?
         .ok_or(AppError::NotFound)?;
+    if let Some(r) = &credit_applied {
+        if r.applied.invoice_paid || inv.balance() <= Decimal::ZERO {
+            return Ok(Json(json!({
+                "paid": true,
+                "credit_applied": r.amount,
+                "invoice": inv,
+            })));
+        }
+    }
     let row = pelty_database::extensions::gateway(&s.pool, &b.gateway)
         .await?
         .filter(|r| r.enabled)
@@ -775,9 +861,12 @@ pub async fn client_pay(
     } else {
         None
     };
-    Ok(Json(
-        json!({ "payment_id": pay.id, "init": init, "bank": bank }),
-    ))
+    Ok(Json(json!({
+        "payment_id": pay.id,
+        "init": init,
+        "bank": bank,
+        "credit_applied": credit_applied.as_ref().map(|r| r.amount).unwrap_or(Decimal::ZERO),
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/services", params(ListQuery), responses((status = 200), (status = 401)))]
@@ -910,11 +999,9 @@ pub async fn admin_approve(
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema, Default)]
-#[serde(default, deny_unknown_fields)]
 pub struct CancelBody {
+    #[serde(default)]
     pub fraud: bool,
-    /// Internal note stored on an open fraud review when marking as fraud.
-    pub note: String,
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/orders/{id}/cancel", request_body = CancelBody, responses((status = 200), (status = 409)))]
@@ -924,130 +1011,50 @@ pub async fn admin_cancel(
     Path(id): Path<Uuid>,
     Json(b): Json<CancelBody>,
 ) -> ApiResult<Json<Value>> {
-    let note = b.note.trim();
-    if note.chars().count() > 2000 {
-        return Err(AppError::Validation("error.validation").into());
-    }
     crate::addon_ext::pre_event(
         &s,
         "order.before_cancel",
         json!({ "order_id": id, "fraud": b.fraud, "by": u.user_id }),
     )
     .await?;
-    let o = s.orders().cancel(id, b.fraud).await?;
-    let check = if b.fraud {
-        fraud::reject_open(
-            &s.pool,
-            id,
-            u.user_id,
-            if note.is_empty() {
-                "marked as fraud"
-            } else {
-                note
-            },
-        )
-        .await?
-    } else {
-        None
-    };
-    if let Some(ref c) = check {
-        audit::record(
-            &s.pool,
-            Some(u.user_id),
-            "fraud.review_rejected",
-            Some(&id.to_string()),
-            u.ip.as_deref(),
-            json!({ "check_id": c.id, "score": c.score, "note": c.review_note }),
-        )
-        .await?;
-        s.emit(DomainEvent::new(
-            "order.fraud_rejected",
-            json!({ "order_id": id, "customer_id": c.customer_id, "score": c.score, "check_id": c.id, "by_staff": true }),
-        ));
-    }
+    let o = s.orders().cancel(id, b.fraud, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "order.cancelled",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "fraud": b.fraud, "note": note }),
+        json!({ "fraud": b.fraud }),
     )
     .await?;
     s.emit(DomainEvent::new(
         "order.cancelled",
         json!({ "order_id": id, "fraud": b.fraud }),
     ));
-    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
-    if let Some(c) = check {
-        body["fraud_check"] = json!(c);
-    }
-    Ok(Json(body))
+    Ok(Json(json!(o)))
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema, Default)]
-#[serde(default, deny_unknown_fields)]
-pub struct PendingBody {
-    /// Reason for clearing a fraud hold (WHMCS Set Back to Pending override).
-    pub note: String,
-}
-
-#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/pending", request_body = PendingBody, responses((status = 200), (status = 409)))]
+#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/pending", responses((status = 200), (status = 409)))]
 pub async fn admin_pending_order(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::OrdersManage>,
     Path(id): Path<Uuid>,
-    body: Option<Json<PendingBody>>,
 ) -> ApiResult<Json<Value>> {
-    let b = body.map(|Json(b)| b).unwrap_or_default();
-    let note = b.note.trim();
-    if note.chars().count() > 2000 {
-        return Err(AppError::Validation("error.validation").into());
-    }
-    let prev = orders::get(&s.pool, id).await?.ok_or(AppError::NotFound)?;
-    let was_fraud = prev.status == "fraud";
-    if was_fraud && note.is_empty() {
-        return Err(AppError::Validation("error.fraud_override_reason").into());
-    }
-    let o = s.orders().reopen(id).await?;
-    let check = if was_fraud {
-        fraud::clear_hold(&s.pool, id, u.user_id, note).await?
-    } else {
-        None
-    };
-    if let Some(ref c) = check {
-        audit::record(
-            &s.pool,
-            Some(u.user_id),
-            "fraud.hold_cleared",
-            Some(&id.to_string()),
-            u.ip.as_deref(),
-            json!({ "check_id": c.id, "score": c.score, "verdict": c.verdict, "note": note }),
-        )
-        .await?;
-        s.emit(DomainEvent::new(
-            "order.fraud_approved",
-            json!({ "order_id": id, "customer_id": c.customer_id, "check_id": c.id, "override": true }),
-        ));
-    }
+    let o = s.orders().reopen(id, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "order.reopened",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "from": prev.status, "note": note, "fraud_override": was_fraud }),
+        json!({}),
     )
     .await?;
     s.emit(DomainEvent::new(
         "order.reopened",
-        json!({ "order_id": id, "by": u.user_id, "fraud_override": was_fraud }),
+        json!({ "order_id": id, "by": u.user_id }),
     ));
-    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
-    if let Some(c) = check {
-        body["fraud_check"] = json!(c);
-    }
-    Ok(Json(body))
+    Ok(Json(json!(o)))
 }
 
 #[utoipa::path(delete, path = "/api/v1/admin/orders/{id}", responses((status = 200), (status = 404), (status = 409)))]
@@ -1286,25 +1293,51 @@ pub async fn admin_void(
     Ok(Json(json!(inv)))
 }
 
-#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/credit-note", responses((status = 200), (status = 409)))]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditNoteBody {
+    #[serde(default)]
+    pub item_ids: Vec<Uuid>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub amount: Option<Decimal>,
+    #[serde(default)]
+    pub reason: String,
+}
+
+impl From<CreditNoteBody> for invoices::CreditNoteOpts {
+    fn from(b: CreditNoteBody) -> Self {
+        Self {
+            item_ids: b.item_ids,
+            amount: b.amount,
+            reason: b.reason,
+        }
+    }
+}
+
+/// Issue a credit note against a paid invoice. Empty body = full remaining;
+/// `item_ids` credits selected lines; `amount` credits a gross sum.
+#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/credit-note", request_body = CreditNoteBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn admin_credit_note(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
     Path(id): Path<Uuid>,
+    body: Option<Json<CreditNoteBody>>,
 ) -> ApiResult<Json<Value>> {
-    let cn = s.invoices().credit_note(id).await?;
+    let opts = body.map(|j| j.0.into()).unwrap_or_default();
+    let cn = s.invoices().credit_note(id, &opts).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "invoice.credit_note",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "credit_note": cn.id }),
+        json!({ "credit_note": cn.id, "total": cn.total }),
     )
     .await?;
     s.emit(DomainEvent::new(
         "invoice.refunded",
-        json!({ "invoice_id": id, "credit_note_id": cn.id }),
+        json!({ "invoice_id": id, "credit_note_id": cn.id, "amount": cn.total }),
     ));
     Ok(Json(json!(cn)))
 }
@@ -1406,6 +1439,40 @@ pub async fn admin_record_payment(
     }
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
     Ok(Json(json!({ "applied": applied, "invoice": inv })))
+}
+
+/// Resend the customer invoice payment confirmation email.
+#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/resend-payment-confirmation", responses((status = 202), (status = 404), (status = 422)))]
+pub async fn admin_resend_payment_confirmation(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
+    if inv.kind != "invoice" || inv.status != "paid" {
+        return Err(AppError::Validation("error.invoice_not_paid").into());
+    }
+    if crate::mail::disabled(&s)
+        .await?
+        .iter()
+        .any(|d| d == "invoice_payment_confirmation")
+    {
+        return Err(AppError::Validation("error.email_template_disabled").into());
+    }
+    crate::event_mail::send_payment_confirmation(&s, inv.id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "invoice.payment_confirmation_resent",
+        Some(&inv.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "number": inv.number }),
+    )
+    .await?;
+    Ok((
+        axum::http::StatusCode::ACCEPTED,
+        Json(json!({ "ok": true, "template": "invoice_payment_confirmation" })),
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/services", params(ListQuery), responses((status = 200), (status = 403)))]
@@ -1576,7 +1643,7 @@ pub async fn admin_run_recurring(
 #[utoipa::path(get, path = "/api/v1/client/dashboard", responses((status = 200, body = pelty_database::dashboard::ClientDashboard), (status = 401)))]
 pub async fn client_dashboard(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let cid = customer_of(&s, &u).await?;
-    let d = serde_json::to_value(pelty_database::dashboard::client(&s.pool, cid).await?)
+    let d = serde_json::to_value(pelty_database::dashboard::client(&s.pool, cid, u.user_id).await?)
         .map_err(|e| AppError::Internal(e.to_string()))?;
     if !crate::addon_filters::has(&s, "client.dashboard") {
         return Ok(Json(d));
@@ -1593,3 +1660,69 @@ pub async fn admin_dashboard(
 ) -> ApiResult<Json<pelty_database::dashboard::AdminDashboard>> {
     Ok(Json(pelty_database::dashboard::admin(&s.pool).await?))
 }
+use pelty_database::{audit, fraud, invoice_ops, jobs, services};
+            post(crate::routes::store::admin_add_note),
+        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from }),
+    let coupon_owned: Option<String> = match pre.get("coupon") {
+                s.orders().cancel(order.id, true).await?;
+        json!({ "payment_id": pay.id, "init": init, "bank": bank }),
+#[serde(default, deny_unknown_fields)]
+    /// Internal note stored on an open fraud review when marking as fraud.
+    pub note: String,
+    let note = b.note.trim();
+    if note.chars().count() > 2000 {
+    let o = s.orders().cancel(id, b.fraud).await?;
+    // Marking fraud from the order page also closes the review queue hold.
+    let check = if b.fraud {
+        fraud::reject_open(
+            id,
+            u.user_id,
+            if note.is_empty() {
+                "marked as fraud"
+            } else {
+                note
+            },
+    if let Some(ref c) = check {
+            "fraud.review_rejected",
+            json!({ "check_id": c.id, "score": c.score, "note": c.review_note }),
+            "order.fraud_rejected",
+            json!({ "order_id": id, "customer_id": c.customer_id, "score": c.score, "check_id": c.id, "by_staff": true }),
+        json!({ "fraud": b.fraud, "note": note }),
+    // Keep order fields at the top level for existing clients.
+    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(c) = check {
+        body["fraud_check"] = json!(c);
+    Ok(Json(body))
+#[serde(default, deny_unknown_fields)]
+pub struct PendingBody {
+    /// Reason for clearing a fraud hold (WHMCS Set Back to Pending override).
+    pub note: String,
+#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/pending", request_body = PendingBody, responses((status = 200), (status = 409)))]
+    body: Option<Json<PendingBody>>,
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    let note = b.note.trim();
+    if note.chars().count() > 2000 {
+    let prev = orders::get(&s.pool, id).await?.ok_or(AppError::NotFound)?;
+    let was_fraud = prev.status == "fraud";
+    // Manual override of an automatic/staff fraud mark needs a reason.
+    if was_fraud && note.is_empty() {
+        return Err(AppError::Validation("error.fraud_override_reason").into());
+    let o = s.orders().reopen(id).await?;
+    let check = if was_fraud {
+        fraud::clear_hold(&s.pool, id, u.user_id, note).await?
+    if let Some(ref c) = check {
+            "fraud.hold_cleared",
+            json!({ "check_id": c.id, "score": c.score, "verdict": c.verdict, "note": note }),
+            "order.fraud_approved",
+            json!({ "order_id": id, "customer_id": c.customer_id, "check_id": c.id, "override": true }),
+        json!({ "from": prev.status, "note": note, "fraud_override": was_fraud }),
+        json!({ "order_id": id, "by": u.user_id, "fraud_override": was_fraud }),
+    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(c) = check {
+        body["fraud_check"] = json!(c);
+    Ok(Json(body))
+#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/credit-note", responses((status = 200), (status = 409)))]
+    let cn = s.invoices().credit_note(id).await?;
+        json!({ "credit_note": cn.id }),
+        json!({ "invoice_id": id, "credit_note_id": cn.id }),
+    let d = serde_json::to_value(pelty_database::dashboard::client(&s.pool, cid).await?)

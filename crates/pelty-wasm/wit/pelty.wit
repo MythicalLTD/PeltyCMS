@@ -15,6 +15,9 @@ interface host {
     record http-response {
         status: u16,
         body: string,
+        /// Response headers (lower-cased names). Needed for providers that
+        /// return credentials only in headers (e.g. Keystone `x-subject-token`).
+        headers: list<tuple<string, string>>,
     }
     /// Outbound HTTP. Only hosts in `capabilities.http` (plus `$server` /
     /// `$setting:<key>` placeholders) are reachable; link-local and cloud
