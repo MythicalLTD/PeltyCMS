@@ -373,6 +373,28 @@ async fn scopes_subset_enforced_on_admin_api_and_editable() {
         StatusCode::FORBIDDEN
     );
 
+    // Admin JSON routes require `admin.access` on the key (not only resource scopes).
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/api-keys",
+        Some(json!({
+            "name": "no admin gate",
+            "scopes": ["customers.read"]
+        })),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let na_bearer = format!("Bearer {}", r.body["secret"].as_str().unwrap());
+    let na_h = [("authorization", na_bearer.as_str())];
+    assert_eq!(
+        call(&app, "GET", "/api/v1/admin/customers", None, &na_h)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
     // Owner narrows scopes: invoices gone, customers.manage granted.
     let r = call(
         &app,
@@ -458,6 +480,31 @@ async fn scopes_subset_enforced_on_admin_api_and_editable() {
         .await
         .status,
         StatusCode::FORBIDDEN
+    );
+
+    let admin_uid: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&admin.email)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let owner_scopes = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/users/{admin_uid}/api-key-scopes"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(
+        owner_scopes.status,
+        StatusCode::OK,
+        "{:?}",
+        owner_scopes.body
+    );
+    let avail_admin = owner_scopes.body["available_scopes"].as_array().unwrap();
+    assert!(
+        !avail_admin.iter().any(|x| x == "api_keys.manage"),
+        "{avail_admin:?}"
     );
 }
 

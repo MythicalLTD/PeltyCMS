@@ -169,6 +169,13 @@ fn key_forbidden(path: &str) -> bool {
     p.starts_with("/auth/") || p.starts_with("/account/") || p.contains("/api-keys")
 }
 
+/// `/api/v1/admin/*` routes require the key to carry `admin.access` in its scopes.
+pub fn api_key_admin_path(path: &str) -> bool {
+    path.strip_prefix("/api/v1")
+        .unwrap_or(path)
+        .starts_with("/admin/")
+}
+
 /// API-key auth. No cookie is involved, so CSRF does not apply.
 async fn api_key_user(
     parts: &mut Parts,
@@ -219,6 +226,9 @@ async fn api_key_user(
         .into_iter()
         .filter(|p| ctx.scopes.contains(p))
         .collect();
+    if api_key_admin_path(&path) && !permissions.iter().any(|p| p == "admin.access") {
+        return Err(AppError::Forbidden.into());
+    }
     let cu = CurrentUser {
         user_id: ctx.user_id,
         session_id: ctx.key_id,
@@ -379,6 +389,13 @@ mod step_up_tests {
         // Not a read-level resource: no implied read, no GET fallback.
         let s = user(&["settings.read"]);
         assert!(!s.permits("settings.manage", &Method::GET));
+    }
+
+    #[test]
+    fn api_key_admin_routes() {
+        assert!(api_key_admin_path("/api/v1/admin/customers"));
+        assert!(!api_key_admin_path("/api/v1/client/profile"));
+        assert!(!api_key_admin_path("/includes/api.php"));
     }
 }
 

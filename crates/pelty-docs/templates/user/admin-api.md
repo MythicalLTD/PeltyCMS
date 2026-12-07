@@ -10,7 +10,8 @@ Staff create personal API keys in Admin → Addons & integrations → **API keys
 - Creating, listing and revoking keys needs an interactive sign-in.
 - Failed key lookups are rate-limited per IP address. The last use time and IP are recorded.
 - **Allowed IPs** (optional): up to 20 IP addresses or CIDR ranges (`203.0.113.7`, `10.0.0.0/8`, `2001:db8::/32`). A key with a list only works from those addresses; other calls get `403 error.api_key_ip_denied` and an `api_key.ip_denied` audit entry. Behind a reverse proxy, configure Trusted proxies so the real client IP is seen.
-- The owner (or staff with `api_keys.manage` in the all-keys list) can change a key's allowed IPs, expiry and scopes later without rotating it. Scope changes must stay within the key owner's permissions.
+- The owner (or staff with `api_keys.manage` in the all-keys list) can change a key's allowed IPs, expiry and scopes later without rotating it. Scope changes must stay within the key owner's permissions (`GET /admin/users/{id}/api-key-scopes` lists them for the all-keys UI).
+- API keys must include `admin.access` in their scopes to call `/api/v1/admin/*` JSON routes (resource-only scopes are not enough).
 - Staff can revoke all keys of a user.
 
 ## Outgoing webhooks
