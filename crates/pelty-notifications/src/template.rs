@@ -120,6 +120,18 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "domain", "expires_on", "days", "link", "company"],
     },
     TemplateDef {
+        name: "ssl_certificate_expiry",
+        vars: &[
+            "name",
+            "domain",
+            "service",
+            "expires_on",
+            "days",
+            "link",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "ticket_reply",
         vars: &["name", "ticket_number", "subject", "link", "company"],
     },
@@ -355,7 +367,7 @@ pub fn category(name: &str) -> &'static str {
         | "automation_task_tripped" => "admin",
         n if n.starts_with("affiliate_") => "affiliate",
         n if n.starts_with("ticket_") => "support",
-        n if n.starts_with("domain_") => "domain",
+        n if n.starts_with("domain_") || n == "ssl_certificate_expiry" => "domain",
         n if n.starts_with("invoice_")
             || n == "payment_failed"
             || n == "credit_added"

@@ -1019,12 +1019,26 @@ async fn amp_docker_openstack_ssl() {
             202,
             json!({"server": {"id": "1b2c-3d", "adminPass": "ap"}}),
         ),
+        // Specific /orders/{id}/… routes before POST /orders (prefix match).
         ("POST", "/api/v1/orders/77/resend", 200, json!({})),
+        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
+        (
+            "POST",
+            "/api/v1/orders/77/renew",
+            200,
+            json!({"status": "active", "valid_until": "2028-01-01"}),
+        ),
+        (
+            "POST",
+            "/api/v1/orders/77/reissue",
+            200,
+            json!({"ok": true}),
+        ),
         (
             "GET",
             "/api/v1/orders/77",
             200,
-            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}, "valid_until": "2027-01-01"}),
         ),
         (
             "POST",
@@ -1032,7 +1046,6 @@ async fn amp_docker_openstack_ssl() {
             201,
             json!({"id": 77, "status": "pending_validation"}),
         ),
-        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
     ])
     .await;
     let reg = common::wasm_registry();
@@ -1117,6 +1130,12 @@ async fn amp_docker_openstack_ssl() {
     );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();
+    assert!(ssl.custom_actions().contains(&"renew"));
+    assert!(ssl
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "reissue" && a.fields.iter().any(|f| f.key == "csr")));
     let made = run(
         ssl.as_ref(),
         "create",
@@ -1143,6 +1162,14 @@ async fn amp_docker_openstack_ssl() {
             .await
             .is_err()
     );
+    let pem = "-----BEGIN CERTIFICATE REQUEST-----\nMIIBnTCCAQYCAQAwXjELMAkGA1UEBhMCVVMx\n-----END CERTIFICATE REQUEST-----";
+    run_custom(ssl.as_ref(), "reissue", &c, &s, &json!({ "csr": pem }))
+        .await
+        .unwrap();
+    let renewed = run_custom(ssl.as_ref(), "renew", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(renewed["module_data_patch"]["valid_until"], "2028-01-01");
     run(ssl.as_ref(), "terminate", &c, &s).await.unwrap();
     let mut csvc = svc(json!({"ssl_product": "x"}), None, json!({}));
     csvc.custom_fields["csr"] = json!("not a csr");

@@ -86,6 +86,7 @@ pub use hosting::server_import;
 pub use hosting::service_changes;
 pub use hosting::services;
 pub use hosting::ssl_checks;
+pub use hosting::ssl_services;
 pub use hosting::HostingService;
 pub mod registry;
 pub use registry::domain_defaults;

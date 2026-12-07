@@ -47,6 +47,7 @@ pub use hosting::domains;
 pub use hosting::provision;
 pub use hosting::registrant_verify;
 pub use hosting::ssl_probe;
+pub use hosting::ssl_renew;
 pub mod platform;
 pub use platform::approval;
 pub use platform::backup;

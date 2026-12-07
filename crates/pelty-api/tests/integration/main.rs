@@ -162,6 +162,7 @@ mod setup_wizard_flow;
 mod site_flow;
 mod smtp_settings_flow;
 mod ssl_flow;
+mod ssl_renew_flow;
 mod sso_flow;
 mod staff_flow;
 mod static_flow;
