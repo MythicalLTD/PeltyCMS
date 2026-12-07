@@ -1,8 +1,8 @@
 //! Coupons: admin management (`coupons.manage`) and a client-side code check.
-use crate::AppState;
 use crate::error::ApiResult;
-use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
+use crate::AppState;
 use axum::extract::Query;
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use pelty_database::audit;
 use pelty_database::coupons::{self, CouponInput};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {

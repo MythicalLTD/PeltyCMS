@@ -2,7 +2,7 @@ use crate::common;
 use axum::http::StatusCode;
 use common::*;
 use rust_decimal::Decimal;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 fn code(r: &Resp) -> String {
     r.body["error"]["code"].as_str().unwrap_or("").to_string()
@@ -278,17 +278,13 @@ async fn auto_apply_coupon_discounts_without_code() {
     )
     .await;
     assert_eq!(inv.status, StatusCode::OK, "{:?}", inv.body);
-    let discount = inv.body["invoice"]["lines"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| {
-            l["description"]
-                .as_str()
-                .map(|d| d.contains("Coupon"))
-                .unwrap_or(false)
-        });
-    assert!(discount.is_some(), "invoice should show coupon line");
+    // Invoice payloads omit line items; assert the discounted total
+    // (10 + 5 setup − 25% of 10 = 12.5).
+    assert_eq!(
+        inv.body["invoice"]["total"], "12.5000",
+        "{:?}",
+        inv.body["invoice"]
+    );
 
     let cart_url = format!("/api/v1/store/carts/{}", uuid::Uuid::new_v4());
     let cart = call(
