@@ -141,6 +141,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/{id}/dns/sync", post(admin_dns_sync))
         .route("/admin/domains/bulk", post(admin_bulk))
         .route("/admin/tlds/bulk-adjust", post(admin_tld_adjust))
+        .route("/admin/tlds/bulk-edit", post(admin_tld_bulk_edit))
         .route("/admin/tlds/copy-currency", post(admin_tld_copy))
         .route("/public/domains/tlds", get(public_tlds))
         .route("/public/domains/check", get(public_check))
@@ -238,7 +239,7 @@ pub async fn client_check(
             .await
             .map_err(|_| AppError::Validation("error.registrar_unavailable"))?;
     let premium = if available {
-        premium_for(&s, reg.as_ref(), &name, &cur).await
+        premium_for(&s, reg.as_ref(), &name, &cur, t.allow_premium).await
     } else {
         Ok(None)
     };
@@ -253,17 +254,22 @@ pub async fn client_check(
     ))
 }
 
-/// Premium sell prices (register, renew) for `name`, per the premium settings.
+/// Premium sell prices (register, renew) for `name`, per the premium settings
+/// and the TLD's `allow_premium` flag.
 async fn premium_for(
     s: &AppState,
     reg: &dyn pelty_provisioning::registrar::RegistrarModule,
     name: &str,
     cur: &str,
+    allow_premium: bool,
 ) -> Result<Option<(rust_decimal::Decimal, rust_decimal::Decimal)>, AppError> {
     let q = reg
         .premium_price(name)
         .await
         .map_err(|_| AppError::Validation("error.registrar_unavailable"))?;
+    if q.is_some() && !allow_premium {
+        return Err(AppError::Validation("error.domain_premium_disabled"));
+    }
     let p = pelty_database::domain_pricing::premium_settings(&s.pool).await?;
     pelty_database::domain_pricing::premium_quote(
         &p,
@@ -364,9 +370,10 @@ pub async fn client_order(
         &pelty_database::domain_pricing::tld_fields(&s.pool, &tld).await?,
         &b.extra_fields,
     )?;
+    let allow_premium = t.allow_premium;
     let mut t = t;
     let premium_renew = if b.kind == "register" {
-        match premium_for(&s, reg.as_ref(), &name, &cur).await? {
+        match premium_for(&s, reg.as_ref(), &name, &cur, allow_premium).await? {
             Some((r, n)) => {
                 t.register_price = r;
                 t.renew_price = n;
@@ -1305,6 +1312,43 @@ pub async fn admin_tld_adjust(
     )
     .await?;
     Ok(Json(json!({ "updated": n })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct BulkEditBody {
+    pub keys: Vec<db::TldKey>,
+    #[serde(flatten)]
+    pub patch: db::TldBulkPatch,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/tlds/bulk-edit", request_body = BulkEditBody, responses((status = 200), (status = 422)))]
+pub async fn admin_tld_bulk_edit(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Json(b): Json<BulkEditBody>,
+) -> ApiResult<Json<Value>> {
+    let (n, rows) = s.domains().bulk_edit_tlds(&b.keys, &b.patch).await?;
+    let failed = rows.iter().filter(|r| !r.ok).count();
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "tld.bulk_edited",
+        None,
+        u.ip.as_deref(),
+        json!({ "keys": b.keys.len(), "rows": n, "patch": b.patch }),
+    )
+    .await?;
+    // MassBar shape (`ok`/`failed`/`results`) plus `updated` for direct callers.
+    Ok(Json(json!({
+        "updated": n,
+        "ok": n,
+        "failed": failed,
+        "results": rows.iter().map(|r| json!({
+            "id": format!("{}:{}", r.tld, r.currency),
+            "ok": r.ok,
+            "error": if r.ok { Value::Null } else { json!("error.not_found") },
+        })).collect::<Vec<_>>(),
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
