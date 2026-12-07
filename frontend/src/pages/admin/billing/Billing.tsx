@@ -14,7 +14,7 @@ import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
 import { ProductOptionsDialog } from "@/pages/admin/catalog/ConfigOptions";
 import { ProductCheckoutFieldsDialog } from "@/pages/admin/catalog/CheckoutFields";
 import { ProductModuleDialog, ServiceProvisioningDialog } from "@/pages/admin/infra/Servers";
-import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
+import { AdminCancellationDialog, AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/account/UserAvatar";
@@ -30,7 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { formatDate, formatMoney, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { formatDate, formatMoney, isInvoiceOverdue, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { newUuid } from "@/lib/ids";
 import { useI18n } from "@/lib/i18n";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -38,6 +39,7 @@ import { formatDateTime } from "@/lib/format";
 import { InvoiceLines } from "@/pages/client/billing/InvoiceDetail";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
+import { serviceMassActions } from "@/pages/admin/billing/serviceMass";
 import { MERGE_KEY } from "@/pages/admin/messaging/Campaigns";
 import { useNavigate } from "react-router";
 import { RefundDialog, RefundsCard } from "@/components/billing/RefundsCard";
@@ -106,6 +108,8 @@ export function AdminCustomersPage() {
       actions={[
         { key: "set_status", label: t("mass.set_status"), options: ["active", "inactive", "closed"].map((v) => ({ value: v, label: tCode(`status.${v}`) })) },
         { key: "set_group", label: t("mass.set_group"), options: [{ value: "__none", label: t("mass.no_group") }, ...(groups.data?.items ?? []).map((g) => ({ value: g.id, label: g.name }))] },
+        { key: "set_tax_exempt", label: t("mass.set_tax_exempt"), options: [{ value: "true", label: t("admin.tax.make_exempt") }, { value: "false", label: t("admin.tax.remove_exempt") }] },
+        { key: "password_reset", label: t("mass.password_reset") },
       ]} />
     <DataTable<Customer>
       title={t("billing.customers")} path={path} queryKey={["admin", "customers", q]}
@@ -225,6 +229,22 @@ export function AdminInvoicePage() {
         badge={<StatusBadge status={inv.status} />} back={{ to: "/admin/invoices", label: t("nav.invoices") }}
         actions={<InvoiceActions inv={inv} items={data.items} balance={data.balance} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
       <FormError message={a.error} />
+      {isInvoiceOverdue(inv) && (
+        <Alert variant="destructive" data-testid="invoice-overdue">
+          <AlertTitle>{t("billing.overdue_title")}</AlertTitle>
+          <AlertDescription>{t("billing.overdue_hint")}</AlertDescription>
+        </Alert>
+      )}
+      {data.late_fee && (
+        <Alert data-testid="invoice-late-fee">
+          <AlertTitle>{t("billing.late_fee_applied")}</AlertTitle>
+          <AlertDescription>
+            <Link className="underline underline-offset-2" to={`/admin/invoices/${data.late_fee.id}`}>
+              {t("billing.late_fee_open", { number: data.late_fee.number ?? data.late_fee.id.slice(0, 8) })}
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
       <PluginSlot slot="admin.invoice.detail" ctx={{ invoice_id: inv.id }} />
       <Card className="gap-0 overflow-hidden py-0">
         <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>
@@ -286,7 +306,7 @@ export function AdminServicesPage() {
     <div className="flex flex-col gap-3">
       <FormError message={a.error} />
       <MassBar sel={sel} endpoint="/admin/mass/services" invalidate={["admin", "services"]}
-        actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />
+        actions={serviceMassActions(t, tCode)} />
       <DataTable<Service>
         title={t("billing.services")} path="/admin/services" queryKey={["admin", "services"]}
         columns={[
@@ -301,6 +321,7 @@ export function AdminServicesPage() {
                 <Button key={act} size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/services/${s.id}/action`, { action: act })}>{tCode(`action.${act}`)}</Button>
               ))}
               <AdminPlanChangeDialog service={s} />
+              <AdminCancellationDialog service={s} />
               <ServiceProvisioningDialog serviceId={s.id} />
               <ServiceUsageDialog service={s} admin />
               <RenewNowButton service={s} admin />

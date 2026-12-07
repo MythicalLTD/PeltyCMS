@@ -104,6 +104,16 @@ async fn creator_code_discounts_and_credits_the_creator() {
             StatusCode::OK
         );
     }
+    let ref_code = call(&app, "GET", "/api/v1/client/affiliate", None, &creator.h())
+        .await
+        .body["affiliate"]["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let o = order(owned(&buyer), &ref_code).await;
+    assert_eq!(o.status, StatusCode::OK, "{:?}", o.body);
+    assert_eq!(dec(&o.body["invoice"]["total"]), "10");
+
     let r = call(
         &app,
         "PUT",
@@ -271,7 +281,8 @@ async fn creator_code_discounts_and_credits_the_creator() {
         &creator.h(),
     )
     .await;
-    assert_eq!(me.body["orders"], 1);
+    // Referral-code checkout above also records against the same creator code.
+    assert_eq!(me.body["orders"], 2);
 
     // Disabled code: refused. Module off: ignored again.
     let r = call(

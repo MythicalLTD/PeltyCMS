@@ -33,3 +33,17 @@ export function missingAnswers(fields: FormField[], answers: Record<string, unkn
 export function formProducts<T extends { id: string }>(form: Pick<OrderForm, "product_ids"> | null, items: T[]): T[] {
   return !form || form.product_ids.length === 0 ? items : items.filter((p) => form.product_ids.includes(p.id));
 }
+
+/** Move a field from index `from` to index `to` (drag-and-drop reorder). */
+export function reorderFields(fields: FormField[], from: number, to: number): FormField[] {
+  if (from === to || from < 0 || to < 0 || from >= fields.length || to >= fields.length) return fields;
+  const out = [...fields];
+  const [moved] = out.splice(from, 1);
+  out.splice(to, 0, moved as FormField);
+  return out;
+}
+
+/** Labels for the admin live preview when label/key are still blank. */
+export function fieldsForPreview(fields: FormField[], untitled: string): FormField[] {
+  return fields.map((f) => ({ ...f, label: f.label.trim() || f.key.trim() || untitled }));
+}

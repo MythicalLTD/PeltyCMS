@@ -20,7 +20,7 @@ import { FormError } from "@/components/Field";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { formatDate, formatMoney, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
+import { formatDate, formatMoney, isInvoiceOverdue, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 
 interface Bank { beneficiary: string; iban: string; bic: string; bank_name: string; note: string }
@@ -148,6 +148,35 @@ export function ClientInvoicePage() {
         <AlertTitle>{t("invoice_ops.split_notice")}</AlertTitle>
         <AlertDescription>
           <Link className="underline underline-offset-2" to={`/invoices/${data.split_from}`}>{t("invoice_ops.open_split_parent")}</Link>
+        </AlertDescription>
+      </Alert>
+    )}
+    {isInvoiceOverdue(inv) && (
+      <Alert variant="destructive" data-testid="invoice-overdue">
+        <AlertTitle>{t("billing.overdue_title")}</AlertTitle>
+        <AlertDescription>{t("billing.overdue_hint")}</AlertDescription>
+      </Alert>
+    )}
+    {data.late_fee && (
+      <Alert data-testid="invoice-late-fee">
+        <AlertTitle>{t("billing.late_fee_applied")}</AlertTitle>
+        <AlertDescription>
+          <Link className="underline underline-offset-2" to={`/invoices/${data.late_fee.id}`}>
+            {t("billing.late_fee_open", { number: data.late_fee.number ?? data.late_fee.id.slice(0, 8) })}
+          </Link>
+          {data.late_fee.total && data.late_fee.currency && (
+            <span className="ml-2 tabular-nums text-muted-foreground">{formatMoney(data.late_fee.total, data.late_fee.currency, lang)}</span>
+          )}
+        </AlertDescription>
+      </Alert>
+    )}
+    {data.late_fee_for && (
+      <Alert data-testid="invoice-late-fee-for">
+        <AlertTitle>{t("billing.late_fee_for_title")}</AlertTitle>
+        <AlertDescription>
+          <Link className="underline underline-offset-2" to={`/invoices/${data.late_fee_for.id}`}>
+            {t("billing.late_fee_for_open", { number: data.late_fee_for.number ?? data.late_fee_for.id.slice(0, 8) })}
+          </Link>
         </AlertDescription>
       </Alert>
     )}
