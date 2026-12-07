@@ -198,6 +198,10 @@ pub trait RegistrarModule: Send + Sync {
         domain: &'a str,
         registrant: &'a Contact,
     ) -> BoxFuture<'a, RegistrarResult<()>>;
+    /// Read the registrant / WHOIS contact. Default: unsupported.
+    fn get_contact<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<Contact>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
     fn info<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<RemoteDomain>>;
     /// Transfer-out authorization (EPP) code. `None` = not supported.
     fn epp_code<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<Option<String>>> {

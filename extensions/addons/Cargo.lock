@@ -902,6 +902,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "md5"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1265,6 +1271,23 @@ dependencies = [
  "sha2",
  "subtle",
  "time",
+ "tokio",
+]
+
+[[package]]
+name = "pelty-addon-gateway-payu"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
  "tokio",
 ]
 
@@ -1730,6 +1753,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-provisioning-softaculous"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "form_urlencoded",
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "pelty-addon-provisioning-solusio"
 version = "0.1.0"
 dependencies = [
@@ -2150,6 +2187,7 @@ dependencies = [
  "pelty-addon-provisioning-plesk",
  "pelty-addon-provisioning-proxmox",
  "pelty-addon-provisioning-pterodactyl",
+ "pelty-addon-provisioning-softaculous",
  "pelty-addon-provisioning-solusio",
  "pelty-addon-provisioning-solusvm",
  "pelty-addon-provisioning-spamexperts",

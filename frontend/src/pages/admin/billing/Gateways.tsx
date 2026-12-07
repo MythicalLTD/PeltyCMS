@@ -22,8 +22,11 @@ import { toneVariant } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
 export interface SettingField { key: string; kind: string; required: boolean; options: string[] }
+export type GatewayMaturity = "local" | "mock" | "sandbox" | "live";
 export interface Gateway {
   id: string; kind: string; name: string; custom: boolean; enabled: boolean; capabilities: Record<string, boolean>;
+  /** Honest verification level from the API (`local` / `mock` / …). */
+  maturity?: GatewayMaturity;
   config: Record<string, unknown>; secrets: Record<string, { env: string | null; configured: boolean }>; settings: SettingField[]; currencies: string[]; webhook_path: string;
 }
 interface Delivery { id: string; gateway: string; received_at: string; is_test: boolean; status_code: number; signature_ok: boolean; duplicate: boolean; event_id: string | null; event_type: string | null; kind: string | null; provider_ref: string | null; error: string | null }
@@ -206,8 +209,14 @@ export function AdminGatewaysPage() {
               <CardTitle className="flex flex-wrap items-center gap-2">{g.name}
                 <Badge variant={toneVariant(g.enabled ? "success" : "neutral")}>{g.enabled ? t("admin.gateways.enabled") : t("admin.gateways.disabled")}</Badge>
                 {g.custom && <Badge variant="outline">{t("gateways.custom")}</Badge>}
+                {g.maturity && g.maturity !== "live" && (
+                  <Badge variant={toneVariant(g.maturity === "local" ? "neutral" : "warning")}>{tCode(`gateways.maturity.${g.maturity}`)}</Badge>
+                )}
               </CardTitle>
               <CardDescription className="break-all font-mono text-xs">{g.id}</CardDescription>
+              {g.maturity && g.maturity !== "live" && g.maturity !== "local" && (
+                <CardDescription>{t("gateways.maturity_hint")}</CardDescription>
+              )}
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap gap-1.5">
