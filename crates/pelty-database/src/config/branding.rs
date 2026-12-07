@@ -208,3 +208,6 @@ mod tests {
             .is_none());
     }
 }
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+    /// When false, line notes stay on admin/PDF for staff but are hidden from the client area and client PDF.
+    pub show_line_notes_client: bool,
