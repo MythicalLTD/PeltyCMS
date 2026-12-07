@@ -3095,6 +3095,21 @@ dependencies = [
  "time",
 ]
 
+
+[[package]]
+name = "pelty-addon-gateway-klarna"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+]
+
 [[package]]
 name = "pelty-addon-gateway-manual"
 version = "0.1.0"
@@ -3173,6 +3188,19 @@ dependencies = [
  "sha2 0.11.3",
  "subtle",
  "time",
+]
+
+[[package]]
+name = "pelty-addon-gateway-paystack"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3400,6 +3428,7 @@ dependencies = [
  "maxminddb",
  "pdf-writer",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-klarna",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
@@ -3407,6 +3436,7 @@ dependencies = [
  "pelty-addon-gateway-mollie",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-paystack",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
  "pelty-addon-gateway-twocheckout",
@@ -3579,9 +3609,15 @@ dependencies = [
 name = "pelty-notifications"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "hmac",
  "lettre",
+ "pelty-payments",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "subtle",
  "tokio",
  "tracing",
 ]
@@ -3703,6 +3739,7 @@ dependencies = [
  "hex",
  "hmac",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-klarna",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
@@ -3710,6 +3747,7 @@ dependencies = [
  "pelty-addon-gateway-mollie",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-paystack",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
  "pelty-addon-gateway-twocheckout",

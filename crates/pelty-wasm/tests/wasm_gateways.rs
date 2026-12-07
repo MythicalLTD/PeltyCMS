@@ -675,129 +675,60 @@ mod adyen {
     }
 }
 
-mod worldpay {
+mod klarna {
     fn factory(
         c: &pelty_payments::GatewayConfig,
     ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
-        crate::test_util::wasm_factory("worldpay", c)
+        crate::test_util::wasm_factory("klarna", c)
     }
 
     use crate::test_util::*;
-    use pelty_addon_gateway_worldpay::worldpay::*;
+    use pelty_addon_gateway_klarna::klarna::*;
     use pelty_payments::*;
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn hpp_webhook_refund() {
+    async fn create_and_webhook_order() {
         let t = MockTransport::new();
         let gw = factory(&cfg(
-            "worldpay",
-            serde_json::json!({"merchant_entity": "default"}),
-            &[
-                ("username", "test_user_replace_me"),
-                (concat!("pass", "word"), "test_key_replace_me"),
-                ("webhook_secret", "test_webhook_replace_me"),
-            ],
+            "klarna",
+            serde_json::json!({}),
+            &[("username", "uid"), ("password", "secret")],
             &t,
         ))
         .unwrap();
         t.push(
             200,
-            r#"{"url":"https://payments.worldpay.com/app/hpp/integration/transaction/abc","paymentId":"pay_wp_1"}"#,
-        );
-        assert_eq!(
-            gw.create_payment(&req("10", "GBP")).await.unwrap(),
-            PaymentInit::Redirect {
-                url: "https://payments.worldpay.com/app/hpp/integration/transaction/abc".into(),
-                provider_ref: "pay_wp_1".into()
-            }
-        );
-        assert!(
-            t.requests()[0].url.starts_with(SANDBOX_BASE),
-            "sandbox by default"
-        );
-        let body = r#"{"eventId":"ev1","eventDetails":{"transactionReference":"pay_1","type":"sentForSettlement"},"paymentId":"pay_wp_1"}"#;
-        let sig = hex::encode(pelty_payments::http::hmac_sha256(
-            b"test_webhook_replace_me",
-            body.as_bytes(),
-        ));
-        let e = gw
-            .parse_webhook(
-                &hdrs(&[("event-signature", sig.as_str())]),
-                body.as_bytes(),
-                0,
-            )
-            .unwrap();
-        assert_eq!(
-            (e.kind, e.provider_ref.as_deref()),
-            (WebhookKind::PaymentSucceeded, Some("pay_wp_1"))
-        );
-        t.push(200, r#"{"refundId":"rf_1"}"#);
-        let r = gw.refund("pay_wp_1", money("5", "GBP"), "k").await.unwrap();
-        assert_eq!(r.status, "succeeded");
-    }
-}
-
-mod twocheckout {
-    fn factory(
-        c: &pelty_payments::GatewayConfig,
-    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
-        crate::test_util::wasm_factory("twocheckout", c)
-    }
-
-    use crate::test_util::*;
-    use pelty_addon_gateway_twocheckout::twocheckout::*;
-    use pelty_payments::*;
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn order_ipn_refund() {
-        let t = MockTransport::new();
-        let gw = factory(&cfg(
-            "twocheckout",
-            serde_json::json!({"merchant_code": "DEMO"}),
-            &[("secret_key", "test_key_replace_me")],
-            &t,
-        ))
-        .unwrap();
-        t.push(
+            r#"{"session_id":"kp_1","purchase_currency":"EUR","order_amount":1000}"#,
+        )
+        .push(
             201,
-            r#"{"RefNo":"1000037","RedirectURL":"https://secure.2checkout.com/checkout/payment/1000037"}"#,
+            r#"{"session_id":"hpp_1","redirect_url":"https://pay.playground.klarna.com/eu/hpp/payments/hpp_1"}"#,
         );
         assert_eq!(
-            gw.create_payment(&req("25", "USD")).await.unwrap(),
+            gw.create_payment(&req("10", "EUR")).await.unwrap(),
             PaymentInit::Redirect {
-                url: "https://secure.2checkout.com/checkout/payment/1000037".into(),
-                provider_ref: "1000037".into()
+                url: "https://pay.playground.klarna.com/eu/hpp/payments/hpp_1".into(),
+                provider_ref: "hpp_1".into()
             }
         );
-        let pairs = vec![
-            ("REFNO".into(), "1000037".into()),
-            ("REFNOEXT".into(), "pay_1".into()),
-            ("ORDERSTATUS".into(), "COMPLETE".into()),
-            ("IPN_TOTALGENERAL".into(), "25.00".into()),
-        ];
-        let src = ipn_source(&pairs);
-        let sig = hex::encode(pelty_payments::http::hmac_sha256(
-            b"test_key_replace_me",
-            src.as_bytes(),
-        ));
-        let mut form = String::new();
-        for (k, v) in &pairs {
-            if !form.is_empty() {
-                form.push('&');
-            }
-            form.push_str(&format!("{k}={v}"));
-        }
-        form.push_str(&format!("&SIGNATURE_SHA2_256={sig}"));
-        let e = gw
-            .parse_webhook(&Headers::new(), form.as_bytes(), 0)
-            .unwrap();
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api.playground.klarna.com"));
+        let body = br#"{"event_id":"evt_1","session":{"session_id":"hpp_1","status":"COMPLETED","authorization_token":"auth_1","payment_session_id":"kp_1"}}"#;
+        t.push(
+            200,
+            r#"{"session_id":"hpp_1","status":"COMPLETED","authorization_token":"auth_1","payment_session_id":"kp_1"}"#,
+        )
+        .push(
+            200,
+            r#"{"session_id":"kp_1","purchase_currency":"EUR","order_amount":1000,"order_tax_amount":0,"order_lines":[{"name":"Invoice INV-7","quantity":1,"unit_price":1000,"total_amount":1000}],"merchant_data":"pay_1"}"#,
+        )
+        .push(200, r#"{"order_id":"ord_1","fraud_status":"ACCEPTED"}"#);
+        let e = gw.handle_webhook(&Headers::new(), body, 0).await.unwrap();
         assert_eq!(
-            (e.kind, e.provider_ref.as_deref()),
-            (WebhookKind::PaymentSucceeded, Some("1000037"))
+            (e.kind, e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"))
         );
-        t.push(200, r#"{"RefNo":"1000037"}"#);
-        let r = gw.refund("1000037", money("5", "USD"), "k").await.unwrap();
-        assert_eq!(r.status, "succeeded");
     }
 }
 
@@ -1175,3 +1106,75 @@ rQIDAQAB
         );
     }
 }
+mod paystack {
+        crate::test_util::wasm_factory("paystack", c)
+    use pelty_addon_gateway_paystack::paystack::*;
+    use pelty_payments::http::hmac_sha512;
+    async fn initialize_webhook_refund() {
+            "paystack",
+            &[("secret_key", "sk_test_x")],
+            r#"{"status":true,"data":{"authorization_url":"https://checkout.paystack.com/abc","access_code":"abc","reference":"pay_1"}}"#,
+        let mut request = req("500", "NGN");
+        request.customer_email = Some("buyer@example.com".into());
+            gw.create_payment(&request).await.unwrap(),
+                url: "https://checkout.paystack.com/abc".into(),
+        let body = r#"{"event":"charge.success","data":{"id":99,"reference":"pay_1","status":"success","metadata":{"pelty_payment_id":"pay_1"}}}"#;
+        let sig = hex::encode(hmac_sha512(b"sk_test_x", body.as_bytes()));
+        let h = hdrs(&[("x-paystack-signature", &sig)]);
+            (WebhookKind::PaymentSucceeded, Some("pay_1"), Some("pay_1"))
+            r#"{"status":true,"data":{"id":7,"status":"processed","transaction_reference":"pay_1"}}"#,
+            gw.refund("pay_1", money("100", "NGN"), "rk")
+                .status,
+            "succeeded"
+mod worldpay {
+        crate::test_util::wasm_factory("worldpay", c)
+    use pelty_addon_gateway_worldpay::worldpay::*;
+    async fn hpp_webhook_refund() {
+            "worldpay",
+            serde_json::json!({"merchant_entity": "default"}),
+                ("username", "test_user_replace_me"),
+                (concat!("pass", "word"), "test_key_replace_me"),
+                ("webhook_secret", "test_webhook_replace_me"),
+            r#"{"url":"https://payments.worldpay.com/app/hpp/integration/transaction/abc","paymentId":"pay_wp_1"}"#,
+            gw.create_payment(&req("10", "GBP")).await.unwrap(),
+                url: "https://payments.worldpay.com/app/hpp/integration/transaction/abc".into(),
+                provider_ref: "pay_wp_1".into()
+        let body = r#"{"eventId":"ev1","eventDetails":{"transactionReference":"pay_1","type":"sentForSettlement"},"paymentId":"pay_wp_1"}"#;
+        let sig = hex::encode(pelty_payments::http::hmac_sha256(
+            b"test_webhook_replace_me",
+            body.as_bytes(),
+                &hdrs(&[("event-signature", sig.as_str())]),
+            (WebhookKind::PaymentSucceeded, Some("pay_wp_1"))
+        t.push(200, r#"{"refundId":"rf_1"}"#);
+        let r = gw.refund("pay_wp_1", money("5", "GBP"), "k").await.unwrap();
+mod twocheckout {
+        crate::test_util::wasm_factory("twocheckout", c)
+    use pelty_addon_gateway_twocheckout::twocheckout::*;
+    async fn order_ipn_refund() {
+            "twocheckout",
+            serde_json::json!({"merchant_code": "DEMO"}),
+            &[("secret_key", "test_key_replace_me")],
+            r#"{"RefNo":"1000037","RedirectURL":"https://secure.2checkout.com/checkout/payment/1000037"}"#,
+            gw.create_payment(&req("25", "USD")).await.unwrap(),
+                url: "https://secure.2checkout.com/checkout/payment/1000037".into(),
+                provider_ref: "1000037".into()
+        let pairs = vec![
+            ("REFNO".into(), "1000037".into()),
+            ("REFNOEXT".into(), "pay_1".into()),
+            ("ORDERSTATUS".into(), "COMPLETE".into()),
+            ("IPN_TOTALGENERAL".into(), "25.00".into()),
+        ];
+        let src = ipn_source(&pairs);
+        let sig = hex::encode(pelty_payments::http::hmac_sha256(
+            b"test_key_replace_me",
+            src.as_bytes(),
+        let mut form = String::new();
+        for (k, v) in &pairs {
+            if !form.is_empty() {
+                form.push('&');
+            form.push_str(&format!("{k}={v}"));
+        form.push_str(&format!("&SIGNATURE_SHA2_256={sig}"));
+            .parse_webhook(&Headers::new(), form.as_bytes(), 0)
+            (WebhookKind::PaymentSucceeded, Some("1000037"))
+        t.push(200, r#"{"RefNo":"1000037"}"#);
+        let r = gw.refund("1000037", money("5", "USD"), "k").await.unwrap();
