@@ -189,3 +189,26 @@ pub async fn seen_ip(pool: &PgPool, user_id: Uuid, ip: &str, except: Uuid) -> Ap
     .await
     .map_err(db_err)
 }
+
+/// Atomically claim the first sighting of `ip` for login alerts.
+/// Returns `true` only for the winning insert (race-safe under concurrent logins).
+pub async fn claim_login_ip(
+    pool: &PgPool,
+    user_id: Uuid,
+    ip: &str,
+    session_id: Uuid,
+) -> AppResult<bool> {
+    let row = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO user_login_ips (user_id, ip, first_session_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, ip) DO NOTHING
+         RETURNING user_id",
+    )
+    .bind(user_id)
+    .bind(ip)
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(row.is_some())
+}
