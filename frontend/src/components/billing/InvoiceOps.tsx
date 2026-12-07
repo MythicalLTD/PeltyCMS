@@ -265,10 +265,27 @@ export function InvoiceNotesCard({ invoiceId }: { invoiceId: string }) {
 /** Staff: check a customer's VAT number against VIES and store the verdict. */
 export function VatVerifyButton({ customerId }: { customerId: string }) {
   const { t, tCode } = useI18n();
+  const [last, setLast] = useState<{ valid: boolean; name: string } | null>(null);
   const m = useMutation({
-    mutationFn: () => api<{ valid: boolean; name?: string | null }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
-    onSuccess: (r) => (r.valid ? toast.success(t("vat.valid")) : toast.error(t("vat.invalid"))),
+    mutationFn: () => api<{ valid: boolean; name?: string | null; vat_number?: string }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
+    onSuccess: (r) => {
+      const name = (r.name ?? "").trim();
+      setLast({ valid: r.valid, name });
+      if (r.valid) toast.success(name ? t("vat.valid_named", { name }) : t("vat.valid"));
+      else toast.error(t("vat.invalid"));
+    },
     onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
-  return <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>{t("vat.verify")}</Button>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>
+        {m.isPending ? t("vat.verifying") : t("vat.verify")}
+      </Button>
+      {last && (
+        <span className={`text-xs ${last.valid ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>
+          {last.valid ? (last.name ? t("vat.status_valid_named", { name: last.name }) : t("vat.status_valid")) : t("vat.status_invalid")}
+        </span>
+      )}
+    </span>
+  );
 }
