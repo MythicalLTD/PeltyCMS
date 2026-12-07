@@ -27,6 +27,8 @@ Admin → Security → **Security** sets the policy below. Empty values mean "of
 
 {{fields:crates/pelty-auth/src/policy.rs:SecurityPolicy}}
 
+Password length and complexity rules are also exposed publicly at `GET /api/v1/auth/password-requirements` so registration, password reset and the account password-change form can show the live requirements without signing in.
+
 ## Step-up (sudo mode)
 
 With `admin_reauth_minutes` set, staff must re-enter their password (or use a passkey) before a change guarded by one of these permissions when their last full sign-in is older than that:
@@ -48,15 +50,16 @@ Behind a reverse proxy, make sure the real client address reaches PeltyCMS, or e
 
 **Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
 
-The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
+The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined (WHMCS-style admin activity log):
 
 - **Search**: free text over the action, target and details (metadata).
 - **Action**: a prefix such as `invoice.` or `auth.`, or one exact action; the picker lists the actions that occur, with their counts.
-- **Actor**: e-mail substring, or click an actor in the list. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
+- **Admin**: pick a staff member (`admin_id`). Clicking an actor in the list sets this filter. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
+- **Client**: customer UUID, or e-mail / organization / last-name prefix (`client` / `client_id`). Matches the customer row, their owner acting, `metadata.customer_id`, and invoices, services, tickets and domains they own.
 - **IP**: a full address or a prefix (`10.0.`). **Target**: an exact id. Click either in the list to filter by it.
 - **From / To**: whole days in UTC, both inclusive. The API also accepts RFC 3339 timestamps.
 
-Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` (`action`, `actor`, `actor_id`, `target`, `ip`, `q`, `from`, `to`, `system`) and on `GET /api/v1/admin/audit-logs/export.csv`.
+Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` and on `GET /api/v1/admin/audit-logs/export.csv`. Staff names for the Admin picker come from `GET /api/v1/admin/audit-logs/admins` (also `audit.read` only).
 
 ## Single sign-on
 
@@ -124,3 +127,17 @@ The **Review queue** filter lists orders held for review that are still pending.
 - **Reject as fraud** cancels the order with status *Fraud*, releases its coupon use and voids its unpaid invoice.
 
 Approving the order anywhere else (the order page or the approval queue) also closes its review. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events. Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.
+The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
+- **Actor**: e-mail substring, or click an actor in the list. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
+Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` (`action`, `actor`, `actor_id`, `target`, `ip`, `q`, `from`, `to`, `system`) and on `GET /api/v1/admin/audit-logs/export.csv`.
+Choose an **HTTP fraud provider** under Admin → Fraud:
+- **Custom JSON endpoint** — POST order context as JSON; the response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Send an optional Bearer API key.
+- **MaxMind minFraud** — posts to the Score API (public URL when the hook URL is empty) with `accountId:licenseKey` Basic auth and maps `risk_score` into the order score.
+- **FraudLabs Pro** — posts form-encoded Screen Order fields (WHMCS-compatible) to the public Screen API when the URL is empty, maps `fraudlabspro_score` into the order score, honours `fraudlabspro_status` (`REVIEW` / `REJECT`), stores the FraudLabs transaction id on the check, and treats the same API error codes WHMCS fails on as hook errors.
+Failures are ignored (fail-open) so an outage never blocks sales.
+**Clear fraud hold (manual override)** — On the order page, staff can set a *Fraud* order back to *Pending* with a required reason (WHMCS “Set Back to Pending”). That approves the stored fraud check and logs `fraud.hold_cleared`. Marking a held order as fraud from the order page (`POST /api/v1/admin/orders/{id}/cancel` with `fraud: true` and optional `note`) also closes its open review.
+Approving the order anywhere else (the order page or the approval queue) also closes its review. Marking an order as fraud from the order page closes an open review the same way. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events.
+### Manual override (clear hold)
+If screening rejected an order (status *Fraud*), staff can **Clear fraud hold** on the order page (WHMCS *Set Back to Pending*). That requires a reason, sets the order back to *Pending*, reopens a voided unpaid invoice, and records the override on the fraud check (`fraud.hold_cleared` in the audit log; webhook `order.fraud_approved` with `override: true`). The same endpoint is `POST /api/v1/admin/orders/{id}/pending` with `{ "note": "…" }` and needs `orders.manage`.
+Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The review API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.
+**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified (`user.login_alert`, template `admin_login_alert`). With `client_login_alerts` on, every client gets the same alert (`client_login_alert`); otherwise each client can opt in under **Account → Email preferences** or **Sessions**. Concurrent sign-ins from the same new IP emit only one alert. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.

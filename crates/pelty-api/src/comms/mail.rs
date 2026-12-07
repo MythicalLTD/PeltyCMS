@@ -3,9 +3,9 @@
 //! outages never block a request and failures retry with backoff.
 use crate::AppState;
 use pelty_core::{AppError, AppResult};
-use pelty_notifications::template::{def, render, render_html, text_to_html};
 use pelty_notifications::Email;
-use serde_json::{json, Value};
+use pelty_notifications::template::{def, render, render_html, text_to_html};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub const JOB_KIND: &str = "email.send";
@@ -198,7 +198,7 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
                 email.subject = subject;
             }
             Err(AppError::Conflict(_)) => {
-                return Ok(json!({ "template": name, "cancelled": true }))
+                return Ok(json!({ "template": name, "cancelled": true }));
             }
             Err(e) => return Err(e.to_string()),
         }
@@ -288,10 +288,24 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
 
 /// Locale to write to a user in: their preference, else the default.
 pub fn user_locale(s: &AppState, u: &pelty_database::users::User) -> String {
-    u.locale
-        .clone()
+    resolve_locale(s, u.locale.clone())
+}
+
+/// Prefer a stored locale when it is a known language; else the site default.
+pub fn resolve_locale(s: &AppState, locale: Option<String>) -> String {
+    locale
         .filter(|l| s.i18n.has(l))
         .unwrap_or_else(|| s.cfg.default_locale.clone())
+}
+
+/// Owner preferred locale for a customer (same source as overdue::recipient / PDFs).
+pub async fn customer_locale(s: &AppState, customer_id: uuid::Uuid) -> AppResult<String> {
+    Ok(resolve_locale(
+        s,
+        pelty_database::overdue::recipient(&s.pool, customer_id)
+            .await?
+            .and_then(|r| r.2),
+    ))
 }
 
 /// Re-send a logged mail exactly as it was rendered (WHMCS "Resend").
@@ -328,8 +342,7 @@ pub const SENSITIVE: &[&str] = &[
     "client_invite",
     "client_welcome",
     "staff_invite",
-    // Confirm link is one-time; never log/resend the body.
-    "status_subscribe_confirm",
+    "domain_epp_code",
 ];
 
 pub const RAW_JOB_KIND: &str = "email.send_raw";
@@ -366,3 +379,28 @@ pub async fn deliver_raw(s: &AppState, p: &Value) -> Result<Value, String> {
     res?;
     Ok(json!({ "resent": true }))
 }
+use serde_json::{json, Value};
+/// Queue a templated email with optional RFC 8058 one-click unsubscribe. The
+/// payload holds merge vars (which may contain one-time links); it is redacted
+/// in the API and wiped on success.
+pub async fn enqueue_with_unsubscribe(
+    list_unsubscribe: Option<String>,
+        return enqueue_always(s, name, locale, to, v, list_unsubscribe).await;
+        #[serde(default)]
+        list_unsubscribe: Option<String>,
+            list_unsubscribe: list_unsubscribe.clone(),
+    enqueue_always(s, name, &locale, to, i.vars, i.list_unsubscribe.or(list_unsubscribe)).await
+    enqueue_with_unsubscribe(s, name, locale, to, v, None).await
+    list_unsubscribe: Option<String>,
+    let mut body = json!({ "template": name, "locale": locale, "to": to, "vars": v });
+    if let Some(u) = list_unsubscribe {
+        if let Some(o) = body.as_object_mut() {
+            o.insert("list_unsubscribe".into(), json!(u));
+    pelty_database::jobs::enqueue(&s.pool, JOB_KIND, body, None, None, 6).await?;
+    if let Some(u) = payload["list_unsubscribe"].as_str() {
+        email.list_unsubscribe = Some(u.to_string());
+                return Ok(json!({ "template": name, "cancelled": true }))
+    u.locale
+        .clone()
+    // Confirm link is one-time; never log/resend the body.
+    "status_subscribe_confirm",

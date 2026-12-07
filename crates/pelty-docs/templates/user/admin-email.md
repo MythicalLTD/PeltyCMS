@@ -2,18 +2,18 @@
 
 ## SMTP
 
-Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients, with its content, and can resend it.
+Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients (filter by recipient, subject, status and date), with its content, and can resend it.
 
 ## Email templates
 
 {{email_count}}
 
-Admin → System & settings → **Email templates** edits the subject and body of each template per language. An edited template is stored as an override; deleting the override restores the shipped default from the locale file. Templates use `{{variable}}` placeholders; each template lists the variables it receives.
+Admin → System & settings → **Email templates** edits the subject and body of each template per language. An edited template is stored as an override; deleting the override restores the shipped default from the locale file. Templates use `{{variable}}` placeholders; each template lists the variables it receives. Preview and test sends fill sample merge fields (for login alerts: `email`, `ip`, `location`, `city`, `region`, `country`, `country_name`, `user_agent`, `time`, `company`). Staff new-IP alerts use `admin_login_alert`; client opt-in / force-all alerts use `client_login_alert`.
 
 ## Notifications and campaigns
 
 - Admin → System & settings → **Notifications** sends staff alerts to Slack, Discord and webhooks.
-- Admin → Marketing → **Campaigns** sends bulk email to client segments in batches (`campaign.send`). Clients can unsubscribe from marketing mail with the link in every campaign.
+- Admin → Marketing → **Campaigns** sends bulk email to client segments in batches (`campaign.send`). Clients can unsubscribe from marketing mail with the link in every campaign, or from **My details** / **Account** email preferences. Staff see and can change the marketing opt-out on the client profile; opted-out clients are excluded from campaign segments, mass mail and abandoned-cart recovery.
 
 ## Inbound support email
 

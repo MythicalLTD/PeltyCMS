@@ -32,8 +32,20 @@ pub fn router() -> Router<AppState> {
             get(product_fixed_term).put(set_product_fixed_term),
         )
         .route(
+            "/admin/catalog/products/{id}/trial",
+            get(product_trial).put(set_product_trial),
+        )
+        .route(
             "/admin/catalog/products/{id}/stock",
             axum::routing::put(set_product_stock),
+        )
+        .route(
+            "/admin/catalog/products/{id}/welcome-email",
+            get(product_welcome).put(set_product_welcome),
+        )
+        .route(
+            "/admin/catalog/groups/{id}/welcome-email",
+            get(group_welcome).put(set_group_welcome),
         )
 }
 
@@ -162,8 +174,9 @@ pub async fn product_billing(
     _p: RequirePermission<perms::CatalogManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
+    let defaults = crate::routes::invoice_gen::load(&s).await?;
     Ok(Json(
-        json!({ "invoice_days_before": bi::product_days(&s.pool, id).await?, "default_days": crate::worker::RENEW_AHEAD_DAYS }),
+        json!({ "invoice_days_before": bi::product_days(&s.pool, id).await?, "default_days": defaults.days_before }),
     ))
 }
 
@@ -220,6 +233,44 @@ pub async fn set_product_fixed_term(
         Some(&id.to_string()),
         u.ip.as_deref(),
         json!({ "auto_terminate_days": b.auto_terminate_days }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FreeTrial {
+    /// Free trial length in days before first paid invoice; null = no trial.
+    pub trial_days: Option<i32>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/catalog/products/{id}/trial", responses((status = 200), (status = 404)))]
+pub async fn product_trial(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        json!({ "trial_days": bi::product_trial(&s.pool, id).await? }),
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/trial", request_body = FreeTrial, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn set_product_trial(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<FreeTrial>,
+) -> ApiResult<Json<Value>> {
+    bi::set_product_trial(&s.pool, id, b.trial_days).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "product.trial_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "trial_days": b.trial_days }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
@@ -283,6 +334,99 @@ pub async fn set_product_stock(
         Some(&id.to_string()),
         u.ip.as_deref(),
         json!({ "enabled": b.stock_enabled, "qty": b.stock_qty, "backorder": b.allow_backorder }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// WHMCS product welcome email: null = inherit group, "" = none, else template name.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WelcomeEmail {
+    pub welcome_email: Option<String>,
+}
+
+fn check_welcome(v: &Option<String>) -> ApiResult<()> {
+    match v.as_deref() {
+        None | Some("") => Ok(()),
+        Some(name)
+            if pelty_notifications::template::def(name).is_some()
+                && pelty_notifications::template::category(name) == "product" =>
+        {
+            Ok(())
+        }
+        _ => Err(pelty_core::AppError::Validation("error.unknown_template").into()),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/catalog/products/{id}/welcome-email", responses((status = 200), (status = 404)))]
+pub async fn product_welcome(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let (welcome, group) = pelty_database::catalog::product_welcome_settings(&s.pool, id).await?;
+    let effective = pelty_database::catalog::resolve_welcome(welcome.as_deref(), group.as_deref());
+    Ok(Json(json!({
+        "welcome_email": welcome,
+        "group_welcome_email": group,
+        "effective": effective,
+        "default": pelty_database::catalog::DEFAULT_WELCOME_EMAIL,
+    })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/welcome-email", request_body = WelcomeEmail, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn set_product_welcome(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<WelcomeEmail>,
+) -> ApiResult<Json<Value>> {
+    check_welcome(&b.welcome_email)?;
+    pelty_database::catalog::set_product_welcome(&s.pool, id, b.welcome_email.as_deref()).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "product.welcome_email_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "welcome_email": b.welcome_email }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/catalog/groups/{id}/welcome-email", responses((status = 200), (status = 404)))]
+pub async fn group_welcome(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let welcome = pelty_database::catalog::group_welcome(&s.pool, id).await?;
+    let effective = pelty_database::catalog::resolve_welcome(None, welcome.as_deref());
+    Ok(Json(json!({
+        "welcome_email": welcome,
+        "effective": effective,
+        "default": pelty_database::catalog::DEFAULT_WELCOME_EMAIL,
+    })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/groups/{id}/welcome-email", request_body = WelcomeEmail, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn set_group_welcome(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<WelcomeEmail>,
+) -> ApiResult<Json<Value>> {
+    check_welcome(&b.welcome_email)?;
+    pelty_database::catalog::set_group_welcome(&s.pool, id, b.welcome_email.as_deref()).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "product_group.welcome_email_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "welcome_email": b.welcome_email }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
