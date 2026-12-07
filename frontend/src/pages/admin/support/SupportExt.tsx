@@ -18,7 +18,7 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, unbilledTicketMinutes, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TicketTimeSummary } from "@/lib/support/supportExt";
+import { defaultPort, entryRate, formatAmount, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, unbilledTicketAmount, unbilledTicketMinutes, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TicketTimeSummary } from "@/lib/support/supportExt";
 
 function useErr() {
   const { t, tCode } = useI18n();
@@ -224,7 +224,8 @@ export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; cus
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
   const [minutes, setMinutes] = useState("");
   const [note, setNote] = useState("");
-  const [rate, setRate] = useState("");
+  const [entryRateInput, setEntryRateInput] = useState("");
+  const [invoiceFallbackRate, setInvoiceFallbackRate] = useState("");
   const [billable, setBillable] = useState(true);
   const { error, setError, onError } = useErr();
   const add = useMutation({
@@ -234,30 +235,29 @@ export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; cus
         note,
         billable,
       };
-      if (rate.trim()) body.hourly_rate = rate.trim();
+      if (entryRateInput.trim()) body.hourly_rate = entryRateInput.trim();
       return api(`/admin/tickets/${ticketId}/time`, { method: "POST", body });
     },
-    onSuccess: () => { setMinutes(""); setNote(""); setError(null); refresh(); },
+    onSuccess: () => { setMinutes(""); setNote(""); setEntryRateInput(""); setError(null); refresh(); },
     onError,
   });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/tickets/${ticketId}/time/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
   const bill = useMutation({
-    mutationFn: () => {
-      const body: Record<string, string> = {};
-      if (rate.trim()) body.hourly_rate = rate.trim();
-      return api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
-        method: "POST",
-        body,
-      });
-    },
-    onSuccess: () => {
+    mutationFn: () => api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
+      method: "POST",
+      body: invoiceFallbackRate.trim() ? { hourly_rate: invoiceFallbackRate.trim() } : {},
+    }),
+    onSuccess: (res) => {
       refresh();
       toast.success(t("support_ext.invoiced"));
       void qc.invalidateQueries({ queryKey: ["admin", "invoices"] });
+      if (res.invoice_id) void qc.invalidateQueries({ queryKey: ["admin", "invoice", res.invoice_id] });
     },
     onError,
   });
   const unbilled = data ? (data.unbilled_minutes ?? unbilledTicketMinutes(data.entries)) : 0;
+  const estimate = data ? unbilledTicketAmount(data.entries, invoiceFallbackRate) : 0;
+  const canInvoice = unbilled > 0 && !!customerId && estimate > 0;
   return (
     <Card>
       <CardHeader><CardTitle>{t("support_ext.time")}</CardTitle>
@@ -267,7 +267,7 @@ export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; cus
         <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
           <div className="flex flex-wrap gap-2">
             <Input className="w-24" type="number" inputMode="numeric" min={1} max={1440} aria-label={t("support_ext.minutes")} placeholder={t("support_ext.minutes")} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-            <Input className="w-28" inputMode="decimal" aria-label={t("support_ext.hourly_rate")} placeholder={t("support_ext.hourly_rate")} value={rate} onChange={(e) => setRate(e.target.value)} />
+            <Input className="w-28" inputMode="decimal" aria-label={t("support_ext.entry_rate")} placeholder={t("support_ext.entry_rate")} value={entryRateInput} onChange={(e) => setEntryRateInput(e.target.value)} />
             <Input className="min-w-0 flex-1" aria-label={t("support_ext.note")} placeholder={t("support_ext.note")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <div className="flex items-center justify-between gap-2">
@@ -277,24 +277,42 @@ export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; cus
         </form>
         <FormError message={error} />
         <ul className="flex flex-col gap-2 text-sm">
-          {data?.entries.map((e) => (
+          {data?.entries.map((e) => {
+            const rate = entryRate(e.hourly_rate);
+            return (
             <li key={e.id} className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-medium">
                   {formatMinutes(e.minutes)}
+                  {rate > 0 && <span className="ml-2 text-xs font-normal text-muted-foreground">{t("support_ext.rate_label", { rate: formatAmount(rate) })}</span>}
                   {e.invoice_id ? <Badge variant="secondary" className="ml-2">{t("support_ext.billed")}</Badge>
                     : e.billable ? <Badge variant="outline" className="ml-2">{t("support_ext.billable")}</Badge>
                       : <Badge variant="outline" className="ml-2">{t("support_ext.non_billable")}</Badge>}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">{[e.staff_name, formatDateTime(e.created_at, lang), e.note].filter(Boolean).join(" · ")}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {[e.staff_name, formatDateTime(e.created_at, lang), e.note].filter(Boolean).join(" · ")}
+                  {e.invoice_id && (
+                    <>
+                      {" · "}
+                      <Link className="underline" to={`/admin/invoices/${e.invoice_id}`}>{t("support_ext.open_invoice")}</Link>
+                    </>
+                  )}
+                </p>
               </div>
               {!e.invoice_id && <Button size="sm" variant="ghost" aria-label={t("common.delete")} onClick={() => del.mutate(e.id)}><TrashIcon aria-hidden /></Button>}
             </li>
-          ))}
+            );
+          })}
         </ul>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-          <span>{t("support_ext.unbilled", { time: formatMinutes(unbilled) })}</span>
-          <Button size="sm" variant="outline" disabled={!unbilled || !customerId || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>
+        <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+          <span>{t("support_ext.unbilled_amount", { time: formatMinutes(unbilled), amount: formatAmount(estimate) })}</span>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex min-w-[8rem] flex-col gap-1">
+              <Label htmlFor={`inv-rate-${ticketId}`}>{t("support_ext.invoice_fallback_rate")}</Label>
+              <Input id={`inv-rate-${ticketId}`} className="w-28" inputMode="decimal" value={invoiceFallbackRate} onChange={(e) => setInvoiceFallbackRate(e.target.value)} />
+            </div>
+            <Button size="sm" variant="outline" disabled={!canInvoice || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>
+          </div>
         </div>
       </CardContent>
     </Card>

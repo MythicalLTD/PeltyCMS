@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultPort, formatMinutes, unbilledTicketMinutes, validEmail, type TimeEntry } from "./supportExt";
+import { defaultPort, formatMinutes, unbilledTicketAmount, unbilledTicketMinutes, validEmail, type TimeEntry } from "./supportExt";
 
 const entry = (partial: Partial<TimeEntry>): TimeEntry => ({
   id: "x", staff_name: null, minutes: 0, note: "", billable: true, hourly_rate: "0", invoice_id: null, created_at: "", ...partial,
@@ -26,5 +26,16 @@ describe("supportExt", () => {
     expect(validEmail("a@b.co")).toBe(true);
     expect(validEmail("a@b")).toBe(false);
     expect(validEmail("a b@c.d")).toBe(false);
+  });
+  it("unbilled ticket time", () => {
+    const base = { staff_name: "a", note: "", created_at: "", invoice_id: null as string | null };
+    const rows = [
+      { ...base, id: "1", minutes: 90, billable: true, hourly_rate: "50.00" },
+      { ...base, id: "2", minutes: 7, billable: true, hourly_rate: "0.00" },
+      { ...base, id: "3", minutes: 15, billable: false, hourly_rate: "0.00" },
+    ];
+    expect(unbilledTicketMinutes(rows)).toBe(97);
+    expect(unbilledTicketAmount(rows, "50.00")).toBeCloseTo(80.83, 2);
+    expect(unbilledTicketAmount(rows, "0.00")).toBeCloseTo(75, 2);
   });
 });
