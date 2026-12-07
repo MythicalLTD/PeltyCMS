@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClockCounterClockwiseIcon, EnvelopeSimpleIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { ClockCounterClockwiseIcon, EnvelopeSimpleIcon, PlusIcon, TranslateIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,7 +14,10 @@ import { Badge } from "@/components/ui/badge";
 import { Field, FormError } from "@/components/Field";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { ListCard } from "@/components/ListPage";
-import { api, ApiError } from "@/lib/api";
+import { SelectField } from "@/components/SelectField";
+import { api, ApiError, type Me } from "@/lib/api";
+import { useMe } from "@/lib/auth";
+import { usePublicGeneral } from "@/lib/admin/general";
 import { formatDate } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 
@@ -126,6 +129,47 @@ function EmailPrefs() {
   );
 }
 
+/** Persist preferred language for UI, mail and PDFs (WHMCS client language). */
+function LanguagePrefs() {
+  const { t, lang, languages, setLang } = useI18n();
+  const { data: me } = useMe();
+  const general = usePublicGeneral();
+  const qc = useQueryClient();
+  const allow = general.data?.localisation.allow_language_choice !== false;
+  const [pending, setPending] = useState(false);
+  if (!allow || languages.length < 2) return null;
+  const value = me?.locale && languages.some((l) => l.code === me.locale) ? me.locale : lang;
+  const onChange = async (code: string) => {
+    setPending(true);
+    try {
+      await setLang(code, async (x) => {
+        await api<void>("/auth/locale", { method: "PUT", body: { locale: x } });
+        qc.setQueryData<Me | null>(["me"], (m) => (m ? { ...m, locale: x } : m));
+      });
+      toast.success(t("common.saved"));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <Card data-testid="account-language">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><TranslateIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("account.language")}</CardTitle>
+        <CardDescription>{t("account.language_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className={pending ? "pointer-events-none opacity-60" : undefined}>
+        <SelectField
+          id="account-lang"
+          label={t("account.language")}
+          value={value}
+          onChange={(v) => { if (v !== value) void onChange(v); }}
+          options={languages.map((l) => ({ value: l.code, label: l.name }))}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
 function LoginHistory() {
   const { t, lang } = useI18n();
   const { data, isLoading } = useQuery({ queryKey: ["client", "login-history"], queryFn: () => api<{ items: LoginEvent[] }>("/client/login-history") });
@@ -145,13 +189,14 @@ function LoginHistory() {
   );
 }
 
-/** Client profile: sub-accounts (owner only), email preferences, login history. */
+/** Client profile: language, sub-accounts (owner only), email preferences, login history. */
 export function AccountPage() {
   const { t } = useI18n();
   const { data: access } = useQuery({ queryKey: ["client", "access"], queryFn: () => api<{ owner: boolean }>("/client/access") });
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("nav.account")} description={t("account.page_desc")} />
+      <LanguagePrefs />
       {access?.owner && <SubAccounts />}
       {access?.owner && <EmailPrefs />}
       <LoginHistory />

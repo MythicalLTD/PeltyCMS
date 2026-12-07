@@ -4108,7 +4108,7 @@
   "emaillog.title": "Email history",
   "emaillog.title_admin": "Email message log",
   "emaillog.hint": "Copies of the emails we sent to you.",
-  "emaillog.hint_admin": "Elke transactionele e-mail die is bezorgd of mislukt, filterbaar op ontvanger, onderwerp, status en datum.",
+  "emaillog.hint_admin": "Every transactional email the system delivered or failed to deliver.",
   "emaillog.empty": "No emails yet",
   "emaillog.subject": "Subject",
   "emaillog.recipient": "Recipient",
@@ -7494,5 +7494,9 @@
   "emaillog.filter_until": "Tot",
   "emaillog.status_all": "Alle statussen",
   "emaillog.clear": "Filters wissen",
-  "emaillog.total": "{n} e-mails"
+  "emaillog.total": "{n} e-mails",
+  "account.language": "Preferred language",
+  "account.language_hint": "Emails, invoices and the client area use this language when a translation is available.",
+  "clients.language_hint": "Preferred language for emails, PDFs and the client area.",
+  "clients.language_none": "No login — language cannot be set."
 }

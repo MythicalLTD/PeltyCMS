@@ -527,3 +527,22 @@ pub async fn admin_update(
         b.marketing_opt_out,
         json!({ "status": b.status, "marketing_opt_out": b.marketing_opt_out }),
         json!({ "customer_id": id, "by_staff": true, "status": b.status }),
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::{ListQuery, paged};
+use serde_json::{Value, json};
+                    return Err(AppError::Validation("error.password_required").into());
+            .update_admin(c.id, b.status.as_deref(), b.notes.as_deref(), None)
+    /// Owner preferred language (`null` / omitted leaves it unchanged; `""` clears).
+    if let Some(l) = b.locale.as_deref().filter(|l| !l.is_empty()) {
+    if let Some(raw) = b.locale.as_ref() {
+        let Some(owner) = c.owner_user_id else {
+            return Err(AppError::Validation("error.customer_no_login").into());
+        let locale = raw.trim();
+        pelty_database::users::set_locale(
+            &s.pool,
+            owner,
+            if locale.is_empty() {
+                None
+                Some(locale)
+            },
+        json!({ "status": b.status, "locale": b.locale }),

@@ -251,3 +251,21 @@ describe("unified customer workspace", () => {
     expect(screen.queryByRole("switch", { name: "Tax exempt" })).toBeNull();
   });
 });
+  return { useI18n: () => ({ lang: "en", languages: [{ code: "en", name: "English" }, { code: "ro", name: "Română" }], t: translate, tCode: translate }) };
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z", owner_user_id: "u1", locale: "ro" };
+    fireEvent.change(screen.getByLabelText("Adjustment"), { target: { value: "10.00" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Adjustment" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ currency: "USD", amount: "10.00", note: "Adjustment" });
+  it("shows preferred language on the profile tab and lets managers change it", async () => {
+    await screen.findByTestId("preferred-language");
+    expect(screen.getByLabelText("Language")).toBeTruthy();
+    fireEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    fireEvent.click(await screen.findByRole("option", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ locale: "en" });
+  it("shows preferred language read-only without manage access", async () => {
+    mount(workspace(), ["customers.read"], "/admin/customers/c1?tab=summary");
+    await screen.findByTestId("preferred-language-value");
+    expect(screen.getByTestId("preferred-language-value").textContent).toMatch(/Română|ro/);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();

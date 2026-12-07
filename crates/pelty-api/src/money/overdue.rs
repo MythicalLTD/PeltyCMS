@@ -4,7 +4,7 @@
 use crate::AppState;
 use pelty_database::overdue;
 use pelty_extensions::events::DomainEvent;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use time::Date;
 use uuid::Uuid;
 
@@ -32,9 +32,7 @@ async fn mail(
     let Some((to, name, locale)) = overdue::recipient(&s.pool, customer).await? else {
         return Ok(());
     };
-    let locale = locale
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::resolve_locale(s, locale);
     let mut v = crate::mail::vars(extra);
     v.insert("name".into(), name);
     crate::mail::enqueue(s, template, &locale, &to, v).await

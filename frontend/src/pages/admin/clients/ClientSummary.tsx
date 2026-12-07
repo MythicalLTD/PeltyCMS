@@ -368,3 +368,32 @@ function AdminMarketingPref({ customerId, optOut, manage }: { customerId: string
         disabled={!manage || set.isPending}
         onCheckedChange={(on) => set.mutate(!on)}
       />
+import { useEffect, useState } from "react";
+import { SelectField } from "@/components/SelectField";
+          <PreferredLanguageCard key={`${c.owner_user_id ?? "none"}:${c.locale ?? ""}`} customerId={c.id} locale={c.locale ?? null} hasLogin={!!c.owner_user_id} manage={manage} />
+/** Preferred language for mail/PDF/client area (owner user.locale). */
+function PreferredLanguageCard({ customerId, locale, hasLogin, manage }: { customerId: string; locale: string | null; hasLogin: boolean; manage: boolean }) {
+  const { t, tCode, languages } = useI18n();
+  const current = locale && languages.some((l) => l.code === locale) ? locale : (languages[0]?.code ?? "en");
+  const [value, setValue] = useState(current);
+  const save = useMutation({
+    mutationFn: (next: string) => api(`/admin/customers/${customerId}`, { method: "PATCH", body: { locale: next } }),
+    onSuccess: () => {
+      toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: workspaceKey(customerId) });
+    },
+  const label = languages.find((l) => l.code === (locale ?? current))?.name ?? locale ?? t("clients.default");
+    <Card data-testid="preferred-language">
+        <CardTitle>{t("clients.language")}</CardTitle>
+        <CardDescription>{t("clients.language_hint")}</CardDescription>
+        {!hasLogin ? (
+          <p className="text-sm text-muted-foreground">{t("clients.language_none")}</p>
+        ) : manage && languages.length > 0 ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
+              <SelectField id="cust-lang" label={t("clients.language")} value={value} onChange={setValue} options={languages.map((l) => ({ value: l.code, label: l.name }))} />
+            </div>
+            <Button type="button" disabled={save.isPending || value === (locale ?? current)} onClick={() => save.mutate(value)}>{t("common.save")}</Button>
+          </div>
+        ) : (
+          <p className="text-sm" data-testid="preferred-language-value">{label}</p>

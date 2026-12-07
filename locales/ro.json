@@ -4108,7 +4108,7 @@
   "emaillog.title": "Istoric emailuri",
   "emaillog.title_admin": "Jurnal mesaje email",
   "emaillog.hint": "Copii ale emailurilor trimise către tine.",
-  "emaillog.hint_admin": "Fiecare e-mail tranzacțional livrat sau eșuat, cu filtre pentru destinatar, subiect, stare și dată.",
+  "emaillog.hint_admin": "Toate emailurile tranzacționale livrate sau eșuate.",
   "emaillog.empty": "Niciun email încă",
   "emaillog.subject": "Subiect",
   "emaillog.recipient": "Destinatar",
@@ -7494,5 +7494,9 @@
   "emaillog.filter_until": "Până la",
   "emaillog.status_all": "Toate stările",
   "emaillog.clear": "Șterge filtrele",
-  "emaillog.total": "{n} e-mailuri"
+  "emaillog.total": "{n} e-mailuri",
+  "account.language": "Limba preferată",
+  "account.language_hint": "E-mailurile, facturile și zona de client folosesc această limbă când există traducere.",
+  "clients.language_hint": "Limba preferată pentru e-mailuri, PDF-uri și zona de client.",
+  "clients.language_none": "Fără cont de autentificare — limba nu poate fi setată."
 }
