@@ -119,6 +119,15 @@ mod registrars {
             Err(RegistrarError::Unavailable)
         ));
         assert_eq!(r.epp_code("pelty.com").await.unwrap(), None);
+        t.push(200, r#"<ApiResponse Status="OK"><DomainRenewResult DomainName="pelty.com" Renewed="true"/></ApiResponse>"#);
+        r.renew("pelty.com", 1, "2028-03-07").await.unwrap();
+        t.push(200, r#"<ApiResponse Status="ERROR"><Errors><Error>Invalid Auth/EPP code</Error></Errors></ApiResponse>"#);
+        assert!(matches!(
+            r.transfer("pelty.com", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(200, r#"<ApiResponse Status="OK"><DomainDNSGetHostsResult Domain="pelty.com"><host HostId="1" Name="@" Type="A" Address="9.9.9.9" MXPref="0" TTL="300" /></DomainDNSGetHostsResult></ApiResponse>"#);
+        assert_eq!(r.get_dns("pelty.com").await.unwrap()[0].value, "9.9.9.9");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -398,6 +407,32 @@ mod registrars {
         t.push(204, "");
         r.set_nameservers("pelty.io", &["n1".into()]).await.unwrap();
         assert_eq!(t.requests()[5].method, "PATCH");
+        t.push(200, r#"{"orderId":9}"#);
+        r.renew("pelty.io", 2, "2027-06-01").await.unwrap();
+        t.push(422, r#"{"message":"Invalid authorization code"}"#);
+        assert!(matches!(
+            r.transfer("pelty.io", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(
+            200,
+            r#"[{"type":"A","name":"@","data":"1.2.3.4","ttl":600}]"#,
+        );
+        assert_eq!(r.get_dns("pelty.io").await.unwrap()[0].value, "1.2.3.4");
+        t.push(200, "");
+        r.replace_dns(
+            "pelty.io",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(t.requests().last().unwrap().method, "PUT");
     }
 
     #[tokio::test(flavor = "multi_thread")]
