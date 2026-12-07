@@ -63,8 +63,8 @@ export function SaleBanner({ sales }: { sales: PublicSale[] }) {
 /** Highlighted packages, big cards with art, price and sale badge. */
 export function FeaturedPackages({ ids }: { ids: string[] }) {
   const { t, lang } = useI18n();
-  const { data } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data } = useCatalog(currency);
   const sales = useSales();
   const products = ids.map((id) => data?.products.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p && !!fromPrice(p.prices, currency));
   if (!products.length) return null;
@@ -109,8 +109,8 @@ export function FeaturedPackages({ ids }: { ids: string[] }) {
 /** Category cards with the art of their first package. */
 export function CategoryCards() {
   const { t } = useI18n();
-  const { data } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data } = useCatalog(currency);
   const groups = (data?.groups ?? []).map((g) => {
     const items = (data?.products ?? []).filter((p) => p.group_id === g.id && fromPrice(p.prices, currency));
     return { g, items, art: items.find((p) => p.image_url)?.image_url };

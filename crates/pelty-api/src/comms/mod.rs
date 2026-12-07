@@ -9,5 +9,6 @@ pub mod mail;
 pub mod mailbox;
 pub mod notify;
 pub mod pipe;
+pub mod sms;
 pub mod support_ext;
 pub mod webhooks_out;

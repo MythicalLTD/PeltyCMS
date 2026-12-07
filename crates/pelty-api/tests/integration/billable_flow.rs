@@ -84,7 +84,7 @@ async fn billable_items_and_invoice_lead_time() {
     )
     .await
     .unwrap();
-    let n = pelty_database::services::bill_due_ahead(&st.pool, today, 7, 1000, 7)
+    let n = pelty_database::services::bill_due_ahead(&st.pool, today, 7, 1000, 7, true)
         .await
         .unwrap();
     assert!(!n.iter().any(|r| r.service_id.to_string() == sid));
@@ -126,7 +126,7 @@ async fn billable_items_and_invoice_lead_time() {
         .body["invoice_days_before"],
         30
     );
-    let n = pelty_database::services::bill_due_ahead(&st.pool, today, 7, 1000, 7)
+    let n = pelty_database::services::bill_due_ahead(&st.pool, today, 7, 1000, 7, true)
         .await
         .unwrap();
     let ren = n
