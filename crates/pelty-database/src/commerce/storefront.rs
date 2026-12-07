@@ -213,6 +213,8 @@ pub struct PreviewLine {
     pub upgrade_credit: Decimal,
     /// Owned lower tier the credit comes from.
     pub upgrade_from: Option<String>,
+    /// Free trial days applied on first invoice (null = none).
+    pub trial_days: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -472,65 +474,112 @@ pub async fn preview(
         )?;
         let extras =
             addons::quote(&mut tx, it.product_id, &it.cycle, &currency, &it.addons).await?;
-        // Tier upgrade credit, like `orders::place_full` (discounts apply to
-        // the upgrade price).
-        let credit = crate::tiers::credit_for(
-            &mut tx,
-            customer,
-            it.gift_to.as_deref(),
-            it.product_id,
-            &q.cycle,
-            &currency,
-            q.amount,
-            exp,
-            false,
-        )
-        .await?
-        .filter(|c| sources.insert(c.source));
-        let up = credit.as_ref().map_or(Decimal::ZERO, |c| c.amount);
-        upgrade_total += up;
-        let base = q.amount - up;
-        let d = match &promo {
-            Some(c) if c.applies_to(q.product_id) => {
-                coupons::line_discount(&c.kind, c.value, base, exp)
+        let trial = match customer {
+            Some(cid) => crate::billable::trial_for(&mut tx, cid, q.product_id, &q.cycle).await?,
+            None if q.cycle != "one_time" => {
+                sqlx::query_scalar("SELECT trial_days FROM products WHERE id = $1")
+                    .bind(q.product_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db_err)?
+                    .flatten()
             }
-            _ => Decimal::ZERO,
+            None => None,
+        };
+        // Tier upgrade credit, like `orders::place_full` (discounts apply to
+        // the upgrade price). Skipped on free-trial lines.
+        let credit = if trial.is_some() {
+            None
+        } else {
+            crate::tiers::credit_for(
+                &mut tx,
+                customer,
+                it.gift_to.as_deref(),
+                it.product_id,
+                &q.cycle,
+                &currency,
+                q.amount,
+                exp,
+                false,
+            )
+            .await?
+            .filter(|c| sources.insert(c.source))
+        };
+        let up = credit.as_ref().map_or(Decimal::ZERO, |c| c.amount);
+        if trial.is_none() {
+            upgrade_total += up;
+        }
+        let base = q.amount - up;
+        let d = if trial.is_some() {
+            Decimal::ZERO
+        } else {
+            match &promo {
+                Some(c) if c.applies_to(q.product_id) => {
+                    coupons::line_discount(&c.kind, c.value, base, exp)
+                }
+                _ => Decimal::ZERO,
+            }
         };
         discount += d;
         // Bundle: after the promo code, like `orders::place_full`.
-        let bundle_line = match &bundle {
-            Some(b) if b.items.contains(&idx) => {
-                coupons::line_discount("percent", b.percent, (base - d).max(Decimal::ZERO), exp)
+        let bundle_line = if trial.is_some() {
+            Decimal::ZERO
+        } else {
+            match &bundle {
+                Some(b) if b.items.contains(&idx) => {
+                    coupons::line_discount("percent", b.percent, (base - d).max(Decimal::ZERO), exp)
+                }
+                _ => Decimal::ZERO,
             }
-            _ => Decimal::ZERO,
         };
         bundle_total += bundle_line;
         let mut group_line = Decimal::ZERO;
-        if let Some(pct) = group_pct {
-            let base = base - d + extras.iter().map(|a| a.amount).sum::<Decimal>();
-            group_line = coupons::line_discount("percent", pct, base, exp);
-            group += group_line;
+        if trial.is_none() {
+            if let Some(pct) = group_pct {
+                let base = base - d + extras.iter().map(|a| a.amount).sum::<Decimal>();
+                group_line = coupons::line_discount("percent", pct, base, exp);
+                group += group_line;
+            }
         }
-        let sale = product_groups
-            .get(&q.product_id)
-            .and_then(|g| crate::timed_sales::best(&sales, q.product_id, *g));
-        let sale_discount = sale.map_or(Decimal::ZERO, |x| {
-            (base * x.percent / Decimal::from(100))
-                .round_dp(exp)
-                .min((base - d - bundle_line - group_line).max(Decimal::ZERO))
-        });
+        let sale = if trial.is_some() {
+            None
+        } else {
+            product_groups
+                .get(&q.product_id)
+                .and_then(|g| crate::timed_sales::best(&sales, q.product_id, *g))
+        };
+        let sale_discount = if trial.is_some() {
+            Decimal::ZERO
+        } else {
+            sale.map_or(Decimal::ZERO, |x| {
+                (base * x.percent / Decimal::from(100))
+                    .round_dp(exp)
+                    .min((base - d - bundle_line - group_line).max(Decimal::ZERO))
+            })
+        };
         sale_total += sale_discount;
         // Creator code: after the sale, same clamp as `orders::place_full`.
-        let creator_discount = (base * creator_pct / Decimal::from(100))
-            .round_dp(exp)
-            .min((base - d - bundle_line - group_line - sale_discount).max(Decimal::ZERO));
+        let creator_discount = if trial.is_some() {
+            Decimal::ZERO
+        } else {
+            (base * creator_pct / Decimal::from(100))
+                .round_dp(exp)
+                .min((base - d - bundle_line - group_line - sale_discount).max(Decimal::ZERO))
+        };
         creator_total += creator_discount;
-        amounts.push(q.amount);
-        if up > Decimal::ZERO {
-            amounts.push(-up);
-        }
-        if q.setup_fee > Decimal::ZERO {
-            amounts.push(q.setup_fee);
+        let (line_amount, line_setup) = if trial.is_some() {
+            (Decimal::ZERO, Decimal::ZERO)
+        } else {
+            (q.amount, q.setup_fee)
+        };
+        if trial.is_none() {
+            amounts.push(line_amount);
+            if up > Decimal::ZERO {
+                amounts.push(-up);
+            }
+            if line_setup > Decimal::ZERO {
+                amounts.push(line_setup);
+            }
         }
         for a in &extras {
             amounts.push(a.amount);
@@ -542,8 +591,8 @@ pub async fn preview(
             product_id: q.product_id,
             product_name: q.product_name,
             cycle: q.cycle,
-            amount: q.amount,
-            setup_fee: q.setup_fee,
+            amount: line_amount,
+            setup_fee: line_setup,
             labels: q.labels,
             addons: extras
                 .into_iter()
@@ -564,6 +613,7 @@ pub async fn preview(
             bundle_discount: bundle_line,
             upgrade_credit: up,
             upgrade_from: credit.map(|c| c.from_name),
+            trial_days: trial,
         });
     }
     drop(tx); // read-only; rolled back
