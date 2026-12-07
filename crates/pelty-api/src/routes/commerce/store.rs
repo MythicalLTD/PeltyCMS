@@ -1,7 +1,7 @@
 //! Public storefront (no login): carts with a live price/tax preview,
 //! storefront checkout for a signed-in customer, the client order status
 //! page, the client home widgets, contacts / sub-accounts, email
-//! preferences, login history and the cart-recovery email job.
+//! preferences, successful login history and the cart-recovery email job.
 use crate::error::ApiResult;
 use crate::extract::CurrentUser;
 use crate::routes::customers::{customer_for, customer_of};
@@ -685,12 +685,12 @@ pub async fn put_prefs(
     Ok(Json(b))
 }
 
-/// The caller's own recent sign-ins, failures and lockouts.
+/// The caller's own successful sign-ins (WHMCS Login History parity).
 #[utoipa::path(get, path = "/api/v1/client/login-history", responses((status = 200)))]
 pub async fn login_history(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": sf::login_history(&s.pool, u.user_id, 50).await? }),
-    ))
+    Ok(Json(json!({
+        "items": pelty_database::login_history::for_user(&s.pool, u.user_id, 50).await?
+    })))
 }
 
 // cart recovery job

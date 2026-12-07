@@ -74,6 +74,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
             </CardContent>
           </Card>
           {manage && <VerifySecurityAnswerCard customerId={c.id} />}
+          <ClientLoginHistoryCard customerId={c.id} />
           <Card><CardHeader><CardTitle>{t("client.tab.notes")}</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm">
               {d.notes.filter((n) => n.sticky).length === 0 ? <span className="text-muted-foreground">-</span> : d.notes.filter((n) => n.sticky).map((n) => <p key={n.id} className="whitespace-pre-wrap rounded-md border p-2">{n.body}</p>)}
@@ -199,6 +200,27 @@ function CustomerWorkspacePage({ id }: { id: string }) {
 }
 
 interface SubAccountRow { id: string; email: string; name: string; permissions: string[]; created_at: string }
+interface LoginHistoryRow { id: string; ip: string | null; user_agent: string | null; created_at: string }
+
+/** WHMCS Login History: successful client sign-ins with IP and device. */
+function ClientLoginHistoryCard({ customerId }: { customerId: string }) {
+  const { t, lang } = useI18n();
+  const q = useQuery({ queryKey: ["admin", "customer", customerId, "login-history"], queryFn: () => api<{ items: LoginHistoryRow[] }>(`/admin/customers/${customerId}/login-history?limit=50`) });
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("account.login_history")}</CardTitle></CardHeader>
+      <CardContent>
+        {q.isLoading ? <Skeleton className="h-16" /> : (q.data?.items.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{t("account.login_history_empty")}</p> : (
+          <ResponsiveTable rows={q.data!.items} rowKey={(x) => x.id} columns={[
+            { header: t("account.when"), cell: (x) => formatDateTime(x.created_at, lang), primary: true },
+            { header: "IP", cell: (x) => <span className="font-mono text-xs">{x.ip ?? "-"}</span> },
+            { header: t("account.device"), cell: (x) => <span className="line-clamp-1 text-xs text-muted-foreground" title={x.user_agent ?? undefined}>{x.user_agent ?? "-"}</span> },
+          ]} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 /** WHMCS "Users": client sub-accounts with their own login and granted areas. */
 function SubAccountsCard({ customerId }: { customerId: string }) {

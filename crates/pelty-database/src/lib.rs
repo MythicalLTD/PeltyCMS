@@ -36,6 +36,7 @@ pub use clients::fraud;
 pub use clients::gdpr;
 pub use clients::inactive_clients;
 pub use clients::kyc;
+pub use clients::login_history;
 pub use clients::ClientService;
 pub mod auth;
 pub use auth::api_keys;

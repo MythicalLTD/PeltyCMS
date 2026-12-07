@@ -480,7 +480,18 @@ async fn contacts_permissions_prefs_history_and_home() {
         json!(false)
     );
 
-    // Login history shows the sign-in and a failed attempt.
+    // Successful sign-ins are recorded; failed attempts are not.
+    let before = call(
+        &app,
+        "GET",
+        "/api/v1/client/login-history",
+        None,
+        &owner.h(),
+    )
+    .await;
+    let n = before.body["items"].as_array().unwrap().len();
+    assert!(n >= 1, "{:?}", before.body);
+    assert!(before.body["items"][0]["created_at"].is_string());
     call(
         &app,
         "POST",
@@ -497,15 +508,11 @@ async fn contacts_permissions_prefs_history_and_home() {
         &owner.h(),
     )
     .await;
-    let acts: Vec<&str> = hist.body["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["action"].as_str().unwrap())
-        .collect();
-    assert!(
-        acts.contains(&"auth.login") && acts.contains(&"auth.login_failed"),
-        "{acts:?}"
+    assert_eq!(
+        hist.body["items"].as_array().unwrap().len(),
+        n,
+        "{:?}",
+        hist.body
     );
 }
 
