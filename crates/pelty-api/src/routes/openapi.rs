@@ -985,6 +985,7 @@ use utoipa::OpenApi;
         pelty_database::digital::Settings,
         pelty_database::gift_cards::Settings,
         pelty_database::gift_cards::ProductRow,
+        pelty_database::gift_cards::Balance,
         pelty_database::digital::ProductRow,
         pelty_database::digital::Version,
         pelty_database::digital::License,
