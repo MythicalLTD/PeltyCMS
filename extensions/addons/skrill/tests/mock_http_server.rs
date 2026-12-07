@@ -117,4 +117,30 @@ async fn prepare_and_refund_against_local_mock() {
         .unwrap();
     assert_eq!(refund.provider_ref.as_deref(), Some("R9"));
     assert_eq!(refund.status, "succeeded");
+
+    use pelty_addon_gateway_skrill::skrill::status_md5sig;
+    use pelty_payments::http::form_encode;
+    use pelty_payments::{Headers, WebhookKind};
+    let sig = status_md5sig("100005", "pay_mock", "unit-test-only", "19.99", "EUR", "2");
+    let webhook = form_encode(&[
+        ("merchant_id", "100005".into()),
+        ("transaction_id", "pay_mock".into()),
+        ("mb_transaction_id", "999".into()),
+        ("mb_amount", "19.99".into()),
+        ("mb_currency", "EUR".into()),
+        ("status", "2".into()),
+        ("md5sig", sig),
+        ("pelty_payment_id", "pay_mock".into()),
+    ]);
+    let ev = gw
+        .parse_webhook(&Headers::new(), webhook.as_bytes(), 0)
+        .unwrap();
+    assert_eq!(
+        (ev.kind, ev.payment_id.as_deref()),
+        (WebhookKind::PaymentSucceeded, Some("pay_mock"))
+    );
+    let bad_mid = webhook.replace("merchant_id=100005", "merchant_id=999999");
+    assert!(gw
+        .parse_webhook(&Headers::new(), bad_mid.as_bytes(), 0)
+        .is_err());
 }
