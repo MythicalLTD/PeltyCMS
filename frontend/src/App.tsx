@@ -132,6 +132,7 @@ const AdminNoticeboardPage = lazy(() => import("@/pages/admin/support/Noticeboar
 const AdminAppointmentsPage = lazy(() => import("@/pages/admin/support/Appointments").then((m) => ({ default: m.AdminAppointmentsPage })));
 const AdminKycPage = lazy(() => import("@/pages/admin/clients/Kyc").then((m) => ({ default: m.AdminKycPage })));
 const ClientVerificationPage = lazy(() => import("@/pages/client/account/Verification").then((m) => ({ default: m.ClientVerificationPage })));
+const ClientDocumentsPage = lazy(() => import("@/pages/client/account/Documents").then((m) => ({ default: m.ClientDocumentsPage })));
 const AdminPremiumPage = lazy(() => import("@/pages/admin/premium/Premium").then((m) => ({ default: m.AdminPremiumPage })));
 const AdminMarketplacePage = lazy(() => import("@/pages/admin/extensions/Marketplace").then((m) => ({ default: m.AdminMarketplacePage })));
 const AdminMarketplaceFinishPage = lazy(() => import("@/pages/admin/extensions/Marketplace").then((m) => ({ default: m.AdminMarketplaceFinishPage })));
@@ -318,6 +319,7 @@ export function App() {
           <Route path="/tickets/:id" element={<ClientTicketPage />} />
           <Route path="/projects" element={<ClientProjectsPage />} />
           <Route path="/verification" element={<ClientVerificationPage />} />
+          <Route path="/documents" element={<ClientDocumentsPage />} />
           <Route path="/projects/:id" element={<ClientProjectDetailPage />} />
           <Route path="/quotes" element={<ClientQuotesPage />} />
           <Route path="/quotes/:id" element={<ClientQuotePage />} />

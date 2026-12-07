@@ -66,6 +66,7 @@ mod cancellation_reasons_flow;
 mod captcha_sso_flow;
 mod catalog_flow;
 mod checkout_config_proration_flow;
+mod client_documents_flow;
 mod client_extras_flow;
 mod client_group_pricing;
 mod client_group_rules_flow;

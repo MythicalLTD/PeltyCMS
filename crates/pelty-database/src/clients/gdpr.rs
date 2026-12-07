@@ -194,6 +194,7 @@ async fn erase_as(pool: &PgPool, request_id: Uuid, by: Option<Uuid>) -> AppResul
         "DELETE FROM user_avatars WHERE user_id = $1",
         "DELETE FROM api_keys WHERE user_id = $1",
         "DELETE FROM customer_contacts WHERE customer_id IN (SELECT id FROM customers WHERE owner_user_id = $1)",
+        "DELETE FROM client_documents WHERE customer_id IN (SELECT id FROM customers WHERE owner_user_id = $1)",
         "UPDATE ticket_messages SET body = '[erased]' WHERE author_id = $1",
     ];
     for q in stmts {

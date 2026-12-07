@@ -6,6 +6,7 @@ import { useParams, Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, PushPinIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
+import { ClientDocumentsPanel } from "@/components/clients/ClientDocumentsPanel";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,12 @@ function CustomerWorkspacePage({ id }: { id: string }) {
               {d.notes.filter((n) => n.sticky).length === 0 ? <span className="text-muted-foreground">-</span> : d.notes.filter((n) => n.sticky).map((n) => <p key={n.id} className="whitespace-pre-wrap rounded-md border p-2">{n.body}</p>)}
             </CardContent>
           </Card>
+          {manage && (
+            <Card className="lg:col-span-2">
+              <CardHeader><CardTitle>{t("client_documents.files")}</CardTitle></CardHeader>
+              <CardContent><ClientDocumentsPanel customerId={c.id} /></CardContent>
+            </Card>
+          )}
         </Replaceable></TabsContent>}
         {tab === "contacts" && <TabsContent value="contacts" className="pt-2"><Replaceable section="tab-contacts" ctx={{ customer_id: c.id, status: c.status }}>
           <ResponsiveTable rows={d.contacts} rowKey={(x) => x.id} columns={[

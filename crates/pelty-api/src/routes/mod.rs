@@ -43,6 +43,7 @@ pub use clients::affiliate_extras;
 pub use clients::affiliates;
 pub use clients::avatars;
 pub use clients::banned_emails;
+pub use clients::client_documents;
 pub use clients::client_extras;
 pub use clients::client_group_rules;
 pub use clients::client_groups;
@@ -171,6 +172,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(domains::router())
         .merge(domain_pricing::router())
         .merge(kyc::router())
+        .merge(client_documents::router())
         .merge(usage::router())
         .merge(bundles::router())
         .merge(ticket_statuses::router())

@@ -170,6 +170,7 @@ export const CLIENT_NAV_TREE: NavCategory[] = [
     { to: "/messages", label: "nav.market_messages", desc: "navdesc.market_messages", icon: ChatsCircleIcon },
     { to: "/projects", label: "nav.projects", desc: "navdesc.projects", icon: KanbanIcon },
     { to: "/verification", label: "nav.kyc", desc: "navdesc.kyc", icon: IdentificationCardIcon },
+    { to: "/documents", label: "nav.client_documents", desc: "navdesc.client_documents", icon: FolderOpenIcon, primary: true },
     { to: "/kb", label: "nav.kb", desc: "navdesc.kb", icon: BookOpenTextIcon, primary: true },
     { to: "/announcements", label: "nav.announcements", desc: "navdesc.announcements", icon: MegaphoneIcon, primary: true },
     { to: "/network-status", label: "nav.network_status", desc: "navdesc.network_status", icon: PulseIcon, primary: true },
