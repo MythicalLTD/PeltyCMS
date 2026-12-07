@@ -24,6 +24,13 @@ Clients can sign in to their panel from the service page with a one-time token (
 - **SolusIO / SolusVM 2** creates a one-time user token via `POST /api/v1/users/{id}/tokens` and opens `/auth/by_token/…`, or use a configured `sso_url` template.
 - **ISPConfig** opens the panel login page (`/login/`), or use a configured `sso_url` template that must include `{token}`.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
+- **SSL reseller** / **vendor reseller** call the upstream `POST /orders/{id}/login` when the provider exposes a portal; otherwise the SSO button stays hidden.
+- **Licensing** has no remote panel — clients manage the key and reissue from the module panel; verify uses `POST /api/v1/licensing/verify`.
+
+## SSL reseller and software licensing
+
+- **SSL reseller** (MarketConnect-style): order certificates with CSR / DCV, then **status**, **resend validation**, **download**, **reissue** (new CSR) and **renew**. Catalog sync feeds Admin → Marketplace. Suspend is a no-op; terminate cancels the order.
+- **Licensing** (WHMCS Licensing Addon style): mint a key on create, bind to domain / IP / directory on first verify, and **reissue** to clear the binding. The server API key is the HMAC signing secret (at least 16 characters).
 
 ## Custom-field kit
 

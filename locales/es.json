@@ -6676,5 +6676,7 @@
   "domains.dns_sync": "Sincronizar desde el registrador",
   "domains.dns_sync_hint": "Replace the local zone with records currently published at the registrar or DNS host.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS supports A, AAAA, CNAME, MX, TXT, SRV, CAA, and NS. URL/FRAME forwards are not published to Cloudflare.",
-  "domains.dns_host_hint": "Este proveedor es un host DNS: renovación, transferencia, bloqueo y privacidad WHOIS los gestiona tu registrador de dominios."
+  "domains.dns_host_hint": "Este proveedor es un host DNS: renovación, transferencia, bloqueo y privacidad WHOIS los gestiona tu registrador de dominios.",
+  "modx.action.renew": "Renew",
+  "modx.data.valid_until": "Valid until"
 }

@@ -6676,5 +6676,7 @@
   "domains.dns_sync": "Sincronizează de la registrar",
   "domains.dns_sync_hint": "Înlocuiește zona locală cu înregistrările publicate acum la registrar sau gazda DNS.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS acceptă A, AAAA, CNAME, MX, TXT, SRV, CAA și NS. Redirectările URL/FRAME nu sunt publicate la Cloudflare.",
-  "domains.dns_host_hint": "Acest provider este gazdă DNS: reînnoirea, transferul, lock-ul și confidențialitatea WHOIS le face registrarul de domenii."
+  "domains.dns_host_hint": "Acest provider este gazdă DNS: reînnoirea, transferul, lock-ul și confidențialitatea WHOIS le face registrarul de domenii.",
+  "modx.action.renew": "Reînnoiește",
+  "modx.data.valid_until": "Valabil până la"
 }

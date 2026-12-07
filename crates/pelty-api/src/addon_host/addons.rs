@@ -2000,3 +2000,4 @@ mod tests {
         let raw = include_str!("../../../../extensions/addons/reg-cloudflare/addon.json");
         let m: Manifest = serde_json::from_str(raw).unwrap();
         assert_eq!(m.maturity.as_deref(), Some("mock"));
+    /// `sandbox`, or `live`. Omitted provider modules default to `mock`.
