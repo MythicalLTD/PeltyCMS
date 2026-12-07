@@ -177,6 +177,19 @@ pub const TEMPLATES: &[TemplateDef] = &[
         ],
     },
     TemplateDef {
+        name: "quote_expiry_soon",
+        vars: &[
+            "name",
+            "quote_number",
+            "subject",
+            "total",
+            "valid_until",
+            "days_left",
+            "link",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "creator_payout_paid",
         vars: &["name", "amount", "method", "link", "company"],
     },
