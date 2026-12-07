@@ -3039,6 +3039,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-bitpay"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "time",
+]
+
+[[package]]
+name = "pelty-addon-gateway-coinbase"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "time",
+]
+
+[[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
@@ -3367,6 +3401,8 @@ dependencies = [
  "maxminddb",
  "pdf-writer",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-bitpay",
+ "pelty-addon-gateway-coinbase",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
@@ -3668,6 +3704,8 @@ dependencies = [
  "hex",
  "hmac",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-bitpay",
+ "pelty-addon-gateway-coinbase",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",

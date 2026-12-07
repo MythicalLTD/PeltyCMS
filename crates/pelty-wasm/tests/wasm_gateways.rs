@@ -675,6 +675,106 @@ mod adyen {
     }
 }
 
+mod bitpay {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("bitpay", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_bitpay::bitpay::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn invoice_webhook_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "bitpay",
+            serde_json::json!({}),
+            &[("api_token", "tok"), ("webhook_secret", "whs")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"data":{"id":"inv_1","url":"https://test.bitpay.com/invoice?id=inv_1","status":"new"}}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("25", "USD")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://test.bitpay.com/invoice?id=inv_1".into(),
+                provider_ref: "inv_1".into()
+            }
+        );
+        assert!(
+            t.requests()[0].url.starts_with(SANDBOX_BASE),
+            "sandbox by default"
+        );
+        let body = r#"{"data":{"id":"inv_1","status":"confirmed","orderId":"p1","price":25,"currency":"USD"}}"#;
+        let sig = "2c803d0ee5ee22cfa5f903eeb084cbd9e25fd611c29c02abf2f5d3ed3a877804";
+        let e = gw
+            .parse_webhook(&hdrs(&[("x-signature", sig)]), body.as_bytes(), 0)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("inv_1"))
+        );
+        t.push(200, r#"{"data":{"id":"rf_1","status":"success"}}"#);
+        let r = gw.refund("inv_1", money("5", "USD"), "k").await.unwrap();
+        assert_eq!(r.status, "succeeded");
+    }
+}
+
+mod coinbase {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("coinbase", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_coinbase::coinbase::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn charge_and_signed_webhook() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "coinbase",
+            serde_json::json!({}),
+            &[("api_key", "k"), ("webhook_secret", "whs")],
+            &t,
+        ))
+        .unwrap();
+        t.push(201, r#"{"data":{"code":"ABCD1234","hosted_url":"https://commerce.coinbase.com/charges/ABCD1234"}}"#);
+        assert_eq!(
+            gw.create_payment(&req("25", "USD")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://commerce.coinbase.com/charges/ABCD1234".into(),
+                provider_ref: "ABCD1234".into()
+            }
+        );
+        let body = r#"{"event":{"id":"ev1","type":"charge:confirmed","data":{"code":"ABCD1234","metadata":{"pelty_payment_id":"p1"}}}}"#;
+        let sig = "c78e5c9730735f7e9d7bb2287b5f6abcee80e882d2e35a26c576d9d2e52730df";
+        let e = gw
+            .parse_webhook(
+                &hdrs(&[("x-cc-webhook-signature", sig)]),
+                body.as_bytes(),
+                0,
+            )
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("ABCD1234"))
+        );
+        assert_eq!(
+            gw.refund("x", money("1", "USD"), "k").await.unwrap_err(),
+            GatewayError::Unsupported
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

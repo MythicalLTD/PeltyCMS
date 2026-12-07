@@ -41,6 +41,8 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "bitpay",
+    "coinbase",
     "manual",
     "custom",
     "prov-pterodactyl",
