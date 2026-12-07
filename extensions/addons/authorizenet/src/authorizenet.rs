@@ -117,14 +117,22 @@ fn payment_id_from(payload: &Value) -> Option<String> {
     }
     if let Some(obj) = payload.get("userFields").and_then(|v| v.as_object()) {
         for k in KEYS {
-            if let Some(v) = obj.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            if let Some(v) = obj
+                .get(*k)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
                 return Some(v.into());
             }
         }
     }
     if let Some(obj) = payload.get("customFields").and_then(|v| v.as_object()) {
         for k in KEYS {
-            if let Some(v) = obj.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            if let Some(v) = obj
+                .get(*k)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
                 return Some(v.into());
             }
         }
