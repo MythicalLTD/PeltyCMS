@@ -1,5 +1,6 @@
 //! Affiliates: referral codes, signup attribution, commissions (accrued by a
-//! DB trigger when a referred customer's invoice is paid) and payouts.
+//! DB trigger when a referred customer's invoice is paid) and payouts
+//! (request → approve → pay, with a configurable minimum balance).
 use crate::db_err;
 use pelty_core::{AppError, AppResult};
 use rust_decimal::Decimal;
@@ -7,6 +8,51 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+pub const SETTINGS_KEY: &str = "affiliates";
+
+/// Program-wide payout settings (WHMCS minimum withdrawal).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+#[serde(default)]
+pub struct AffiliateSettings {
+    /// Smallest amount an affiliate may request per payout. `0` disables the floor.
+    #[schema(value_type = String)]
+    pub min_payout: Decimal,
+}
+
+impl Default for AffiliateSettings {
+    fn default() -> Self {
+        Self {
+            min_payout: Decimal::ZERO,
+        }
+    }
+}
+
+impl AffiliateSettings {
+    pub fn validate(&self) -> AppResult<()> {
+        if self.min_payout.is_sign_negative() || self.min_payout.scale() > 4 {
+            return Err(AppError::Validation("error.validation"));
+        }
+        Ok(())
+    }
+}
+
+pub async fn settings(pool: &PgPool) -> AppResult<AffiliateSettings> {
+    Ok(crate::settings::get(pool, SETTINGS_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_settings(pool: &PgPool, s: &AffiliateSettings) -> AppResult<()> {
+    s.validate()?;
+    crate::settings::set(
+        pool,
+        SETTINGS_KEY,
+        serde_json::to_value(s).map_err(|_| AppError::Validation("error.validation"))?,
+    )
+    .await
+}
 
 #[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
 pub struct Affiliate {
@@ -169,7 +215,8 @@ pub async fn payouts(pool: &PgPool, affiliate_id: Option<Uuid>) -> AppResult<Vec
 }
 
 /// Request a payout. The affiliate row is locked so two concurrent requests
-/// cannot both spend the same balance.
+/// cannot both spend the same balance. Amounts below [`AffiliateSettings::min_payout`]
+/// are rejected (WHMCS minimum withdrawal).
 pub async fn request_payout(
     pool: &PgPool,
     affiliate_id: Uuid,
@@ -178,6 +225,10 @@ pub async fn request_payout(
 ) -> AppResult<Uuid> {
     if amount <= Decimal::ZERO {
         return Err(AppError::Validation("error.invalid_amount"));
+    }
+    let min = settings(pool).await?.min_payout;
+    if min > Decimal::ZERO && amount < min {
+        return Err(AppError::Validation("error.affiliate.below_minimum"));
     }
     let mut tx = pool.begin().await.map_err(db_err)?;
     let st: Option<String> =
@@ -225,22 +276,44 @@ pub async fn request_payout(
     Ok(id)
 }
 
-/// Admin: settle (`paid`) or reject a requested payout.
+/// Admin: approve, settle (`paid`), or reject a payout.
+///
+/// Transitions: `requested` → `approved` | `paid` | `rejected`;
+/// `approved` → `paid` | `rejected`. Direct `requested` → `paid` remains
+/// allowed so staff can pay in one step.
 pub async fn process_payout(pool: &PgPool, id: Uuid, status: &str, note: &str) -> AppResult<()> {
-    if !matches!(status, "paid" | "rejected") || note.len() > 1000 {
+    if !matches!(status, "approved" | "paid" | "rejected") || note.len() > 1000 {
         return Err(AppError::Validation("error.validation"));
     }
+    let from = match status {
+        "approved" => &["requested"][..],
+        "paid" | "rejected" => &["requested", "approved"][..],
+        _ => unreachable!(),
+    };
     let r = sqlx::query(
-        "UPDATE affiliate_payouts SET status = $2, note = $3, processed_at = now() WHERE id = $1 AND status = 'requested'",
+        "UPDATE affiliate_payouts SET status = $2, note = $3,
+                processed_at = CASE WHEN $2 IN ('paid','rejected') THEN now() ELSE processed_at END
+           WHERE id = $1 AND status = ANY($4)",
     )
     .bind(id)
     .bind(status)
     .bind(note)
+    .bind(from)
     .execute(pool)
     .await
     .map_err(db_err)?;
     if r.rows_affected() == 0 {
-        return Err(AppError::Conflict("error.affiliate.payout_processed"));
+        let cur: Option<String> =
+            sqlx::query_scalar("SELECT status FROM affiliate_payouts WHERE id = $1")
+                .bind(id)
+                .fetch_optional(pool)
+                .await
+                .map_err(db_err)?;
+        return Err(match cur.as_deref() {
+            Some("paid" | "rejected") => AppError::Conflict("error.affiliate.payout_processed"),
+            Some(_) => AppError::Conflict("error.affiliate.payout_state"),
+            None => AppError::NotFound,
+        });
     }
     Ok(())
 }
@@ -317,11 +390,22 @@ pub async fn update(pool: &PgPool, id: Uuid, b: &AffiliateUpdate) -> AppResult<(
 
 #[cfg(test)]
 mod tests {
+    use rust_decimal::Decimal;
+
     #[test]
     fn codes() {
         assert!(super::valid_code("abc123def0"));
         assert!(!super::valid_code("ABC123"));
         assert!(!super::valid_code("abc"));
         assert!(!super::valid_code("abc-123-x"));
+    }
+
+    #[test]
+    fn settings_reject_negative_min() {
+        let s = super::AffiliateSettings {
+            min_payout: -Decimal::ONE,
+        };
+        assert!(s.validate().is_err());
+        assert!(super::AffiliateSettings::default().validate().is_ok());
     }
 }
