@@ -125,4 +125,10 @@ The **Review queue** filter lists orders held for review that are still pending.
 - **Approve** clears the fraud hold. The order then follows the other approval rules (for example "awaiting payment"). Tick **Also approve the order** to approve it and provision its services right away.
 - **Reject as fraud** cancels the order with status *Fraud*, releases its coupon use and voids its unpaid invoice.
 
-Approving the order anywhere else (the order page or the approval queue) also closes its review. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events. Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.
+Approving the order anywhere else (the order page or the approval queue) also closes its review. Marking an order as fraud from the order page closes an open review the same way. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events.
+
+### Manual override (clear hold)
+
+If screening rejected an order (status *Fraud*), staff can **Clear fraud hold** on the order page (WHMCS *Set Back to Pending*). That requires a reason, sets the order back to *Pending*, reopens a voided unpaid invoice, and records the override on the fraud check (`fraud.hold_cleared`). The same endpoint is `POST /api/v1/admin/orders/{id}/pending` with `{ "note": "…" }`.
+
+Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The review API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.

@@ -1656,3 +1656,69 @@ pub async fn admin_dashboard(
 ) -> ApiResult<Json<pelty_database::dashboard::AdminDashboard>> {
     Ok(Json(pelty_database::dashboard::admin(&s.pool).await?))
 }
+use pelty_database::{audit, fraud, invoice_ops, jobs, services};
+            post(crate::routes::store::admin_add_note),
+        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from }),
+    let coupon_owned: Option<String> = match pre.get("coupon") {
+                s.orders().cancel(order.id, true).await?;
+        json!({ "payment_id": pay.id, "init": init, "bank": bank }),
+#[serde(default, deny_unknown_fields)]
+    /// Internal note stored on an open fraud review when marking as fraud.
+    pub note: String,
+    let note = b.note.trim();
+    if note.chars().count() > 2000 {
+    let o = s.orders().cancel(id, b.fraud).await?;
+    // Marking fraud from the order page also closes the review queue hold.
+    let check = if b.fraud {
+        fraud::reject_open(
+            id,
+            u.user_id,
+            if note.is_empty() {
+                "marked as fraud"
+            } else {
+                note
+            },
+    if let Some(ref c) = check {
+            "fraud.review_rejected",
+            json!({ "check_id": c.id, "score": c.score, "note": c.review_note }),
+            "order.fraud_rejected",
+            json!({ "order_id": id, "customer_id": c.customer_id, "score": c.score, "check_id": c.id, "by_staff": true }),
+        json!({ "fraud": b.fraud, "note": note }),
+    // Keep order fields at the top level for existing clients.
+    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(c) = check {
+        body["fraud_check"] = json!(c);
+    Ok(Json(body))
+#[serde(default, deny_unknown_fields)]
+pub struct PendingBody {
+    /// Reason for clearing a fraud hold (WHMCS Set Back to Pending override).
+    pub note: String,
+#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/pending", request_body = PendingBody, responses((status = 200), (status = 409)))]
+    body: Option<Json<PendingBody>>,
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    let note = b.note.trim();
+    if note.chars().count() > 2000 {
+    let prev = orders::get(&s.pool, id).await?.ok_or(AppError::NotFound)?;
+    let was_fraud = prev.status == "fraud";
+    // Manual override of an automatic/staff fraud mark needs a reason.
+    if was_fraud && note.is_empty() {
+        return Err(AppError::Validation("error.fraud_override_reason").into());
+    let o = s.orders().reopen(id).await?;
+    let check = if was_fraud {
+        fraud::clear_hold(&s.pool, id, u.user_id, note).await?
+    if let Some(ref c) = check {
+            "fraud.hold_cleared",
+            json!({ "check_id": c.id, "score": c.score, "verdict": c.verdict, "note": note }),
+            "order.fraud_approved",
+            json!({ "order_id": id, "customer_id": c.customer_id, "check_id": c.id, "override": true }),
+        json!({ "from": prev.status, "note": note, "fraud_override": was_fraud }),
+        json!({ "order_id": id, "by": u.user_id, "fraud_override": was_fraud }),
+    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(c) = check {
+        body["fraud_check"] = json!(c);
+    Ok(Json(body))
+#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/credit-note", responses((status = 200), (status = 409)))]
+    let cn = s.invoices().credit_note(id).await?;
+        json!({ "credit_note": cn.id }),
+        json!({ "invoice_id": id, "credit_note_id": cn.id }),
+    let d = serde_json::to_value(pelty_database::dashboard::client(&s.pool, cid).await?)

@@ -392,3 +392,40 @@ pub async fn decide(
             self.http_hook_provider.as_str(),
             "custom" | "maxmind" | "fraudlabs"
         ) {
+    /// Bearer / API key sent as `Authorization: Bearer …` (empty = no header).
+/// WHMCS-style clear hold / manual override: mark the latest undecided check
+/// for `order` as approved (review queue hold or automatic reject).
+pub async fn clear_hold(
+    order: Uuid,
+) -> AppResult<Option<Check>> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fraud_checks WHERE order_id = $1 AND decision IS NULL \
+         AND verdict IN ('review', 'reject') ORDER BY created_at DESC, id LIMIT 1",
+    .bind(order)
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let n = sqlx::query(
+        "UPDATE fraud_checks SET decision = 'approved', reviewed_by = $2, reviewed_at = now(), review_note = $3 \
+         WHERE id = $1 AND decision IS NULL",
+    .bind(actor)
+    .bind(note)
+    .execute(pool)
+    .rows_affected();
+        return Ok(None);
+    Ok(Some(get(pool, id).await?))
+/// When staff mark an order as fraud, close any open review on that order.
+pub async fn reject_open(
+    order: Uuid,
+) -> AppResult<Option<Check>> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fraud_checks WHERE order_id = $1 AND verdict = 'review' AND decision IS NULL \
+         ORDER BY created_at DESC, id LIMIT 1",
+    .bind(order)
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    match decide(pool, id, "rejected", actor, note).await {
+        Ok(c) => Ok(Some(c)),
+        Err(AppError::Conflict(_)) => Ok(None),
+        Err(e) => Err(e),

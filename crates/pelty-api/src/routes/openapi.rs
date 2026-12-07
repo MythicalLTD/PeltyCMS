@@ -1282,6 +1282,7 @@ use utoipa::OpenApi;
         pelty_database::orders::CartItem,
         super::billing::PayBody,
         super::billing::CancelBody,
+        super::billing::PendingBody,
         super::billing::ItemBody,
         super::billing::CreateInvoice,
         super::billing::RecordPayment,
