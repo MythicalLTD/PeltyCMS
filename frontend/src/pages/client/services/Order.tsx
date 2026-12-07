@@ -436,3 +436,18 @@ function FormFields({ fields, answers, onChange }: { fields: FormField[]; answer
         );
         return <div key={f.key} className="grid gap-2">{label}<Input id={id} type={f.kind === "number" ? "number" : f.kind === "email" ? "email" : "text"} value={str(f.key)} onChange={(e) => set(f.key, f.kind === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} /></div>;
       })}
+import { usePublicGeneral } from "@/lib/admin/general";
+import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
+  const general = usePublicGeneral();
+  const ordering = general.data?.ordering;
+  const recsOn = ordering?.product_cross_selling !== false;
+  const recsMax = Math.min(10, Math.max(1, ordering?.cross_sell_max ?? 3));
+  const recsInCart = ordering?.cross_sell_in_cart !== false;
+  const recSources = useMemo(() => recommendationSources(cart, pid), [cart, pid]);
+  const wantRecs = recsOn && recSources.length > 0 && (pid !== null || (recsInCart && cart.length > 0));
+  const { data: recs } = useQuery({
+    queryKey: ["catalog", "recs", recSources.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(recSources.join(","))}`),
+    enabled: wantRecs,
+  const upsells = wantRecs && pid ? (recs?.upsell ?? []).map(byId).filter((p): p is CatalogProduct => !!p).slice(0, Math.min(2, recsMax)) : [];
+  const cross = wantRecs ? crossSells(recs, cart, pid, recsMax).map(byId).filter((p): p is CatalogProduct => !!p) : [];

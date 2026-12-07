@@ -871,6 +871,7 @@ use utoipa::OpenApi;
         super::modules_ext::license_verify,
         super::bundles::public_bundles,
         super::bundles::public_recs,
+        super::bundles::public_cart_recs,
         super::bundles::admin_list,
         super::bundles::admin_create,
         super::bundles::admin_update,
