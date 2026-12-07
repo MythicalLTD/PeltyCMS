@@ -56,6 +56,33 @@ describe("BackupCodesPanel", () => {
     expect(onDone).toHaveBeenCalled();
   });
 
+  it("falls back to client-side file when the server reveal is gone", async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/i18n")) return new Response(JSON.stringify({ languages: [{ code: "en", name: "English" }] }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    });
+    const onDone = vi.fn<() => void>();
+    const createObjectURL = vi.fn<() => string>(() => "blob:codes");
+    const revokeObjectURL = vi.fn<() => void>();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    const click = vi.fn<() => void>();
+    const realCreate = Document.prototype.createElement;
+    vi.spyOn(document, "createElement").mockImplementation(function (this: Document, tag: string, options?: ElementCreationOptions) {
+      const el = realCreate.call(this, tag, options);
+      if (tag === "a") Object.defineProperty(el, "click", { value: click });
+      return el;
+    });
+
+    render(
+      <I18nProvider>
+        <BackupCodesPanel codes={["abcde-fghij"]} onDone={onDone} />
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /download codes/i }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+  });
+
   it("downloadText writes a plain text blob", () => {
     const createObjectURL = vi.fn<() => string>(() => "blob:x");
     const revokeObjectURL = vi.fn<() => void>();

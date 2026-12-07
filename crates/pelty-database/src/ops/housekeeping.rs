@@ -61,6 +61,8 @@ pub struct Report {
     pub log_rows_pruned: u64,
     /// Vote caller IPs cleared after [`VOTE_IP_DAYS`] days.
     pub vote_ips_cleared: u64,
+    /// Expired MFA backup reveals and login challenges.
+    pub mfa_rows_pruned: u64,
 }
 
 /// Days a vote keeps its caller IP (abuse checks); the vote itself stays for
@@ -124,5 +126,6 @@ pub async fn run(pool: &PgPool) -> AppResult<Report> {
     .await
     .map_err(db_err)?
     .rows_affected();
+    r.mfa_rows_pruned = crate::mfa::purge_expired(pool).await?;
     Ok(r)
 }

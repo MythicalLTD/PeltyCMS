@@ -7781,5 +7781,6 @@
   "support_ext.invoice_fallback_rate": "Invoice fallback rate",
   "support_ext.unbilled_amount": "Unbilled: {time} · est. {amount}",
   "support_ext.rate_label": "@ {rate}/h",
-  "support_ext.open_invoice": "View invoice"
+  "support_ext.open_invoice": "View invoice",
+  "mfa.none_remaining": "You have no backup codes left. Generate a new set now so you can still sign in if you lose your authenticator."
 }
