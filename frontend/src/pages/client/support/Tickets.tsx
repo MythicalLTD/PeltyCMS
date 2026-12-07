@@ -151,7 +151,15 @@ function RateCard({ ticket }: { ticket: Ticket }) {
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   if (ticket.rating != null) {
-    return <p className="text-sm text-muted-foreground">{t("tickets.rated", { rating: ticket.rating })}</p>;
+    return (
+      <Card>
+        <CardHeader><CardTitle>{t("tickets.rate_title")}</CardTitle></CardHeader>
+        <CardContent className="flex flex-col gap-1">
+          <p className="text-sm">{t("tickets.rated", { rating: ticket.rating })}</p>
+          {ticket.rating_comment ? <p className="text-sm text-muted-foreground whitespace-pre-wrap">{ticket.rating_comment}</p> : null}
+        </CardContent>
+      </Card>
+    );
   }
   if (!canRate(ticket)) return null;
   return (

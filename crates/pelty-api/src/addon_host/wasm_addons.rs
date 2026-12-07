@@ -14,6 +14,13 @@ use std::sync::{Arc, RwLock};
 pub struct StateHttp(pub Arc<RwLock<Arc<dyn HttpTransport>>>);
 
 impl HttpTransport for StateHttp {
+    fn offline(&self) -> bool {
+        match self.0.read() {
+            Ok(g) => g.offline(),
+            Err(p) => p.into_inner().offline(),
+        }
+    }
+
     fn send(&self, req: HttpRequestSpec) -> BoxFuture<'_, Result<(u16, String), String>> {
         let t = match self.0.read() {
             Ok(g) => g.clone(),
