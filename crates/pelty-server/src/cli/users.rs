@@ -393,9 +393,8 @@ pub async fn exec(
                 false,
             )?;
             let u = find_email(&pool, &email).await?;
-            pelty_auth::policy::load(&pool)
-                .await?
-                .check_password(&password, &u.email)
+            pelty_auth::policy::check_password_for_user(&pool, u.id, &password, &u.email)
+                .await
                 .map_err(|e| format!("{e} ({})", e.code()))?;
             let hash = pelty_auth::password::hash(&password)?;
             // Password update, session/API-key revokes, and audit stay atomic so a

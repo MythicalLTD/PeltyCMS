@@ -186,10 +186,8 @@ pub async fn reset(
     // Validate the password before burning the token, so a weak choice can be corrected.
     let hash = token::hash(b.token.trim());
     let peek = user_tokens::peek(&s.pool, user_tokens::PASSWORD_RESET, &hash).await?;
-    let (_, email) = peek.ok_or(AppError::Validation("error.invalid_token"))?;
-    pelty_auth::policy::load(&s.pool)
-        .await?
-        .check_password(&b.password, &email)?;
+    let (uid, email) = peek.ok_or(AppError::Validation("error.invalid_token"))?;
+    pelty_auth::policy::check_password_for_user(&s.pool, uid, &b.password, &email).await?;
     let uid = user_tokens::consume(&s.pool, user_tokens::PASSWORD_RESET, &hash)
         .await?
         .ok_or(AppError::Validation("error.invalid_token"))?;

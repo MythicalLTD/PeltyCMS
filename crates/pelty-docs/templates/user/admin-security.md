@@ -23,9 +23,15 @@ The client secret is stored encrypted and never returned. Duo redirects back to 
 
 ## Security policy
 
-Admin → Security → **Security** sets the policy below. Empty values mean "off".
+Admin → Security → **Security** sets the staff policy below. Empty values mean "off". Password min length and complexity here apply to **staff** accounts; client passwords use the separate client policy.
 
 {{fields:crates/pelty-auth/src/policy.rs:SecurityPolicy}}
+
+## Client password policy
+
+Admin → Security → **Security** also sets client password rules (registration, password reset, sub-accounts, and passwords staff set when creating a client). These are independent of the staff policy so you can require stronger staff passwords without the same rules for every customer.
+
+{{fields:crates/pelty-auth/src/policy.rs:ClientPasswordPolicy}}
 
 ## Step-up (sudo mode)
 

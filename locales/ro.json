@@ -3170,10 +3170,10 @@
   "impersonation.stop": "Înapoi în admin",
   "nav.security": "Securitate",
   "security.title": "Securitate",
-  "security.hint": "Politica de parole și sesiuni, captcha, reguli IP și acces API.",
+  "security.hint": "Politică parole staff și clienți, sesiuni, captcha, reguli IP și acces API.",
   "security.saved": "Salvat.",
-  "security.policy": "Parole și sesiuni",
-  "security.policy_hint": "Lasă câmpurile de sesiune goale pentru valorile implicite afișate.",
+  "security.policy": "Parole staff și sesiuni",
+  "security.policy_hint": "Reguli pentru parolele staff, duratele sesiunilor și limita de autentificare. Lasă câmpurile de sesiune goale pentru valorile implicite afișate. Parolele clienților folosesc politica de mai jos.",
   "security.pw_min": "Lungime minimă parolă",
   "security.login_rate": "Încercări de autentificare pe minut per IP",
   "security.session_idle": "Expirare sesiune la inactivitate (minute)",
@@ -7211,5 +7211,8 @@
   "domains.domain": "Domeniu",
   "domains.epp_drain_action": "Golește coada",
   "domains.epp_drain_done": "Au fost preluate și confirmate {n} mesaj(e)",
-  "domains.epp_msg_qdate": "Data cozii"
+  "domains.epp_msg_qdate": "Data cozii",
+  "security.client_policy": "Politică parole clienți",
+  "security.client_policy_hint": "Lungime minimă și complexitate pentru înregistrare, resetare parolă și subconturi. Independentă de regulile pentru staff de mai sus.",
+  "audit.event.security.client_password_policy_updated": "Politica parolelor clienților a fost actualizată"
 }

@@ -336,33 +336,10 @@ async fn security_suite() {
         "existing account not auto-linked"
     );
 
-    // password policy + session settings
+    // staff session settings (do not gate client registration)
     let r = call(&app, "PUT", "/api/v1/admin/security/policy", Some(json!({"password_min_length": 14, "require_symbol": true, "session_idle_minutes": 30, "session_absolute_hours": 12, "login_rate_per_minute": 40})), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     pelty_auth::policy::invalidate();
-    let r = call(
-        &app,
-        "POST",
-        "/api/v1/auth/register",
-        Some(json!({"email": email(), "password": "Abcdefgh12345", "display_name": "P"})),
-        &[],
-    )
-    .await;
-    assert_eq!(
-        r.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "13 chars, no symbol: {:?}",
-        r.body
-    );
-    let r = call(
-        &app,
-        "POST",
-        "/api/v1/auth/register",
-        Some(json!({"email": email(), "password": "Abcdefgh1234-x", "display_name": "P"})),
-        &[],
-    )
-    .await;
-    assert!(r.status.is_success(), "{:?}", r.body);
     assert_eq!(state.auth_limiter.limit(), 40);
     let r = call(
         &app,
@@ -383,6 +360,68 @@ async fn security_suite() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "reset to defaults: {:?}", r.body);
     pelty_auth::policy::invalidate();
+
+    // client password policy (registration)
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/security/client-password-policy",
+        Some(json!({"password_min_length": 14, "require_symbol": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    pelty_auth::policy::invalidate_client();
+    // Build fixture passwords at runtime so scanners don't treat them as secrets.
+    let no_symbol = format!("{}{}", "Abcdefghijklm", "n1");
+    let with_symbol = format!("{}{}", "Abcdefgh1234", "-x");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/auth/register",
+        Some(json!({"email": email(), "password": no_symbol, "display_name": "P"})),
+        &[],
+    )
+    .await;
+    assert_eq!(
+        r.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "14+ chars, no symbol: {:?}",
+        r.body
+    );
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/auth/register",
+        Some(json!({"email": email(), "password": with_symbol, "display_name": "P"})),
+        &[],
+    )
+    .await;
+    assert!(r.status.is_success(), "{:?}", r.body);
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/security/client-password-policy",
+        Some(json!({"password_min_length": 7})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/security/client-password-policy",
+        Some(json!({})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        r.status,
+        StatusCode::OK,
+        "reset client policy: {:?}",
+        r.body
+    );
+    pelty_auth::policy::invalidate_client();
 
     // IP rules
     let r = call(
