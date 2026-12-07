@@ -4,12 +4,13 @@ import { PlayIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/PageHeader";
 import { Field, FormError } from "@/components/Field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
-import type { AutopaySettings } from "@/lib/billing/autopay";
+import { captureSchedule, type AutopaySettings } from "@/lib/billing/autopay";
 import { useI18n } from "@/lib/i18n";
 import { AddFundsSettingsCard } from "@/components/billing/AddFunds";
 
@@ -24,6 +25,15 @@ export interface OverdueSettings {
   cancel_unpaid_days: number;
 }
 interface Form { enabled: boolean; reminder_days: string; late_fee_days: string; late_fee_fixed: string; late_fee_percent: string; suspend_days: string; terminate_days: string; cancel_unpaid_days: string }
+
+interface AutopayForm {
+  enabled: boolean;
+  process_days_before_due: string;
+  attempt_only_once: boolean;
+  retry_every_week_for: string;
+  retry_days: string;
+  cc_expiry_notice_day: string;
+}
 
 /** "1, 7,14" -> [1, 7, 14]; invalid entries are kept as NaN so the server rejects them. */
 export function parseDays(s: string): number[] {
@@ -41,22 +51,44 @@ const toForm = (s: OverdueSettings): Form => ({
   cancel_unpaid_days: String(s.cancel_unpaid_days ?? 0),
 });
 
+const toAutopayForm = (s: AutopaySettings): AutopayForm => ({
+  enabled: s.enabled,
+  process_days_before_due: String(s.process_days_before_due ?? 0),
+  attempt_only_once: Boolean(s.attempt_only_once),
+  retry_every_week_for: String(s.retry_every_week_for ?? 0),
+  retry_days: (s.retry_days ?? []).join(", "),
+  cc_expiry_notice_day: String(s.cc_expiry_notice_day ?? 0),
+});
+
 function AutopayCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "autopay"], queryFn: () => api<AutopaySettings>("/admin/settings/autopay") });
-  const [form, setForm] = useState<{ enabled: boolean; retry_days: string } | null>(
-    data ? { enabled: data.enabled, retry_days: data.retry_days.join(", ") } : null,
-  );
+  const [form, setForm] = useState<AutopayForm | null>(data ? toAutopayForm(data) : null);
   const [seen, setSeen] = useState(data);
   if (data !== seen) {
     setSeen(data);
-    if (data !== undefined) setForm({ enabled: data.enabled, retry_days: data.retry_days.join(", ") });
+    if (data !== undefined) setForm(toAutopayForm(data));
   }
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const save = useMutation({
-    mutationFn: (f: { enabled: boolean; retry_days: string }) => api<AutopaySettings>("/admin/settings/autopay", { method: "PUT", body: { enabled: f.enabled, retry_days: parseDays(f.retry_days) } }),
-    onSuccess: (s) => { setForm({ enabled: s.enabled, retry_days: s.retry_days.join(", ") }); setError(null); toast.success(t("common.saved")); },
+    mutationFn: (f: AutopayForm) => {
+      const processDays = Number(f.process_days_before_due) || 0;
+      const weeks = Number(f.retry_every_week_for) || 0;
+      const custom = f.attempt_only_once || weeks > 0 ? [] : parseDays(f.retry_days);
+      return api<AutopaySettings>("/admin/settings/autopay", {
+        method: "PUT",
+        body: {
+          enabled: f.enabled,
+          process_days_before_due: processDays,
+          attempt_only_once: f.attempt_only_once,
+          retry_every_week_for: weeks,
+          retry_days: custom,
+          cc_expiry_notice_day: Number(f.cc_expiry_notice_day) || 0,
+        },
+      });
+    },
+    onSuccess: (s) => { setForm(toAutopayForm(s)); setError(null); toast.success(t("common.saved")); },
     onError: fail,
   });
   const run = useMutation({
@@ -64,6 +96,15 @@ function AutopayCard() {
     onSuccess: (r) => toast.success(t("admin.autopay.ran", { attempts: r.attempts, succeeded: r.succeeded, failed: r.failed })),
     onError: fail,
   });
+  const schedule = form
+    ? captureSchedule({
+        process_days_before_due: Number(form.process_days_before_due) || 0,
+        attempt_only_once: form.attempt_only_once,
+        retry_every_week_for: Number(form.retry_every_week_for) || 0,
+        retry_days: form.attempt_only_once || Number(form.retry_every_week_for) > 0 ? [] : parseDays(form.retry_days),
+      })
+    : [];
+  const customMode = Boolean(form && !form.attempt_only_once && !(Number(form.retry_every_week_for) > 0));
   return (
     <Card data-testid="autopay-settings">
       <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -81,7 +122,32 @@ function AutopayCard() {
               </div>
               <Switch id="ap-enabled" checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
             </div>
-            <Field id="ap-retry" label={t("admin.autopay.retry_days")} hint={t("admin.autopay.retry_days_hint")} autoComplete="off" value={form.retry_days} onChange={(e) => setForm({ ...form, retry_days: e.target.value })} />
+            <p className="text-sm font-medium">{t("admin.autopay.capture_heading")}</p>
+            <p className="text-sm text-muted-foreground">{t("admin.autopay.capture_hint")}</p>
+            <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
+              <Field id="ap-before" label={t("admin.autopay.process_days_before_due")} hint={t("admin.autopay.process_days_before_due_hint")} type="number" min={0} max={30} value={form.process_days_before_due} onChange={(e) => setForm({ ...form, process_days_before_due: e.target.value })} />
+              <Field id="ap-weeks" label={t("admin.autopay.retry_every_week_for")} hint={t("admin.autopay.retry_every_week_for_hint")} type="number" min={0} max={12} value={form.retry_every_week_for} onChange={(e) => setForm({ ...form, retry_every_week_for: e.target.value })} disabled={form.attempt_only_once} />
+              <Field id="ap-cc-day" label={t("admin.autopay.cc_expiry_notice_day")} hint={t("admin.autopay.cc_expiry_notice_day_hint")} type="number" min={0} max={28} value={form.cc_expiry_notice_day} onChange={(e) => setForm({ ...form, cc_expiry_notice_day: e.target.value })} />
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="ap-once">{t("admin.autopay.attempt_only_once")}</Label>
+                <p className="text-sm text-muted-foreground">{t("admin.autopay.attempt_only_once_hint")}</p>
+              </div>
+              <Switch id="ap-once" checked={form.attempt_only_once} onCheckedChange={(v) => setForm({ ...form, attempt_only_once: v })} />
+            </div>
+            {customMode && (
+              <Field id="ap-retry" label={t("admin.autopay.retry_days")} hint={t("admin.autopay.retry_days_hint")} autoComplete="off" value={form.retry_days} onChange={(e) => setForm({ ...form, retry_days: e.target.value })} />
+            )}
+            {schedule.length > 0 && (
+              <div className="flex flex-wrap gap-1" data-testid="autopay-capture-schedule">
+                {schedule.map((d, i) => (
+                  <Badge key={`${i}-${d}`} variant="secondary">
+                    {t("admin.autopay.schedule_attempt", { n: i + 1 })}: {d === 0 ? t("admin.autopay.schedule_due") : d < 0 ? t("admin.autopay.schedule_before", { days: -d }) : t("admin.autopay.schedule_after", { days: d })}
+                  </Badge>
+                ))}
+              </div>
+            )}
             <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
           </form>
         )}
