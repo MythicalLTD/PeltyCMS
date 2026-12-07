@@ -104,15 +104,146 @@ pub async fn set_stock(
     Ok(())
 }
 
+pub const STOCK_ALERTS_KEY: &str = "catalog.stock_alerts";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct StockAlertSettings {
+    pub enabled: bool,
+    /// Alert when `stock_qty` is at or below this value (0..=1_000_000).
+    pub threshold: i32,
+}
+
+impl Default for StockAlertSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            threshold: 5,
+        }
+    }
+}
+
+impl StockAlertSettings {
+    pub fn normalized(self) -> AppResult<Self> {
+        if !(0..=1_000_000).contains(&self.threshold) {
+            return Err(AppError::Validation("error.invalid_stock_threshold"));
+        }
+        Ok(self)
+    }
+}
+
+pub async fn stock_alert_settings(pool: &PgPool) -> AppResult<StockAlertSettings> {
+    Ok(crate::settings::get(pool, STOCK_ALERTS_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_stock_alert_settings(
+    pool: &PgPool,
+    s: StockAlertSettings,
+) -> AppResult<StockAlertSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        STOCK_ALERTS_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct LowStockProduct {
+    pub product_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub stock_qty: i32,
+    pub threshold: i32,
+}
+
+/// Products with stock tracking at or below the configured threshold that
+/// have not been alerted yet for this low-stock episode. Clears claims when
+/// stock rises above the threshold (or tracking is turned off) so a later
+/// dip can alert again.
+pub async fn run_stock_alerts(pool: &PgPool) -> AppResult<Vec<LowStockProduct>> {
+    let cfg = stock_alert_settings(pool).await?;
+    if !cfg.enabled {
+        return Ok(vec![]);
+    }
+    sqlx::query(
+        "DELETE FROM product_stock_alerts a USING products p
+         WHERE a.product_id = p.id AND (NOT p.stock_enabled OR p.stock_qty > $1)",
+    )
+    .bind(cfg.threshold)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    let rows: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
+        "SELECT id, name, slug, stock_qty FROM products
+         WHERE stock_enabled AND stock_qty <= $1
+         ORDER BY stock_qty, name LIMIT 2000",
+    )
+    .bind(cfg.threshold)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let mut out = Vec::new();
+    for (id, name, slug, qty) in rows {
+        let n = sqlx::query(
+            "INSERT INTO product_stock_alerts (product_id, qty_at_alert) VALUES ($1,$2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(qty)
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+        if n > 0 {
+            out.push(LowStockProduct {
+                product_id: id,
+                name,
+                slug,
+                stock_qty: qty,
+                threshold: cfg.threshold,
+            });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod stock_tests {
-    use super::stock_allows;
+    use super::{stock_allows, StockAlertSettings};
     #[test]
     fn rules() {
         assert!(stock_allows(false, 0, false));
         assert!(stock_allows(true, 1, false));
         assert!(!stock_allows(true, 0, false));
         assert!(stock_allows(true, -3, true));
+    }
+
+    #[test]
+    fn stock_alert_settings_normalize() {
+        let s = StockAlertSettings {
+            enabled: true,
+            threshold: 5,
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(s.threshold, 5);
+        assert!(StockAlertSettings {
+            enabled: true,
+            threshold: -1,
+        }
+        .normalized()
+        .is_err());
+        assert!(StockAlertSettings {
+            enabled: false,
+            threshold: 1_000_001,
+        }
+        .normalized()
+        .is_err());
     }
 }
 
@@ -482,12 +613,15 @@ pub fn price_config(
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ChoiceInput {
+    /// When set on update, keeps this choice id (so existing services stay linked).
+    #[serde(default)]
+    pub id: Option<Uuid>,
     pub label: String,
     #[serde(default)]
     pub prices: Vec<ChoicePrice>,
 }
 
-pub async fn add_option(pool: &PgPool, product_id: Uuid, o: &OptionInput) -> AppResult<Uuid> {
+fn validate_option_input(o: &OptionInput) -> AppResult<()> {
     check_name(&o.name, 120)?;
     if o.choices.is_empty()
         || o.choices.len() > 100
@@ -501,6 +635,39 @@ pub async fn add_option(pool: &PgPool, product_id: Uuid, o: &OptionInput) -> App
     if o.qty_min < 0 || o.qty_max < o.qty_min || o.qty_max > 100_000 {
         return Err(AppError::Validation("error.validation"));
     }
+    for c in &o.choices {
+        check_name(&c.label, 120)?;
+        for p in &c.prices {
+            if !pelty_billing::cycle::is_valid(&p.cycle) || p.amount < Decimal::ZERO {
+                return Err(AppError::Validation("error.invalid_price"));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn insert_choice_prices(
+    tx: &mut Transaction<'_, Postgres>,
+    choice_id: Uuid,
+    prices: &[ChoicePrice],
+) -> AppResult<()> {
+    for p in prices {
+        sqlx::query(
+            "INSERT INTO product_config_prices (choice_id, currency, cycle, amount) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(choice_id)
+        .bind(p.currency.to_ascii_uppercase())
+        .bind(&p.cycle)
+        .bind(p.amount)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
+    }
+    Ok(())
+}
+
+pub async fn add_option(pool: &PgPool, product_id: Uuid, o: &OptionInput) -> AppResult<Uuid> {
+    validate_option_input(o)?;
     let cur = currencies(pool).await?;
     for c in &o.choices {
         for p in &c.prices {
@@ -524,32 +691,129 @@ pub async fn add_option(pool: &PgPool, product_id: Uuid, o: &OptionInput) -> App
     .await
     .map_err(db_err)?;
     for (i, c) in o.choices.iter().enumerate() {
-        check_name(&c.label, 120)?;
         let cid = Uuid::new_v4();
-        sqlx::query("INSERT INTO product_config_choices (id, option_id, label, sort_order) VALUES ($1,$2,$3,$4)")
-            .bind(cid)
-            .bind(oid)
+        sqlx::query(
+            "INSERT INTO product_config_choices (id, option_id, label, sort_order) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(cid)
+        .bind(oid)
+        .bind(c.label.trim())
+        .bind(i as i32)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        insert_choice_prices(&mut tx, cid, &c.prices).await?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(oid)
+}
+
+/// Replace an option's definition. Choice ids in the payload are kept so
+/// existing services that store those ids keep working; omitted choices are removed.
+pub async fn update_option(
+    pool: &PgPool,
+    product_id: Uuid,
+    option_id: Uuid,
+    o: &OptionInput,
+) -> AppResult<()> {
+    validate_option_input(o)?;
+    let cur = currencies(pool).await?;
+    for c in &o.choices {
+        for p in &c.prices {
+            check_scale(&cur, &p.currency, &[p.amount])?;
+        }
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let r = sqlx::query(
+        "UPDATE product_config_options
+         SET name = $3, required = $4, option_type = $5, qty_min = $6, qty_max = $7
+         WHERE id = $1 AND product_id = $2",
+    )
+    .bind(option_id)
+    .bind(product_id)
+    .bind(o.name.trim())
+    .bind(o.required)
+    .bind(&o.option_type)
+    .bind(o.qty_min)
+    .bind(o.qty_max)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    let mut keep = Vec::with_capacity(o.choices.len());
+    for (i, c) in o.choices.iter().enumerate() {
+        let cid = if let Some(id) = c.id {
+            let r = sqlx::query(
+                "UPDATE product_config_choices SET label = $3, sort_order = $4
+                 WHERE id = $1 AND option_id = $2",
+            )
+            .bind(id)
+            .bind(option_id)
             .bind(c.label.trim())
             .bind(i as i32)
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
-        for p in &c.prices {
-            if !pelty_billing::cycle::is_valid(&p.cycle) || p.amount < Decimal::ZERO {
-                return Err(AppError::Validation("error.invalid_price"));
+            if r.rows_affected() == 0 {
+                return Err(AppError::Validation("error.validation"));
             }
-            sqlx::query("INSERT INTO product_config_prices (choice_id, currency, cycle, amount) VALUES ($1,$2,$3,$4)")
-                .bind(cid)
-                .bind(p.currency.to_ascii_uppercase())
-                .bind(&p.cycle)
-                .bind(p.amount)
+            sqlx::query("DELETE FROM product_config_prices WHERE choice_id = $1")
+                .bind(id)
                 .execute(&mut *tx)
                 .await
                 .map_err(db_err)?;
+            id
+        } else {
+            let cid = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO product_config_choices (id, option_id, label, sort_order) VALUES ($1,$2,$3,$4)",
+            )
+            .bind(cid)
+            .bind(option_id)
+            .bind(c.label.trim())
+            .bind(i as i32)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            cid
+        };
+        insert_choice_prices(&mut tx, cid, &c.prices).await?;
+        keep.push(cid);
+    }
+    sqlx::query("DELETE FROM product_config_choices WHERE option_id = $1 AND NOT (id = ANY($2))")
+        .bind(option_id)
+        .bind(&keep)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+/// Set display order for a product's config options (`ids` first, in that order).
+pub async fn reorder_options(pool: &PgPool, product_id: Uuid, ids: &[Uuid]) -> AppResult<()> {
+    if ids.is_empty() || ids.len() > 200 {
+        return Err(AppError::Validation("error.validation"));
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    for (i, id) in ids.iter().enumerate() {
+        let r = sqlx::query(
+            "UPDATE product_config_options SET sort_order = $3 WHERE id = $1 AND product_id = $2",
+        )
+        .bind(id)
+        .bind(product_id)
+        .bind(i as i32)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        if r.rows_affected() == 0 {
+            return Err(AppError::Validation("error.validation"));
         }
     }
     tx.commit().await.map_err(db_err)?;
-    Ok(oid)
+    Ok(())
 }
 
 /// Products with prices and options. `public` hides non-active products and

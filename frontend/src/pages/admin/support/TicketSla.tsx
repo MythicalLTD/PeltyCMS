@@ -268,6 +268,7 @@ export function TicketSlaBadges({ ticketId, version }: { ticketId: string; versi
       <TargetBadge label={t("sla.first_response")} target={data.first_response} />
       <TargetBadge label={t("sla.resolution")} target={data.resolution} />
       {data.paused && <Badge variant="outline">{t("sla.paused")}</Badge>}
+      {data.business_hours && <Badge variant="outline" title={t("support.hours_sla_hint")}>{t("support.hours_badge")}</Badge>}
     </>
   );
 }
