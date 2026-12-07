@@ -322,3 +322,27 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
             || pelty_api::overdue::schedule(&st).await.unwrap().is_none()
     );
 }
+        "enabled": true, "reminder_days": [7, 1], "late_fee_days": 3, "late_fee_fixed": "5.00", "late_fee_percent": "10", "suspend_days": 10
+    assert_eq!(r.body["first_overdue_days"], 1);
+    assert_eq!(r.body["second_overdue_days"], 7);
+    assert_eq!(r.body["third_overdue_days"], 0);
+    // Day 1: first overdue notice, exactly once.
+        (
+            m.len(),
+            m[0].days_overdue,
+            m[0].balance,
+            m[0].notice,
+            m[0].threshold_days
+        ),
+        (1, 1, total, 1, 1)
+    // Day 3: a separate late-fee invoice of 5.00 + 10%, charged once.
+    let (ft, fs, fk): (Decimal, String, String) =
+        sqlx::query_as("SELECT total, status, kind FROM invoices WHERE id = $1")
+        (ft, fs.as_str(), fk.as_str()),
+        (expect, "unpaid", "invoice")
+    // Day 10 (via the job + side effects): second overdue notice and suspension.
+    let mails = mails_to(&st, &alice.email).await;
+        reminders, 1,
+        "only the job run mails (the day-7 second notice)"
+        mails.iter().any(|m| m.subject.contains("Second notice")),
+        "second overdue template: {:?}",

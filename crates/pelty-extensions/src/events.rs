@@ -140,7 +140,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("invoice.split", "Staff split lines off an invoice.", &[f("invoice_id", "uuid", "Original invoice"), f("into", "array", "Resulting invoice ids")]),
     domain("invoice.duplicated", "Staff duplicated an invoice as a draft.", &[f("invoice_id", "uuid", "New draft"), f("from", "uuid", "Source invoice")]),
     domain("invoice.due_soon", "Daily reminder: an invoice is due in a few days.", &[f("invoice_id", "uuid", "Invoice"), f("customer_id", "uuid", "Customer"), f("days_left", "int", "Days until due")]),
-    domain("invoice.overdue", "Daily reminder: an invoice is past due.", &[f("invoice_id", "uuid", "Invoice"), f("customer_id", "uuid", "Customer"), f("days_overdue", "int", "Days past due")]),
+    domain("invoice.overdue", "Daily reminder: an invoice is past due (1st/2nd/3rd overdue notice).", &[f("invoice_id", "uuid", "Invoice"), f("customer_id", "uuid", "Customer"), f("days_overdue", "int", "Days past due"), o("notice", "int", "WHMCS notice level 1..3"), o("threshold_days", "int", "Configured days after due for this notice")]),
     // ---- payments ----
     domain("payment.succeeded", "A payment was captured.", &[o("invoice_id", "uuid", "Invoice"), o("payment_id", "uuid", "Payment"), o("gateway", "string", "Gateway id"), o("provider_ref", "string", "Gateway reference"), o("autopay", "bool", "Charged by autopay")]),
     domain("payment.failed", "A payment attempt failed.", &[o("invoice_id", "uuid", "Invoice"), o("payment_id", "uuid", "Payment"), o("gateway", "string", "Gateway id"), o("provider_ref", "string", "Gateway reference"), o("autopay", "bool", "Autopay attempt"), o("attempt", "int", "Autopay attempt number")]),
