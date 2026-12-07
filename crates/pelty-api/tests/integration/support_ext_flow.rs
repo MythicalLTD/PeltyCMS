@@ -361,11 +361,15 @@ async fn support_ext_end_to_end() {
         &admin.h(),
     )
     .await;
-    assert_eq!(
-        r.body["watchers"],
-        json!([staff2_id]),
-        "customers are dropped"
-    );
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let ids: Vec<_> = r.body["watchers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids, vec![staff2_id.to_string()], "customers are dropped");
+    assert_eq!(r.body["watching"], json!(false));
     let r = call(
         &app,
         "POST",

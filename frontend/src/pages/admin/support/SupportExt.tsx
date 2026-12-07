@@ -261,29 +261,70 @@ export function TicketTimeCard({ ticketId }: { ticketId: string }) {
   );
 }
 
-/** Extra staff who follow a ticket and get its notifications. */
+type TicketWatcher = { id: string; email: string; display_name: string; added_at: string };
+type WatchersResp = { watching: boolean; watchers: TicketWatcher[] };
+
+/** Extra staff who follow a ticket and get its reply notifications (WHMCS watchers). */
 export function TicketWatchersCard({ ticketId }: { ticketId: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const key = ["admin", "ticket-watchers", ticketId];
   const staff = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: { id: string; email: string; display_name: string }[] }>("/admin/ticket-staff") }).data?.items ?? [];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`) });
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<WatchersResp>(`/admin/tickets/${ticketId}/watchers`) });
   const { error, onError } = useErr();
-  const save = useMutation({ mutationFn: (ids: string[]) => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }), onSuccess: (r) => qc.setQueryData(key, r), onError });
+  const setWatchers = useMutation({
+    mutationFn: (ids: string[]) => api<WatchersResp>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+    onError,
+  });
+  const toggleMine = useMutation({
+    mutationFn: (watch: boolean) => api<WatchersResp>(`/admin/tickets/${ticketId}/watch`, { method: watch ? "POST" : "DELETE" }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+    onError,
+  });
   const cur = data?.watchers ?? [];
+  const curIds = cur.map((w) => w.id);
+  const pending = setWatchers.isPending || toggleMine.isPending;
   return (
     <Card>
-      <CardHeader><CardTitle>{t("support_ext.watchers")}</CardTitle><CardDescription>{t("support_ext.watchers_hint")}</CardDescription></CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {staff.map((s) => {
-          const on = cur.includes(s.id);
-          return (
-            <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
-              <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
-              <Switch id={`w-${s.id}`} checked={on} disabled={save.isPending} onCheckedChange={(v) => save.mutate(v ? [...cur, s.id] : cur.filter((x) => x !== s.id))} />
-            </div>
-          );
-        })}
+      <CardHeader>
+        <CardTitle>{t("support_ext.watchers")}</CardTitle>
+        <CardDescription>{t("support_ext.watchers_hint")}</CardDescription>
+        <CardAction>
+          <Button
+            size="sm"
+            variant={data?.watching ? "secondary" : "outline"}
+            disabled={pending || data === undefined}
+            onClick={() => toggleMine.mutate(!data?.watching)}
+          >
+            {data?.watching ? t("support_ext.unwatch") : t("support_ext.watch")}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {cur.length > 0 && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {cur.map((w) => (
+              <li key={w.id} className="truncate text-muted-foreground">{w.display_name || w.email}</li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2">
+          {staff.map((s) => {
+            const on = curIds.includes(s.id);
+            return (
+              <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
+                <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
+                <Switch
+                  id={`w-${s.id}`}
+                  checked={on}
+                  disabled={pending}
+                  onCheckedChange={(v) => setWatchers.mutate(v ? [...curIds, s.id] : curIds.filter((x) => x !== s.id))}
+                />
+              </div>
+            );
+          })}
+        </div>
         <FormError message={error} />
       </CardContent>
     </Card>
