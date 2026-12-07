@@ -1,10 +1,17 @@
 //! Stripe gateway: Checkout Sessions (redirect) with PaymentIntent
 //! resolution for refunds and return-time status checks, signed webhooks for
-//! payment, refund and dispute events.
+//! payment, refund, dispute and Radar early-fraud-warning events.
+//!
+//! # Maturity
+//!
+//! `addon.json` advertises **sandbox**: Checkout, refunds, disputes and Radar
+//! early fraud warnings (`radar.early_fraud_warning.*`) are covered by signed
+//! mock webhook tests (WHMCS-parity: EFW maps to disputed so the host emits
+//! `payment.disputed`). NOT verified against live Stripe Radar.
 //!
 //! Verified here: `Stripe-Signature` verification against a vector computed
-//! independently, event mapping, request building, and the full HTTP flow
-//! against in-memory and local mock HTTP servers. NOT verified against Stripe.
+//! independently, event mapping (including EFW → disputed), request building,
+//! and the full HTTP flow against in-memory and local mock HTTP servers.
 use hmac::{Hmac, KeyInit, Mac};
 use pelty_payments::http::{api_base, form_encode, send_json};
 use pelty_payments::*;
@@ -441,6 +448,21 @@ impl PaymentGateway for StripeGateway {
             "charge.dispute.created" | "charge.dispute.funds_withdrawn" => {
                 (WebhookKind::Disputed, s("payment_intent"))
             }
+            // WHMCS-parity Radar early fraud warnings: flag like a dispute so
+            // staff get `payment.disputed` without auto-refunding (operators
+            // decide). Prefer PaymentIntent; fall back to charge id.
+            "radar.early_fraud_warning.created" => (
+                WebhookKind::Disputed,
+                s("payment_intent").or_else(|| s("charge")),
+            ),
+            "radar.early_fraud_warning.updated" => (
+                if obj["actionable"].as_bool() == Some(false) {
+                    WebhookKind::Ignored
+                } else {
+                    WebhookKind::Disputed
+                },
+                s("payment_intent").or_else(|| s("charge")),
+            ),
             _ => (WebhookKind::Ignored, s("id")),
         };
         let mut e = WebhookEvent::new(event_id, event_type, kind, provider_ref);
@@ -915,6 +937,26 @@ mod flow_tests {
                 Some("pi_2"),
             ),
             (
+                r#"{"id":"e3b","type":"radar.early_fraud_warning.created","data":{"object":{"id":"issfr_1","actionable":true,"charge":"ch_1","payment_intent":"pi_efw","fraud_type":"misc"}}}"#,
+                WebhookKind::Disputed,
+                Some("pi_efw"),
+            ),
+            (
+                r#"{"id":"e3c","type":"radar.early_fraud_warning.created","data":{"object":{"id":"issfr_2","actionable":true,"charge":"ch_only","fraud_type":"card_never_received"}}}"#,
+                WebhookKind::Disputed,
+                Some("ch_only"),
+            ),
+            (
+                r#"{"id":"e3d","type":"radar.early_fraud_warning.updated","data":{"object":{"id":"issfr_3","actionable":false,"charge":"ch_2","payment_intent":"pi_done"}}}"#,
+                WebhookKind::Ignored,
+                Some("pi_done"),
+            ),
+            (
+                r#"{"id":"e3e","type":"radar.early_fraud_warning.updated","data":{"object":{"id":"issfr_4","actionable":true,"charge":"ch_3","payment_intent":"pi_still"}}}"#,
+                WebhookKind::Disputed,
+                Some("pi_still"),
+            ),
+            (
                 r#"{"id":"e4","type":"checkout.session.completed","data":{"object":{"id":"cs_1","payment_status":"unpaid"}}}"#,
                 WebhookKind::Ignored,
                 Some("cs_1"),
@@ -932,7 +974,7 @@ mod flow_tests {
             assert_eq!(e.kind, k, "{b}");
             assert_eq!(e.provider_ref.as_deref(), r);
         }
-        let b = cases[4].0;
+        let b = cases[8].0;
         assert_eq!(
             gw.parse_webhook(&signed(b, 100), b.as_bytes(), 100)
                 .unwrap()
@@ -940,5 +982,13 @@ mod flow_tests {
                 .as_deref(),
             Some("p-1")
         );
+    }
+
+    #[test]
+    fn advertises_sandbox_maturity_with_radar_notes() {
+        assert!(descriptor().capabilities.webhooks);
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../addon.json")).unwrap();
+        assert_eq!(manifest["maturity"], "sandbox");
     }
 }

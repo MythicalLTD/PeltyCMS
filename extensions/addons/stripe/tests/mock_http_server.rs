@@ -107,3 +107,38 @@ async fn stripe_checkout_and_refund_over_http() {
         ("rf-1", "payment_intent=pi_t1&amount=500")
     );
 }
+
+#[test]
+fn radar_early_fraud_warning_maps_to_disputed() {
+    use pelty_payments::http::hmac_sha256;
+    let gw = reg()
+        .build(
+            "stripe",
+            &GatewayConfig {
+                secrets: [
+                    ("secret_key".into(), "sk".into()),
+                    ("webhook_secret".into(), "whsec".into()),
+                ]
+                .into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let ts: i64 = 1_700_000_000;
+    let mut h = Headers::new();
+
+    let body = r#"{"id":"evt_efw","type":"radar.early_fraud_warning.created","data":{"object":{"id":"issfr_t","actionable":true,"charge":"ch_t","payment_intent":"pi_t1","fraud_type":"misc"}}}"#;
+    let sig = hex::encode(hmac_sha256(b"whsec", format!("{ts}.{body}").as_bytes()));
+    h.insert("stripe-signature".into(), format!("t={ts},v1={sig}"));
+    let e = gw.parse_webhook(&h, body.as_bytes(), ts).unwrap();
+    assert_eq!(
+        (e.kind, e.provider_ref.as_deref()),
+        (WebhookKind::Disputed, Some("pi_t1"))
+    );
+
+    let body = r#"{"id":"evt_efw2","type":"radar.early_fraud_warning.updated","data":{"object":{"id":"issfr_u","actionable":false,"charge":"ch_t","payment_intent":"pi_t1"}}}"#;
+    let sig = hex::encode(hmac_sha256(b"whsec", format!("{ts}.{body}").as_bytes()));
+    h.insert("stripe-signature".into(), format!("t={ts},v1={sig}"));
+    let e = gw.parse_webhook(&h, body.as_bytes(), ts).unwrap();
+    assert_eq!(e.kind, WebhookKind::Ignored);
+}

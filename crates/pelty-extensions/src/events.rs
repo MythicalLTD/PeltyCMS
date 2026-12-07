@@ -143,7 +143,7 @@ pub const REGISTRY: &[EventSpec] = &[
     // ---- payments ----
     domain("payment.succeeded", "A payment was captured.", &[o("invoice_id", "uuid", "Invoice"), o("payment_id", "uuid", "Payment"), o("gateway", "string", "Gateway id"), o("provider_ref", "string", "Gateway reference"), o("autopay", "bool", "Charged by autopay")]),
     domain("payment.failed", "A payment attempt failed.", &[o("invoice_id", "uuid", "Invoice"), o("payment_id", "uuid", "Payment"), o("gateway", "string", "Gateway id"), o("provider_ref", "string", "Gateway reference"), o("autopay", "bool", "Autopay attempt"), o("attempt", "int", "Autopay attempt number")]),
-    domain("payment.disputed", "A gateway reported a chargeback or dispute.", &[f("gateway", "string", "Gateway id"), f("provider_ref", "string", "Gateway reference"), o("payment_id", "uuid", "Payment"), o("event_type", "string", "Gateway event type")]),
+    domain("payment.disputed", "A gateway reported a chargeback, dispute, or early fraud warning (e.g. Stripe Radar).", &[f("gateway", "string", "Gateway id"), f("provider_ref", "string", "Gateway reference"), o("payment_id", "uuid", "Payment"), o("event_type", "string", "Gateway event type")]),
     domain("payment_method.expiring", "A saved card expires soon.", &[f("payment_method_id", "uuid", "Payment method"), f("customer_id", "uuid", "Customer")]),
     // ---- digital products ----
     domain("license.issued", "A software license key was issued (purchase or staff).", &[f("license_id", "uuid", "License"), f("product_id", "uuid", "Product"), f("customer_id", "uuid", "Customer"), o("service_id", "uuid", "Service it belongs to")]),
