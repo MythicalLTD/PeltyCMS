@@ -1,8 +1,8 @@
 //! Timed client-area announcement banners: admin CRUD (`content.manage`) and
 //! the active list for signed-in clients.
-use crate::AppState;
 use crate::error::ApiResult;
-use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::extract::{perms, CurrentUser, RequirePermission};
+use crate::AppState;
 use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -11,7 +11,7 @@ use pelty_database::audit;
 use pelty_database::client_announcements::{
     self as ca, ClientAnnouncement, ClientAnnouncementInput,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
