@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ListPage } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
@@ -15,17 +15,28 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Product } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { splitList, tldList } from "@/lib/store/orderForms";
+
+export type CouponFilter = "all" | "auto" | "manual";
+
+/** Client estimate URL for the best auto-apply promo matching these products. */
+export function autoCouponPath(currency: string, productIds: string[]): string {
+  const q = new URLSearchParams({ currency });
+  const ids = [...new Set(productIds.filter(Boolean))];
+  if (ids.length > 0) q.set("products", ids.join(","));
+  return `/client/coupons/auto?${q.toString()}`;
+}
 
 export interface Coupon {
   id: string; code: string; description: string; kind: "percent" | "fixed"; value: string; currency: string | null;
   recurring: boolean; max_uses: number | null; max_uses_per_customer: number | null; uses: number;
-  starts_at: string | null; expires_at: string | null; active: boolean; product_ids: string[];
+  starts_at: string | null; expires_at: string | null; active: boolean; auto_apply: boolean; product_ids: string[];
   recurring_cycles: number | null; applies_addons: boolean; applies_domains: boolean; tlds: string[]; customer_ids: string[]; client_group_ids: string[];
 }
 
 type Draft = Omit<Coupon, "id" | "uses">;
-const blank: Draft = { code: "", description: "", kind: "percent", value: "10", currency: null, recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
+const blank: Draft = { code: "", description: "", kind: "percent", value: "10", currency: null, recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, auto_apply: false, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
 
 const couponIso = (v: string | null) => (v ? new Date(v).toISOString() : null);
 
@@ -143,6 +154,10 @@ function CouponDialog({ initial, onDone, trigger }: { initial?: Coupon; onDone: 
               ))}
             </div>
           </div>
+          <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+            <div><Label htmlFor="c-auto">{t("coupons.auto_apply")}</Label><p className="text-sm text-muted-foreground">{t("coupons.auto_apply_hint")}</p></div>
+            <Switch id="c-auto" checked={d.auto_apply} onCheckedChange={(v) => set("auto_apply", v)} />
+          </div>
           <div className="flex items-center justify-between rounded-md border p-3">
             <Label htmlFor="c-act">{t("coupons.active")}</Label>
             <Switch id="c-act" checked={d.active} onCheckedChange={(v) => set("active", v)} />
@@ -158,6 +173,7 @@ export function AdminCouponsPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<CouponFilter>("all");
   const { data, isLoading } = useQuery({ queryKey: ["admin", "coupons"], queryFn: () => api<{ items: Coupon[] }>("/admin/coupons") });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "coupons"] });
   const del = useMutation({
@@ -166,13 +182,33 @@ export function AdminCouponsPage() {
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const limit = (c: Coupon) => `${c.uses} / ${c.max_uses ?? "∞"}`;
+  const rows = useMemo(() => {
+    const list = data?.items ?? [];
+    if (filter === "auto") return list.filter((c) => c.auto_apply);
+    if (filter === "manual") return list.filter((c) => !c.auto_apply);
+    return list;
+  }, [data?.items, filter]);
+  const counts = useMemo(() => {
+    const list = data?.items ?? [];
+    return {
+      all: list.length,
+      auto: list.filter((c) => c.auto_apply).length,
+      manual: list.filter((c) => !c.auto_apply).length,
+    };
+  }, [data?.items]);
+  const filters: { id: CouponFilter; label: string }[] = [
+    { id: "all", label: t("coupons.filter_all") },
+    { id: "auto", label: t("coupons.filter_auto") },
+    { id: "manual", label: t("coupons.filter_manual") },
+  ];
   return (
     <ListPage<Coupon>
       title={t("coupons.title")}
+      description={t("coupons.auto_apply_hint")}
       actions={<CouponDialog onDone={refresh} trigger={<Button><PlusIcon aria-hidden />{t("coupons.new")}</Button>} />}
-      rows={data?.items} rowKey={(c) => c.id} loading={isLoading} emptyIcon={TicketIcon} emptyTitle={t("coupons.empty")}
+      rows={rows} rowKey={(c) => c.id} loading={isLoading} emptyIcon={TicketIcon} emptyTitle={t("coupons.empty")}
       columns={[
-              { header: t("coupons.code"), primary: true, cell: (c) => <span className="font-mono font-medium">{c.code}</span> },
+              { header: t("coupons.code"), primary: true, cell: (c) => <span className="flex flex-wrap items-center gap-2 font-mono font-medium">{c.code}{c.auto_apply && <Badge variant="outline">{t("coupons.auto_apply")}</Badge>}</span> },
               { header: t("coupons.value"), cell: (c) => couponValue(c, lang) },
               { header: t("coupons.type"), cell: (c) => <Badge variant="outline">{c.recurring ? (c.recurring_cycles ? t("coupons.recurring_n", { n: c.recurring_cycles }) : t("coupons.recurring")) : t("coupons.first_only")}</Badge> },
               { header: t("coupons.uses"), cell: (c) => <span className="tabular-nums">{limit(c)}</span> },
@@ -186,6 +222,14 @@ export function AdminCouponsPage() {
               ) },
             ]}
     >
+      <div className="flex flex-wrap gap-2">
+        {filters.map((f) => (
+          <Button key={f.id} type="button" size="sm" variant={filter === f.id ? "secondary" : "outline"} className={cn(filter === f.id && "pointer-events-none")} onClick={() => setFilter(f.id)}>
+            {f.label}
+            <Badge variant="outline" className="ml-1 tabular-nums">{counts[f.id]}</Badge>
+          </Button>
+        ))}
+      </div>
       <FormError message={error} />
     </ListPage>
   );

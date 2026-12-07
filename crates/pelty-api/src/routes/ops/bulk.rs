@@ -1,22 +1,20 @@
 //! Bulk invoice actions, client mass-pay (from account credit), pre-due
-//! reminder settings, quote expiry reminder settings/preview, and the
-//! order approval queue + rules.
+//! reminder settings, and the order approval queue + rules.
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
 use crate::AppState;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::invoice_tools::{self, DueReminderSettings};
 use pelty_database::order_approval::{self, ApprovalRules};
-use pelty_database::quotes::{self, ExpiryReminderPreview, ExpiryReminderSettings};
+use pelty_database::quotes::{self, ExpiryReminderSettings};
 use pelty_database::{audit, credit, invoices};
 use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 const MAX_IDS: usize = 100;
@@ -30,11 +28,6 @@ pub fn router() -> Router<AppState> {
             "/admin/settings/quote-expiry-reminders",
             get(quote_expiry_get).put(quote_expiry_put),
         )
-        .route(
-            "/admin/quotes/expiry-reminder-preview",
-            get(quote_expiry_preview),
-        )
-        .route("/admin/quotes/expiry-reminders/run", post(quote_expiry_run))
         .route("/admin/orders/approval-queue", get(queue))
         .route("/admin/orders/bulk", post(orders_bulk))
         .route(
@@ -317,49 +310,6 @@ pub async fn quote_expiry_put(
     Ok(Json(v))
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-pub struct QuoteExpiryPreviewQuery {
-    /// How many calendar days ahead to project (1–90, default 14).
-    pub days: Option<i32>,
-}
-
-/// Dry-run of upcoming quote expiry reminders (no marks, no mail).
-#[utoipa::path(
-    get,
-    path = "/api/v1/admin/quotes/expiry-reminder-preview",
-    params(("days" = Option<i32>, Query, description = "Horizon in days (1–90)")),
-    responses((status = 200, body = ExpiryReminderPreview), (status = 403))
-)]
-pub async fn quote_expiry_preview(
-    State(s): State<AppState>,
-    _p: RequirePermission<perms::SettingsManage>,
-    Query(q): Query<QuoteExpiryPreviewQuery>,
-) -> ApiResult<Json<ExpiryReminderPreview>> {
-    let today = OffsetDateTime::now_utc().date();
-    Ok(Json(
-        quotes::preview_expiry_reminders(&s.pool, today, q.days.unwrap_or(14)).await?,
-    ))
-}
-
-#[utoipa::path(post, path = "/api/v1/admin/quotes/expiry-reminders/run", responses((status = 200), (status = 403)))]
-pub async fn quote_expiry_run(
-    State(s): State<AppState>,
-    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
-) -> ApiResult<Json<Value>> {
-    let today = OffsetDateTime::now_utc().date();
-    let r = crate::quote_reminders::run(&s, today).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "quotes.expiry_reminders.run",
-        None,
-        u.ip.as_deref(),
-        r.clone(),
-    )
-    .await?;
-    Ok(Json(r))
-}
-
 #[utoipa::path(get, path = "/api/v1/admin/orders/approval-queue", responses((status = 200), (status = 403)))]
 pub async fn queue(
     State(s): State<AppState>,
@@ -397,7 +347,7 @@ pub async fn orders_bulk(
                 .await
                 .map(|ids| json!({ "services": ids }))
         } else {
-            match s.orders().cancel(id, false).await {
+            match s.orders().cancel(id, false, u.user_id).await {
                 Ok(_) => {
                     audit::record(
                         &s.pool,
@@ -451,3 +401,34 @@ pub async fn rules_put(
     .await?;
     Ok(Json(v))
 }
+//! reminder settings, quote expiry reminder settings/preview, and the
+//! order approval queue + rules.
+use axum::extract::{Query, State};
+use pelty_database::quotes::{self, ExpiryReminderPreview, ExpiryReminderSettings};
+use time::OffsetDateTime;
+            "/admin/quotes/expiry-reminder-preview",
+            get(quote_expiry_preview),
+        .route("/admin/quotes/expiry-reminders/run", post(quote_expiry_run))
+pub struct QuoteExpiryPreviewQuery {
+    /// How many calendar days ahead to project (1–90, default 14).
+    pub days: Option<i32>,
+/// Dry-run of upcoming quote expiry reminders (no marks, no mail).
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/quotes/expiry-reminder-preview",
+    params(("days" = Option<i32>, Query, description = "Horizon in days (1–90)")),
+    responses((status = 200, body = ExpiryReminderPreview), (status = 403))
+)]
+pub async fn quote_expiry_preview(
+    Query(q): Query<QuoteExpiryPreviewQuery>,
+) -> ApiResult<Json<ExpiryReminderPreview>> {
+    let today = OffsetDateTime::now_utc().date();
+        quotes::preview_expiry_reminders(&s.pool, today, q.days.unwrap_or(14)).await?,
+#[utoipa::path(post, path = "/api/v1/admin/quotes/expiry-reminders/run", responses((status = 200), (status = 403)))]
+pub async fn quote_expiry_run(
+    let today = OffsetDateTime::now_utc().date();
+    let r = crate::quote_reminders::run(&s, today).await?;
+        "quotes.expiry_reminders.run",
+        r.clone(),
+    Ok(Json(r))
+            match s.orders().cancel(id, false).await {

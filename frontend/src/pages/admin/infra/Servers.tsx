@@ -21,7 +21,7 @@ import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { ModuleLogCard, ModuleQueueCard, ServerHealthCard, ServiceCustomActions } from "./ModuleExtras";
 
 export interface FieldSpec { key: string; label: string; kind: "text" | "number" | "password" | "textarea" | "json"; required: boolean; default?: unknown }
-export interface ModuleInfo { id: string; name: string; server_fields: FieldSpec[]; product_fields: FieldSpec[] }
+export interface ModuleInfo { id: string; name: string; server_fields: FieldSpec[]; product_fields: FieldSpec[]; actions?: string[] }
 export interface Server { id: string; name: string; module: string; base_url: string; config: Record<string, unknown>; enabled: boolean; max_services: number | null; services: number; created_at: string }
 type Values = Record<string, string>;
 
@@ -73,7 +73,43 @@ export function ModuleFields({ fields, values, onChange, idPrefix }: { fields: F
 }
 
 function useModules(enabled = true) {
-  return useQuery({ queryKey: ["admin", "provisioning", "modules"], queryFn: () => api<{ items: ModuleInfo[] }>("/admin/provisioning/modules"), enabled });
+  return useQuery({
+    queryKey: ["admin", "provisioning", "modules"],
+    queryFn: () => api<{ items: ModuleInfo[]; client_action_catalog: string[] }>("/admin/provisioning/modules"),
+    enabled,
+  });
+}
+
+function clientPickable(module: ModuleInfo | undefined, catalog: string[]): string[] {
+  if (!module?.actions?.length) return [];
+  const allow = new Set(catalog);
+  return module.actions.filter((a) => allow.has(a));
+}
+
+function ClientModuleActionsField({ options, value, onChange }: {
+  options: string[];
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const { t, tCode } = useI18n();
+  if (options.length === 0) return null;
+  const toggle = (id: string, on: boolean) => {
+    onChange(on ? [...new Set([...value, id])] : value.filter((x) => x !== id));
+  };
+  return (
+    <fieldset className="grid gap-2 sm:col-span-2">
+      <legend className="text-sm font-medium">{t("provisioning.client_actions")}</legend>
+      <p className="text-xs text-muted-foreground">{t("provisioning.client_actions_hint")}</p>
+      <div className="flex flex-wrap gap-2">
+        {options.map((id) => (
+          <label key={id} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
+            <Switch checked={value.includes(id)} onCheckedChange={(c) => toggle(id, !!c)} aria-label={tCode(`modx.action.${id}`)} />
+            {tCode(`modx.action.${id}`)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 function errText(e: unknown, t: (k: "error.internal") => string, tCode: (c: string) => string, fieldLabel?: (k: string) => string) {
@@ -197,20 +233,36 @@ export function ProductModuleDialog({ productId, productName, onDone }: { produc
   const [group, setGroup] = useState("");
   const { data: groups } = useServerGroups(open);
   const [cfg, setCfg] = useState<Values>({});
+  const [clientActions, setClientActions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const fields = mods?.items.find((m) => m.id === module)?.product_fields ?? [];
+  const mod = mods?.items.find((m) => m.id === module);
+  const fields = mod?.product_fields ?? [];
+  const catalog = mods?.client_action_catalog ?? [];
+  const pickable = clientPickable(mod, catalog);
   const load = async () => {
     setError(null);
     try {
       const r = await api<{ module: string | null; server_id: string | null; config: Record<string, unknown> }>(`/admin/products/${productId}/module`);
       const g = await api<{ group_id: string | null }>(`/admin/products/${productId}/server-group`);
+      const loadedMod = mods?.items.find((m) => m.id === (r.module ?? ""));
+      const opts = clientPickable(loadedMod, mods?.client_action_catalog ?? []);
+      const raw = r.config?.client_actions;
       setGroup(g.group_id ?? "");
-      setModule(r.module ?? ""); setServer(r.server_id ?? ""); setCfg(Object.fromEntries(Object.entries(r.config ?? {}).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v, null, 2) : String(v)])));
+      setModule(r.module ?? "");
+      setServer(r.server_id ?? "");
+      const cfgOnly = { ...(r.config ?? {}) };
+      delete cfgOnly.client_actions;
+      setCfg(Object.fromEntries(Object.entries(cfgOnly).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v, null, 2) : String(v)])));
+      setClientActions(Array.isArray(raw) ? raw.map(String).filter((a) => opts.includes(a)) : opts);
     } catch (e) { setError(errText(e, t, tCode)); }
   };
   const save = useMutation({
     mutationFn: async () => {
-      await api(`/admin/products/${productId}/module`, { method: "PUT", body: { module: module || null, server_id: server || null, config: module ? toConfig(fields, cfg) : {} } });
+      const base = module ? toConfig(fields, cfg) : {};
+      const config = module
+        ? { ...base, ...(pickable.length > 0 ? { client_actions: clientActions.filter((a) => pickable.includes(a)) } : {}) }
+        : {};
+      await api(`/admin/products/${productId}/module`, { method: "PUT", body: { module: module || null, server_id: server || null, config } });
       await api(`/admin/products/${productId}/server-group`, { method: "PUT", body: { group_id: group || null } });
     },
     onSuccess: () => { setOpen(false); onDone(); },
@@ -226,7 +278,13 @@ export function ProductModuleDialog({ productId, productName, onDone }: { produc
           <FormError message={error} />
           <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
             <div className="grid gap-2"><Label>{t("servers.module")}</Label>
-              <Select value={module || "none"} onValueChange={(v) => { setModule(v === "none" ? "" : v); setServer(""); }}>
+              <Select value={module || "none"} onValueChange={(v) => {
+                const next = v === "none" ? "" : v;
+                setModule(next);
+                setServer("");
+                const m = mods?.items.find((x) => x.id === next);
+                setClientActions(clientPickable(m, catalog));
+              }}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">{t("billing.module_none")}</SelectItem>
@@ -252,6 +310,7 @@ export function ProductModuleDialog({ productId, productName, onDone }: { produc
               <p className="text-xs text-muted-foreground">{t("server_groups.product_hint")}</p></div>
           </div>
           {module && <ModuleFields fields={fields} values={cfg} onChange={setCfg} idPrefix="pm" />}
+          {module && <ClientModuleActionsField options={pickable} value={clientActions} onChange={setClientActions} />}
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>

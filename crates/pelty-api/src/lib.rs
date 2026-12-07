@@ -27,6 +27,7 @@ pub use comms::mail;
 pub use comms::mailbox;
 pub use comms::notify;
 pub use comms::pipe;
+pub use comms::sms;
 pub use comms::support_ext;
 pub use comms::webhooks_out;
 pub mod access;
@@ -37,6 +38,7 @@ pub use access::game_sso;
 pub use access::geoip;
 pub use access::oauth;
 pub use access::oidc_provider;
+pub use access::password_expiry;
 pub use access::saml;
 pub use access::security;
 pub use access::security_headers;
@@ -47,6 +49,7 @@ pub use hosting::domains;
 pub use hosting::provision;
 pub use hosting::registrant_verify;
 pub use hosting::ssl_probe;
+pub use hosting::ssl_renew;
 pub mod platform;
 pub use platform::approval;
 pub use platform::backup;
@@ -58,6 +61,7 @@ pub use platform::extract;
 pub use platform::premium;
 pub use platform::quote_reminders;
 pub use platform::static_files;
+pub use platform::stock_alerts;
 pub use platform::translations;
 pub use platform::updates;
 pub use platform::whmcs_api;
@@ -101,6 +105,8 @@ pub struct AppState {
     pub mailer: Arc<dyn pelty_notifications::Mailer>,
     /// Mailer built from the admin SMTP settings; overrides `mailer` when set.
     pub smtp_runtime: Arc<RwLock<Option<Arc<dyn pelty_notifications::Mailer>>>>,
+    /// SMS sender from admin settings (`sms.provider`); `None` → log fallback.
+    pub sms_runtime: Arc<RwLock<Option<Arc<dyn pelty_notifications::SmsSender>>>>,
     /// Sealing key for secrets at rest; `None` when PELTY_ENCRYPTION_KEY is unset.
     pub secret_box: Option<pelty_auth::crypto::SecretBox>,
     /// Installed provisioning modules (built-ins; extend via `register`).
@@ -229,6 +235,7 @@ impl AppState {
             secret_box,
             mailer,
             smtp_runtime: Arc::new(RwLock::new(None)),
+            sms_runtime: Arc::new(RwLock::new(None)),
             pool,
             chat_bus: Arc::new(chat_bus::ChatBus::default()),
             cfg: Arc::new(cfg),
@@ -277,6 +284,7 @@ impl AppState {
         let id = routes::extensions::load_active_id(self).await?;
         self.set_active_theme(&id);
         routes::smtp::reload(self).await?;
+        routes::sms_settings::reload(self).await?;
         security::init(self).await?;
         wasm_addons::seed_bundled(self).await?;
         wasm_addons::load_enabled(self).await?;
@@ -295,6 +303,15 @@ impl AppState {
             .ok()
             .and_then(|g| g.clone())
             .unwrap_or_else(|| self.mailer.clone())
+    }
+
+    /// SMS sender from admin settings when enabled, else a log no-op.
+    pub fn active_sms(&self) -> Arc<dyn pelty_notifications::SmsSender> {
+        self.sms_runtime
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_else(|| Arc::new(pelty_notifications::LogSms))
     }
 
     pub fn active_theme(&self) -> String {
