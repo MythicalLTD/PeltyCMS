@@ -1,0 +1,28 @@
+{
+  "id": "provisioning-spamexperts",
+  "name": "SpamExperts",
+  "version": "0.1.0",
+  "kind": "provisioning",
+  "engine": "wasm",
+  "provides": "spamexperts",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.provisioning.spamexperts",
+  "author": "MythicalSystems",
+  "permissions": [
+    "provisioning.manage",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "$server",
+      "api.antispamcloud.com",
+      "login.antispamcloud.com"
+    ],
+    "secrets": [
+      "api_key"
+    ]
+  },
+  "settings": [],
+  "maturity": "mock"
+}
