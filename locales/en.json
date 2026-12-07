@@ -6568,5 +6568,10 @@
   "lifecycle.cancel_reason_delete": "Delete this reason? Existing requests keep their stored text.",
   "lifecycle.cancel_reason_inactive": "Hidden",
   "error.cancel_reason_required": "Please select or enter a cancellation reason.",
-  "error.cancel_reason_note_required": "Please provide more detail for this reason."
+  "error.cancel_reason_note_required": "Please provide more detail for this reason.",
+  "admin_orders.status_history": "Status history",
+  "admin_orders.no_status_history": "No status changes recorded yet.",
+  "admin_orders.status_placed": "Order placed as {status}",
+  "admin_orders.status_changed": "{from} → {to}",
+  "admin_orders.system": "System"
 }

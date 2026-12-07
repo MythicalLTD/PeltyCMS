@@ -893,3 +893,6 @@ pub async fn admin_refund_order(
     ));
     Ok(Json(json!({ "credit_note": cn })))
 }
+        "status_history": sf::order_status_history(&s.pool, o.id).await?,
+    let cn = s.invoices().credit_note(inv.id).await?;
+    sf::mark_order_refunded(&s.pool, id, u.user_id).await?;

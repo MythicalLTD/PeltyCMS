@@ -6568,5 +6568,10 @@
   "lifecycle.cancel_reason_delete": "Ștergi acest motiv? Cererile existente păstrează textul salvat.",
   "lifecycle.cancel_reason_inactive": "Ascuns",
   "error.cancel_reason_required": "Selectează sau introdu un motiv de anulare.",
-  "error.cancel_reason_note_required": "Oferă mai multe detalii pentru acest motiv."
+  "error.cancel_reason_note_required": "Oferă mai multe detalii pentru acest motiv.",
+  "admin_orders.status_history": "Status history",
+  "admin_orders.no_status_history": "No status changes recorded yet.",
+  "admin_orders.status_placed": "Order placed as {status}",
+  "admin_orders.status_changed": "{from} → {to}",
+  "admin_orders.system": "System"
 }

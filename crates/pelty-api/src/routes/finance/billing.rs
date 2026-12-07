@@ -364,7 +364,7 @@ pub(crate) async fn place_order(
     {
         match f.verdict {
             "reject" => {
-                s.orders().cancel(order.id, true).await?;
+                s.orders().cancel(order.id, true, None::<Uuid>).await?;
                 audit::record(
                     &s.pool,
                     None,
@@ -928,7 +928,7 @@ pub async fn admin_cancel(
         json!({ "order_id": id, "fraud": b.fraud, "by": u.user_id }),
     )
     .await?;
-    let o = s.orders().cancel(id, b.fraud).await?;
+    let o = s.orders().cancel(id, b.fraud, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -951,7 +951,7 @@ pub async fn admin_pending_order(
     RequirePermission(u, _): RequirePermission<perms::OrdersManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let o = s.orders().reopen(id).await?;
+    let o = s.orders().reopen(id, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
