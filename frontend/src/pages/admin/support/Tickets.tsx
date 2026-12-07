@@ -315,3 +315,5 @@ import { appendCannedBody, cannedByCategory, parseTags, PRIORITIES, type Canned,
                             <SelectLabel>{g.key ? g.key : t("tickets.canned_general")}</SelectLabel>
 import { parseTags, PRIORITIES, slaRowClass, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
         rowClassName={slaRowClass}
+import { TicketCcCard } from "@/components/support/TicketCcCard";
+          {data && <TicketCcCard ticketId={data.ticket.id} area="admin" />}

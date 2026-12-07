@@ -3386,7 +3386,7 @@
   "error.invalid_rule_kind": "Condiție de regulă necunoscută.",
   "error.invalid_rule_value": "Valoarea nu este validă pentru această condiție.",
   "support_ext.watchers": "Urmăritori",
-  "support_ext.watchers_hint": "Membrii echipei care primesc email când acest tichet primește un răspuns.",
+  "support_ext.watchers_hint": "Membrii echipei care primesc și ei emailuri despre acest tichet.",
   "error.add_funds_refund_insufficient_credit": "Credit insuficient pentru a rambursa acest depozit",
   "error.free_domain_not_eligible": "Produsul nu include domeniu gratuit pentru acest TLD sau ciclu de facturare",
   "error.free_domain_used": "Domeniul gratuit pentru acest serviciu a fost deja folosit",
@@ -7464,5 +7464,10 @@
   "admin.overdue.enable_reminders": "Activează reminder-ele de restanță",
   "admin.overdue.opt_out_badge": "Fără reminder-e de restanță",
   "support_ext.watch": "Urmărește",
-  "support_ext.unwatch": "Urmărit"
+  "support_ext.unwatch": "Urmărit",
+  "tickets.cc_title": "Destinatari CC",
+  "tickets.cc_hint": "Aceste adrese primesc email când tichetul primește un răspuns.",
+  "tickets.cc_empty": "Niciun destinatar CC încă.",
+  "tickets.cc_placeholder": "coleg@exemplu.com",
+  "tickets.cc_add": "Adaugă CC"
 }

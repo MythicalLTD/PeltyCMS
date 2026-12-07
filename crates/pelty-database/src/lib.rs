@@ -238,3 +238,4 @@ pub async fn raw_execute(pool: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
 pub use helpdesk::client_announcements;
 pub use helpdesk::department_hours;
 pub use helpdesk::client_banners;
+pub use helpdesk::ticket_cc;

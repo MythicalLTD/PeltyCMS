@@ -23,3 +23,4 @@ pub mod tickets;
 pub mod client_announcements;
 pub mod attachment_scan;
 pub mod client_banners;
+pub mod ticket_cc;

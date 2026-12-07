@@ -238,3 +238,19 @@ export function ClientTicketPage() {
     </div>
   );
 }
+import { TicketCcCard } from "@/components/support/TicketCcCard";
+function OpenTicketDialog() {
+  const [open, setOpenState] = useState(params.get("new") === "1");
+                <SelectContent>{(deps?.items ?? []).map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+    <ListPage<Ticket>
+      title={t("tickets.title")} description={t("tickets.client_hint")} actions={<OpenTicketDialog />}
+      rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={LifebuoyIcon} emptyTitle={t("tickets.empty")}
+      columns={[
+        { header: t("tickets.subject"), primary: true, cell: (x) => <Link className="font-medium hover:underline" to={`/tickets/${x.id}`}>#{x.number} {x.subject}</Link> },
+        { header: t("tickets.department"), cell: (x) => x.department_name },
+        { header: t("billing.status"), cell: (x) => <TicketStatus status={x.status} /> },
+        { header: t("tickets.last_reply"), cell: (x) => formatDateTime(x.last_reply_at, lang) },
+      ]}
+    />
+    return <p className="text-sm text-muted-foreground">{t("tickets.rated", { rating: ticket.rating })}</p>;
+      {!tk.merged_into && <TicketCcCard ticketId={tk.id} area="client" />}

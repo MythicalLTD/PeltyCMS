@@ -24,3 +24,4 @@ pub use tickets_service::TicketService;
 pub mod client_announcements;
 pub mod department_hours;
 pub mod client_banners;
+pub mod ticket_cc;
