@@ -41,6 +41,10 @@ export interface Domain {
   years: number;
   registered_on: string | null;
   expires_on: string | null;
+  /** Last day of the post-expiry grace window; set while lapsed. */
+  grace_period_ends?: string | null;
+  /** Last day of the redemption window; set while lapsed. */
+  redemption_period_ends?: string | null;
   auto_renew: boolean;
   nameservers: string[];
   contact: Partial<Contact>;
@@ -146,8 +150,9 @@ export function daysUntil(date: string | null, today: string): number | null {
 
 export function statusVariant(s: string): "default" | "secondary" | "destructive" | "outline" {
   if (s === "active") return "default";
-  if (s === "expired" || s === "failed") return "destructive";
+  if (s === "expired" || s === "failed" || s === "redemption") return "destructive";
   if (s === "cancelled") return "outline";
+  if (s === "grace") return "outline";
   return "secondary";
 }
 

@@ -322,6 +322,8 @@ export function AdminDomainPage() {
               <div className="flex gap-2"><Input id="a-exp" type="date" value={exp ?? d.expires_on ?? ""} onChange={(e) => setExp(e.target.value)} />
                 <Button type="submit" disabled={!exp || update.isPending}>{t("common.save")}</Button></div>
             </form>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends ?? null, lang)}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends ?? null, lang)}</span></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
               <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dns">{t("domains.dns_management")}</Label>

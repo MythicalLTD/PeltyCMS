@@ -237,12 +237,29 @@ export function ClientDomainPage() {
           <CardContent className="grid gap-3 text-sm">
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.expires")}</span><span>{formatDate(d.expires_on, lang)}</span></div>
+            {d.grace_period_ends && (d.status === "grace" || d.status === "redemption" || d.status === "expired") && (
+              <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends, lang)}</span></div>
+            )}
+            {d.redemption_period_ends && (d.status === "redemption" || d.status === "expired") && (
+              <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends, lang)}</span></div>
+            )}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="d-ar">{t("domains.auto_renew")}</Label>
               <Switch id="d-ar" checked={d.auto_renew} disabled={autoRenew.isPending} onCheckedChange={(v) => autoRenew.mutate(v)} /></div>
             {d.status === "pending" && d.invoice_id && <Button asChild variant="outline"><Link to={`/invoices/${d.invoice_id}`}>{t("domains.pay_invoice")}</Link></Button>}
-            {d.status === "grace" && <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>}
-            {d.status === "redemption" && <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>}
-            {RENEWABLE.includes(d.status) && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
+            {d.status === "grace" && (
+              <div className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+                <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>
+                {d.grace_period_ends && <p className="text-sm font-medium">{t("domains.grace_ends_on", { date: formatDate(d.grace_period_ends, lang) })}</p>}
+                <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.grace_renew_cta")}</Button>
+              </div>
+            )}
+            {d.status === "redemption" && (
+              <div className="grid gap-2">
+                <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>
+                {d.redemption_period_ends && <p className="text-sm text-destructive">{t("domains.redemption_ends_on", { date: formatDate(d.redemption_period_ends, lang) })}</p>}
+              </div>
+            )}
+            {RENEWABLE.includes(d.status) && d.status !== "grace" && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
             {d.status === "active" && (
               <div className="grid gap-2 border-t pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">

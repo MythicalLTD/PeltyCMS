@@ -69,6 +69,10 @@ pub struct Domain {
     pub years: i32,
     pub registered_on: Option<Date>,
     pub expires_on: Option<Date>,
+    /// Last day of the post-expiry grace window (WHMCS-style); set while lapsed.
+    pub grace_period_ends: Option<Date>,
+    /// Last day of the redemption window; set while lapsed.
+    pub redemption_period_ends: Option<Date>,
     pub auto_renew: bool,
     pub nameservers: Vec<String>,
     pub contact: Value,
@@ -89,7 +93,8 @@ pub struct Domain {
     pub extra_fields: Value,
 }
 
-const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, auto_renew, \
+const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, \
+    grace_period_ends, redemption_period_ends, auto_renew, \
     nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
     premium, premium_renew_price, extra_fields";
 
@@ -589,9 +594,20 @@ pub async fn admin_update(
     if status.is_some_and(|s| !STATUSES.contains(&s)) {
         return Err(AppError::Validation("error.validation"));
     }
+    // Keep grace/redemption end dates in sync with status + expiry (clear when active).
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE domains SET status = COALESCE($2, status), expires_on = COALESCE($3, expires_on), auto_renew = COALESCE($4, auto_renew),
-           updated_at = now() WHERE id = $1 RETURNING {COLS}"
+        "UPDATE domains d SET status = COALESCE($2, d.status), expires_on = COALESCE($3, d.expires_on), auto_renew = COALESCE($4, d.auto_renew),
+           grace_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on) + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on)
+                 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           updated_at = now() WHERE d.id = $1 RETURNING {COLS}"
     )))
     .bind(id)
     .bind(status)
@@ -632,7 +648,9 @@ pub async fn mark_active(
     expires_on: Date,
 ) -> AppResult<()> {
     sqlx::query(
-        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3, last_error = NULL, auth_code_sealed = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3,
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, auth_code_sealed = NULL, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(registered_on)
@@ -809,12 +827,16 @@ pub async fn apply_renewal(pool: &PgPool, r: &PaidRenewal, new_expiry: Date) -> 
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
-    sqlx::query("UPDATE domains SET expires_on = $2, status = 'active', last_error = NULL, updated_at = now() WHERE id = $1")
-        .bind(r.domain_id)
-        .bind(new_expiry)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+    sqlx::query(
+        "UPDATE domains SET expires_on = $2, status = 'active',
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, updated_at = now() WHERE id = $1",
+    )
+    .bind(r.domain_id)
+    .bind(new_expiry)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(())
 }
@@ -858,20 +880,34 @@ pub fn lapse_status(days_past: i64, grace_days: i32, redemption_days: i32) -> &'
     }
 }
 
+/// Last inclusive calendar day of the grace and redemption windows after
+/// `expires_on` (WHMCS-style: grace ends at expiry + grace_days).
+pub fn period_ends(expires_on: Date, grace_days: i32, redemption_days: i32) -> (Date, Date) {
+    let g = time::Duration::days(grace_days.max(0) as i64);
+    let r = time::Duration::days(redemption_days.max(0) as i64);
+    let grace_end = expires_on + g;
+    (grace_end, grace_end + r)
+}
+
 /// Move lapsed domains through grace → redemption → expired using the TLD's
-/// periods (defaults 30/30 when the TLD is no longer priced). Returns how
-/// many rows changed status.
+/// periods (defaults 30/30 when the TLD is no longer priced). Also stamps
+/// `grace_period_ends` / `redemption_period_ends`. Returns how many rows
+/// changed status or period dates.
 pub async fn expire_overdue(pool: &PgPool, today: Date) -> AppResult<u64> {
     let r = sqlx::query(
         "WITH p AS (
-           SELECT d.id, ($1::date - d.expires_on) AS past,
+           SELECT d.id, ($1::date - d.expires_on) AS past, d.expires_on,
                   COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30) AS g,
                   COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30) AS r
            FROM domains d WHERE d.status IN ('active','grace','redemption') AND d.expires_on < $1)
          UPDATE domains d SET status = CASE WHEN p.past <= p.g THEN 'grace' WHEN p.past <= p.g + p.r THEN 'redemption' ELSE 'expired' END,
+                grace_period_ends = p.expires_on + p.g,
+                redemption_period_ends = p.expires_on + p.g + p.r,
                 updated_at = now()
          FROM p WHERE p.id = d.id
-           AND d.status IS DISTINCT FROM (CASE WHEN p.past <= p.g THEN 'grace' WHEN p.past <= p.g + p.r THEN 'redemption' ELSE 'expired' END)",
+           AND (d.status IS DISTINCT FROM (CASE WHEN p.past <= p.g THEN 'grace' WHEN p.past <= p.g + p.r THEN 'redemption' ELSE 'expired' END)
+                OR d.grace_period_ends IS DISTINCT FROM (p.expires_on + p.g)
+                OR d.redemption_period_ends IS DISTINCT FROM (p.expires_on + p.g + p.r))",
     )
     .bind(today)
     .execute(pool)
@@ -1040,8 +1076,20 @@ pub async fn mark_synced(
     status: Option<&str>,
     err: Option<&str>,
 ) -> AppResult<()> {
+    // Active (or unspecified keeping active) clears lapse windows; other
+    // statuses recompute ends from the synced expiry + TLD days.
     sqlx::query(
-        "UPDATE domains SET expires_on = $2, status = COALESCE($3, status), last_error = $4, synced_at = now(), updated_at = now() WHERE id = $1",
+        "UPDATE domains d SET expires_on = $2, status = COALESCE($3, d.status), last_error = $4, synced_at = now(), updated_at = now(),
+           grace_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END
+         WHERE d.id = $1",
     )
     .bind(id)
     .bind(expires_on)
@@ -1188,6 +1236,15 @@ mod tests {
         assert_eq!(lapse_status(31, 30, 30), "redemption");
         assert_eq!(lapse_status(61, 30, 30), "expired");
         assert_eq!(lapse_status(5, 0, 30), "redemption");
+        let exp = date!(2026 - 01 - 01);
+        assert_eq!(
+            period_ends(exp, 10, 20),
+            (date!(2026 - 01 - 11), date!(2026 - 01 - 31))
+        );
+        assert_eq!(
+            period_ends(exp, 0, 30),
+            (date!(2026 - 01 - 01), date!(2026 - 01 - 31))
+        );
         let r = |t: &str, h: &str, v: &str| DnsRecord {
             id: Uuid::nil(),
             rtype: t.into(),
