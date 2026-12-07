@@ -1086,9 +1086,16 @@ mod tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         assert!(port_in_use(port));
-        let free = free_port(port).unwrap();
+        // `free_port` only samples; another process can claim the candidate
+        // between the probe and our assert on crowded CI runners. Hold the
+        // listener so the busy port stays busy, then bind the candidate.
+        let free = free_port(port).expect("nearby free port");
         assert_ne!(free, port);
-        assert!(!port_in_use(free));
+        let held = std::net::TcpListener::bind(("127.0.0.1", free));
+        assert!(
+            held.is_ok(),
+            "free_port({port}) returned {free} but bind failed: {held:?}"
+        );
     }
 
     #[test]
