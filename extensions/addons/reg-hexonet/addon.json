@@ -1,0 +1,64 @@
+{
+  "id": "registrar-hexonet",
+  "name": "HEXONET",
+  "version": "0.1.0",
+  "kind": "registrar",
+  "engine": "wasm",
+  "provides": "hexonet",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.registrar.hexonet",
+  "author": "MythicalSystems",
+  "permissions": [
+    "domains.manage",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.ispapi.net",
+      "api-ote.ispapi.net",
+      "$setting:api_base"
+    ],
+    "secrets": []
+  },
+  "settings": [
+    {
+      "key": "login",
+      "label": "addons.registrar.setting.login",
+      "kind": "text",
+      "required": true
+    },
+    {
+      "key": "password",
+      "label": "addons.registrar.setting.password",
+      "kind": "secret",
+      "required": true
+    },
+    {
+      "key": "entity",
+      "label": "addons.registrar.setting.entity",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "key": "contact_handle",
+      "label": "addons.registrar.setting.contact_handle",
+      "kind": "text",
+      "required": true
+    },
+    {
+      "key": "test_mode",
+      "label": "addons.registrar.setting.test_mode",
+      "kind": "bool",
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "api_base",
+      "label": "addons.registrar.setting.api_base",
+      "kind": "text",
+      "required": false
+    }
+  ],
+  "maturity": "sandbox"
+}

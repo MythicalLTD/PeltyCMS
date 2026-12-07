@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { DataTable } from "@/components/DataTable";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -13,14 +14,30 @@ import { auditLabel } from "@/lib/admin/audit";
 import { useI18n } from "@/lib/i18n";
 
 interface Entry { id: number; actor_id: string | null; actor_email: string | null; actor_name: string | null; action: string; target: string | null; ip: string | null; metadata?: Record<string, unknown>; created_at: string }
+interface AuditAdmin { id: string; email: string; display_name: string }
 
-export interface AuditFilters { action: string; actor: string; ip: string; q: string; target: string; from: string; to: string; system: boolean }
-export const EMPTY_FILTERS: AuditFilters = { action: "", actor: "", ip: "", q: "", target: "", from: "", to: "", system: false };
+export interface AuditFilters {
+  action: string;
+  admin_id: string;
+  client: string;
+  actor: string;
+  ip: string;
+  q: string;
+  target: string;
+  from: string;
+  to: string;
+  system: boolean;
+}
+export const EMPTY_FILTERS: AuditFilters = {
+  action: "", admin_id: "", client: "", actor: "", ip: "", q: "", target: "", from: "", to: "", system: false,
+};
+
+const TEXT_KEYS = ["action", "admin_id", "client", "actor", "ip", "q", "target", "from", "to"] as const;
 
 /** Query string for the filters (blank fields dropped). */
 export function auditQuery(f: Partial<AuditFilters>): string {
   const q = new URLSearchParams();
-  for (const k of ["action", "actor", "ip", "q", "target", "from", "to"] as const) {
+  for (const k of TEXT_KEYS) {
     const v = f[k]?.trim();
     if (v) q.set(k, v);
   }
@@ -51,6 +68,7 @@ export function AdminAuditPage() {
   const df = useDebounced(f);
   const set = (k: keyof AuditFilters, v: string | boolean) => setF((p) => ({ ...p, [k]: v }));
   const actions = useQuery({ queryKey: ["admin", "audit", "actions"], queryFn: () => api<{ items: { action: string; count: number }[] }>("/admin/audit-logs/actions"), staleTime: 60_000 });
+  const admins = useQuery({ queryKey: ["admin", "audit", "admins"], queryFn: () => api<{ items: AuditAdmin[] }>("/admin/audit-logs/admins"), staleTime: 60_000 });
   const qs = auditQuery(df);
   const active = qs !== "";
   const prefixes = [...new Set((actions.data?.items ?? []).map((a) => `${a.action.split(".")[0]}.`))].toSorted();
@@ -71,14 +89,30 @@ export function AdminAuditPage() {
                 {prefixes.map((p) => <option key={p} value={p}>{p}</option>)}
                 {(actions.data?.items ?? []).map((a) => <option key={a.action} value={a.action}>{auditLabel(tCode, a.action)} ({a.count})</option>)}
               </datalist>
-              <Input placeholder={t("admin.audit.filter_actor")} aria-label={t("admin.audit.filter_actor")} value={f.actor} disabled={f.system} onChange={(e) => set("actor", e.target.value)} />
-              <Input placeholder={t("admin.audit.filter_ip")} aria-label={t("admin.audit.filter_ip")} value={f.ip} onChange={(e) => set("ip", e.target.value)} className="font-mono" />
+              <NativeSelect
+                aria-label={t("admin.audit.filter_admin")}
+                value={f.admin_id}
+                disabled={f.system}
+                onChange={(e) => set("admin_id", e.target.value)}
+              >
+                <option value="">{t("admin.audit.filter_admin_any")}</option>
+                {(admins.data?.items ?? []).map((a) => (
+                  <option key={a.id} value={a.id}>{a.display_name} ({a.email})</option>
+                ))}
+              </NativeSelect>
+              <Input
+                placeholder={t("admin.audit.filter_client")}
+                aria-label={t("admin.audit.filter_client")}
+                value={f.client}
+                onChange={(e) => set("client", e.target.value)}
+              />
             </div>
             <div className="flex flex-wrap items-end gap-2">
               <div className="grid gap-1"><Label htmlFor="audit-from" className="text-xs">{t("admin.audit.from")}</Label><Input id="audit-from" type="date" className="w-40" value={f.from} max={f.to || undefined} onChange={(e) => set("from", e.target.value)} /></div>
               <div className="grid gap-1"><Label htmlFor="audit-to" className="text-xs">{t("admin.audit.to")}</Label><Input id="audit-to" type="date" className="w-40" value={f.to} min={f.from || undefined} onChange={(e) => set("to", e.target.value)} /></div>
+              <Input placeholder={t("admin.audit.filter_ip")} aria-label={t("admin.audit.filter_ip")} value={f.ip} onChange={(e) => set("ip", e.target.value)} className="w-40 font-mono" />
               <Input placeholder={t("admin.audit.filter_target")} aria-label={t("admin.audit.filter_target")} value={f.target} onChange={(e) => set("target", e.target.value)} className="w-56 font-mono text-xs" />
-              <label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={f.system} onCheckedChange={(v) => set("system", v === true)} />{t("admin.audit.system_only")}</label>
+              <label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={f.system} onCheckedChange={(v) => { set("system", v === true); if (v === true) set("admin_id", ""); }} />{t("admin.audit.system_only")}</label>
               <div className="ml-auto flex gap-2">
                 {active && <Button type="button" variant="ghost" size="sm" onClick={() => setF(EMPTY_FILTERS)}><FunnelXIcon aria-hidden />{t("admin.audit.clear")}</Button>}
                 <Button asChild variant="outline" size="sm"><a href={`/api/v1/admin/audit-logs/export.csv${qs ? `?${qs}` : ""}`} download><DownloadSimpleIcon aria-hidden />{t("admin.audit.export")}</a></Button>
@@ -95,7 +129,7 @@ export function AdminAuditPage() {
           ), primary: true },
           { header: t("admin.audit.when"), cell: (e) => <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(e.created_at, lang)}</span> },
           { header: t("admin.audit.actor"), cell: (e) => e.actor_email
-            ? <button type="button" className="text-left hover:underline" title={e.actor_id ?? undefined} onClick={() => setF((p) => ({ ...p, actor: e.actor_email ?? "", system: false }))}>{e.actor_name ? <>{e.actor_name} <span className="text-xs text-muted-foreground">{e.actor_email}</span></> : e.actor_email}</button>
+            ? <button type="button" className="text-left hover:underline" title={e.actor_id ?? undefined} onClick={() => setF((p) => ({ ...p, admin_id: e.actor_id ?? "", actor: "", system: false }))}>{e.actor_name ? <>{e.actor_name} <span className="text-xs text-muted-foreground">{e.actor_email}</span></> : e.actor_email}</button>
             : <span className="text-muted-foreground">{e.actor_id ? t("admin.audit.deleted_user") : t("admin.audit.system")}</span> },
           { header: t("admin.audit.target"), cell: (e) => e.target ? <button type="button" className="max-w-48 truncate font-mono text-xs hover:underline" title={e.target} onClick={() => set("target", e.target ?? "")}>{e.target}</button> : <span className="text-muted-foreground">-</span> },
           { header: t("admin.audit.ip"), cell: (e) => e.ip ? <button type="button" className="font-mono text-xs hover:underline" onClick={() => set("ip", e.ip ?? "")}>{e.ip}</button> : <span className="text-muted-foreground">-</span> },
