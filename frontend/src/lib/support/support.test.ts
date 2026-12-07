@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRate, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution } from "./support";
+import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
 
 const statusTr = (c: string) => `T(${c})`;
 
@@ -53,5 +53,22 @@ describe("distribution", () => {
   it("orders 5→1 with percents", () => {
     expect(distribution({ ratings: 4, avg_rating: "4", csat: "75", rated_tickets_share: null, r1: 1, r2: 0, r3: 0, r4: 1, r5: 2 })).toEqual([[5, 2, 50], [4, 1, 25], [3, 0, 0], [2, 0, 0], [1, 1, 25]]);
     expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
+  });
+});
+
+const canned = (id: string, title: string, category = ""): Canned => ({
+  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,
+});
+
+describe("canned replies", () => {
+  it("groups by category with uncategorised last", () => {
+    const groups = cannedByCategory([canned("1", "A", "Billing"), canned("2", "B"), canned("3", "C", "Billing")]);
+    expect(groups.map((g) => g.key)).toEqual(["Billing", ""]);
+    expect(groups[0]!.items.map((c) => c.id)).toEqual(["1", "3"]);
+  });
+  it("appends body with a blank line", () => {
+    expect(appendCannedBody("Hi", "Thanks")).toBe("Hi\n\nThanks");
+    expect(appendCannedBody("", "Thanks")).toBe("Thanks");
+    expect(appendCannedBody("Hi", "  ")).toBe("Hi");
   });
 });

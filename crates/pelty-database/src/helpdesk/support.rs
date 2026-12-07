@@ -7,6 +7,8 @@ use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+const CANNED_COLS: &str = "id, title, body, department_id, category, sort_order, uses, updated_at";
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct CannedReply {
     pub id: Uuid,
@@ -14,17 +16,33 @@ pub struct CannedReply {
     pub body: String,
     pub department_id: Option<Uuid>,
     pub category: String,
+    pub sort_order: i32,
+    pub uses: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 pub async fn canned(pool: &PgPool, department: Option<Uuid>) -> AppResult<Vec<CannedReply>> {
-    sqlx::query_as(
-        "SELECT id, title, body, department_id, category FROM ticket_canned_replies
-         WHERE ($1::uuid IS NULL OR department_id IS NULL OR department_id = $1) ORDER BY category, title",
-    )
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CANNED_COLS} FROM ticket_canned_replies
+         WHERE ($1::uuid IS NULL OR department_id IS NULL OR department_id = $1)
+         ORDER BY sort_order, category, title"
+    )))
     .bind(department)
     .fetch_all(pool)
     .await
     .map_err(db_err)
+}
+
+pub async fn canned_by_id(pool: &PgPool, id: Uuid) -> AppResult<CannedReply> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CANNED_COLS} FROM ticket_canned_replies WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?
+    .ok_or(AppError::NotFound)
 }
 
 pub async fn upsert_canned(
@@ -34,10 +52,18 @@ pub async fn upsert_canned(
     body: &str,
     department: Option<Uuid>,
     category: &str,
+    sort_order: i32,
 ) -> AppResult<CannedReply> {
     let q = match id {
-        Some(_) => "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category",
-        None => "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category",
+        Some(_) => format!(
+            "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5,
+                sort_order=$6, updated_at=now() WHERE id=$1 RETURNING {CANNED_COLS}"
+        ),
+        None => format!(
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category, sort_order)
+             VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6)
+             RETURNING {CANNED_COLS}"
+        ),
     };
     sqlx::query_as(sqlx::AssertSqlSafe(q))
         .bind(id)
@@ -45,6 +71,7 @@ pub async fn upsert_canned(
         .bind(body)
         .bind(department)
         .bind(category.trim())
+        .bind(sort_order)
         .fetch_optional(pool)
         .await
         .map_err(db_err)?
@@ -61,6 +88,19 @@ pub async fn delete_canned(pool: &PgPool, id: Uuid) -> AppResult<()> {
         return Err(AppError::NotFound);
     }
     Ok(())
+}
+
+/// Record a staff insert into the reply composer; returns the updated row.
+pub async fn bump_canned_uses(pool: &PgPool, id: Uuid) -> AppResult<CannedReply> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE ticket_canned_replies SET uses = uses + 1, updated_at = now()
+         WHERE id = $1 RETURNING {CANNED_COLS}"
+    )))
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?
+    .ok_or(AppError::NotFound)
 }
 
 /// Normalise a tag: lowercase, spaces to dashes; `None` if invalid.

@@ -9,8 +9,9 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::support::{self, EscalationRule};
+use pelty_database::ticket_macros;
 use pelty_database::tickets::PRIORITIES;
-use pelty_database::{audit, jobs};
+use pelty_database::{audit, jobs, users};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -26,6 +27,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/ticket-canned/{id}",
             put(canned_update).delete(canned_delete),
+        )
+        .route(
+            "/admin/tickets/{ticket_id}/canned/{id}/insert",
+            post(canned_insert),
         )
         .route("/admin/ticket-staff", get(staff))
         .route("/admin/ticket-sla", get(sla))
@@ -104,6 +109,9 @@ pub struct CannedBody {
     /// Free-text grouping shown in the reply picker (WHMCS categories).
     #[serde(default)]
     pub category: String,
+    /// Lower sorts first in the ticket reply picker.
+    #[serde(default)]
+    pub sort_order: i32,
 }
 
 async fn save_canned(s: &AppState, id: Option<Uuid>, b: CannedBody) -> ApiResult<Json<Value>> {
@@ -112,8 +120,19 @@ async fn save_canned(s: &AppState, id: Option<Uuid>, b: CannedBody) -> ApiResult
     if b.category.chars().count() > 100 {
         return Err(AppError::Validation("error.invalid_category").into());
     }
-    let r =
-        support::upsert_canned(&s.pool, id, &title, &body, b.department_id, &b.category).await?;
+    if !(-1_000_000..=1_000_000).contains(&b.sort_order) {
+        return Err(AppError::Validation("error.validation").into());
+    }
+    let r = support::upsert_canned(
+        &s.pool,
+        id,
+        &title,
+        &body,
+        b.department_id,
+        &b.category,
+        b.sort_order,
+    )
+    .await?;
     Ok(Json(json!(r)))
 }
 
@@ -173,6 +192,64 @@ pub async fn canned_delete(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Expand placeholders for a ticket and bump the canned reply's use counter.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/insert",
+    responses((status = 200), (status = 404), (status = 422))
+)]
+pub async fn canned_insert(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path((ticket_id, id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let t = s
+        .tickets()
+        .get(ticket_id, None)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let canned = support::canned_by_id(&s.pool, id).await?;
+    if canned.department_id.is_some_and(|d| d != t.department_id) {
+        return Err(AppError::Validation("error.validation").into());
+    }
+    let me = users::find(&s.pool, u.user_id).await?;
+    let staff_name = me
+        .as_ref()
+        .map(|x| {
+            if x.display_name.trim().is_empty() {
+                x.email.as_str()
+            } else {
+                x.display_name.as_str()
+            }
+        })
+        .unwrap_or("");
+    let body = ticket_macros::render(
+        &canned.body,
+        &ticket_macros::Vars {
+            customer_name: &t.customer_name,
+            customer_email: &t.customer_email,
+            ticket_number: t.number,
+            ticket_subject: &t.subject,
+            department: &t.department_name,
+            staff_name,
+        },
+    );
+    let updated = support::bump_canned_uses(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.canned_inserted",
+        Some(&ticket_id.to_string()),
+        u.ip.as_deref(),
+        json!({ "canned_id": id }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "body": body,
+        "canned": updated,
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/ticket-staff", responses((status = 200)))]

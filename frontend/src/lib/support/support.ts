@@ -11,7 +11,10 @@ export interface Message {
 }
 export interface TicketDetail { ticket: Ticket; messages: Message[]; tags: string[] }
 export interface Department { id: string; name: string; description: string; is_active: boolean; sort_order: number }
-export interface Canned { id: string; title: string; body: string; department_id: string | null }
+export interface Canned {
+  id: string; title: string; body: string; department_id: string | null; category: string;
+  sort_order: number; uses: number; updated_at?: string;
+}
 export interface Staff { id: string; email: string; display_name: string }
 export interface Rule {
   id: string; name: string; department_id: string | null; statuses: string[]; priority: string | null; after_minutes: number;
@@ -157,6 +160,31 @@ export const blankMacro: MacroDraft = {
 };
 
 export const MACRO_PLACEHOLDERS = ["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"] as const;
+
+/** Same placeholders as macros — expanded when inserting a canned reply. */
+export const CANNED_PLACEHOLDERS = MACRO_PLACEHOLDERS;
+
+/** Groups canned replies for the ticket picker (empty category last). */
+export function cannedByCategory(items: Canned[]): { key: string; items: Canned[] }[] {
+  const groups = new Map<string, Canned[]>();
+  for (const c of items) {
+    const key = c.category?.trim() ?? "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(c);
+  }
+  return [...groups.entries()].toSorted((a, b) => {
+    if (a[0] === "") return 1;
+    if (b[0] === "") return -1;
+    return a[0].localeCompare(b[0]);
+  }).map(([key, grouped]) => ({ key, items: grouped }));
+}
+
+export function appendCannedBody(current: string, body: string): string {
+  const text = body.trim();
+  if (!text) return current;
+  const base = current.trimEnd();
+  return base ? `${base}\n\n${text}` : text;
+}
 
 /** Mirrors the server: a name, and at least one action. */
 export function macroValid(d: MacroDraft): boolean {

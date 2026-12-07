@@ -880,6 +880,7 @@ use utoipa::OpenApi;
         super::support::canned_create,
         super::support::canned_update,
         super::support::canned_delete,
+        super::support::canned_insert,
         super::support::staff,
         super::support::sla,
         super::support::department_slas,
