@@ -738,3 +738,5 @@ pub async fn call_from(
         location,
     }
 }
+        pelty_addon_gateway_paystack::paystack::descriptor(),
+        pelty_addon_gateway_paystack::paystack::factory,

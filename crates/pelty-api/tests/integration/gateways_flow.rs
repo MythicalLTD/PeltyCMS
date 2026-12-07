@@ -478,3 +478,4 @@ async fn custom_gateway_lifecycle() {
         StatusCode::NOT_FOUND
     );
 }
+        "paystack",

@@ -6720,5 +6720,6 @@
   "addons.registrar.setting.customer": "Kunden-Handle",
   "addons.registrar.setting.registrant": "Registrant-Kontakt-Handle",
   "addons.registrar.setting.entity": "ISPAPI-Entity (1234 OT&E / 54cd Live)",
-  "addons.desc.gateway.klarna": "Klarna pay-later and pay-now Hosted Payment Page checkout."
+  "addons.desc.gateway.klarna": "Klarna pay-later and pay-now Hosted Payment Page checkout.",
+  "addons.desc.gateway.paystack": "Accept Paystack card and local-method payments in checkout"
 }

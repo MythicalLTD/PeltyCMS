@@ -1106,3 +1106,23 @@ rQIDAQAB
         );
     }
 }
+mod paystack {
+        crate::test_util::wasm_factory("paystack", c)
+    use pelty_addon_gateway_paystack::paystack::*;
+    use pelty_payments::http::hmac_sha512;
+    async fn initialize_webhook_refund() {
+            "paystack",
+            &[("secret_key", "sk_test_x")],
+            r#"{"status":true,"data":{"authorization_url":"https://checkout.paystack.com/abc","access_code":"abc","reference":"pay_1"}}"#,
+        let mut request = req("500", "NGN");
+        request.customer_email = Some("buyer@example.com".into());
+            gw.create_payment(&request).await.unwrap(),
+                url: "https://checkout.paystack.com/abc".into(),
+        let body = r#"{"event":"charge.success","data":{"id":99,"reference":"pay_1","status":"success","metadata":{"pelty_payment_id":"pay_1"}}}"#;
+        let sig = hex::encode(hmac_sha512(b"sk_test_x", body.as_bytes()));
+        let h = hdrs(&[("x-paystack-signature", &sig)]);
+            (WebhookKind::PaymentSucceeded, Some("pay_1"), Some("pay_1"))
+            r#"{"status":true,"data":{"id":7,"status":"processed","transaction_reference":"pay_1"}}"#,
+            gw.refund("pay_1", money("100", "NGN"), "rk")
+                .status,
+            "succeeded"

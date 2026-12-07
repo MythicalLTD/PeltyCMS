@@ -320,3 +320,4 @@ mod tests {
         );
     }
 }
+/// HMAC-SHA512 (Paystack `x-paystack-signature`, Authorize.net `X-ANET-Signature`).
