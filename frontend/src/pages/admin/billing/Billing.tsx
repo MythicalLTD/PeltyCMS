@@ -115,7 +115,7 @@ export function AdminCustomersPage() {
         { header: t("admin.users.email"), cell: (c) => <span className="flex min-w-0 items-center gap-2.5"><UserAvatar size="sm" className="size-8" userId={c.owner_user_id} version={c.owner_avatar_version} name={`${c.first_name} ${c.last_name}`.trim() || c.organization} email={c.email} /><Link className="truncate hover:underline" to={`/admin/customers/${c.id}`}>{c.email}</Link></span>, primary: true },
         { header: t("billing.name"), cell: (c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.organization || "-" },
         { header: t("billing.country"), cell: (c) => c.country || "-" },
-        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}{c.overdue_reminders_opt_out && <Badge variant="outline">{t("admin.overdue.opt_out_badge")}</Badge>}</span> },
         { header: t("billing.currency"), cell: (c) => c.currency },
         { header: t("billing.status"), cell: (c) => <StatusBadge status={c.status} /> },
         { header: t("admin.users.created"), cell: (c) => formatDate(c.created_at, lang) },

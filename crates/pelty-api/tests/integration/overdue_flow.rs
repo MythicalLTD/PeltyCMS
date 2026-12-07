@@ -289,3 +289,178 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
             || pelty_api::overdue::schedule(&st).await.unwrap().is_none()
     );
 }
+
+#[tokio::test]
+async fn overdue_reminder_preview_and_client_opt_out() {
+    let (app, st) = app().await;
+    let pool = &st.pool;
+    let admin = sess(&app, &st, "admin").await;
+    let alice = sess(&app, &st, "customer").await;
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/profile",
+            Some(json!({"country": "DE", "first_name": "Alice"})),
+            &alice.h(),
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/overdue",
+        Some(json!({
+            "enabled": true,
+            "reminder_days": [1, 7],
+            "late_fee_days": 0,
+            "late_fee_fixed": "0",
+            "late_fee_percent": "0",
+            "suspend_days": 0
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    let cid: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1",
+    )
+    .bind(&alice.email)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let inv = invoices::create_draft(&mut tx, cid, "EUR", None)
+        .await
+        .unwrap();
+    invoices::add_items(
+        &mut tx,
+        inv,
+        "EUR",
+        &[invoices::NewItem {
+            description: "Preview renewal".into(),
+            quantity: Decimal::ONE,
+            unit_price: "20.00".parse().unwrap(),
+            tax_rate: Decimal::ZERO,
+            service_id: None,
+            period: None,
+            auto_tax: false,
+        }],
+    )
+    .await
+    .unwrap();
+    invoices::finalize(&mut tx, inv, 7).await.unwrap();
+    tx.commit().await.unwrap();
+    let due: time::Date = sqlx::query_scalar("SELECT due_at::date FROM invoices WHERE id = $1")
+        .bind(inv)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    // Backdate so day-1 notice is due "today" for the HTTP preview (uses wall clock).
+    let today = OffsetDateTime::now_utc().date();
+    let backdated = today - Duration::days(1);
+    sqlx::query("UPDATE invoices SET due_at = $2::date WHERE id = $1")
+        .bind(inv)
+        .bind(backdated)
+        .execute(pool)
+        .await
+        .unwrap();
+    let _ = due;
+
+    let forbidden = call(
+        &app,
+        "GET",
+        "/api/v1/admin/overdue/reminder-preview?days=7",
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+
+    let preview = call(
+        &app,
+        "GET",
+        "/api/v1/admin/overdue/reminder-preview?days=14",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["enabled"], true);
+    let items = preview.body["items"].as_array().unwrap();
+    assert!(
+        items.iter().any(|i| i["invoice_id"] == inv.to_string()
+            && i["threshold_days"] == 1
+            && i["skipped_opt_out"] == false),
+        "{items:?}"
+    );
+
+    let patch = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/customers/{cid}"),
+        Some(json!({"overdue_reminders_opt_out": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(patch.status, StatusCode::OK, "{:?}", patch.body);
+    assert_eq!(patch.body["overdue_reminders_opt_out"], true);
+
+    let preview2 = call(
+        &app,
+        "GET",
+        "/api/v1/admin/overdue/reminder-preview?days=14",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(preview2.status, StatusCode::OK, "{:?}", preview2.body);
+    assert!(
+        preview2.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| { i["invoice_id"] == inv.to_string() && i["skipped_opt_out"] == true }),
+        "{:?}",
+        preview2.body["items"]
+    );
+
+    let ran = pelty_database::overdue::run_overdue(pool, today)
+        .await
+        .unwrap();
+    assert!(
+        !ran.reminders.iter().any(|m| m.invoice_id == inv),
+        "opted-out client must not be reminded"
+    );
+    let marks: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM overdue_actions WHERE invoice_id = $1 AND action LIKE 'reminder:%'",
+    )
+    .bind(inv)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        marks, 0,
+        "opt-out skips reminder marks so re-enable can catch up"
+    );
+
+    let reenable = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/customers/{cid}"),
+        Some(json!({"overdue_reminders_opt_out": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(reenable.status, StatusCode::OK, "{:?}", reenable.body);
+    let ran2 = pelty_database::overdue::run_overdue(pool, today)
+        .await
+        .unwrap();
+    assert!(
+        ran2.reminders.iter().any(|m| m.invoice_id == inv),
+        "re-enabled client receives due reminders"
+    );
+}
