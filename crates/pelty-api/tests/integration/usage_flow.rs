@@ -174,7 +174,9 @@ async fn metered_usage_billed_once_at_cycle_end() {
     assert_eq!(r.status, StatusCode::OK);
     let catalog = r.body["catalog"].as_array().expect("catalog");
     assert!(
-        catalog.iter().any(|m| m["key"] == "bw" && m["included_quantity"] == "10"),
+        catalog
+            .iter()
+            .any(|m| m["key"] == "bw" && m["included_quantity"] == "10"),
         "{:?}",
         r.body["catalog"]
     );
