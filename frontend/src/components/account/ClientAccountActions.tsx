@@ -289,3 +289,9 @@ import { ApiError, api, setCsrfToken } from "@/lib/api";
         <Button size="sm" variant="outline" data-testid="login-as-client" disabled={closed}>
           <UserSwitchIcon />{t("client_actions.login_as")}
       </ConfirmAction>
+import { ArrowsMergeIcon, EnvelopeIcon, LockIcon, UserSwitchIcon } from "@phosphor-icons/react";
+  const sendReset = async () => {
+      await api(`/admin/customers/${customerId}/send-password-reset`, { method: "POST" });
+      toast.success(t("client_actions.send_reset_done"));
+        <ConfirmAction description={t("client_actions.send_reset_hint")} confirmLabel={t("client_actions.send_reset")} destructive={false} onConfirm={() => void sendReset()}>
+          <Button size="sm" variant="outline"><EnvelopeIcon />{t("client_actions.send_reset")}</Button>

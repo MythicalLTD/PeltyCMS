@@ -365,3 +365,69 @@ mod tests {
         assert_eq!(ClientPasswordPolicy::from_value(&p.to_value()).unwrap(), p);
     }
 }
+//! Admin-configurable security policy (`security.policy` system setting):
+//! password rules, session lifetimes and the login rate limit. Read through a
+//! short in-process cache; [`invalidate`] after an update.
+//!
+//! Public client password hints (registration / reset forms) use
+//! [`PasswordRequirements`] via [`load_password_requirements`], which prefers a
+//! future `security.client_password_policy` setting when present so this stays
+//! compatible with a separate client policy without depending on it.
+/// Optional client-only password rules (used when present; see [`load_password_requirements`]).
+pub const CLIENT_PASSWORD_SETTING_KEY: &str = "security.client_password_policy";
+        let min = match &v["password_min_length"] {
+            Value::Null => d.password_min_length,
+            x => x
+                .as_u64()
+                .ok_or(AppError::Validation("error.security_policy"))? as usize,
+        if !(8..=128).contains(&min) {
+        crate::password::check_policy_min(password, email, self.password_min_length)?;
+        let has = |f: fn(char) -> bool| password.chars().any(f);
+        if (self.require_upper && !has(char::is_uppercase))
+            || (self.require_lower && !has(char::is_lowercase))
+            || (self.require_digit && !has(|c| c.is_ascii_digit()))
+            || (self.require_symbol && !has(|c| !c.is_alphanumeric() && !c.is_whitespace()))
+            return Err(AppError::Validation("error.password_complexity"));
+        Ok(())
+    /// Password fields exposed to unauthenticated clients (strength meter / hints).
+    pub fn password_requirements(&self) -> PasswordRequirements {
+        PasswordRequirements {
+            password_min_length: self.password_min_length,
+            require_upper: self.require_upper,
+            require_lower: self.require_lower,
+            require_digit: self.require_digit,
+            require_symbol: self.require_symbol,
+/// Public password rules for client forms (no session / rate / staff-only fields).
+pub struct PasswordRequirements {
+impl Default for PasswordRequirements {
+        SecurityPolicy::default().password_requirements()
+impl PasswordRequirements {
+    /// Parse password-rule keys only; missing keys keep defaults. Invalid min length errors.
+        let d = PasswordRequirements::default();
+        let min = match &v["password_min_length"] {
+            Value::Null => d.password_min_length,
+            x => x
+                .as_u64()
+                .ok_or(AppError::Validation("error.security_policy"))? as usize,
+        if !(8..=128).contains(&min) {
+        Ok(PasswordRequirements {
+/// Current policy (cached 15 s). Invalid stored JSON falls back to defaults.
+/// Password rules for public forms. Prefers `security.client_password_policy`
+/// when that setting exists and parses; otherwise the staff policy password fields.
+pub async fn load_password_requirements(pool: &PgPool) -> AppResult<PasswordRequirements> {
+    if let Some(v) = pelty_database::settings::get(pool, CLIENT_PASSWORD_SETTING_KEY).await? {
+        if let Ok(r) = PasswordRequirements::from_value(&v) {
+            return Ok(r);
+    Ok(load(pool).await?.password_requirements())
+        let req = PasswordRequirements::from_value(&json!({
+            "password_min_length": 14,
+            "require_upper": true,
+            "require_symbol": true
+        }))
+        assert_eq!(req.password_min_length, 14);
+        assert!(req.require_upper && req.require_symbol && !req.require_digit);
+            PasswordRequirements::from_value(&req.to_value()).unwrap(),
+            req
+        assert!(PasswordRequirements::from_value(&json!({"password_min_length": 3})).is_err());
+            SecurityPolicy::default().password_requirements(),
+            PasswordRequirements::default()

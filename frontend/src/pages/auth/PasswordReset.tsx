@@ -145,3 +145,20 @@ export function VerifyEmailPage() {
     </Card>
   );
 }
+import { PasswordPolicyHints } from "@/components/account/PasswordPolicyHints";
+import {
+  DEFAULT_PASSWORD_REQUIREMENTS,
+  passwordMeetsRequirements,
+  type PasswordRequirements,
+} from "@/lib/passwordRequirements";
+  const reqQuery = useQuery({
+    queryKey: ["auth", "password-requirements"],
+      const r = await api<{ requirements: PasswordRequirements }>("/auth/password/requirements");
+      return r.requirements ?? DEFAULT_PASSWORD_REQUIREMENTS;
+    staleTime: 60_000,
+  const requirements = reqQuery.data ?? DEFAULT_PASSWORD_REQUIREMENTS;
+  const policyOk = passwordMeetsRequirements(pw, requirements);
+    if (pw !== pw2 || !policyOk) return;
+            <Field id="password" type="password" autoComplete="new-password" label={t("auth.reset.new_password")} value={pw} onChange={(e) => setPw(e.target.value)} />
+            <PasswordPolicyHints password={pw} requirements={requirements} />
+            <Button type="submit" disabled={busy || pw.length === 0 || pw !== pw2 || !policyOk}>{t("auth.reset.submit")}</Button>

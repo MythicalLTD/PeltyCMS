@@ -269,3 +269,28 @@ pub async fn resend(
     }
     Ok(StatusCode::NO_CONTENT)
 }
+//! [`requirements`] is a public GET of password policy hints for reset/register UX.
+use axum::routing::{get, post};
+use pelty_database::{audit, sessions, user_tokens, users};
+use serde_json::{json, Value};
+use uuid::Uuid;
+        .route("/auth/password/requirements", get(requirements))
+/// Issue a password-reset token and queue the email for an active user.
+/// `actor` is recorded on the audit row (self-service uses the user; admin uses staff).
+pub async fn issue_password_reset(
+    u: &users::User,
+    actor: Uuid,
+    source: &str,
+        Some(actor),
+        Some(&u.id.to_string()),
+        json!({ "source": source, "user_id": u.id }),
+        json!({ "user_id": u.id, "source": source }),
+#[utoipa::path(get, path = "/api/v1/auth/password/requirements",
+    responses((status = 200, description = "Public password policy hints for client forms"), (status = 429)))]
+pub async fn requirements(State(s): State<AppState>, _g: AuthGuard) -> ApiResult<Json<Value>> {
+    let r = pelty_auth::policy::load_password_requirements(&s.pool).await?;
+    Ok(Json(json!({ "requirements": r.to_value() })))
+        issue_password_reset(&s, &u, u.id, g.ip(), "forgot").await?;
+    let (_, email) = peek.ok_or(AppError::Validation("error.invalid_token"))?;
+    pelty_auth::policy::load(&s.pool)
+        .check_password(&b.password, &email)?;

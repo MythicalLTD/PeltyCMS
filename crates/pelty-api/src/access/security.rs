@@ -41,6 +41,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/security/geoip", get(get_geoip))
         .route("/admin/security/ip-rules/{id}", delete(delete_rule))
         .route("/admin/customers/{id}/login-as", post(login_as_customer))
+        .route(
+            "/admin/customers/{id}/send-password-reset",
+            post(send_password_reset_customer),
+        )
         .route("/admin/users/{id}/login-as", post(login_as_user))
         .route(
             "/admin/users/{id}/force-password-change",
@@ -627,6 +631,51 @@ pub async fn login_as_customer(
         }
     };
     impersonate(&s, &u, &g, &headers, owner, Some(id)).await
+}
+
+/// Staff: email the customer a password-reset link (WHMCS-style from the profile).
+#[utoipa::path(post, path = "/api/v1/admin/customers/{id}/send-password-reset", params(("id" = Uuid, Path)), responses((status = 200), (status = 403), (status = 404), (status = 422)))]
+pub async fn send_password_reset_customer(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customers::get(&s.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if c.status == "closed" {
+        return Err(AppError::Validation("error.customer_closed").into());
+    }
+    let owner = c
+        .owner_user_id
+        .ok_or(AppError::Validation("error.customer_no_login"))?;
+    let user = users::find(&s.pool, owner)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !user.is_active {
+        return Err(AppError::Validation("error.user_inactive").into());
+    }
+    if crate::addon_ext::pre_event(
+        &s,
+        "user.before_password_reset",
+        json!({
+            "user_id": user.id,
+            "email": user.email,
+            "ip": u.ip,
+            "source": "admin",
+            "by": u.user_id,
+        }),
+    )
+    .await
+    .is_err()
+    {
+        return Err(AppError::Validation("error.password_reset_blocked").into());
+    }
+    crate::routes::account::issue_password_reset(&s, &user, u.user_id, u.ip.as_deref(), "admin")
+        .await?;
+    Ok(Json(
+        json!({ "ok": true, "user_id": user.id, "email": user.email }),
+    ))
 }
 
 /// "Login as user", any client-side user, including sub-account users.
