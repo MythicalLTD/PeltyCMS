@@ -17,3 +17,5 @@ describe("order fraud helpers", () => {
     expect(parseFraudOverrideReason("x".repeat(2001))).toEqual({ ok: false, error: "error.validation" });
   });
 });
+describe("order detail fraud helpers", () => {
+  it("detects an open fraud review on a pending order", () => {

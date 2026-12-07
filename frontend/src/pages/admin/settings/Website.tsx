@@ -27,6 +27,8 @@ import {
   BLOCK_TYPES, FONTS, moveBlock, newBlock, normalizeConfig, normalizePages, productLanding, SOCIAL_NETWORKS,
   type Block, type FooterColumn, type SiteConfig, type SiteLink, type SitePage,
 } from "@/lib/admin/site";
+import { enabledHomeWidgets, homeWidgetEditorOrder, moveHomeWidget, toggleHomeWidget, type HomeWidgetId } from "@/lib/client/homeWidgets";
+import type { TranslationKey } from "@/lib/i18n-core";
 
 const LONG = new Set(["subtitle", "text", "body", "a", "caption"]);
 
@@ -110,6 +112,50 @@ function SettingsTab() {
           </div>
           <div className="flex flex-col gap-2"><Label htmlFor="s-home">{t("site.admin.homepage")}</Label><Input id="s-home" value={c.homepage} onChange={(e) => set("homepage", e.target.value)} /></div>
           <div className="flex items-center gap-3 self-end py-2"><Switch id="s-store" checked={c.show_store_in_nav} onCheckedChange={(v) => set("show_store_in_nav", v)} /><Label htmlFor="s-store">{t("site.admin.show_store")}</Label></div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle>{t("site.admin.client_widgets")}</CardTitle><CardDescription>{t("site.admin.client_widgets_hint")}</CardDescription></CardHeader>
+        <CardContent>
+          <ul className="flex flex-col gap-1">
+            {homeWidgetEditorOrder(c.client_dashboard_widgets).map((id) => {
+              const active = enabledHomeWidgets(c.client_dashboard_widgets);
+              const i = active.indexOf(id);
+              const on = i >= 0;
+              return (
+                <li key={id} className="flex items-center gap-2 rounded-md border p-2">
+                  <Switch
+                    id={`s-hw-${id}`}
+                    checked={on}
+                    onCheckedChange={(v) => set("client_dashboard_widgets", toggleHomeWidget(c.client_dashboard_widgets, id, v))}
+                  />
+                  <Label htmlFor={`s-hw-${id}`} className="flex-1">{t(`site.admin.widget.${id}` as TranslationKey)}</Label>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-11 md:size-9"
+                    disabled={!on || i <= 0}
+                    aria-label={t("site.admin.up")}
+                    onClick={() => set("client_dashboard_widgets", moveHomeWidget(active, id as HomeWidgetId, -1))}
+                  >
+                    <ArrowUpIcon />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-11 md:size-9"
+                    disabled={!on || i < 0 || i >= active.length - 1}
+                    aria-label={t("site.admin.down")}
+                    onClick={() => set("client_dashboard_widgets", moveHomeWidget(active, id as HomeWidgetId, 1))}
+                  >
+                    <ArrowDownIcon />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
         </CardContent>
       </Card>
       <Card>

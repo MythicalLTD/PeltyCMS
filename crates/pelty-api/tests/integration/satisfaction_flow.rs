@@ -58,6 +58,14 @@ async fn satisfaction_report() {
             &admin.h(),
         )
         .await;
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/tickets/{tid}"),
+            Some(json!({"status": "closed"})),
+            &admin.h(),
+        )
+        .await;
         if stars > 0 {
             let r = call(
                 &app,
@@ -67,7 +75,7 @@ async fn satisfaction_report() {
                 &cust.h(),
             )
             .await;
-            assert_eq!(r.status, StatusCode::OK);
+            assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
         }
     }
     let r = call(
@@ -84,6 +92,8 @@ async fn satisfaction_report() {
     assert_eq!(s["avg_rating"], "3.33");
     assert_eq!(s["csat"], "66.67");
     assert_eq!(s["rated_tickets_share"], "75.00");
+    assert_eq!(s["feedback_requests"], 4);
+    assert_eq!(s["awaiting_rating"], 1);
     assert_eq!(
         (
             s["r1"].as_i64(),
