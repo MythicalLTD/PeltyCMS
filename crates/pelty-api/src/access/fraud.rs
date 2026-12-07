@@ -8,7 +8,7 @@ use base64::Engine;
 use ipnet::IpNet;
 use pelty_core::AppResult;
 use pelty_database::fraud::{self, Facts, FraudSettings};
-use pelty_payments::http::{form_encode, HttpRequestSpec, HttpTransport};
+use pelty_payments::{HttpRequestSpec, HttpTransport};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::json;
@@ -19,11 +19,6 @@ use uuid::Uuid;
 
 /// Public MaxMind minFraud Score API (used when provider is `maxmind` and no URL is set).
 pub const DEFAULT_MAXMIND_SCORE_URL: &str = "https://minfraud.maxmind.com/minfraud/v2.0/score";
-/// Public FraudLabs Pro Screen Order API (used when provider is `fraudlabs` and no URL is set).
-pub const DEFAULT_FRAUDLABS_SCREEN_URL: &str = "https://api.fraudlabspro.com/v2/order/screen";
-
-/// WHMCS FraudLabs module treats these API error codes as hard failures (fail-open here).
-const FRAUDLABS_FAILURE_CODES: &[&str] = &["101", "102", "103", "104", "203", "204", "210", "211"];
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -52,13 +47,13 @@ pub trait FraudHook: Send + Sync {
     fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<Vec<Hit>, String>>;
 }
 
-/// External fraud network (MaxMind minFraud / FraudLabs Pro / custom) over the
+/// External fraud network (MaxMind minFraud / FraudLabs / custom) over the
 /// shared [`HttpTransport`] (same convention as VIES / exchange rates).
 /// Configure via Admin → Fraud (`http_hook_*` settings).
 pub struct HttpFraudHook {
     pub url: String,
     pub api_key: String,
-    /// `custom`, `maxmind`, or `fraudlabs`.
+    /// `custom` or `maxmind`.
     pub provider: String,
     pub transport: Arc<RwLock<Arc<dyn HttpTransport>>>,
 }
@@ -91,211 +86,130 @@ pub fn build_http_fraud_request(
     api_key: &str,
     ctx: &OrderContext,
 ) -> Result<HttpRequestSpec, String> {
-    match provider {
-        "maxmind" => {
-            let mut headers = vec![("content-type".into(), "application/json".into())];
-            if !api_key.is_empty() {
-                let token = base64::engine::general_purpose::STANDARD.encode(api_key.as_bytes());
-                headers.push(("authorization".into(), format!("Basic {token}")));
-            }
-            let amount: f64 = ctx
-                .total
-                .to_string()
-                .parse()
-                .map_err(|_| "invalid order total".to_string())?;
-            let body = json!({
-                "device": { "ip_address": ctx.ip },
-                "email": { "address": ctx.email },
-                "billing": { "country": ctx.country },
-                "order": {
-                    "amount": amount,
-                    "currency": ctx.currency,
-                },
-                "custom_inputs": {
-                    "order_id": ctx.order_id.to_string(),
-                    "customer_id": ctx.customer_id.to_string(),
-                    "geo_country": ctx.geo_country,
-                }
-            })
-            .to_string();
-            Ok(HttpRequestSpec {
-                method: "POST",
-                url: url.to_string(),
-                headers,
-                body,
-            })
+    let mut headers = vec![("content-type".into(), "application/json".into())];
+    let body = if provider == "maxmind" {
+        if !api_key.is_empty() {
+            let token = base64::engine::general_purpose::STANDARD.encode(api_key.as_bytes());
+            headers.push(("authorization".into(), format!("Basic {token}")));
         }
-        "fraudlabs" => {
-            let ip = ctx
-                .ip
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "missing ip".to_string())?;
-            // FraudLabs caps merchant order ids at 15 characters.
-            let user_order_id: String =
-                ctx.order_id.simple().to_string().chars().take(15).collect();
-            let mut pairs: Vec<(&str, String)> = vec![
-                ("ip", ip.to_string()),
-                ("format", "json".into()),
-                ("email", ctx.email.clone()),
-                ("bill_country", ctx.country.clone()),
-                ("amount", ctx.total.to_string()),
-                ("currency", ctx.currency.clone()),
-                ("user_order_id", user_order_id),
-            ];
-            if !api_key.is_empty() {
-                pairs.push(("key", api_key.to_string()));
-            }
-            Ok(HttpRequestSpec {
-                method: "POST",
-                url: url.to_string(),
-                headers: vec![(
-                    "content-type".into(),
-                    "application/x-www-form-urlencoded".into(),
-                )],
-                body: form_encode(&pairs),
-            })
-        }
-        _ => {
-            let mut headers = vec![("content-type".into(), "application/json".into())];
-            if !api_key.is_empty() {
-                headers.push(("authorization".into(), format!("Bearer {api_key}")));
-            }
-            let body = json!({
-                "order_id": ctx.order_id,
-                "customer_id": ctx.customer_id,
-                "ip": ctx.ip,
-                "total": ctx.total.to_string(),
+        let amount: f64 = ctx
+            .total
+            .to_string()
+            .parse()
+            .map_err(|_| "invalid order total".to_string())?;
+        json!({
+            "device": { "ip_address": ctx.ip },
+            "email": { "address": ctx.email },
+            "billing": { "country": ctx.country },
+            "order": {
+                "amount": amount,
                 "currency": ctx.currency,
-                "country": ctx.country,
-                "email": ctx.email,
+            },
+            "custom_inputs": {
+                "order_id": ctx.order_id.to_string(),
+                "customer_id": ctx.customer_id.to_string(),
                 "geo_country": ctx.geo_country,
-            })
-            .to_string();
-            Ok(HttpRequestSpec {
-                method: "POST",
-                url: url.to_string(),
-                headers,
-                body,
-            })
-        }
-    }
-}
-
-fn json_u8_score(v: &serde_json::Value, key: &str) -> u8 {
-    v.get(key)
-        .and_then(|s| {
-            s.as_f64()
-                .or_else(|| s.as_u64().map(|n| n as f64))
-                .or_else(|| s.as_i64().map(|n| n as f64))
-                .or_else(|| s.as_str().and_then(|t| t.parse().ok()))
+            }
         })
-        .unwrap_or(0.0)
-        .clamp(0.0, 100.0)
-        .round() as u8
+        .to_string()
+    } else {
+        if !api_key.is_empty() {
+            headers.push(("authorization".into(), format!("Bearer {api_key}")));
+        }
+        json!({
+            "order_id": ctx.order_id,
+            "customer_id": ctx.customer_id,
+            "ip": ctx.ip,
+            "total": ctx.total.to_string(),
+            "currency": ctx.currency,
+            "country": ctx.country,
+            "email": ctx.email,
+            "geo_country": ctx.geo_country,
+        })
+        .to_string()
+    };
+    Ok(HttpRequestSpec {
+        method: "POST",
+        url: url.to_string(),
+        headers,
+        body,
+    })
 }
 
-fn fraudlabs_error_code(v: &serde_json::Value) -> Option<String> {
-    let e = v.get("fraudlabspro_error_code")?;
-    if let Some(s) = e.as_str() {
-        let t = s.trim();
-        return (!t.is_empty()).then(|| t.to_string());
-    }
-    e.as_u64()
-        .map(|n| n.to_string())
-        .or_else(|| e.as_i64().map(|n| n.to_string()))
-}
-
-/// Parse a custom JSON scorer, MaxMind minFraud Score, or FraudLabs Pro response.
+/// Parse a custom JSON scorer or MaxMind minFraud Score response into hits.
 pub fn parse_http_fraud_response(provider: &str, body: &str) -> Result<Vec<Hit>, String> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("bad JSON: {e}"))?;
-    match provider {
-        "maxmind" => {
-            let score = json_u8_score(&v, "risk_score");
-            if score == 0 {
-                return Ok(vec![]);
-            }
-            Ok(vec![Hit {
-                rule: "risk_score".into(),
-                score,
-            }])
+    if provider == "maxmind" {
+        let risk = v
+            .get("risk_score")
+            .and_then(|s| s.as_f64())
+            .or_else(|| {
+                v.get("risk_score")
+                    .and_then(|s| s.as_u64())
+                    .map(|n| n as f64)
+            })
+            .unwrap_or(0.0)
+            .clamp(0.0, 100.0);
+        let score = risk.round().min(100.0) as u8;
+        if score == 0 {
+            return Ok(vec![]);
         }
-        "fraudlabs" => {
-            if let Some(code) = fraudlabs_error_code(&v) {
-                if FRAUDLABS_FAILURE_CODES.contains(&code.as_str()) {
-                    return Err(format!("fraudlabs error {code}"));
-                }
-            }
-            let score = json_u8_score(&v, "fraudlabspro_score");
-            // Score 1 is FraudLabs' lowest risk; treat it as no hit so clean
-            // APPROVE results do not nudge every order toward review.
-            if score <= 1 {
-                return Ok(vec![]);
-            }
-            Ok(vec![Hit {
-                rule: "fraudlabspro_score".into(),
-                score,
-            }])
-        }
-        _ => {
-            if let Some(arr) = v.get("hits").and_then(|h| h.as_array()) {
-                let mut out = Vec::new();
-                for h in arr {
-                    let rule = h
-                        .get("rule")
-                        .and_then(|r| r.as_str())
-                        .unwrap_or("score")
-                        .chars()
-                        .take(64)
-                        .collect::<String>();
-                    let score = h
-                        .get("score")
-                        .and_then(|s| s.as_u64())
-                        .unwrap_or(0)
-                        .min(100) as u8;
-                    if score > 0 {
-                        out.push(Hit { rule, score });
-                    }
-                }
-                return Ok(out);
-            }
-            let score = v
+        return Ok(vec![Hit {
+            rule: "risk_score".into(),
+            score,
+        }]);
+    }
+    if let Some(arr) = v.get("hits").and_then(|h| h.as_array()) {
+        let mut out = Vec::new();
+        for h in arr {
+            let rule = h
+                .get("rule")
+                .and_then(|r| r.as_str())
+                .unwrap_or("score")
+                .chars()
+                .take(64)
+                .collect::<String>();
+            let score = h
                 .get("score")
                 .and_then(|s| s.as_u64())
                 .unwrap_or(0)
                 .min(100) as u8;
-            if score == 0 {
-                return Ok(vec![]);
+            if score > 0 {
+                out.push(Hit { rule, score });
             }
-            Ok(vec![Hit {
-                rule: v
-                    .get("rule")
-                    .and_then(|r| r.as_str())
-                    .unwrap_or("score")
-                    .chars()
-                    .take(64)
-                    .collect(),
-                score,
-            }])
         }
+        return Ok(out);
     }
+    let score = v
+        .get("score")
+        .and_then(|s| s.as_u64())
+        .unwrap_or(0)
+        .min(100) as u8;
+    if score == 0 {
+        return Ok(vec![]);
+    }
+    Ok(vec![Hit {
+        rule: v
+            .get("rule")
+            .and_then(|r| r.as_str())
+            .unwrap_or("score")
+            .chars()
+            .take(64)
+            .collect(),
+        score,
+    }])
 }
 
-/// Resolve the effective HTTP fraud URL (provider defaults when URL is empty).
+/// Resolve the effective HTTP fraud URL (MaxMind default when provider is set).
 pub fn resolved_http_hook_url(cfg: &FraudSettings) -> String {
     let url = cfg.http_hook_url.trim();
     if !url.is_empty() {
         return url.to_string();
     }
-    if cfg.http_hook_key.trim().is_empty() {
-        return String::new();
+    if cfg.http_hook_provider == "maxmind" && !cfg.http_hook_key.trim().is_empty() {
+        return DEFAULT_MAXMIND_SCORE_URL.to_string();
     }
-    match cfg.http_hook_provider.as_str() {
-        "maxmind" => DEFAULT_MAXMIND_SCORE_URL.to_string(),
-        "fraudlabs" => DEFAULT_FRAUDLABS_SCREEN_URL.to_string(),
-        _ => String::new(),
-    }
+    String::new()
 }
 
 /// Replace the built-in HTTP fraud hook from current settings (call after save).
@@ -816,19 +730,10 @@ mod tests {
         .unwrap();
         assert_eq!(mm.http_hook_provider, "maxmind");
         assert_eq!(resolved_http_hook_url(&mm), DEFAULT_MAXMIND_SCORE_URL);
-        let fl = FraudSettings {
-            http_hook_provider: "FraudLabsPro".into(),
-            http_hook_key: "flp-key".into(),
-            ..Default::default()
-        }
-        .normalized()
-        .unwrap();
-        assert_eq!(fl.http_hook_provider, "fraudlabs");
-        assert_eq!(resolved_http_hook_url(&fl), DEFAULT_FRAUDLABS_SCREEN_URL);
     }
 
     #[test]
-    fn http_fraud_provider_shapes() {
+    fn http_fraud_maxmind_and_custom_shapes() {
         let ctx = OrderContext {
             order_id: Uuid::nil(),
             customer_id: Uuid::nil(),
@@ -856,49 +761,6 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        let fl = build_http_fraud_request(
-            "fraudlabs",
-            DEFAULT_FRAUDLABS_SCREEN_URL,
-            "flp-secret",
-            &ctx,
-        )
-        .unwrap();
-        assert_eq!(
-            fl.header("content-type"),
-            Some("application/x-www-form-urlencoded")
-        );
-        assert!(fl.body.contains("key=flp-secret"));
-        assert!(fl.body.contains("ip=203.0.113.9"));
-        assert!(fl.body.contains("bill_country=DE"));
-        assert!(fl.body.contains("format=json"));
-        assert!(build_http_fraud_request(
-            "fraudlabs",
-            DEFAULT_FRAUDLABS_SCREEN_URL,
-            "k",
-            &OrderContext {
-                ip: None,
-                ..ctx.clone()
-            }
-        )
-        .is_err());
-        assert_eq!(
-            parse_http_fraud_response(
-                "fraudlabs",
-                r#"{"fraudlabspro_score":74,"fraudlabspro_status":"REVIEW"}"#
-            )
-            .unwrap(),
-            vec![hit("fraudlabspro_score", 74)]
-        );
-        assert!(parse_http_fraud_response(
-            "fraudlabs",
-            r#"{"fraudlabspro_score":1,"fraudlabspro_status":"APPROVE"}"#
-        )
-        .unwrap()
-        .is_empty());
-        assert!(
-            parse_http_fraud_response("fraudlabs", r#"{"fraudlabspro_error_code":"101"}"#).is_err()
-        );
-
         let custom =
             build_http_fraud_request("custom", "https://fraud.example/score", "tok", &ctx).unwrap();
         assert_eq!(custom.header("authorization"), Some("Bearer tok"));
@@ -916,3 +778,198 @@ mod tests {
         );
     }
 }
+use pelty_payments::http::{form_encode, HttpRequestSpec, HttpTransport};
+/// Public FraudLabs Pro Screen Order API (used when provider is `fraudlabs` and no URL is set).
+pub const DEFAULT_FRAUDLABS_SCREEN_URL: &str = "https://api.fraudlabspro.com/v2/order/screen";
+/// WHMCS FraudLabs module treats these API error codes as hard failures (fail-open here).
+const FRAUDLABS_FAILURE_CODES: &[&str] = &["101", "102", "103", "104", "203", "204", "210", "211"];
+/// External fraud network (MaxMind minFraud / FraudLabs Pro / custom) over the
+    /// `custom`, `maxmind`, or `fraudlabs`.
+    match provider {
+        "maxmind" => {
+            let mut headers = vec![("content-type".into(), "application/json".into())];
+            if !api_key.is_empty() {
+                let token = base64::engine::general_purpose::STANDARD.encode(api_key.as_bytes());
+                headers.push(("authorization".into(), format!("Basic {token}")));
+            let amount: f64 = ctx
+                .total
+                .to_string()
+                .parse()
+                .map_err(|_| "invalid order total".to_string())?;
+            let body = json!({
+                "device": { "ip_address": ctx.ip },
+                "email": { "address": ctx.email },
+                "billing": { "country": ctx.country },
+                "order": {
+                    "amount": amount,
+                    "currency": ctx.currency,
+                "custom_inputs": {
+                    "order_id": ctx.order_id.to_string(),
+                    "customer_id": ctx.customer_id.to_string(),
+                    "geo_country": ctx.geo_country,
+            .to_string();
+            Ok(HttpRequestSpec {
+                method: "POST",
+                url: url.to_string(),
+                headers,
+                body,
+        "fraudlabs" => {
+            let ip = ctx
+                .ip
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "missing ip".to_string())?;
+            // FraudLabs caps merchant order ids at 15 characters.
+            let user_order_id: String =
+                ctx.order_id.simple().to_string().chars().take(15).collect();
+            let mut pairs: Vec<(&str, String)> = vec![
+                ("ip", ip.to_string()),
+                ("format", "json".into()),
+                ("email", ctx.email.clone()),
+                ("bill_country", ctx.country.clone()),
+                ("amount", ctx.total.to_string()),
+                ("currency", ctx.currency.clone()),
+                ("user_order_id", user_order_id),
+            ];
+            if !api_key.is_empty() {
+                pairs.push(("key", api_key.to_string()));
+            Ok(HttpRequestSpec {
+                method: "POST",
+                url: url.to_string(),
+                headers: vec![(
+                    "content-type".into(),
+                    "application/x-www-form-urlencoded".into(),
+                )],
+                body: form_encode(&pairs),
+        _ => {
+            let mut headers = vec![("content-type".into(), "application/json".into())];
+            if !api_key.is_empty() {
+                headers.push(("authorization".into(), format!("Bearer {api_key}")));
+            let body = json!({
+                "order_id": ctx.order_id,
+                "customer_id": ctx.customer_id,
+                "ip": ctx.ip,
+                "total": ctx.total.to_string(),
+                "country": ctx.country,
+                "email": ctx.email,
+            .to_string();
+            Ok(HttpRequestSpec {
+                method: "POST",
+                url: url.to_string(),
+                headers,
+                body,
+fn json_u8_score(v: &serde_json::Value, key: &str) -> u8 {
+    v.get(key)
+        .and_then(|s| {
+            s.as_f64()
+                .or_else(|| s.as_u64().map(|n| n as f64))
+                .or_else(|| s.as_i64().map(|n| n as f64))
+                .or_else(|| s.as_str().and_then(|t| t.parse().ok()))
+        .unwrap_or(0.0)
+        .clamp(0.0, 100.0)
+        .round() as u8
+fn fraudlabs_error_code(v: &serde_json::Value) -> Option<String> {
+    let e = v.get("fraudlabspro_error_code")?;
+    if let Some(s) = e.as_str() {
+        let t = s.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    e.as_u64()
+        .map(|n| n.to_string())
+        .or_else(|| e.as_i64().map(|n| n.to_string()))
+/// Parse a custom JSON scorer, MaxMind minFraud Score, or FraudLabs Pro response.
+    match provider {
+        "maxmind" => {
+            let score = json_u8_score(&v, "risk_score");
+            if score == 0 {
+                return Ok(vec![]);
+            Ok(vec![Hit {
+                rule: "risk_score".into(),
+                score,
+            }])
+        "fraudlabs" => {
+            if let Some(code) = fraudlabs_error_code(&v) {
+                if FRAUDLABS_FAILURE_CODES.contains(&code.as_str()) {
+                    return Err(format!("fraudlabs error {code}"));
+            let score = json_u8_score(&v, "fraudlabspro_score");
+            // Score 1 is FraudLabs' lowest risk; treat it as no hit so clean
+            // APPROVE results do not nudge every order toward review.
+            if score <= 1 {
+                return Ok(vec![]);
+            Ok(vec![Hit {
+                rule: "fraudlabspro_score".into(),
+                score,
+            }])
+        _ => {
+            if let Some(arr) = v.get("hits").and_then(|h| h.as_array()) {
+                let mut out = Vec::new();
+                for h in arr {
+                    let rule = h
+                        .get("rule")
+                        .and_then(|r| r.as_str())
+                        .unwrap_or("score")
+                        .chars()
+                        .take(64)
+                        .collect::<String>();
+                    let score = h
+                        .get("score")
+                        .and_then(|s| s.as_u64())
+                        .unwrap_or(0)
+                        .min(100) as u8;
+                    if score > 0 {
+                        out.push(Hit { rule, score });
+                    }
+                return Ok(out);
+            let score = v
+            if score == 0 {
+                return Ok(vec![]);
+            Ok(vec![Hit {
+                rule: v
+                    .get("rule")
+                    .and_then(|r| r.as_str())
+                    .unwrap_or("score")
+                    .chars()
+                    .take(64)
+                    .collect(),
+                score,
+            }])
+/// Resolve the effective HTTP fraud URL (provider defaults when URL is empty).
+    if cfg.http_hook_key.trim().is_empty() {
+        return String::new();
+    match cfg.http_hook_provider.as_str() {
+        "maxmind" => DEFAULT_MAXMIND_SCORE_URL.to_string(),
+        "fraudlabs" => DEFAULT_FRAUDLABS_SCREEN_URL.to_string(),
+        _ => String::new(),
+        let fl = FraudSettings {
+            http_hook_provider: "FraudLabsPro".into(),
+            http_hook_key: "flp-key".into(),
+        assert_eq!(fl.http_hook_provider, "fraudlabs");
+        assert_eq!(resolved_http_hook_url(&fl), DEFAULT_FRAUDLABS_SCREEN_URL);
+    fn http_fraud_provider_shapes() {
+        let fl = build_http_fraud_request(
+            "fraudlabs",
+            DEFAULT_FRAUDLABS_SCREEN_URL,
+            "flp-secret",
+            &ctx,
+            fl.header("content-type"),
+            Some("application/x-www-form-urlencoded")
+        assert!(fl.body.contains("key=flp-secret"));
+        assert!(fl.body.contains("ip=203.0.113.9"));
+        assert!(fl.body.contains("bill_country=DE"));
+        assert!(fl.body.contains("format=json"));
+        assert!(build_http_fraud_request(
+            "fraudlabs",
+            DEFAULT_FRAUDLABS_SCREEN_URL,
+            "k",
+            &OrderContext {
+                ip: None,
+                ..ctx.clone()
+                "fraudlabs",
+                r#"{"fraudlabspro_score":74,"fraudlabspro_status":"REVIEW"}"#
+            vec![hit("fraudlabspro_score", 74)]
+        assert!(parse_http_fraud_response(
+            "fraudlabs",
+            r#"{"fraudlabspro_score":1,"fraudlabspro_status":"APPROVE"}"#
+        .unwrap()
+        assert!(
+            parse_http_fraud_response("fraudlabs", r#"{"fraudlabspro_error_code":"101"}"#).is_err()
