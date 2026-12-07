@@ -351,6 +351,62 @@ pub async fn contact_recent(pool: &PgPool, ip: &str, email: &str) -> AppResult<(
     .map_err(db_err)
 }
 
+/// Admin contact-inbox metrics (honeypot discards, rate limits, open inbox counts).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ContactFormMetrics {
+    pub honeypot_discards: i64,
+    pub rate_limited: i64,
+    pub new: i64,
+    pub spam: i64,
+    pub read: i64,
+}
+
+pub async fn bump_contact_honeypot(pool: &PgPool) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE contact_form_metrics SET honeypot_discards = honeypot_discards + 1, updated_at = now() WHERE id = 1",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn bump_contact_rate_limited(pool: &PgPool) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE contact_form_metrics SET rate_limited = rate_limited + 1, updated_at = now() WHERE id = 1",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn contact_metrics(pool: &PgPool) -> AppResult<ContactFormMetrics> {
+    let (honeypot_discards, rate_limited): (i64, i64) = sqlx::query_as(
+        "SELECT honeypot_discards, rate_limited FROM contact_form_metrics WHERE id = 1",
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?
+    .unwrap_or((0, 0));
+    let (new, spam, read): (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM contact_messages WHERE status = 'new'),
+           (SELECT count(*) FROM contact_messages WHERE status = 'spam'),
+           (SELECT count(*) FROM contact_messages WHERE status = 'read')",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(ContactFormMetrics {
+        honeypot_discards,
+        rate_limited,
+        new,
+        spam,
+        read,
+    })
+}
+
 pub async fn contacts(pool: &PgPool, status: Option<&str>) -> AppResult<Vec<ContactMessage>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {CM_COLS} FROM contact_messages WHERE ($1::text IS NULL OR status = $1) ORDER BY created_at DESC LIMIT 200")))
         .bind(status)

@@ -11,6 +11,13 @@ export const SPAM_KINDS: SpamKind[] = ["sender", "domain", "subject", "phrase"];
 export interface SpamRule { id: string; kind: SpamKind; value: string; hits: number }
 export interface TimeEntry { id: string; staff_name: string | null; minutes: number; note: string; billable: boolean; created_at: string }
 export interface ContactMessage { id: string; name: string; email: string; subject: string; body: string; ip: string | null; status: "new" | "read" | "spam" | "converted"; ticket_id: string | null; created_at: string }
+export interface ContactFormMetrics {
+  honeypot_discards: number;
+  rate_limited: number;
+  new: number;
+  spam: number;
+  read: number;
+}
 
 /** Default port for a protocol given TLS. */
 export function defaultPort(p: PipeProtocol, tls: boolean): number {

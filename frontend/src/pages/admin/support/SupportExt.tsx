@@ -18,7 +18,7 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
+import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactFormMetrics, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
 
 function useErr() {
   const { t, tCode } = useI18n();
@@ -180,11 +180,12 @@ export function ContactTab() {
   const qc = useQueryClient();
   const [status, setStatus] = useState("new");
   const key = ["admin", "contact-messages", status];
-  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ messages: ContactMessage[] }>(`/admin/contact-messages${status === "all" ? "" : `?status=${status}`}`) });
+  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ messages: ContactMessage[]; metrics?: ContactFormMetrics }>(`/admin/contact-messages${status === "all" ? "" : `?status=${status}`}`) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "contact-messages"] });
   const { error, onError } = useErr();
   const mark = useMutation({ mutationFn: (v: { id: string; status: string }) => api(`/admin/contact-messages/${v.id}`, { method: "PUT", body: { status: v.status } }), onSuccess: refresh, onError });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/contact-messages/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
+  const metrics = data?.metrics;
   return (
     <div className="flex flex-col gap-3">
       <Card>
@@ -196,7 +197,18 @@ export function ContactTab() {
             </Select>
           </CardAction>
         </CardHeader>
-        <CardContent><FormError message={error} /></CardContent>
+        <CardContent className="flex flex-col gap-3">
+          <FormError message={error} />
+          {metrics && (
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5" data-testid="contact-form-metrics">
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_new")}</div><div className="text-lg font-medium tabular-nums">{metrics.new}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_spam")}</div><div className="text-lg font-medium tabular-nums">{metrics.spam}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_read")}</div><div className="text-lg font-medium tabular-nums">{metrics.read}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_honeypot")}</div><div className="text-lg font-medium tabular-nums">{metrics.honeypot_discards}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_rate")}</div><div className="text-lg font-medium tabular-nums">{metrics.rate_limited}</div></div>
+            </div>
+          )}
+        </CardContent>
       </Card>
       <ListCard<ContactMessage> rows={data?.messages} rowKey={(m) => m.id} loading={isLoading} columns={[
           { header: t("support_ext.from"), primary: true, cell: (m) => <div className="min-w-0"><p className="font-medium">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.email}</p></div> },
