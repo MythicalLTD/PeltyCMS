@@ -208,20 +208,74 @@ pub async fn recommendations(
     product: Uuid,
     public: bool,
 ) -> AppResult<Recommendations> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT r.target_id, r.kind FROM product_recommendations r JOIN products p ON p.id = r.target_id
-         WHERE r.product_id = $1 AND ($2 = false OR p.status = 'active') ORDER BY r.kind, r.position",
+    recommendations_for(pool, &[product], public).await
+}
+
+/// Merged recommendations for several products (WHMCS cart / order-form
+/// cross-sells). Upsells stay scoped to the first id (the product being
+/// configured); cross-sells are the ordered union across all sources,
+/// skipping any source product itself.
+pub async fn recommendations_for(
+    pool: &PgPool,
+    products: &[Uuid],
+    public: bool,
+) -> AppResult<Recommendations> {
+    if products.is_empty() {
+        return Ok(Recommendations::default());
+    }
+    let rows: Vec<(Uuid, Uuid, String, i32)> = sqlx::query_as(
+        "SELECT r.product_id, r.target_id, r.kind, r.position
+         FROM product_recommendations r
+         JOIN products p ON p.id = r.target_id
+         WHERE r.product_id = ANY($1) AND ($2 = false OR p.status = 'active')
+         ORDER BY r.kind, r.position, r.product_id, r.target_id",
     )
-    .bind(product).bind(public).fetch_all(pool).await.map_err(db_err)?;
+    .bind(products)
+    .bind(public)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let primary = products[0];
+    let sources: std::collections::HashSet<Uuid> = products.iter().copied().collect();
     let mut out = Recommendations::default();
-    for (id, kind) in rows {
+    let mut seen_cross = std::collections::HashSet::new();
+    for (src, id, kind, _) in rows {
         if kind == "upsell" {
-            out.upsell.push(id)
-        } else {
-            out.cross_sell.push(id)
+            // Upsells stay on the configured product even if the target is
+            // already a cart line (client UI offers a switch).
+            if src == primary && !out.upsell.contains(&id) {
+                out.upsell.push(id);
+            }
+        } else if !sources.contains(&id) && seen_cross.insert(id) {
+            out.cross_sell.push(id);
         }
     }
     Ok(out)
+}
+
+/// Remove products the client already owns from cross-sell offers. Upsells
+/// stay (they are upgrade paths, not "also buy").
+pub fn exclude_owned(
+    mut recs: Recommendations,
+    owned: &std::collections::HashSet<Uuid>,
+) -> Recommendations {
+    if owned.is_empty() {
+        return recs;
+    }
+    recs.cross_sell.retain(|id| !owned.contains(id));
+    recs
+}
+
+/// Cap upsell / cross-sell lists for public order-form / cart display.
+pub fn truncate_recs(mut recs: Recommendations, max_cross: usize) -> Recommendations {
+    let max_up = max_cross.min(2);
+    if recs.cross_sell.len() > max_cross {
+        recs.cross_sell.truncate(max_cross);
+    }
+    if recs.upsell.len() > max_up {
+        recs.upsell.truncate(max_up);
+    }
+    recs
 }
 
 pub async fn set_recommendations(
@@ -262,9 +316,46 @@ pub async fn set_recommendations(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn cart(p: Uuid, c: &str) -> CartItem {
         serde_json::from_value(serde_json::json!({ "product_id": p, "cycle": c })).unwrap()
+    }
+
+    #[test]
+    fn drops_owned_from_cross_sell_keeps_upsell() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let recs = Recommendations {
+            upsell: vec![a],
+            cross_sell: vec![b, c],
+        };
+        let owned: HashSet<Uuid> = [a, b].into_iter().collect();
+        let out = exclude_owned(recs, &owned);
+        assert_eq!(out.upsell, vec![a]);
+        assert_eq!(out.cross_sell, vec![c]);
+        assert_eq!(
+            exclude_owned(
+                Recommendations {
+                    upsell: vec![a],
+                    cross_sell: vec![b]
+                },
+                &HashSet::new()
+            )
+            .cross_sell,
+            vec![b]
+        );
+    }
+
+    #[test]
+    fn truncates_public_recommendation_caps() {
+        let ids: Vec<Uuid> = (0..5).map(|_| Uuid::new_v4()).collect();
+        let recs = Recommendations {
+            upsell: ids[..3].to_vec(),
+            cross_sell: ids.clone(),
+        };
+        let out = truncate_recs(recs, 2);
+        assert_eq!(out.upsell.len(), 2);
+        assert_eq!(out.cross_sell.len(), 2);
     }
 
     #[test]

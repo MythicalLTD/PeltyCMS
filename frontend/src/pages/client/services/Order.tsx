@@ -18,8 +18,10 @@ import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { RelatedProducts } from "@/components/store/RelatedProducts";
+import { usePublicGeneral } from "@/lib/admin/general";
 import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
-import { bundleDiscount, crossSells, matchBundle, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
+import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
 
 interface Choice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface CatalogProduct {
@@ -129,6 +131,11 @@ export function ClientOrderPage() {
   const { data: bundles } = useQuery({ queryKey: ["catalog", "bundles"], queryFn: () => api<{ items: Bundle[] }>("/catalog/bundles") });
   const { data: profile } = useQuery({ queryKey: ["client", "profile"], queryFn: () => api<{ currency: string }>("/client/profile") });
   const { data: currencies } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
+  const general = usePublicGeneral();
+  const ordering = general.data?.ordering;
+  const recsOn = ordering?.product_cross_selling !== false;
+  const recsMax = Math.min(10, Math.max(1, ordering?.cross_sell_max ?? 3));
+  const recsInCart = ordering?.cross_sell_in_cart !== false;
   const [picked, setPicked] = useState<string | null>(null);
   const currency = picked ?? profile?.currency ?? "EUR";
   const [pid, setPid] = useState<string | null>(null);
@@ -145,7 +152,13 @@ export function ClientOrderPage() {
   const [coupon, setCoupon] = useState<CouponInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const errText = (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
-  const { data: recs } = useQuery({ queryKey: ["catalog", "recs", pid], queryFn: () => api<Recommendations>(`/catalog/products/${pid}/recommendations`), enabled: !!pid });
+  const recSources = useMemo(() => recommendationSources(cart, pid), [cart, pid]);
+  const wantRecs = recsOn && recSources.length > 0 && (pid !== null || (recsInCart && cart.length > 0));
+  const { data: recs } = useQuery({
+    queryKey: ["catalog", "recs", recSources.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(recSources.join(","))}`),
+    enabled: wantRecs,
+  });
 
   const products = useMemo(() => formProducts(form, (catalog?.products ?? []).filter((p) => p.prices.some((x) => x.currency === currency))), [catalog, currency, form]);
   const byId = (id: string) => products.find((p) => p.id === id);
@@ -195,8 +208,8 @@ export function ClientOrderPage() {
     onError: (e) => setError(errText(e)),
   });
   const money = (n: number) => formatMoney(n.toFixed(2), currency, lang);
-  const upsells = (recs?.upsell ?? []).map(byId).filter((p): p is CatalogProduct => !!p).slice(0, 2);
-  const cross = crossSells(recs, cart, pid).map(byId).filter((p): p is CatalogProduct => !!p);
+  const upsells = wantRecs && pid ? (recs?.upsell ?? []).map(byId).filter((p): p is CatalogProduct => !!p).slice(0, Math.min(2, recsMax)) : [];
+  const cross = wantRecs ? crossSells(recs, cart, pid, recsMax).map(byId).filter((p): p is CatalogProduct => !!p) : [];
 
   if (catalog && catalog.products.length === 0) return <EmptyState icon={ShoppingCartIcon} title={t("order.empty")} />;
   return (
@@ -274,23 +287,7 @@ export function ClientOrderPage() {
             <CardFooter><Button variant="outline" disabled={!current} onClick={addCurrent}><PlusIcon aria-hidden />{t("cart.add")}</Button></CardFooter>
           </Card>
         )}
-        {cross.length > 0 && (
-          <Card>
-            <CardHeader><CardTitle>{t("cross_sell.title")}</CardTitle></CardHeader>
-            <CardContent className="grid gap-3 *:min-w-0 sm:grid-cols-3">
-              {cross.map((p) => {
-                const from = p.prices.filter((x) => x.currency === currency).toSorted((a, b) => Number(a.amount) - Number(b.amount))[0];
-                return (
-                  <div key={p.id} className="flex flex-col gap-2 rounded-md border p-3 text-sm">
-                    <span className="font-medium">{p.name}</span>
-                    {from && <span className="text-muted-foreground">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</span>}
-                    <Button size="sm" variant="outline" className="mt-auto self-start" onClick={() => addProduct(p, cycle)}><PlusIcon aria-hidden />{t("cart.add")}</Button>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-        )}
+        <RelatedProducts title={t("cross_sell.title")} products={cross} currency={currency} onAdd={(p) => addProduct(p, cycle)} />
       </div>
       <Card className="h-fit lg:sticky lg:top-4">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
