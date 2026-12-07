@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { InfoIcon, CheckCircleIcon, WarningIcon, XCircleIcon, XIcon, MegaphoneIcon } from "@phosphor-icons/react";
@@ -31,11 +31,12 @@ export function ClientAnnouncementBanner() {
     staleTime: 60_000,
   });
   const [dismissed, setDismissed] = useState(() => readDismissed());
-  useEffect(() => {
-    if (!q.data?.items) return;
-    setDismissed(pruneDismissed(q.data.items));
-  }, [q.data?.items]);
-  const items = useMemo(() => visibleAnnouncements(q.data?.items ?? [], dismissed), [q.data?.items, dismissed]);
+  // Prune while deriving visible rows — avoid setState-in-effect cascading renders.
+  const items = useMemo(() => {
+    const active = q.data?.items ?? [];
+    const tokens = active.length ? pruneDismissed(active) : dismissed;
+    return visibleAnnouncements(active, tokens);
+  }, [q.data?.items, dismissed]);
   if (items.length === 0) return null;
   return (
     <div className="mb-4 flex flex-col gap-2" data-testid="client-announcements">
