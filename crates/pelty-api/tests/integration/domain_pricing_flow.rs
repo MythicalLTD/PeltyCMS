@@ -379,4 +379,117 @@ async fn price_sync_premium_and_fields() {
         json!({"cnp": "1234567890123", "entity": "company"})
     );
     assert_eq!(r.body["domain"]["premium"], false);
+
+    // --- sync create_missing + per-TLD premium flag + bulk edit ---
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/sync-prices",
+        Some(json!({"registrar": "mock", "dry_run": true, "create_missing": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let created_preview = r.body["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["action"] == "created")
+        .count();
+    assert!(
+        created_preview >= 1,
+        "mock registrar should offer at least one TLD not yet listed: {:?}",
+        r.body
+    );
+    assert_eq!(r.body["created"], created_preview);
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/sync-prices",
+        Some(json!({"registrar": "mock", "create_missing": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["created"].as_u64().unwrap() >= 1, "{:?}", r.body);
+    let org = pelty_database::domains::tld(&state.pool, "org", "EUR")
+        .await
+        .unwrap();
+    assert!(org.is_some(), "create_missing should insert .org from mock");
+    assert!(org.unwrap().allow_premium);
+
+    // Bulk-edit: disable premium on the test TLD, then refuse a premium name.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/tlds/bulk-edit",
+        Some(json!({
+            "keys": [{"tld": tld, "currency": "EUR"}],
+            "allow_premium": false,
+            "tld_group": "sale"
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["updated"], 1);
+    assert_eq!(r.body["ok"], 1);
+    let row = pelty_database::domains::tld(&state.pool, &tld, "EUR")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!row.allow_premium);
+    assert_eq!(row.tld_group, "sale");
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/domains/premium-settings",
+        Some(json!({"enabled": true, "markup_percent": "10", "max_price": "0"})),
+        &admin.h(),
+    )
+    .await;
+    let p3 = format!(
+        "premium{}.{tld}",
+        &uuid::Uuid::new_v4().simple().to_string()[..6]
+    );
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/check?name={p3}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["available"], false, "{:?}", r.body);
+    assert_eq!(r.body["premium_error"], "error.domain_premium_disabled");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/tlds/bulk-edit",
+        Some(json!({"keys": [{"tld": tld, "currency": "EUR"}], "allow_premium": true, "active": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["updated"], 1, "{:?}", r.body);
+    // Empty patch refused.
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/tlds/bulk-edit",
+            Some(json!({"keys": [{"tld": tld, "currency": "EUR"}]})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/domains/premium-settings",
+        Some(json!({"enabled": false, "markup_percent": "0", "max_price": "0"})),
+        &admin.h(),
+    )
+    .await;
 }

@@ -1,10 +1,10 @@
-//! Support HTTP routes: tickets (statuses, SLA, macros, attachments, AI), live chat, network status, downloads, knowledge content, client announcements and projects.
+//! Support HTTP routes: tickets (statuses, SLA, macros, attachments, AI), live chat, network status, downloads, knowledge content and projects.
 //!
 //! Each submodule exposes `router()`-style functions merged in `routes::api_router`; old paths like
 //! `crate::routes::<module>` keep working through re-exports in `routes/mod.rs`.
 //! Covered by the pelty-api integration tests for these domains and by pelty-docs route inventory tests.
 
-pub mod client_announcements;
+pub mod appointments;
 pub mod content;
 pub mod downloads;
 pub mod live_chat;
@@ -18,3 +18,7 @@ pub mod ticket_macros;
 pub mod ticket_sla;
 pub mod ticket_statuses;
 pub mod tickets;
+//! Support HTTP routes: tickets (statuses, SLA, macros, attachments, AI), live chat, network status, downloads, knowledge content, client announcements and projects.
+pub mod client_announcements;
+pub mod attachment_scan;
+pub mod client_banners;

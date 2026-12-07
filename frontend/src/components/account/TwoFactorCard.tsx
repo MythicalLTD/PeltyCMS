@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
-import { ShieldCheckIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, ShieldCheckIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,10 +13,16 @@ import { Label } from "@/components/ui/label";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FormError } from "@/components/Field";
+import { BackupCodesPanel } from "@/components/account/BackupCodesPanel";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-interface Status { enabled: boolean; backup_codes_remaining: number; available: boolean }
+interface Status {
+  enabled: boolean;
+  backup_codes_remaining: number;
+  backup_download_pending?: boolean;
+  available: boolean;
+}
 
 function Otp({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { t } = useI18n();
@@ -27,20 +33,7 @@ function Otp({ value, onChange }: { value: string; onChange: (v: string) => void
   );
 }
 
-function Codes({ codes }: { codes: string[] }) {
-  const { t } = useI18n();
-  return (
-    <div className="grid gap-2">
-      <Alert><AlertDescription>{t("mfa.codes_once")}</AlertDescription></Alert>
-      <ul className="grid grid-cols-2 gap-1 font-mono text-sm" aria-label={t("mfa.backup_codes")}>
-        {codes.map((c) => <li key={c}>{c}</li>)}
-      </ul>
-      <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(codes.join("\n")).then(() => toast.success(t("mfa.copied")))}>{t("mfa.copy")}</Button>
-    </div>
-  );
-}
-
-/** Account security: enrol, disable, regenerate backup codes. */
+/** Account security: enrol, disable, regenerate backup/recovery codes. */
 export function TwoFactorCard() {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
@@ -57,17 +50,20 @@ export function TwoFactorCard() {
 
   const start = useMutation({ mutationFn: () => api<{ secret: string; otpauth_url: string }>("/auth/mfa/setup", { method: "POST" }), onSuccess: (r) => { reset(); setSetup(r); }, onError: fail });
   const enable = useMutation({
-    mutationFn: () => api<{ backup_codes: string[] }>("/auth/mfa/enable", { method: "POST", body: { code } }),
-    onSuccess: (r) => { setSetup(null); setCodes(r.backup_codes); reset(); refresh(); toast.success(t("mfa.enabled_toast")); },
+    mutationFn: () => api<{ backup_codes: string[]; recovery_codes?: string[] }>("/auth/mfa/enable", { method: "POST", body: { code } }),
+    onSuccess: (r) => { setSetup(null); setCodes(r.recovery_codes ?? r.backup_codes); reset(); refresh(); toast.success(t("mfa.enabled_toast")); },
     onError: fail,
   });
   const act = useMutation({
     mutationFn: () => confirm === "disable"
       ? api<void>("/auth/mfa/disable", { method: "POST", body: { password, code } }).then(() => null)
-      : api<{ backup_codes: string[] }>("/auth/mfa/backup-codes", { method: "POST", body: { password, code } }).then((r) => r.backup_codes),
+      : api<{ backup_codes: string[]; recovery_codes?: string[] }>("/auth/mfa/recovery-codes", { method: "POST", body: { password, code } })
+        .then((r) => r.recovery_codes ?? r.backup_codes),
     onSuccess: (r) => { if (r) setCodes(r); else toast.success(t("mfa.disabled_toast")); setConfirm(null); reset(); refresh(); },
     onError: fail,
   });
+
+  const low = !!data?.enabled && data.backup_codes_remaining > 0 && data.backup_codes_remaining <= 3;
 
   return (
     <Card>
@@ -77,7 +73,24 @@ export function TwoFactorCard() {
         </CardTitle>
         <CardDescription>{t("mfa.description")}</CardDescription>
       </CardHeader>
-      {data?.enabled && <CardContent className="text-sm text-muted-foreground">{t("mfa.remaining", { count: data.backup_codes_remaining })}</CardContent>}
+      {data?.enabled && (
+        <CardContent className="grid gap-2 text-sm text-muted-foreground">
+          <p>{t("mfa.remaining", { count: data.backup_codes_remaining })}</p>
+          {low && <Alert><AlertDescription>{t("mfa.low_remaining")}</AlertDescription></Alert>}
+          {data.backup_download_pending && (
+            <Alert>
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>{t("mfa.download_pending")}</span>
+                <Button asChild size="sm" variant="outline">
+                  <a href="/api/v1/auth/mfa/recovery-codes/download" download="peltycms-recovery-codes.txt" onClick={() => setTimeout(refresh, 500)}>
+                    <DownloadSimpleIcon aria-hidden />{t("mfa.download_pending_action")}
+                  </a>
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+      )}
       <CardFooter className="flex flex-wrap gap-2">
         {data && !data.enabled && (data.available
           ? <><Button className="min-h-11 md:min-h-9" onClick={() => start.mutate()} disabled={start.isPending}>{t("mfa.setup")}</Button><Button asChild variant="outline" className="min-h-11 md:min-h-9"><Link to="/auth/setup-2fa">{t("mfa.setup_page")}</Link></Button></>
@@ -113,10 +126,10 @@ export function TwoFactorCard() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!codes} onOpenChange={(o) => !o && setCodes(null)}>
-        <DialogContent>
+      <Dialog open={!!codes} onOpenChange={(o) => { if (!o) return; }}>
+        <DialogContent showCloseButton={false} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
           <DialogHeader><DialogTitle>{t("mfa.backup_codes")}</DialogTitle></DialogHeader>
-          {codes && <Codes codes={codes} />}
+          {codes && <BackupCodesPanel codes={codes} onDone={() => { setCodes(null); refresh(); }} />}
         </DialogContent>
       </Dialog>
     </Card>

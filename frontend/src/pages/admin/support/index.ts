@@ -1,5 +1,5 @@
 // support feature pages. Routes import the page files directly; this index lists what the folder exports.
-export * from "./ClientAnnouncements";
+export * from "./Appointments";
 export * from "./Content";
 export * from "./Downloads";
 export * from "./LiveChat";
@@ -11,3 +11,4 @@ export * from "./SupportSettings";
 export * from "./TicketMacros";
 export * from "./TicketSla";
 export * from "./Tickets";
+export * from "./ClientAnnouncements";

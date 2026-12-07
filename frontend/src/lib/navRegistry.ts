@@ -6,7 +6,7 @@ import type { Icon } from "@phosphor-icons/react";
 import {
   PushPinIcon,
   LinkSimpleIcon,
-  ArrowFatLinesUpIcon, ArrowsLeftRightIcon, TerminalWindowIcon, BankIcon, BellRingingIcon, BookOpenTextIcon, BrowserIcon, BuildingsIcon, CalendarDotsIcon, ChartBarIcon, ChartLineUpIcon, ChatsCircleIcon, CheckSquareIcon, KanbanIcon, ClockCountdownIcon, CodeIcon, ComputerTowerIcon, CreditCardIcon, CrownIcon, CurrencyCircleDollarIcon, DatabaseIcon, EnvelopeIcon, EnvelopeSimpleIcon, FileTextIcon, FolderOpenIcon, GameControllerIcon, GaugeIcon, GearSixIcon, GiftIcon, GlobeIcon, HandshakeIcon, HardDrivesIcon, HeartIcon, HeartbeatIcon, IdentificationBadgeIcon, IdentificationCardIcon, KeyIcon, LifebuoyIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, MegaphoneIcon, NewspaperIcon, NotePencilIcon, NotebookIcon, PackageIcon, PaletteIcon, PaperPlaneTiltIcon, PercentIcon, PlugsConnectedIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, RocketLaunchIcon, ScrollIcon, ShieldCheckIcon, ShieldWarningIcon, ShoppingCartIcon, SignInIcon, SlidersHorizontalIcon, SquaresFourIcon, StackIcon, StarIcon, StorefrontIcon, TextboxIcon, TicketIcon, TranslateIcon, UploadSimpleIcon, UserCircleIcon, UserGearIcon, UsersIcon, UsersThreeIcon, WalletIcon, XCircleIcon,
+  ArrowFatLinesUpIcon, ArrowsLeftRightIcon, TerminalWindowIcon, BankIcon, BellRingingIcon, BookOpenTextIcon, BrowserIcon, BuildingsIcon, CalendarDotsIcon, ChartBarIcon, ChartLineUpIcon, ChatsCircleIcon, CheckSquareIcon, KanbanIcon, ClockCountdownIcon, CodeIcon, ComputerTowerIcon, CreditCardIcon, CrownIcon, CurrencyCircleDollarIcon, DatabaseIcon, DeviceMobileIcon, EnvelopeIcon, EnvelopeSimpleIcon, FileTextIcon, FolderOpenIcon, GameControllerIcon, GaugeIcon, GearSixIcon, GiftIcon, GlobeIcon, HandshakeIcon, HardDrivesIcon, HeartIcon, HeartbeatIcon, IdentificationBadgeIcon, IdentificationCardIcon, KeyIcon, LifebuoyIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, MegaphoneIcon, NewspaperIcon, NotePencilIcon, NotebookIcon, PackageIcon, PaletteIcon, PaperPlaneTiltIcon, PercentIcon, PlugsConnectedIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, RocketLaunchIcon, ScrollIcon, ShieldCheckIcon, ShieldWarningIcon, ShoppingCartIcon, SignInIcon, SlidersHorizontalIcon, SquaresFourIcon, StackIcon, StarIcon, StorefrontIcon, TextboxIcon, TicketIcon, TranslateIcon, UploadSimpleIcon, UserCircleIcon, UserGearIcon, UsersIcon, UsersThreeIcon, WalletIcon, XCircleIcon,
 } from "@phosphor-icons/react";
 import type { TranslationKey } from "@/lib/i18n-core";
 import { routeAllowed } from "@/lib/modules";
@@ -89,7 +89,9 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/network-status", label: "nav.network_status", desc: "navdesc.admin_network_status", icon: PulseIcon },
     { to: "/admin/support-settings", label: "nav.support_settings", desc: "navdesc.admin_support_settings", icon: GearSixIcon },
     { to: "/admin/calendar", label: "nav.calendar", desc: "navdesc.admin_calendar", icon: CalendarDotsIcon },
+    { to: "/admin/appointments", label: "nav.appointments", desc: "navdesc.admin_appointments", icon: CalendarDotsIcon },
     { to: "/admin/todos", label: "nav.todos", desc: "navdesc.admin_todos", icon: CheckSquareIcon },
+    { to: "/admin/notification-center", label: "nav.notification_center", desc: "navdesc.admin_notification_center", icon: BellRingingIcon },
     { to: "/admin/projects", label: "nav.projects", desc: "navdesc.admin_projects", icon: KanbanIcon },
     { to: "/admin/kyc", label: "nav.kyc", desc: "navdesc.admin_kyc", icon: IdentificationCardIcon },
     { to: "/admin/getting-started", label: "nav.getting_started", desc: "navdesc.admin_getting_started", icon: RocketLaunchIcon },
@@ -130,6 +132,7 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/modules", label: "nav.modules", desc: "navdesc.admin_modules", icon: SquaresFourIcon },
     { to: "/admin/premium", label: "nav.premium", desc: "navdesc.admin_premium", icon: CrownIcon },
     { to: "/admin/mail-settings", label: "nav.mail_settings", desc: "navdesc.admin_mail_settings", icon: PaperPlaneTiltIcon },
+    { to: "/admin/sms-settings", label: "nav.sms_settings", desc: "navdesc.admin_sms_settings", icon: DeviceMobileIcon },
     { to: "/admin/email-templates", label: "nav.email_templates", desc: "navdesc.admin_email_templates", icon: EnvelopeIcon },
     { to: "/admin/translations", label: "nav.translations", desc: "navdesc.admin_translations", icon: TranslateIcon },
     { to: "/admin/notifications", label: "nav.notifications", desc: "navdesc.admin_notifications", icon: BellRingingIcon },
@@ -167,6 +170,7 @@ export const CLIENT_NAV_TREE: NavCategory[] = [
     { to: "/messages", label: "nav.market_messages", desc: "navdesc.market_messages", icon: ChatsCircleIcon },
     { to: "/projects", label: "nav.projects", desc: "navdesc.projects", icon: KanbanIcon },
     { to: "/verification", label: "nav.kyc", desc: "navdesc.kyc", icon: IdentificationCardIcon },
+    { to: "/documents", label: "nav.client_documents", desc: "navdesc.client_documents", icon: FolderOpenIcon, primary: true },
     { to: "/kb", label: "nav.kb", desc: "navdesc.kb", icon: BookOpenTextIcon, primary: true },
     { to: "/announcements", label: "nav.announcements", desc: "navdesc.announcements", icon: MegaphoneIcon, primary: true },
     { to: "/network-status", label: "nav.network_status", desc: "navdesc.network_status", icon: PulseIcon, primary: true },
@@ -226,3 +230,5 @@ export function hubLeaves(scope: NavScope, cat: NavCategory, enabled?: ReadonlyS
   const extra = (cat.related ?? []).map((to) => all.find((l) => l.to === to)).filter((l): l is FlatLeaf => !!l);
   return [...cat.items, ...extra].filter((l) => !enabled || routeAllowed(l.to, enabled));
 }
+  ArrowFatLinesUpIcon, ArrowsLeftRightIcon, TerminalWindowIcon, BankIcon, BellRingingIcon, BookOpenTextIcon, BrowserIcon, BuildingsIcon, CalendarDotsIcon, ChartBarIcon, ChartLineUpIcon, ChatsCircleIcon, CheckSquareIcon, KanbanIcon, ClockCountdownIcon, CodeIcon, ComputerTowerIcon, CreditCardIcon, CrownIcon, CurrencyCircleDollarIcon, DatabaseIcon, EnvelopeIcon, EnvelopeSimpleIcon, FileTextIcon, FolderOpenIcon, GameControllerIcon, GaugeIcon, GearSixIcon, GiftIcon, GlobeIcon, HandshakeIcon, HardDrivesIcon, HeartIcon, HeartbeatIcon, IdentificationBadgeIcon, IdentificationCardIcon, KeyIcon, LifebuoyIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, MegaphoneIcon, NewspaperIcon, NotePencilIcon, NotebookIcon, PackageIcon, PaletteIcon, PaperPlaneTiltIcon, PercentIcon, PlugsConnectedIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, RocketLaunchIcon, ScrollIcon, ShieldCheckIcon, ShieldWarningIcon, ShoppingCartIcon, SignInIcon, SlidersHorizontalIcon, SquaresFourIcon, StackIcon, StarIcon, StorefrontIcon, TextboxIcon, TicketIcon, TranslateIcon, UploadSimpleIcon, UserCircleIcon, UserGearIcon, UsersIcon, UsersThreeIcon, WalletIcon, XCircleIcon,
+    { to: "/admin/client-banners", label: "nav.client_banners", desc: "navdesc.admin_client_banners", icon: MegaphoneIcon },

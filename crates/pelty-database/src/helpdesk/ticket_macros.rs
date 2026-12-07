@@ -206,7 +206,7 @@ pub async fn add_tags(pool: &PgPool, ticket: Uuid, tags: &[String]) -> AppResult
     Ok(())
 }
 
-/// Values a macro's reply can reference.
+/// Values a ticket reply / macro / canned body can reference.
 pub struct Vars<'a> {
     pub customer_name: &'a str,
     pub customer_email: &'a str,
@@ -214,25 +214,90 @@ pub struct Vars<'a> {
     pub ticket_subject: &'a str,
     pub department: &'a str,
     pub staff_name: &'a str,
+    /// Ticket priority slug (`low` / `medium` / `high` / `critical`); empty when unknown.
+    pub priority: &'a str,
+    /// Ticket status slug; empty when unknown.
+    pub status: &'a str,
 }
 
-/// Fill `{customer_name}`, `{customer_first_name}`, `{customer_email}`,
-/// `{ticket_number}`, `{ticket_subject}`, `{department}` and `{staff_name}`.
-/// Unknown placeholders are left as they are.
+/// Canonical Pelty placeholders (brace form without `$`).
+pub const PLACEHOLDERS: &[&str] = &[
+    "customer_name",
+    "customer_first_name",
+    "customer_email",
+    "ticket_number",
+    "ticket_subject",
+    "department",
+    "staff_name",
+];
+
+/// Fill merge fields in a staff reply template.
+///
+/// Supported forms (unknown tokens are left as they are):
+/// - Pelty: `{customer_name}`, `{customer_first_name}`, `{customer_email}`,
+///   `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`
+/// - Client aliases: `{client_name}`, `{client_first_name}`, `{client_last_name}`,
+///   `{client_email}`, `{ticket_id}`, `{ticket_department}`, `{ticket_priority}`,
+///   `{ticket_status}`
+/// - WHMCS Smarty: `{$client_name}`, `{$client_first_name}`, `{$client_last_name}`,
+///   `{$client_email}`, `{$ticket_id}`, `{$ticket_subject}`, `{$ticket_department}`,
+///   `{$ticket_priority}`, `{$ticket_status}`, `{$staff_name}`
+/// - WHMCS predefined replies: `[NAME]`, `[FIRSTNAME]`, `[EMAIL]`
 pub fn render(body: &str, v: &Vars) -> String {
+    if body.is_empty() {
+        return String::new();
+    }
     let name = if v.customer_name.trim().is_empty() {
         v.customer_email
     } else {
         v.customer_name.trim()
     };
     let first = name.split_whitespace().next().unwrap_or(name);
-    body.replace("{customer_name}", name)
-        .replace("{customer_first_name}", first)
-        .replace("{customer_email}", v.customer_email)
-        .replace("{ticket_number}", &v.ticket_number.to_string())
-        .replace("{ticket_subject}", v.ticket_subject)
-        .replace("{department}", v.department)
-        .replace("{staff_name}", v.staff_name)
+    let last = {
+        let mut parts = name.split_whitespace();
+        let _ = parts.next();
+        parts.collect::<Vec<_>>().join(" ")
+    };
+    let number = v.ticket_number.to_string();
+    let pairs: [(&str, &str); 30] = [
+        ("{customer_name}", name),
+        ("{customer_first_name}", first),
+        ("{customer_email}", v.customer_email),
+        ("{ticket_number}", &number),
+        ("{ticket_subject}", v.ticket_subject),
+        ("{department}", v.department),
+        ("{staff_name}", v.staff_name),
+        ("{client_name}", name),
+        ("{client_first_name}", first),
+        ("{client_last_name}", &last),
+        ("{client_email}", v.customer_email),
+        ("{ticket_id}", &number),
+        ("{ticket_department}", v.department),
+        ("{ticket_priority}", v.priority),
+        ("{ticket_status}", v.status),
+        ("{$client_name}", name),
+        ("{$client_first_name}", first),
+        ("{$client_last_name}", &last),
+        ("{$client_email}", v.customer_email),
+        ("{$ticket_id}", &number),
+        ("{$ticket_subject}", v.ticket_subject),
+        ("{$ticket_department}", v.department),
+        ("{$ticket_priority}", v.priority),
+        ("{$ticket_status}", v.status),
+        ("{$staff_name}", v.staff_name),
+        ("{$ticket_number}", &number),
+        ("{$department}", v.department),
+        ("[NAME]", name),
+        ("[FIRSTNAME]", first),
+        ("[EMAIL]", v.customer_email),
+    ];
+    let mut out = body.to_string();
+    for (token, value) in pairs {
+        if out.contains(token) {
+            out = out.replace(token, value);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -244,6 +309,19 @@ mod tests {
             serde_json::json!({ "name": " Close as solved ", "set_status": "closed" }),
         )
         .unwrap()
+    }
+
+    fn sample() -> Vars<'static> {
+        Vars {
+            customer_name: "Ana Pop",
+            customer_email: "ana@x.test",
+            ticket_number: 42,
+            ticket_subject: "Disk",
+            department: "Billing",
+            staff_name: "Ion",
+            priority: "high",
+            status: "open",
+        }
     }
 
     #[test]
@@ -323,15 +401,14 @@ mod tests {
 
     #[test]
     fn render_placeholders() {
-        let v = Vars {
-            customer_name: "Ana Pop",
-            customer_email: "ana@x.test",
-            ticket_number: 42,
-            ticket_subject: "Disk",
-            department: "Billing",
-            staff_name: "Ion",
-        };
-        assert_eq!(render("Hi {customer_first_name}, #{ticket_number} ({ticket_subject}) {department}. {staff_name} {unknown}", &v), "Hi Ana, #42 (Disk) Billing. Ion {unknown}");
+        let v = sample();
+        assert_eq!(
+            render(
+                "Hi {customer_first_name}, #{ticket_number} ({ticket_subject}) {department}. {staff_name} {unknown}",
+                &v
+            ),
+            "Hi Ana, #42 (Disk) Billing. Ion {unknown}"
+        );
         let v = Vars {
             customer_name: " ",
             ..v
@@ -339,6 +416,31 @@ mod tests {
         assert_eq!(
             render("{customer_name}/{customer_first_name}", &v),
             "ana@x.test/ana@x.test"
+        );
+    }
+
+    #[test]
+    fn render_whmcs_merge_fields() {
+        let v = sample();
+        assert_eq!(
+            render(
+                "Hi {$client_first_name} {$client_last_name} ({$client_email}), ticket {$ticket_id} [{$ticket_priority}/{$ticket_status}] {$ticket_department}: {$ticket_subject}. - {$staff_name}",
+                &v
+            ),
+            "Hi Ana Pop (ana@x.test), ticket 42 [high/open] Billing: Disk. - Ion"
+        );
+        assert_eq!(
+            render("Hello [FIRSTNAME] / [NAME] <[EMAIL]>", &v),
+            "Hello Ana / Ana Pop <ana@x.test>"
+        );
+        assert_eq!(
+            render("{client_name} #{ticket_id} {ticket_department}", &v),
+            "Ana Pop #42 Billing"
+        );
+        assert_eq!(render("", &v), "");
+        assert_eq!(
+            render("plain text with no fields", &v),
+            "plain text with no fields"
         );
     }
 }

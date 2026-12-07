@@ -4,4 +4,5 @@ export * from "./AdminTools";
 export * from "./Audit";
 export * from "./CsvImport";
 export * from "./Dashboard";
+export * from "./NotificationCenter";
 export * from "./Reports";

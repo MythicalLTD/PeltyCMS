@@ -21,11 +21,6 @@ export type ClientAnnouncementStatus = "running" | "scheduled" | "ended" | "off"
 
 const DISMISS_KEY = "pelty_client_announcement_dismissed";
 
-/** Stable dismiss token: id + updated_at so edits re-show the banner. */
-export function dismissToken(a: Pick<ClientAnnouncement, "id" | "updated_at">): string {
-  return `${a.id}:${a.updated_at}`;
-}
-
 /** Window status for the admin list. */
 export function announcementStatus(a: Pick<ClientAnnouncement, "enabled" | "starts_at" | "ends_at">, now = Date.now()): ClientAnnouncementStatus {
   if (!a.enabled) return "off";
@@ -36,7 +31,7 @@ export function announcementStatus(a: Pick<ClientAnnouncement, "enabled" | "star
 /** Active + not dismissed banners for the client shell. */
 export function visibleAnnouncements(items: ClientAnnouncement[], dismissed: string[], now = Date.now()): ClientAnnouncement[] {
   const skip = new Set(dismissed);
-  return items.filter((a) => announcementStatus(a, now) === "running" && !(a.dismissible && skip.has(dismissToken(a))));
+  return items.filter((a) => announcementStatus(a, now) === "running" && !(a.dismissible && skip.has(a.id)));
 }
 
 export function readDismissed(store: Pick<Storage, "getItem"> = localStorage): string[] {
@@ -50,19 +45,8 @@ export function readDismissed(store: Pick<Storage, "getItem"> = localStorage): s
   }
 }
 
-export function dismissAnnouncement(a: Pick<ClientAnnouncement, "id" | "updated_at">, store: Pick<Storage, "getItem" | "setItem"> = localStorage): string[] {
-  const next = [...new Set([...readDismissed(store), dismissToken(a)])];
-  store.setItem(DISMISS_KEY, JSON.stringify(next));
-  return next;
-}
-
-/** Drop dismiss tokens that no longer match a live (or known) announcement. */
-export function pruneDismissed(
-  keep: Iterable<Pick<ClientAnnouncement, "id" | "updated_at">>,
-  store: Pick<Storage, "getItem" | "setItem"> = localStorage,
-): string[] {
-  const allowed = new Set([...keep].map(dismissToken));
-  const next = readDismissed(store).filter((t) => allowed.has(t));
+export function dismissAnnouncement(id: string, store: Pick<Storage, "getItem" | "setItem"> = localStorage): string[] {
+  const next = [...new Set([...readDismissed(store), id])];
   store.setItem(DISMISS_KEY, JSON.stringify(next));
   return next;
 }
@@ -84,7 +68,19 @@ export function formValid(f: { title: string; body: string; tone: string; starts
     && ["info", "success", "warning", "danger"].includes(f.tone)
     && !!f.starts && !!f.ends && new Date(f.ends) > new Date(f.starts);
 }
-
+/** Stable dismiss token: id + updated_at so edits re-show the banner. */
+export function dismissToken(a: Pick<ClientAnnouncement, "id" | "updated_at">): string {
+  return `${a.id}:${a.updated_at}`;
+  return items.filter((a) => announcementStatus(a, now) === "running" && !(a.dismissible && skip.has(dismissToken(a))));
+export function dismissAnnouncement(a: Pick<ClientAnnouncement, "id" | "updated_at">, store: Pick<Storage, "getItem" | "setItem"> = localStorage): string[] {
+  const next = [...new Set([...readDismissed(store), dismissToken(a)])];
+/** Drop dismiss tokens that no longer match a live (or known) announcement. */
+export function pruneDismissed(
+  keep: Iterable<Pick<ClientAnnouncement, "id" | "updated_at">>,
+  store: Pick<Storage, "getItem" | "setItem"> = localStorage,
+): string[] {
+  const allowed = new Set([...keep].map(dismissToken));
+  const next = readDismissed(store).filter((t) => allowed.has(t));
 /** Filter admin rows by status (or show all). */
 export function filterByStatus(
   items: ClientAnnouncement[],
@@ -93,4 +89,3 @@ export function filterByStatus(
 ): ClientAnnouncement[] {
   if (status === "all") return items;
   return items.filter((a) => announcementStatus(a, now) === status);
-}

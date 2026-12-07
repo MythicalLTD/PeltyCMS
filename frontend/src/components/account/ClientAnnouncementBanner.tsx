@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import {
   dismissAnnouncement,
-  pruneDismissed,
   readDismissed,
   visibleAnnouncements,
   type AnnouncementTone,
@@ -31,12 +30,7 @@ export function ClientAnnouncementBanner() {
     staleTime: 60_000,
   });
   const [dismissed, setDismissed] = useState(() => readDismissed());
-  // Prune while deriving visible rows — avoid setState-in-effect cascading renders.
-  const items = useMemo(() => {
-    const active = q.data?.items ?? [];
-    const tokens = active.length ? pruneDismissed(active) : dismissed;
-    return visibleAnnouncements(active, tokens);
-  }, [q.data?.items, dismissed]);
+  const items = useMemo(() => visibleAnnouncements(q.data?.items ?? [], dismissed), [q.data?.items, dismissed]);
   if (items.length === 0) return null;
   return (
     <div className="mb-4 flex flex-col gap-2" data-testid="client-announcements">
@@ -68,7 +62,7 @@ export function ClientAnnouncementBanner() {
                 className="size-8 shrink-0"
                 aria-label={t("client_announcements.dismiss")}
                 data-testid="client-announcement-dismiss"
-                onClick={() => setDismissed(dismissAnnouncement(a))}
+                onClick={() => setDismissed(dismissAnnouncement(a.id))}
               >
                 <XIcon aria-hidden />
               </Button>
@@ -79,3 +73,11 @@ export function ClientAnnouncementBanner() {
     </div>
   );
 }
+  pruneDismissed,
+  // Prune while deriving visible rows — avoid setState-in-effect cascading renders.
+  const items = useMemo(() => {
+    const active = q.data?.items ?? [];
+    const tokens = active.length ? pruneDismissed(active) : dismissed;
+    return visibleAnnouncements(active, tokens);
+  }, [q.data?.items, dismissed]);
+                onClick={() => setDismissed(dismissAnnouncement(a))}
