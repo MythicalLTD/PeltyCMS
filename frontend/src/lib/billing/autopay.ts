@@ -46,7 +46,7 @@ export function captureSchedule(s: Pick<AutopaySettings, "process_days_before_du
   const weeks = Number.isFinite(s.retry_every_week_for) ? Math.max(0, s.retry_every_week_for) : 0;
   if (weeks > 0) return Array.from({ length: weeks + 1 }, (_, i) => first + 7 * i);
   const custom = (s.retry_days ?? []).filter((d) => Number.isFinite(d));
-  if (custom.length) return [...new Set(custom)].sort((a, b) => a - b);
+  if (custom.length) return [...new Set(custom)].toSorted((a, b) => a - b);
   return Array.from({ length: 15 }, (_, i) => first + i);
 }
 
