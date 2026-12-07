@@ -1,0 +1,29 @@
+{
+  "id": "mail-brevo",
+  "name": "Brevo",
+  "version": "0.1.0",
+  "kind": "integration",
+  "engine": "wasm",
+  "provides": "brevo",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.integration.brevo",
+  "author": "MythicalSystems",
+  "permissions": ["network.outbound"],
+  "capabilities": {
+    "http": ["api.brevo.com", "$setting:api_base"],
+    "secrets": ["api_key", "webhook_secret"],
+    "routes": [
+      { "method": "POST", "path": "/bounce", "access": "public" }
+    ]
+  },
+  "settings": [
+    { "key": "from_email", "label": "Sender email", "kind": "text", "required": true },
+    { "key": "from_name", "label": "Sender name", "kind": "text", "required": false },
+    { "key": "api_key", "label": "Brevo API key", "kind": "secret", "required": true },
+    { "key": "webhook_secret", "label": "Webhook shared secret", "kind": "secret", "required": false },
+    { "key": "api_base", "label": "API base override (tests)", "kind": "text", "required": false },
+    { "key": "sandbox", "label": "Sandbox / mock credentials", "kind": "bool", "default": true }
+  ],
+  "maturity": "mock"
+}

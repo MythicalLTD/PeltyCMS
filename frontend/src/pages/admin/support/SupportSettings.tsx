@@ -54,15 +54,15 @@ function DeptSelect({ value, onChange, anyLabel }: { value: string | null; onCha
 function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: () => void; trigger: React.ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0 };
-  const [d, setD] = useState(blank);
+  const blank = { title: "", body: "", department_id: null as string | null, category: "" };
+  const [d, setD] = useState(initial ?? blank);
   const { error, setError, onError } = useErr();
   const save = useMutation({
     mutationFn: () => api(initial ? `/admin/ticket-canned/${initial.id}` : "/admin/ticket-canned", { method: initial ? "PUT" : "POST", body: d }),
     onSuccess: () => { setOpen(false); setError(null); onDone(); }, onError,
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0 } : blank); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { ...blank, ...initial, category: initial.category ?? "" } : blank); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{initial ? t("support.canned_edit") : t("support.canned_new")}</DialogTitle></DialogHeader>
@@ -70,13 +70,8 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
           <FormError message={error} />
           <div className="grid gap-2"><Label htmlFor="cn-t">{t("support.title_field")}</Label><Input id="cn-t" required maxLength={150} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></div>
           <div className="grid gap-2"><Label>{t("tickets.department")}</Label><DeptSelect value={d.department_id} onChange={(v) => setD({ ...d, department_id: v })} anyLabel={t("support.all_departments")} /></div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
-            <div className="grid gap-2"><Label htmlFor="cn-o">{t("support.canned_sort")}</Label><Input id="cn-o" type="number" value={d.sort_order} onChange={(e) => setD({ ...d, sort_order: Number(e.target.value) || 0 })} /></div>
-          </div>
-          <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
-            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"].map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
-          </div>
+          <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
+          <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} /></div>
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -103,7 +98,6 @@ function CannedTab() {
         { header: t("support.title_field"), primary: true, cell: (c) => <span className="font-medium">{c.title}</span> },
         { header: t("support.canned_category"), cell: (c) => c.category?.trim() ? c.category : t("tickets.canned_general") },
         { header: t("tickets.department"), cell: (c) => deps.find((d) => d.id === c.department_id)?.name ?? t("support.all_departments") },
-        { header: t("macros.uses"), cell: (c) => <span className="tabular-nums">{c.uses ?? 0}</span> },
         { header: "", cell: (c) => (
           <div className="flex justify-end gap-1">
             <CannedDialog initial={c} onDone={refresh} trigger={<Button size="sm" variant="outline">{t("common.edit")}</Button>} />
@@ -488,3 +482,11 @@ export function AdminSupportSettingsPage() {
     </div>
   );
 }
+  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0 };
+  const [d, setD] = useState(blank);
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0 } : blank); }}>
+            <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
+            <div className="grid gap-2"><Label htmlFor="cn-o">{t("support.canned_sort")}</Label><Input id="cn-o" type="number" value={d.sort_order} onChange={(e) => setD({ ...d, sort_order: Number(e.target.value) || 0 })} /></div>
+          <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
+            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"].map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
+        { header: t("macros.uses"), cell: (c) => <span className="tabular-nums">{c.uses ?? 0}</span> },

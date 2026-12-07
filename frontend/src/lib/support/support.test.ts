@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+import { appendCannedBody, canRate, cannedByCategory, findMergeTarget, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned, type Ticket } from "./support";
 
 const statusTr = (c: string) => `T(${c})`;
 
@@ -56,9 +56,7 @@ describe("distribution", () => {
   });
 });
 
-const canned = (id: string, title: string, category = ""): Canned => ({
-  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,
-});
+const canned = (id: string, title: string, category = ""): Canned => ({ id, title, body: "x", department_id: null, category });
 
 describe("canned replies", () => {
   it("groups by category with uncategorised last", () => {
@@ -72,3 +70,20 @@ describe("canned replies", () => {
     expect(appendCannedBody("Hi", "  ")).toBe("Hi");
   });
 });
+
+describe("ticket merge target", () => {
+  const rows: Pick<Ticket, "id" | "number" | "subject" | "merged_into">[] = [
+    { id: "a", number: 10, subject: "Keep", merged_into: null },
+    { id: "b", number: 20, subject: "Gone", merged_into: "x" },
+    { id: "c", number: 30, subject: "Target", merged_into: null },
+  ];
+  it("matches ticket number and rejects self or merged", () => {
+    expect(findMergeTarget(rows, "30", "a")?.subject).toBe("Target");
+    expect(findMergeTarget(rows, "10", "a")).toBeNull();
+    expect(findMergeTarget(rows, "20", "a")).toBeNull();
+    expect(findMergeTarget(rows, "99", "a")).toBeNull();
+  });
+});
+import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+const canned = (id: string, title: string, category = ""): Canned => ({
+  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,

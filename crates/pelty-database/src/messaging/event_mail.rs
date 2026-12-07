@@ -15,10 +15,12 @@ pub async fn user(
         .map_err(db_err)
 }
 
-/// (customer, number, "total currency")
-pub async fn order(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, String)>> {
+/// (customer, number, "total currency", customer label)
+pub async fn order(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, String, String)>> {
     sqlx::query_as(
-        "SELECT customer_id, number, total::text || ' ' || currency FROM orders WHERE id = $1",
+        "SELECT o.customer_id, o.number, o.total::text || ' ' || o.currency,
+                COALESCE(NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), ''), NULLIF(c.organization, ''), c.email::text)
+         FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id = $1",
     )
     .bind(id)
     .fetch_optional(pool)

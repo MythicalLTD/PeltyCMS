@@ -189,6 +189,7 @@ async fn erase_as(pool: &PgPool, request_id: Uuid, by: Option<Uuid>) -> AppResul
         "DELETE FROM user_tokens WHERE user_id = $1",
         "DELETE FROM user_mfa WHERE user_id = $1",
         "DELETE FROM user_backup_codes WHERE user_id = $1",
+        "DELETE FROM user_mfa_backup_reveal WHERE user_id = $1",
         "DELETE FROM mfa_challenges WHERE user_id = $1",
         "DELETE FROM user_avatars WHERE user_id = $1",
         "DELETE FROM api_keys WHERE user_id = $1",

@@ -16,5 +16,7 @@ describe("webhook endpoints page helpers", () => {
   it("builds the delivery query", () => {
     expect(deliveriesQuery("", "")).toBe("/admin/webhook-deliveries");
     expect(deliveriesQuery("e1", "failed")).toBe("/admin/webhook-deliveries?endpoint_id=e1&status=failed");
+    expect(deliveriesQuery("e1", "failed", "invoice.paid")).toBe("/admin/webhook-deliveries?endpoint_id=e1&status=failed&event=invoice.paid");
+    expect(deliveriesQuery("", "", "  network_issue.created  ")).toBe("/admin/webhook-deliveries?event=network_issue.created");
   });
 });

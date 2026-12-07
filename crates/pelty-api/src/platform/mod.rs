@@ -11,6 +11,7 @@ pub mod csv;
 pub mod dev_docs;
 pub mod extract;
 pub mod premium;
+pub mod quote_reminders;
 pub mod static_files;
 pub mod translations;
 pub mod updates;
