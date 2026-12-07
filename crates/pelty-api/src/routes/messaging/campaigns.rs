@@ -28,6 +28,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/admin/campaigns/{id}/send", post(send))
         .route("/admin/campaigns/{id}/dry-run", post(dry_run))
+        .route("/admin/campaigns/{id}/progress", get(progress))
         .route("/admin/campaigns/{id}/cancel", post(cancel))
         .route(
             "/admin/campaigns/{id}/schedule",
@@ -227,6 +228,61 @@ pub async fn dry_run(
         "samples": sample_json(&samples),
         "subject": subject,
         "text": text,
+    })))
+}
+
+/// Recipient counters plus the latest `campaign.send` job for live send UX.
+#[utoipa::path(get, path = "/api/v1/admin/campaigns/{id}/progress", responses((status = 200), (status = 404)))]
+pub async fn progress(
+    State(s): State<AppState>,
+    _p: Cm,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = cp::get(&s.pool, id).await?;
+    let done = c.sent + c.failed + c.skipped;
+    let percent = if c.total > 0 {
+        ((done as f64 / c.total as f64) * 100.0).round() as i64
+    } else {
+        0
+    };
+    let job =
+        pelty_database::jobs::latest_for_payload_id(&s.pool, JOB_KIND, &id.to_string()).await?;
+    let open_jobs =
+        pelty_database::jobs::open_count_for_payload_id(&s.pool, JOB_KIND, &id.to_string()).await?;
+    let rfc3339 = |t: time::OffsetDateTime| {
+        t.format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default()
+    };
+    // Job's Serialize attrs keep run_at / finished_at as RFC 3339.
+    let job_json = match job {
+        Some(j) => {
+            let v = serde_json::to_value(&j).map_err(AppError::internal)?;
+            Some(json!({
+                "id": v["id"],
+                "status": v["status"],
+                "attempts": v["attempts"],
+                "max_attempts": v["max_attempts"],
+                "last_error": v["last_error"],
+                "result": v["result"],
+                "run_at": v["run_at"],
+                "finished_at": v["finished_at"],
+            }))
+        }
+        None => None,
+    };
+    Ok(Json(json!({
+        "campaign_id": c.id,
+        "status": c.status,
+        "total": c.total,
+        "sent": c.sent,
+        "failed": c.failed,
+        "skipped": c.skipped,
+        "pending": c.pending,
+        "percent": percent,
+        "queued_at": c.queued_at.map(rfc3339),
+        "finished_at": c.finished_at.map(rfc3339),
+        "open_jobs": open_jobs,
+        "job": job_json,
     })))
 }
 

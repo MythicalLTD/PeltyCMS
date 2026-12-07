@@ -13,7 +13,7 @@ Admin → System & settings → **Email templates** edits the subject and body o
 ## Notifications and campaigns
 
 - Admin → System & settings → **Notifications** sends staff alerts to Slack, Discord and webhooks.
-- Admin → Marketing → **Campaigns** sends bulk email to client segments in batches (`campaign.send`). The editor previews the recipient count (and a few matching clients); **Dry run** on a draft renders a sample message without queueing mail. Clients can unsubscribe from marketing mail with the link in every campaign.
+- Admin → Marketing → **Campaigns** sends bulk email to client segments in batches (`campaign.send`). Filter by client status, group, and product; the editor previews the recipient count (and a few matching clients). **Dry run** on a draft renders a sample message without queueing mail. While a campaign is sending, progress shows sent / failed / skipped / pending counts and the latest batch job. Clients can unsubscribe from marketing mail with the link in every campaign.
 
 ## Inbound support email
 

@@ -600,6 +600,7 @@ use utoipa::OpenApi;
         super::campaigns::remove,
         super::campaigns::send,
         super::campaigns::dry_run,
+        super::campaigns::progress,
         super::campaigns::cancel,
         super::campaigns::schedule,
         super::campaigns::unschedule,

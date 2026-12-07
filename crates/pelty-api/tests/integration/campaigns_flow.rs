@@ -155,6 +155,37 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
     .await;
     assert_eq!(q.status, StatusCode::OK, "{:?}", q.body);
     assert_eq!(q.body["recipients"], 2);
+    let prog = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/campaigns/{id}/progress"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(prog.status, StatusCode::OK, "{:?}", prog.body);
+    assert_eq!(prog.body["status"], "sending");
+    assert_eq!(prog.body["total"], 2);
+    assert_eq!(prog.body["pending"], 2);
+    assert_eq!(prog.body["percent"], 0);
+    assert!(prog.body["job"].is_object(), "{:?}", prog.body);
+    assert!(
+        prog.body["open_jobs"].as_i64().unwrap_or(0) >= 1,
+        "{:?}",
+        prog.body
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/campaigns/{id}/progress"),
+            None,
+            &staff.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(
             &app,

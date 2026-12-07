@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { cleanSegment, emptyAudience, emptySegment, localToIso, MERGE_KEY, progress, takeMergeIds } from "./Campaigns";
+import { cleanSegment, emptyAudience, emptySegment, localToIso, MERGE_KEY, pendingOf, progress, takeMergeIds } from "./Campaigns";
 
 describe("campaign helpers", () => {
   it("cleans segments", () => {
-    expect(cleanSegment({ ...emptySegment(), country: " ro ", currency: "" })).toMatchObject({ country: "RO", currency: null, statuses: ["active"] });
+    expect(cleanSegment({ ...emptySegment(), country: " ro ", currency: "", product_ids: ["p1"] })).toMatchObject({
+      country: "RO",
+      currency: null,
+      statuses: ["active"],
+      product_ids: ["p1"],
+    });
   });
-  it("computes progress", () => {
+  it("computes progress and pending", () => {
     expect(progress({ total: 0, sent: 0, failed: 0, skipped: 0 })).toBe(0);
     expect(progress({ total: 4, sent: 2, failed: 0, skipped: 1 })).toBe(75);
+    expect(pendingOf({ total: 4, sent: 2, failed: 0, skipped: 1 })).toBe(1);
+    expect(pendingOf({ total: 4, sent: 2, failed: 0, skipped: 1, pending: 9 })).toBe(9);
   });
   it("detects an empty dry-run audience", () => {
     expect(emptyAudience(undefined)).toBe(true);

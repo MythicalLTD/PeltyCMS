@@ -58,6 +58,8 @@ pub struct Campaign {
     pub sent: i64,
     pub failed: i64,
     pub skipped: i64,
+    /// Recipients still waiting in the send queue (`pending` status).
+    pub pending: i64,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -183,7 +185,8 @@ const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.crea
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id) AS total, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'sent') AS sent, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'failed') AS failed, \
-    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'skipped') AS skipped";
+    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'skipped') AS skipped, \
+    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'pending') AS pending";
 
 pub async fn list(pool: &PgPool) -> AppResult<Vec<Campaign>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -493,6 +496,7 @@ mod tests {
             sent: 0,
             failed: 0,
             skipped: 0,
+            pending: 0,
         };
         assert_eq!(segment_of(&c), Segment::default());
         let mut seg = Segment::default();
