@@ -132,10 +132,7 @@ pub fn available_scopes(holder: &[String]) -> Vec<String> {
 }
 
 /// Normalise and validate scopes against a holder's permissions.
-pub fn normalize_scopes(
-    raw: &[String],
-    holder: &[String],
-) -> Result<Vec<String>, AppError> {
+pub fn normalize_scopes(raw: &[String], holder: &[String]) -> Result<Vec<String>, AppError> {
     let mut scopes: Vec<String> = raw
         .iter()
         .map(|x| x.trim().to_string())
@@ -144,7 +141,9 @@ pub fn normalize_scopes(
     scopes.sort();
     scopes.dedup();
     if scopes.is_empty()
-        || scopes.iter().any(|x| KEY_UNUSABLE_SCOPES.contains(&x.as_str()))
+        || scopes
+            .iter()
+            .any(|x| KEY_UNUSABLE_SCOPES.contains(&x.as_str()))
         || scopes.iter().any(|x| !holder.iter().any(|h| h == x))
     {
         return Err(AppError::Validation("error.invalid_scopes"));
