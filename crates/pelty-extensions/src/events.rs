@@ -126,6 +126,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("order.refunded", "A paid order was refunded with a credit note.", &[f("order_id", "uuid", "Order"), f("credit_note_id", "uuid", "Credit note")]),
     domain("order.reopened", "Staff put a cancelled or fraud order back to pending.", &[f("order_id", "uuid", "Order"), f("by", "uuid", "Staff user")]),
     domain("order.deleted", "Staff deleted an order.", &[f("order_id", "uuid", "Order"), f("by", "uuid", "Staff user")]),
+    domain("order.note_added", "Staff added an internal note to an order.", &[f("order_id", "uuid", "Order"), f("note_id", "uuid", "Note"), f("by", "uuid", "Staff user")]),
     domain("order.fraud_review", "The fraud check held an order for review.", &[f("order_id", "uuid", "Order"), f("customer_id", "uuid", "Customer"), f("score", "decimal", "Fraud score"), f("check_id", "uuid", "Fraud check")]),
     domain("order.fraud_rejected", "The fraud check, or staff reviewing it, rejected an order (cancelled as fraud).", &[f("order_id", "uuid", "Order"), f("customer_id", "uuid", "Customer"), f("score", "decimal", "Fraud score"), o("check_id", "uuid", "Fraud check (staff decision)"), o("by_staff", "bool", "Rejected from the review queue")]),
     domain("order.fraud_approved", "Staff cleared an order held for fraud review.", &[f("order_id", "uuid", "Order"), f("customer_id", "uuid", "Customer"), f("check_id", "uuid", "Fraud check")]),
