@@ -6719,5 +6719,6 @@
   "addons.desc.registrar.hexonet": "HEXONET ISPAPI: registreren, verlengen, transfer, NS, DNS-zone.",
   "addons.registrar.setting.customer": "Klant-handle",
   "addons.registrar.setting.registrant": "Registrant-contacthandle",
-  "addons.registrar.setting.entity": "ISPAPI-entity (1234 OT&E / 54cd live)"
+  "addons.registrar.setting.entity": "ISPAPI-entity (1234 OT&E / 54cd live)",
+  "addons.desc.gateway.klarna": "Klarna pay-later and pay-now Hosted Payment Page checkout."
 }

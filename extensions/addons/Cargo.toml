@@ -41,6 +41,7 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "klarna",
     "manual",
     "custom",
     "prov-pterodactyl",

@@ -3095,6 +3095,21 @@ dependencies = [
  "time",
 ]
 
+
+[[package]]
+name = "pelty-addon-gateway-klarna"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+]
+
 [[package]]
 name = "pelty-addon-gateway-manual"
 version = "0.1.0"
@@ -3367,6 +3382,7 @@ dependencies = [
  "maxminddb",
  "pdf-writer",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-klarna",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
@@ -3674,6 +3690,7 @@ dependencies = [
  "hex",
  "hmac",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-klarna",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",

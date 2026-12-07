@@ -675,6 +675,63 @@ mod adyen {
     }
 }
 
+mod klarna {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("klarna", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_klarna::klarna::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn create_and_webhook_order() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "klarna",
+            serde_json::json!({}),
+            &[("username", "uid"), ("password", "secret")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"session_id":"kp_1","purchase_currency":"EUR","order_amount":1000}"#,
+        )
+        .push(
+            201,
+            r#"{"session_id":"hpp_1","redirect_url":"https://pay.playground.klarna.com/eu/hpp/payments/hpp_1"}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("10", "EUR")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://pay.playground.klarna.com/eu/hpp/payments/hpp_1".into(),
+                provider_ref: "hpp_1".into()
+            }
+        );
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api.playground.klarna.com"));
+        let body = br#"{"event_id":"evt_1","session":{"session_id":"hpp_1","status":"COMPLETED","authorization_token":"auth_1","payment_session_id":"kp_1"}}"#;
+        t.push(
+            200,
+            r#"{"session_id":"hpp_1","status":"COMPLETED","authorization_token":"auth_1","payment_session_id":"kp_1"}"#,
+        )
+        .push(
+            200,
+            r#"{"session_id":"kp_1","purchase_currency":"EUR","order_amount":1000,"order_tax_amount":0,"order_lines":[{"name":"Invoice INV-7","quantity":1,"unit_price":1000,"total_amount":1000}],"merchant_data":"pay_1"}"#,
+        )
+        .push(200, r#"{"order_id":"ord_1","fraud_status":"ACCEPTED"}"#);
+        let e = gw.handle_webhook(&Headers::new(), body, 0).await.unwrap();
+        assert_eq!(
+            (e.kind, e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"))
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,
