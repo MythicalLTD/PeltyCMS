@@ -162,3 +162,14 @@ import {
             <Field id="password" type="password" autoComplete="new-password" label={t("auth.reset.new_password")} value={pw} onChange={(e) => setPw(e.target.value)} />
             <PasswordPolicyHints password={pw} requirements={requirements} />
             <Button type="submit" disabled={busy || pw.length === 0 || pw !== pw2 || !policyOk}>{t("auth.reset.submit")}</Button>
+import { PasswordRequirementsList } from "@/components/account/PasswordRequirementsList";
+  fetchPasswordRequirements,
+  passwordRequirementsHint,
+  const reqs = useQuery({
+    queryFn: fetchPasswordRequirements,
+  const policyOk = passwordMeetsRequirements(reqs.data, pw);
+    if (!policyOk) {
+      setError(t("error.password_complexity"));
+      return;
+            <PasswordRequirementsList requirements={reqs.data} password={pw} />
+            <Button type="submit" disabled={busy || !policyOk || pw !== pw2}>{t("auth.reset.submit")}</Button>

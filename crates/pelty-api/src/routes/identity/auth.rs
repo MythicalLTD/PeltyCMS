@@ -626,3 +626,9 @@ pub async fn put_login_alerts(
         .unwrap_or(false);
     Ok(Json(json!({ "enabled": b.enabled, "forced": forced })))
 }
+/// Public password rules for registration / reset / change forms (no secrets).
+/// Staff sign-in from an IP never used before: audit + `user.login_alert`
+/// event (mail templates / addons can react). Best effort, never blocks login.
+    if !pol.login_alerts {
+    if !staff
+            "admin_login_alert",

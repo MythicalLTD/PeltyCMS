@@ -27,7 +27,7 @@ Admin → Security → **Security** sets the policy below. Empty values mean "of
 
 {{fields:crates/pelty-auth/src/policy.rs:SecurityPolicy}}
 
-With `password_max_age_days` set, staff admin access is refused once the password is older than that (`error.password_expired`). The daily `security.password_expiry` task can also mail **password expiry reminders** (Admin → Security → **Password expiry reminders**) before and on the expiry day to staff and/or client login users. Each threshold fires once per password change cycle. Client reminders are soft notices only; the hard gate still applies to staff.
+Password length and complexity rules are also exposed publicly at `GET /api/v1/auth/password-requirements` so registration, password reset and the account password-change form can show the live requirements without signing in.
 
 ## Step-up (sudo mode)
 
@@ -48,7 +48,7 @@ Behind a reverse proxy, make sure the real client address reaches PeltyCMS, or e
 
 ## Sessions, sign-in history and audit
 
-**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. With `client_login_alerts` on, every client gets the same alert; otherwise each client can opt in under **Sessions**. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
+**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
 
 The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
 
@@ -125,10 +125,4 @@ The **Review queue** filter lists orders held for review that are still pending.
 - **Approve** clears the fraud hold. The order then follows the other approval rules (for example "awaiting payment"). Tick **Also approve the order** to approve it and provision its services right away.
 - **Reject as fraud** cancels the order with status *Fraud*, releases its coupon use and voids its unpaid invoice.
 
-Approving the order anywhere else (the order page or the approval queue) also closes its review. Marking an order as fraud from the order page closes an open review the same way. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events.
-
-### Manual override (clear hold)
-
-If screening rejected an order (status *Fraud*), staff can **Clear fraud hold** on the order page (WHMCS *Set Back to Pending*). That requires a reason, sets the order back to *Pending*, reopens a voided unpaid invoice, and records the override on the fraud check (`fraud.hold_cleared`). The same endpoint is `POST /api/v1/admin/orders/{id}/pending` with `{ "note": "…" }`.
-
-Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The review API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.
+Approving the order anywhere else (the order page or the approval queue) also closes its review. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events. Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.

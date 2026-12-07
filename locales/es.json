@@ -7619,5 +7619,6 @@
   "notif_center.filter_all": "All",
   "notif_center.filter_unread": "Unread only",
   "notif_center.empty_filtered": "No matching notifications.",
-  "notif_center.clear_filters": "Clear filters"
+  "notif_center.clear_filters": "Clear filters",
+  "field.password_requirements": "Requisitos de la contraseña"
 }

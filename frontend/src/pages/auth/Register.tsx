@@ -69,3 +69,38 @@ export function RegisterPage() {
     </ThemeRegion>
   );
 }
+import { PasswordRequirementsList } from "@/components/account/PasswordRequirementsList";
+import {
+  fetchPasswordRequirements,
+  passwordMeetsRequirements,
+  passwordRequirementsHint,
+} from "@/lib/passwordRequirements";
+  const reqs = useQuery({
+    queryKey: ["auth", "password-requirements"],
+    queryFn: fetchPasswordRequirements,
+    staleTime: 60_000,
+  const [passwordPreview, setPasswordPreview] = useState("");
+  const { register, handleSubmit, formState } = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { display_name: "", password: "" },
+  const passwordRegister = register("password");
+  const policyOk = passwordMeetsRequirements(reqs.data, passwordPreview);
+    if (!passwordMeetsRequirements(reqs.data, v.password)) {
+      setError(t("error.password_complexity"));
+      return;
+            <Field
+              id="password"
+              type="password"
+              autoComplete="new-password"
+              label={t("field.password")}
+              placeholder="••••••••••••"
+              hint={hint}
+              error={formState.errors.password && t("validation.password_min")}
+              {...passwordRegister}
+              onChange={(e) => {
+                passwordRegister.onChange(e);
+                setPasswordPreview(e.target.value);
+              }}
+            />
+            <PasswordRequirementsList requirements={reqs.data} password={passwordPreview} />
+            <Button type="submit" disabled={formState.isSubmitting || (passwordPreview.length > 0 && !policyOk)}>{t("auth.register.submit")}</Button>

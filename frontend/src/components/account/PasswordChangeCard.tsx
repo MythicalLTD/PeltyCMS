@@ -53,3 +53,29 @@ export function PasswordChangeCard() {
     </Card>
   );
 }
+import { PasswordRequirementsList } from "@/components/account/PasswordRequirementsList";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  fetchPasswordRequirements,
+  passwordMeetsRequirements,
+  passwordRequirementsHint,
+} from "@/lib/passwordRequirements";
+  const reqs = useQuery({
+    queryKey: ["auth", "password-requirements"],
+    queryFn: fetchPasswordRequirements,
+    staleTime: 60_000,
+  });
+  const hint = passwordRequirementsHint(reqs.data, t("field.password_rules"), t);
+  const policyOk = passwordMeetsRequirements(reqs.data, next);
+    if (!policyOk) {
+      toast.error(t("error.password_complexity"));
+      return;
+      <CardHeader><CardTitle>{t("pwchange.title")}</CardTitle></CardHeader>
+          <div className="grid gap-2">
+            <Label htmlFor="pw-new">{t("pwchange.new")}</Label>
+            <Input id="pw-new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} aria-describedby="pw-new-hint" required />
+            <p id="pw-new-hint" className="text-sm text-muted-foreground">{hint}</p>
+            <PasswordRequirementsList requirements={reqs.data} password={next} />
+          </div>
+          <div><Button type="submit" disabled={busy || !cur || !next || !policyOk}>{t("common.save")}</Button></div>

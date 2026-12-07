@@ -69,3 +69,61 @@ export function passwordMeetsRequirements(pw: string, req: PasswordRequirements)
   return passwordRuleChecks(pw, req).every((c) => !c.required || c.ok);
 export function strengthPercent(level: PasswordStrength): number {
   return { weak: 25, fair: 50, good: 75, strong: 100 }[level];
+export type PasswordRequirementItem = {
+  id: string;
+  labelKey: TranslationKey;
+  vars?: Record<string, string | number>;
+  met: boolean;
+/** Matches pelty_auth::policy::SecurityPolicy::check_password symbol rule. */
+function hasSymbol(password: string): boolean {
+  return /[^\p{L}\p{N}\s]/u.test(password);
+function hasUpper(password: string): boolean {
+  return [...password].some((c) => /\p{L}/u.test(c) && c === c.toUpperCase() && c !== c.toLowerCase());
+function hasLower(password: string): boolean {
+  return [...password].some((c) => /\p{L}/u.test(c) && c === c.toLowerCase() && c !== c.toUpperCase());
+/** Per-rule checklist for live feedback while typing a new password. */
+export function passwordRequirementsItems(
+  password: string,
+): PasswordRequirementItem[] {
+  if (!r) return [];
+  const items: PasswordRequirementItem[] = [
+    {
+      id: "min_length",
+      labelKey: "field.password_min_len",
+      vars: { n: r.min_length },
+      met: password.length >= r.min_length,
+    },
+  if (r.require_upper) {
+    items.push({
+      id: "upper",
+      labelKey: "field.password_need_upper",
+      met: hasUpper(password),
+    });
+  }
+  if (r.require_lower) {
+    items.push({
+      id: "lower",
+      labelKey: "field.password_need_lower",
+      met: hasLower(password),
+    });
+  }
+  if (r.require_digit) {
+    items.push({
+      id: "digit",
+      labelKey: "field.password_need_digit",
+      met: /\d/.test(password),
+    });
+  }
+  if (r.require_symbol) {
+    items.push({
+      id: "symbol",
+      labelKey: "field.password_need_symbol",
+      met: hasSymbol(password),
+    });
+  }
+  return items;
+export function passwordMeetsRequirements(
+  password: string,
+): boolean {
+  if (!r) return password.length >= 12;
+  return passwordRequirementsItems(r, password).every((i) => i.met);
