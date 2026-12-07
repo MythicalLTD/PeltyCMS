@@ -17,7 +17,27 @@ import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 
 export interface ChangeOption { product_id: string; name: string; amount: string; kind: "upgrade" | "downgrade"; due_now: string; effective_date: string | null; proration: { days_remaining: number; days_total: number; credit: string; charge: string } | null }
 export interface PlanChange { id: string; kind: string; to_product_name: string; status: string; effective_date: string | null; invoice_id: string | null }
-export interface CancelRequest { id: string; service_id: string; kind: "immediate" | "end_of_period"; status: string; reason: string; effective_date: string | null; decision_note: string; created_at: string; product_name: string; customer_email: string }
+export interface CancellationReason {
+  id: string;
+  label: string;
+  requires_note: boolean;
+  sort_order?: number;
+  enabled?: boolean;
+}
+export interface CancelRequest {
+  id: string;
+  service_id: string;
+  kind: "immediate" | "end_of_period";
+  status: string;
+  reason_id: string | null;
+  reason_label: string | null;
+  reason: string;
+  effective_date: string | null;
+  decision_note: string;
+  created_at: string;
+  product_name: string;
+  customer_email: string;
+}
 export interface ProductOptionChoice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface ProductOption { id: string; name: string; required: boolean; option_type: string; qty_min: number; qty_max: number; choices: ProductOptionChoice[] }
 export interface OptionChange { id: string; status: string; old_amount: string; new_amount: string; effective_date: string | null; invoice_id: string | null }
@@ -27,8 +47,18 @@ export interface Lifecycle {
   changes: PlanChange[];
   option_changes?: OptionChange[];
   cancellation: CancelRequest | null;
+  cancellation_reasons?: CancellationReason[];
   config?: Record<string, string | number>;
   product_options?: ProductOption[];
+}
+
+export function cancelReasonLabel(r: Pick<CancelRequest, "reason_label" | "reason">) {
+  // When there is no free-text note we snapshot the catalog label into `reason`,
+  // so avoid "Label: Label" when both fields match.
+  if (r.reason_label && r.reason && r.reason !== r.reason_label) {
+    return `${r.reason_label}: ${r.reason}`;
+  }
+  return r.reason_label || r.reason || "";
 }
 
 export const OPEN_CHANGE = ["awaiting_payment", "scheduled"];
@@ -40,6 +70,7 @@ export function ServiceManageDialog({ service }: { service: Service }) {
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState("");
   const [kind, setKind] = useState<"end_of_period" | "immediate">("end_of_period");
+  const [reasonId, setReasonId] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [optSel, setOptSel] = useState<Record<string, string>>({});
@@ -51,7 +82,24 @@ export function ServiceManageDialog({ service }: { service: Service }) {
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const change = useMutation({ mutationFn: () => api(`${base}/change`, { method: "POST", body: { product_id: target } }), onSuccess: () => { setTarget(""); done(); }, onError: fail });
   const undoChange = useMutation({ mutationFn: () => api(`${base}/change`, { method: "DELETE" }), onSuccess: done, onError: fail });
-  const cancel = useMutation({ mutationFn: () => api(`${base}/cancellation`, { method: "POST", body: { kind, reason } }), onSuccess: () => { setReason(""); done(); }, onError: fail });
+  const cancelReasons = data?.cancellation_reasons ?? [];
+  const pickedReason = cancelReasons.find((r) => r.id === reasonId);
+  const noteRequired = pickedReason?.requires_note ?? false;
+  const cancelReady = cancelReasons.length > 0
+    ? Boolean(reasonId) && (!noteRequired || reason.trim().length > 0)
+    : reason.trim().length > 0;
+  const cancel = useMutation({
+    mutationFn: () => api(`${base}/cancellation`, {
+      method: "POST",
+      body: {
+        kind,
+        reason_id: reasonId || null,
+        reason,
+      },
+    }),
+    onSuccess: () => { setReasonId(""); setReason(""); done(); },
+    onError: fail,
+  });
   const withdraw = useMutation({ mutationFn: () => api(`${base}/cancellation`, { method: "DELETE" }), onSuccess: done, onError: fail });
   const quoteOpts = useMutation({
     mutationFn: () => api<OptionQuote>(`${base}/options/quote`, { method: "POST", body: { config: optSel } }),
@@ -177,6 +225,9 @@ export function ServiceManageDialog({ service }: { service: Service }) {
                 {tCode(`lifecycle.cancel_kind.${data.cancellation.kind}`)}
                 {data.cancellation.effective_date ? ` · ${formatDate(data.cancellation.effective_date, lang)}` : ""}
               </p>
+              {cancelReasonLabel(data.cancellation) ? (
+                <p className="text-muted-foreground">{t("lifecycle.reason")}: {cancelReasonLabel(data.cancellation)}</p>
+              ) : null}
               <div><Button size="sm" variant="outline" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}>{t("lifecycle.withdraw")}</Button></div>
             </div>
           ) : (
@@ -191,13 +242,28 @@ export function ServiceManageDialog({ service }: { service: Service }) {
                   </SelectContent>
                 </Select>
               </div>
+              {cancelReasons.length > 0 ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="cancel-reason-id">{t("lifecycle.cancel_reason_pick")}</Label>
+                  <Select value={reasonId} onValueChange={setReasonId}>
+                    <SelectTrigger id="cancel-reason-id"><SelectValue placeholder={t("lifecycle.cancel_reason_pick")} /></SelectTrigger>
+                    <SelectContent>
+                      {cancelReasons.map((r) => <SelectItem key={r.id} value={r.id}>{r.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
               <div className="grid gap-2">
-                <Label htmlFor="cancel-reason">{t("lifecycle.reason")}</Label>
+                <Label htmlFor="cancel-reason">
+                  {cancelReasons.length > 0
+                    ? (noteRequired ? t("lifecycle.cancel_reason_note_required") : t("lifecycle.cancel_reason_note_optional"))
+                    : t("lifecycle.reason")}
+                </Label>
                 <Textarea id="cancel-reason" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
               </div>
               <div>
                 <ConfirmAction description={t("lifecycle.cancel_confirm")} onConfirm={() => cancel.mutate()}>
-                  <Button size="sm" variant="destructive" disabled={cancel.isPending}><XCircleIcon aria-hidden />{t("lifecycle.request_cancel")}</Button>
+                  <Button size="sm" variant="destructive" disabled={cancel.isPending || !cancelReady}><XCircleIcon aria-hidden />{t("lifecycle.request_cancel")}</Button>
                 </ConfirmAction>
               </div>
             </>
