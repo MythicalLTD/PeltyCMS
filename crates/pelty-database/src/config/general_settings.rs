@@ -75,10 +75,12 @@ pub struct Ordering {
     pub enable_promo_field: bool,
     /// WHMCS-lite Product Recommendations: show upsell / cross-sell offers.
     pub product_cross_selling: bool,
-    /// Max cross-sell offers on the order form / cart (1..=10).
+    /// Max cross-sell offers on the order form / cart / checkout (1..=10).
     pub cross_sell_max: u32,
     /// Keep offering cross-sells while the cart has matching products.
     pub cross_sell_in_cart: bool,
+    /// Drop products the signed-in client already owns from cross-sells.
+    pub hide_owned_recommendations: bool,
 }
 
 impl Default for Ordering {
@@ -95,6 +97,7 @@ impl Default for Ordering {
             product_cross_selling: true,
             cross_sell_max: 3,
             cross_sell_in_cart: true,
+            hide_owned_recommendations: true,
         }
     }
 }
@@ -287,6 +290,7 @@ mod tests {
         assert!(s.ordering.product_cross_selling);
         assert_eq!(s.ordering.cross_sell_max, 3);
         assert!(s.ordering.cross_sell_in_cart);
+        assert!(s.ordering.hide_owned_recommendations);
         let mut s = s;
         s.support.attachment_max_mb = 51;
         assert!(validate(&s).is_err());

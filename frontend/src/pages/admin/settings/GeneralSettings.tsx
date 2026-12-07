@@ -28,7 +28,7 @@ const FIELDS: Record<Section, [string, Kind][]> = {
   system_urls: [["system_url", "url"], ["terms_url", "url"], ["privacy_url", "url"], ["support_url", "url"]],
   maintenance: [["enabled", "bool"], ["message", "textarea"], ["redirect_url", "url"]],
   localisation: [["default_language", { select: ["en", "ro"] }], ["allow_language_choice", "bool"], ["date_format", { select: [] }], ["client_date_format", { select: [] }], ["timezone", "text"], ["default_country", "text"]],
-  ordering: [["default_order_form", { select: [] }], ["tos_required", "bool"], ["allow_domain_only", "bool"], ["show_cart_after_add", "bool"], ["enable_promo_field", "bool"], ["product_cross_selling", "bool"], ["cross_sell_in_cart", "bool"], ["cross_sell_max", "number"], ["grace_days", "number"]],
+  ordering: [["default_order_form", { select: [] }], ["tos_required", "bool"], ["allow_domain_only", "bool"], ["show_cart_after_add", "bool"], ["enable_promo_field", "bool"], ["product_cross_selling", "bool"], ["cross_sell_in_cart", "bool"], ["hide_owned_recommendations", "bool"], ["cross_sell_max", "number"], ["grace_days", "number"]],
   support: [["attachment_max_mb", "number"], ["attachments_per_message", "number"], ["live_chat", "bool"]],
 };
 

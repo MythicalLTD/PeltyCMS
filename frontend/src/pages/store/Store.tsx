@@ -4,6 +4,7 @@ import { Countdown } from "@/components/store/Countdown";
 import { salePrice, saleFor, useSales } from "@/lib/sales";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { ProductReviews } from "@/components/store/ProductReviews";
+import { RelatedProducts } from "@/components/store/RelatedProducts";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
@@ -33,12 +34,24 @@ import { GuestCheckoutCard, useGuestCheckout } from "@/components/store/GuestChe
 import { badIdentity, PlayerDetailsCard } from "@/components/store/PlayerDetails";
 import { identityBody, identityDisplay, knownIdentity, missingRequired, type IdentityGame } from "@/lib/store/checkoutFields";
 import { addonPrice, fieldErrors, fromPrice, inputProps, resetCartId, selectedForConfig, useStoreCart, type Extras, type StoreLine } from "@/lib/store/storefront";
+import { recommendationSources, type Recommendations } from "@/lib/store/cart";
+import { usePublicGeneral } from "@/lib/admin/general";
 import { detectCurrency, giftNameValid, payAmountValid, pricedCurrencies, usePackageRules } from "@/lib/storeRules";
 import { PackageRuleBadges, ruleBlocks } from "@/components/store/PackageRuleBadges";
 import { UpgradeBadge } from "@/components/store/UpgradeBadge";
 import { useTierUpgrades } from "@/lib/tiers";
 import { CountrySelect } from "@/components/geo/CountryRegionFields";
 import { defaultConfig, OptionField, stockState, type CatalogProduct, type ConfigSel } from "@/pages/client/services/Order";
+
+function useCrossSellPrefs() {
+  const general = usePublicGeneral();
+  const ordering = general.data?.ordering;
+  return {
+    on: ordering?.product_cross_selling !== false,
+    max: Math.min(10, Math.max(1, ordering?.cross_sell_max ?? 3)),
+    inCart: ordering?.cross_sell_in_cart !== false,
+  };
+}
 
 const GW = { stripe: "billing.pay_card", paypal: "billing.pay_paypal", manual: "billing.pay_manual" } as const;
 const gwKey = (g: string) => (g in GW ? GW[g as keyof typeof GW] : null);
@@ -147,6 +160,16 @@ export function StoreProductPage() {
   const { view, save } = useStoreCart();
   const product = data?.products.find((p) => p.id === id);
   const extras = useQuery({ queryKey: ["catalog", "extras", id], queryFn: () => api<Extras>(`/catalog/products/${id}/extras`), enabled: !!product });
+  const recsPref = useCrossSellPrefs();
+  const { data: recs } = useQuery({
+    queryKey: ["catalog", "recs", id],
+    queryFn: () => api<Recommendations>(`/catalog/products/${id}/recommendations`),
+    enabled: !!product && recsPref.on,
+  });
+  const related = (recs?.cross_sell ?? [])
+    .map((rid) => data?.products.find((p) => p.id === rid))
+    .filter((p): p is CatalogProduct & { slug: string } => !!p && !!fromPrice(p.prices, currency))
+    .slice(0, recsPref.max);
   const cycles = product ? product.prices.filter((p) => p.currency === currency) : [];
   const loc = useLocation();
   const wanted = new URLSearchParams(loc.search).get("cycle") ?? "";
@@ -272,6 +295,7 @@ export function StoreProductPage() {
         </CardContent>
         <CardFooter><Button className="w-full" disabled={!price || save.isPending || stockState(product) === "out" || ruleBlocks(rule) || !payOk || !giftOk} onClick={add}><PlusIcon aria-hidden />{t("cart.add")}</Button></CardFooter>
       </Card>
+      <div className="lg:col-span-2"><RelatedProducts title={t("cross_sell.title")} products={related} currency={currency} /></div>
       <ProductReviews productId={product.id} className="lg:col-span-2" />
     </div>
   );
@@ -303,11 +327,23 @@ export function CartPage() {
   const loc = useLocation();
   const nav = useNavigate();
   const { view, loading, save } = useStoreCart(loc.search);
+  const { data: catalog } = useCatalog();
+  const recsPref = useCrossSellPrefs();
   const [code, setCode] = useState("");
   const [creator, setCreator] = useState("");
   const { enabled } = useModules();
   const [error, setError] = useState<string | null>(null);
   const cart = view && !view.cart.order_id ? view.cart : null;
+  const sourceIds = useMemo(
+    () => recommendationSources((cart?.items ?? []).map((l) => ({ product_id: l.product_id, cycle: l.cycle, config: {} })), null),
+    [cart?.items],
+  );
+  const wantRecs = recsPref.on && recsPref.inCart && sourceIds.length > 0;
+  const { data: recs } = useQuery({
+    queryKey: ["catalog", "recs", sourceIds.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(sourceIds.join(","))}`),
+    enabled: wantRecs,
+  });
   const update = (patch: Partial<NonNullable<typeof cart>>) => cart && save.mutate({ ...cart, ...patch, locale: lang }, {
     onSuccess: () => setError(null),
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
@@ -317,8 +353,19 @@ export function CartPage() {
     return <EmptyState icon={ShoppingCartIcon} title={t("store.cart_empty")} description={t("store.cart_empty_hint")} action={<Button asChild><Link to="/store"><StorefrontIcon aria-hidden />{t("store.browse")}</Link></Button>} />;
   }
   const p = view!.preview;
+  const related = wantRecs
+    ? (recs?.cross_sell ?? [])
+      .map((id) => catalog?.products.find((x) => x.id === id))
+      .filter((prod): prod is CatalogProduct & { slug: string } => !!prod && !!fromPrice(prod.prices, cart.currency))
+      .slice(0, recsPref.max)
+    : [];
+  const addRelated = (prod: CatalogProduct) => {
+    const cycle = fromPrice(prod.prices, cart.currency)?.cycle ?? "monthly";
+    update({ items: [...cart.items, { product_id: prod.id, cycle, config: defaultConfig(prod.options), addons: [] }] });
+  };
   return (
     <div className="grid gap-4 *:min-w-0 lg:grid-cols-[1fr_22rem]">
+      <div className="grid gap-4">
       <Card>
         <CardHeader><CardTitle>{t("store.cart")}</CardTitle><CardAction><CurrencySelect /></CardAction></CardHeader>
         <CardContent className="flex flex-col divide-y">
@@ -340,6 +387,8 @@ export function CartPage() {
           })}
         </CardContent>
       </Card>
+      <RelatedProducts title={t("cross_sell.title")} products={related} currency={cart.currency} onAdd={addRelated} />
+      </div>
       <Card className="h-fit lg:sticky lg:top-20">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4">
@@ -423,8 +472,22 @@ export function CheckoutPage() {
   const nav = useNavigate();
   const { data: me } = useMe();
   const { id, view, loading } = useStoreCart();
+  const { data: catalog } = useCatalog();
+  const recsPref = useCrossSellPrefs();
   const cart = view && !view.cart.order_id ? view.cart : null;
   const productIds = useMemo(() => [...new Set(cart?.items.map((l) => l.product_id) ?? [])], [cart]);
+  const wantCheckoutRecs = recsPref.on && recsPref.inCart && productIds.length > 0;
+  const { data: checkoutRecs } = useQuery({
+    queryKey: ["catalog", "recs", "checkout", productIds.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(productIds.join(","))}`),
+    enabled: wantCheckoutRecs,
+  });
+  const checkoutRelated = wantCheckoutRecs
+    ? (checkoutRecs?.cross_sell ?? [])
+      .map((rid) => catalog?.products.find((p) => p.id === rid))
+      .filter((p): p is CatalogProduct & { slug: string } => !!p && !!cart && !!fromPrice(p.prices, cart.currency))
+      .slice(0, recsPref.max)
+    : [];
   // `combine` keeps the result stable between renders (no effect loop below).
   const extras = useQueries({ queries: productIds.map((p) => ({ queryKey: ["catalog", "extras", p], queryFn: () => api<Extras>(`/catalog/products/${p}/extras`) })), combine: (rs) => rs.map((r) => r.data) });
   const [gateway, setGateway] = useState<string | null>(null);
@@ -547,6 +610,7 @@ export function CheckoutPage() {
           );
         })}
         <PluginSlot slot="client.checkout.step" ctx={{ currency: view?.preview?.currency ?? "", gateway: chosen ?? "" }} />
+        <RelatedProducts title={t("cross_sell.title")} products={checkoutRelated} currency={cart.currency} />
         <Card>
           <CardHeader><CardTitle>{t("store.payment_method")}</CardTitle></CardHeader>
           <CardContent>

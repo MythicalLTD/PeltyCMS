@@ -18,6 +18,7 @@ import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { RelatedProducts } from "@/components/store/RelatedProducts";
 import { usePublicGeneral } from "@/lib/admin/general";
 import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
 import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
@@ -286,23 +287,7 @@ export function ClientOrderPage() {
             <CardFooter><Button variant="outline" disabled={!current} onClick={addCurrent}><PlusIcon aria-hidden />{t("cart.add")}</Button></CardFooter>
           </Card>
         )}
-        {cross.length > 0 && (
-          <Card>
-            <CardHeader><CardTitle>{t("cross_sell.title")}</CardTitle></CardHeader>
-            <CardContent className="grid gap-3 *:min-w-0 sm:grid-cols-3">
-              {cross.map((p) => {
-                const from = p.prices.filter((x) => x.currency === currency).toSorted((a, b) => Number(a.amount) - Number(b.amount))[0];
-                return (
-                  <div key={p.id} className="flex flex-col gap-2 rounded-md border p-3 text-sm">
-                    <span className="font-medium">{p.name}</span>
-                    {from && <span className="text-muted-foreground">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</span>}
-                    <Button size="sm" variant="outline" className="mt-auto self-start" onClick={() => addProduct(p, cycle)}><PlusIcon aria-hidden />{t("cart.add")}</Button>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-        )}
+        <RelatedProducts title={t("cross_sell.title")} products={cross} currency={currency} onAdd={(p) => addProduct(p, cycle)} />
       </div>
       <Card className="h-fit lg:sticky lg:top-4">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
