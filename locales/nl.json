@@ -6872,5 +6872,15 @@
   "provisioning.field.ftp_port": "FTP port",
   "provisioning.field.admin_username": "App admin username",
   "provisioning.field.site_name": "Site name",
-  "provisioning.field.language": "Install language"
+  "provisioning.field.language": "Install language",
+  "addons.desc.provisioning.mailchannels": "MailChannels inbound email filtering for customer domains",
+  "addons.desc.provisioning.spamexperts": "SpamExperts / N-able Mail Assure inbound and outbound filtering",
+  "provisioning.field.subscription_handle": "MailChannels subscription handle",
+  "provisioning.field.downstream_host": "Downstream mail host",
+  "provisioning.field.downstream_port": "Downstream SMTP port",
+  "provisioning.field.abuse_policy": "Abuse policy (block, flag, quarantine)",
+  "provisioning.field.destination": "Destination mail host",
+  "provisioning.field.incoming": "Incoming filtering product",
+  "provisioning.field.outgoing": "Outgoing filtering product",
+  "provisioning.field.panel_url": "Control panel URL"
 }
