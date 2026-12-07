@@ -102,6 +102,13 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
             &[("service", &svc), ("reason", &reason), ("link", &link)],
         )
         .await?;
+        let _ = crate::sms::notify_customer(
+            s,
+            x.customer_id,
+            "service_suspended",
+            &[("service", &svc), ("reason", &reason), ("link", &link)],
+        )
+        .await;
     }
     for x in &r.terminated {
         crate::provision::on_transition(s, x.service_id, "suspended", "terminated").await;
