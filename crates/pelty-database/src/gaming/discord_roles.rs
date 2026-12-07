@@ -134,11 +134,7 @@ pub async fn group_rules(pool: &PgPool) -> AppResult<Vec<DiscordRoleGroupRule>> 
     .map_err(db_err)
 }
 
-pub async fn set_group_rule(
-    pool: &PgPool,
-    group: Uuid,
-    i: &DiscordRoleRuleInput,
-) -> AppResult<()> {
+pub async fn set_group_rule(pool: &PgPool, group: Uuid, i: &DiscordRoleRuleInput) -> AppResult<()> {
     let mut roles: Vec<String> = i.role_ids.iter().map(|r| r.trim().to_string()).collect();
     roles.sort();
     roles.dedup();

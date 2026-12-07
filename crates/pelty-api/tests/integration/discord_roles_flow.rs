@@ -350,7 +350,7 @@ async fn discord_group_rules_and_activation() {
     reset_modules(&st).await;
     let admin = sess(&app, &st, "admin").await;
     let buyer = sess(&app, &st, "customer").await;
-  enable(&app, &admin, &["discord_roles"]).await;
+    enable(&app, &admin, &["discord_roles"]).await;
     let token = format!("tok.{}", uuid::Uuid::new_v4().simple());
     let mut cfg = json!({"guild_id": GUILD});
     cfg[TOKEN_FIELD] = json!(token);
