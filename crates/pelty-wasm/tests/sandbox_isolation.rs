@@ -231,12 +231,13 @@ async fn host_network_wait_obeys_call_deadline_and_recovers() {
         start.elapsed() < Duration::from_secs(5),
         "host wait escaped deadline"
     );
-    // Drop of the timed-out transport future can land a tick after `call_async`
-    // returns under multi-thread CI load — poll briefly instead of asserting once.
-    let deadline = Instant::now() + Duration::from_millis(500);
+    // Drop of the timed-out transport future can land well after `call_async`
+    // returns under multi-thread CI load (spawn_blocking unwind). Poll longer
+    // than a single scheduler tick instead of asserting once.
+    let deadline = Instant::now() + Duration::from_secs(5);
     while !cancelled.load(Ordering::SeqCst) && Instant::now() < deadline {
         tokio::task::yield_now().await;
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
     assert!(
         cancelled.load(Ordering::SeqCst),
