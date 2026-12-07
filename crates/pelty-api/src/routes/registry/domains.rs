@@ -119,6 +119,10 @@ pub fn router() -> Router<AppState> {
             "/admin/settings/registrant-verification",
             get(admin_rv_settings).put(admin_rv_settings_put),
         )
+        .route(
+            "/admin/settings/domain-sync",
+            get(admin_domain_sync_settings).put(admin_domain_sync_settings_put),
+        )
 }
 
 fn validate_contact(c: &Contact) -> ApiResult<Value> {
@@ -1496,4 +1500,68 @@ pub async fn admin_rv_settings_put(
     )
     .await?;
     admin_rv_settings(State(s), RequirePermission(u, p)).await
+}
+
+fn rfc3339(t: time::OffsetDateTime) -> String {
+    t.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| t.unix_timestamp().to_string())
+}
+
+async fn domain_sync_payload(s: &AppState) -> ApiResult<Value> {
+    let cfg = crate::domains::sync_settings(s).await?;
+    let (never_synced, due, fresh) = s.domains().sync_status_counts(cfg.stale_hours).await?;
+    let stats = pelty_database::job_stats::for_kinds(&s.pool, &[crate::domains::DAILY_JOB]).await?;
+    let last = stats.first();
+    let last_result = last.and_then(|r| r.last_result.as_ref());
+    Ok(json!({
+        "enabled": cfg.enabled,
+        "batch_size": cfg.batch_size,
+        "stale_hours": cfg.stale_hours,
+        "never_synced": never_synced,
+        "due": due,
+        "fresh": fresh,
+        "last_run_at": last.and_then(|r| r.last_finished_at.map(rfc3339)),
+        "last_status": last.and_then(|r| r.last_status.clone()),
+        "last_synced": last_result.and_then(|v| v.get("synced")).and_then(|v| v.as_u64()).unwrap_or(0),
+        "last_sync_failed": last_result.and_then(|v| v.get("sync_failed")).and_then(|v| v.as_u64()).unwrap_or(0),
+    }))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/domain-sync", responses((status = 200)))]
+pub async fn admin_domain_sync_settings(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(domain_sync_payload(&s).await?))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct DomainSyncSettingsBody {
+    pub enabled: bool,
+    pub batch_size: i64,
+    pub stale_hours: i64,
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/domain-sync", request_body = DomainSyncSettingsBody, responses((status = 200), (status = 422)))]
+pub async fn admin_domain_sync_settings_put(
+    State(s): State<AppState>,
+    RequirePermission(u, p): RequirePermission<perms::ServicesManage>,
+    Json(b): Json<DomainSyncSettingsBody>,
+) -> ApiResult<Json<Value>> {
+    let cfg = crate::domains::RegistrarSyncSettings {
+        enabled: b.enabled,
+        batch_size: b.batch_size,
+        stale_hours: b.stale_hours,
+    };
+    crate::domains::set_sync_settings(&s, cfg.clone()).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.domain_sync",
+        None,
+        u.ip.as_deref(),
+        json!({ "enabled": cfg.enabled, "batch_size": cfg.batch_size, "stale_hours": cfg.stale_hours }),
+    )
+    .await?;
+    admin_domain_sync_settings(State(s), RequirePermission(u, p)).await
 }

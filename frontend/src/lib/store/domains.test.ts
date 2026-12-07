@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField, domainSyncFreshness, domainSyncFreshnessVariant } from "./domains";
 
 const t: Tld = { tld: "com", currency: "EUR", register_price: "10.9900", renew_price: "12.50", transfer_price: "8.00", min_years: 1, max_years: 3, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -42,6 +42,21 @@ describe("orderTotal", () => {
     expect(orderTotal(p, "register", 2, true, true)).toBe("28.9800");
     expect(orderTotal(p, "register", 2, false, false)).toBe("21.9800");
     expect(orderTotal(p, "transfer", 3, true, false)).toBe("10.50");
+  });
+});
+
+describe("domainSyncFreshness", () => {
+  const now = Date.parse("2026-05-01T12:00:00Z");
+  it("classifies never / due / ok against stale hours", () => {
+    expect(domainSyncFreshness(null, 20, now)).toBe("never");
+    expect(domainSyncFreshness("2026-05-01T00:00:00Z", 20, now)).toBe("ok");
+    expect(domainSyncFreshness("2026-04-30T12:00:00Z", 20, now)).toBe("due");
+    expect(domainSyncFreshness("not-a-date", 20, now)).toBe("never");
+  });
+  it("maps freshness to badge variants", () => {
+    expect(domainSyncFreshnessVariant("ok")).toBe("default");
+    expect(domainSyncFreshnessVariant("due")).toBe("secondary");
+    expect(domainSyncFreshnessVariant("never")).toBe("outline");
   });
 });
 

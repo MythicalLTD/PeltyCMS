@@ -151,6 +151,27 @@ export function statusVariant(s: string): "default" | "secondary" | "destructive
   return "secondary";
 }
 
+/** Freshness of a registrar sync vs the configured stale window (hours). */
+export type DomainSyncFreshness = "never" | "due" | "ok";
+
+export function domainSyncFreshness(
+  syncedAt: string | null | undefined,
+  staleHours: number,
+  nowMs = Date.now(),
+): DomainSyncFreshness {
+  if (!syncedAt) return "never";
+  const t = Date.parse(syncedAt);
+  if (!Number.isFinite(t)) return "never";
+  const hours = Number.isFinite(staleHours) && staleHours > 0 ? staleHours : 20;
+  return (nowMs - t) / 3_600_000 >= hours ? "due" : "ok";
+}
+
+export function domainSyncFreshnessVariant(f: DomainSyncFreshness): "default" | "secondary" | "outline" {
+  if (f === "ok") return "default";
+  if (f === "due") return "secondary";
+  return "outline";
+}
+
 export function yearsRange(t: Tld): number[] {
   const out: number[] = [];
   for (let y = t.min_years; y <= t.max_years; y++) out.push(y);

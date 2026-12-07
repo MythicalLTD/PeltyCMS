@@ -209,8 +209,13 @@ impl DomainService {
     }
 
     /// Same as [`domains::sync_batch`].
-    pub async fn sync_batch(&self, limit: i64) -> AppResult<Vec<Domain>> {
-        domains::sync_batch(&self.pool, limit).await
+    pub async fn sync_batch(&self, limit: i64, stale_hours: i64) -> AppResult<Vec<Domain>> {
+        domains::sync_batch(&self.pool, limit, stale_hours).await
+    }
+
+    /// Same as [`domains::sync_status_counts`].
+    pub async fn sync_status_counts(&self, stale_hours: i64) -> AppResult<(i64, i64, i64)> {
+        domains::sync_status_counts(&self.pool, stale_hours).await
     }
 
     /// Same as [`domains::bulk_adjust_prices`].

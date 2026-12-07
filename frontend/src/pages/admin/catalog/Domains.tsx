@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { PageSkeleton } from "@/components/PageSkeleton";
+import { BlockSkeleton, PageSkeleton } from "@/components/PageSkeleton";
 import { Link, useParams } from "react-router";
 import { ArrowClockwiseIcon, ArrowLeftIcon, GlobeIcon, PlayIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -16,19 +17,32 @@ import { PageHeader } from "@/components/PageHeader";
 import { ListCard } from "@/components/ListPage";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
-import { FormError } from "@/components/Field";
+import { Field, FormError } from "@/components/Field";
 import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
 import { AdminSslList } from "@/components/domains/SslStatus";
 import { Textarea } from "@/components/ui/textarea";
-import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, domainSyncFreshness, domainSyncFreshnessVariant, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
 import { DomainStatus } from "@/pages/client/services/Domains";
 import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
+
+type DomainSyncSettings = {
+  enabled: boolean;
+  batch_size: number;
+  stale_hours: number;
+  never_synced: number;
+  due: number;
+  fresh: number;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_synced: number;
+  last_sync_failed: number;
+};
 
 const EMPTY: Tld = { tld: "", currency: "EUR", register_price: "0.00", renew_price: "0.00", transfer_price: "0.00", min_years: 1, max_years: 10, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -163,6 +177,70 @@ function TldPricing() {
   );
 }
 
+function DomainSyncSettingsCard() {
+  const { t, tCode, lang } = useI18n();
+  const qc = useQueryClient();
+  const key = ["admin", "domain-sync"];
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<DomainSyncSettings>("/admin/settings/domain-sync") });
+  const [form, setForm] = useState<{ enabled: boolean; batch_size: string; stale_hours: string } | null>(null);
+  const [seen, setSeen] = useState(data);
+  if (data !== seen) {
+    setSeen(data);
+    if (data) setForm({ enabled: data.enabled, batch_size: String(data.batch_size), stale_hours: String(data.stale_hours) });
+  }
+  const save = useMutation({
+    mutationFn: (f: { enabled: boolean; batch_size: string; stale_hours: string }) =>
+      api<DomainSyncSettings>("/admin/settings/domain-sync", {
+        method: "PUT",
+        body: { enabled: f.enabled, batch_size: Number(f.batch_size) || 0, stale_hours: Number(f.stale_hours) || 0 },
+      }),
+    onSuccess: (r) => {
+      qc.setQueryData(key, r);
+      setForm({ enabled: r.enabled, batch_size: String(r.batch_size), stale_hours: String(r.stale_hours) });
+      toast.success(t("common.saved"));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  if (!data || !form) return <BlockSkeleton />;
+  return (
+    <Card data-testid="domain-sync-settings">
+      <CardHeader>
+        <CardTitle>{t("domains.registrar_sync")}</CardTitle>
+        <CardDescription>{t("domains.registrar_sync_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <Switch id="ds-on" checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
+            <Label htmlFor="ds-on">{t("domains.registrar_sync_enabled")}</Label>
+          </div>
+          <span className="text-muted-foreground" data-testid="domain-sync-counts">
+            {t("domains.registrar_sync_counts", { never: String(data.never_synced), due: String(data.due), fresh: String(data.fresh) })}
+          </span>
+        </div>
+        <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
+          <Field id="ds-batch" label={t("domains.registrar_sync_batch")} hint={t("domains.registrar_sync_batch_hint")} type="number" min={1} max={1000}
+            value={form.batch_size} onChange={(e) => setForm({ ...form, batch_size: e.target.value })} />
+          <Field id="ds-stale" label={t("domains.registrar_sync_stale")} hint={t("domains.registrar_sync_stale_hint")} type="number" min={1} max={168}
+            value={form.stale_hours} onChange={(e) => setForm({ ...form, stale_hours: e.target.value })} />
+        </div>
+        <p className="text-sm text-muted-foreground" data-testid="domain-sync-last-run">
+          {data.last_run_at
+            ? t("domains.registrar_sync_last", {
+                at: formatDateTime(data.last_run_at, lang),
+                synced: String(data.last_synced),
+                failed: String(data.last_sync_failed),
+              })
+            : t("domains.registrar_sync_never_run")}
+        </p>
+        <div>
+          <Button type="button" disabled={save.isPending} onClick={() => save.mutate(form)}>{t("common.save")}</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function DomainList() {
   const { t, tCode, lang } = useI18n();
   const sel = useSelection();
@@ -172,6 +250,8 @@ function DomainList() {
   if (status !== "all") params.set("status", status);
   if (q.trim()) params.set("q", q.trim());
   const { data, isLoading } = useQuery({ queryKey: ["admin", "domains", status, q], queryFn: () => api<{ items: Domain[] }>(`/admin/domains?${params}`) });
+  const syncCfg = useQuery({ queryKey: ["admin", "domain-sync"], queryFn: () => api<DomainSyncSettings>("/admin/settings/domain-sync") });
+  const staleHours = syncCfg.data?.stale_hours ?? 20;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -195,6 +275,15 @@ function DomainList() {
           { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
           { header: t("domains.order_kind"), cell: (x) => tCode(`domains.kind.${x.kind}`) },
           { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
+          { header: t("domains.synced_at"), cell: (x) => {
+            const f = domainSyncFreshness(x.synced_at, staleHours);
+            return (
+              <span className="inline-flex flex-col gap-1 sm:flex-row sm:items-center">
+                <Badge variant={domainSyncFreshnessVariant(f)}>{tCode(`domains.sync_freshness.${f}`)}</Badge>
+                <span className="text-muted-foreground">{formatDateTime(x.synced_at ?? null, lang)}</span>
+              </span>
+            );
+          } },
         ]} />
     </div>
   );
@@ -266,6 +355,7 @@ export function AdminDomainsPage() {
       <PageHeader title={t("domains.title")} description={t("domains.admin_hint")}
         actions={<Button variant="outline" onClick={() => run.mutate()} disabled={run.isPending}><PlayIcon aria-hidden />{t("domains.run_now")}</Button>} />
       <RegistrantSettingsCard />
+      <DomainSyncSettingsCard />
       <Tabs defaultValue="domains">
         <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="domains">{t("domains.title")}</TabsTrigger>
@@ -299,8 +389,10 @@ export function AdminDomainPage() {
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); };
   const update = useMutation({ mutationFn: (body: Record<string, unknown>) => api<DomainDetail>(`/admin/domains/${id}`, { method: "PATCH", body }), onSuccess: done, onError: onErr });
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
+  const syncCfg = useQuery({ queryKey: ["admin", "domain-sync"], queryFn: () => api<DomainSyncSettings>("/admin/settings/domain-sync") });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const syncFresh = domainSyncFreshness(d.synced_at, syncCfg.data?.stale_hours ?? 20);
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
@@ -330,7 +422,12 @@ export function AdminDomainPage() {
               <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
               <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
-            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span>
+              <span className="inline-flex flex-col items-end gap-1 sm:flex-row sm:items-center">
+                <Badge variant={domainSyncFreshnessVariant(syncFresh)}>{tCode(`domains.sync_freshness.${syncFresh}`)}</Badge>
+                <span>{formatDateTime(d.synced_at ?? null, lang)}</span>
+              </span>
+            </div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
             {d.premium && <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.premium")}</span><span>{d.premium_renew_price ? `${d.premium_renew_price} / ${t("domains.year")}` : "✓"}</span></div>}
