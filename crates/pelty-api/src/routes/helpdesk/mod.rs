@@ -13,6 +13,7 @@ pub mod support;
 pub mod support_ext;
 pub mod ticket_ai;
 pub mod ticket_attachments;
+pub mod ticket_followups;
 pub mod ticket_macros;
 pub mod ticket_sla;
 pub mod ticket_statuses;

@@ -122,6 +122,7 @@ pub use helpdesk::satisfaction;
 pub use helpdesk::support;
 pub use helpdesk::support_ext;
 pub use helpdesk::ticket_attachments;
+pub use helpdesk::ticket_followups;
 pub use helpdesk::ticket_macros;
 pub use helpdesk::ticket_sla;
 pub use helpdesk::ticket_statuses;

@@ -69,6 +69,7 @@ pub use helpdesk::support;
 pub use helpdesk::support_ext;
 pub use helpdesk::ticket_ai;
 pub use helpdesk::ticket_attachments;
+pub use helpdesk::ticket_followups;
 pub use helpdesk::ticket_macros;
 pub use helpdesk::ticket_sla;
 pub use helpdesk::ticket_statuses;
@@ -245,6 +246,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(ssl::router())
         .merge(fraud::router())
         .merge(ticket_macros::router())
+        .merge(ticket_followups::router())
         .merge(ticket_sla::router())
         .merge(ticket_ai::router())
         .merge(gateways::router())
