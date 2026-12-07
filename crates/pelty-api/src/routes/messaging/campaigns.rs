@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
 use pelty_database::campaigns::{self as cp, CampaignInput, Segment};
+use pelty_database::storefront as sf;
 use pelty_notifications::template::{render, text_to_html};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -257,7 +258,8 @@ pub async fn unsub_lookup(
 ) -> ApiResult<Json<Value>> {
     let e = cp::unsubscribe(&s.pool, token, false)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .or(sf::cart_recovery_unsubscribe(&s.pool, token, false).await?);
+    let e = e.ok_or(AppError::NotFound)?;
     Ok(Json(json!({ "email": e })))
 }
 
@@ -269,7 +271,8 @@ pub async fn unsub_apply(
 ) -> ApiResult<Json<Value>> {
     let e = cp::unsubscribe(&s.pool, token, true)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .or(sf::cart_recovery_unsubscribe(&s.pool, token, true).await?);
+    let e = e.ok_or(AppError::NotFound)?;
     Ok(Json(json!({ "email": e, "unsubscribed": true })))
 }
 

@@ -58,7 +58,17 @@ pub const TEMPLATES: &[TemplateDef] = &[
     },
     TemplateDef {
         name: "cart_abandoned",
-        vars: &["items", "link", "company"],
+        vars: &[
+            "name",
+            "items",
+            "item_summary",
+            "total",
+            "currency",
+            "link",
+            "unsubscribe_url",
+            "unsubscribe_footer",
+            "company",
+        ],
     },
     TemplateDef {
         name: "invoice_created",

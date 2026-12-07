@@ -11,14 +11,14 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::orders::{self, CartItem};
-use pelty_database::storefront::{self as sf, CartInput, EmailPrefs};
+use pelty_database::storefront::{self as sf, CartAbandonSettings, CartInput, EmailPrefs};
 use pelty_database::{audit, sessions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub const RECOVERY_JOB: &str = "store.cart_recovery";
-/// A cart counts as abandoned after this many idle minutes.
+/// Fallback idle minutes when settings are unavailable (matches default 2h).
 pub const IDLE_MINUTES: i64 = 120;
 
 pub fn router() -> Router<AppState> {
@@ -695,20 +695,44 @@ pub async fn login_history(State(s): State<AppState>, u: CurrentUser) -> ApiResu
 
 // cart recovery job
 
-/// Enqueue one recovery pass per hour (deduplicated).
+/// Enqueue one recovery pass per hour (deduplicated). No-op when disabled.
 pub async fn schedule_recovery(s: &AppState) -> pelty_core::AppResult<Option<i64>> {
+    let cfg = sf::cart_abandon_settings(&s.pool).await?;
+    if !cfg.enabled {
+        return Ok(None);
+    }
     let key = format!(
         "{RECOVERY_JOB}:{}",
         time::OffsetDateTime::now_utc().unix_timestamp() / 3600
     );
-    pelty_database::jobs::enqueue(&s.pool, RECOVERY_JOB, json!({}), None, Some(&key), 3).await
+    pelty_database::jobs::enqueue(
+        &s.pool,
+        RECOVERY_JOB,
+        json!({ "idle_minutes": cfg.idle_minutes() }),
+        None,
+        Some(&key),
+        3,
+    )
+    .await
+}
+
+/// Load admin settings and run a recovery pass (or skip when disabled).
+pub async fn run_recovery_configured(
+    s: &AppState,
+) -> pelty_core::AppResult<(usize, CartAbandonSettings)> {
+    let cfg = sf::cart_abandon_settings(&s.pool).await?;
+    if !cfg.enabled {
+        return Ok((0, cfg));
+    }
+    let n = run_recovery(s, cfg.idle_minutes()).await?;
+    Ok((n, cfg))
 }
 
 /// Email each abandoned cart once, with a link that restores it. Respects
-/// the customer's marketing email preference.
+/// marketing consent and cart-recovery opt-outs.
 pub async fn run_recovery(s: &AppState, idle_minutes: i64) -> pelty_core::AppResult<usize> {
     let mut sent = 0;
-    for c in sf::abandoned(&s.pool, idle_minutes, 200).await? {
+    for c in sf::abandoned(&s.pool, idle_minutes.max(0), 200).await? {
         if !sf::mark_reminded(&s.pool, c.id).await? {
             continue;
         }
@@ -716,17 +740,158 @@ pub async fn run_recovery(s: &AppState, idle_minutes: i64) -> pelty_core::AppRes
             .filter(|l| s.i18n.has(l))
             .unwrap_or_else(|| s.cfg.default_locale.clone());
         let link = format!("{}/cart?c={}", s.cfg.public_url, c.id);
-        crate::mail::enqueue(
+        let unsub_api = format!(
+            "{}/api/v1/unsubscribe/{}",
+            s.cfg.public_url, c.recovery_unsub_token
+        );
+        let unsub_url = format!(
+            "{}/unsubscribe/{}",
+            s.cfg.public_url, c.recovery_unsub_token
+        );
+        let items = sf::parse_items(&c.cart_items);
+        let preview = sf::preview(
+            &s.pool,
+            c.customer_id,
+            &c.country,
+            &c.currency,
+            &items,
+            c.coupon.as_deref(),
+            c.creator_code.as_deref(),
+        )
+        .await
+        .ok();
+        let (total, currency, item_summary) = match &preview {
+            Some(p) => (
+                format_cart_money(p.total, &p.currency),
+                p.currency.clone(),
+                cart_item_summary(p),
+            ),
+            None => (String::new(), c.currency.clone(), String::new()),
+        };
+        let name = greeting_name(&c.first_name, &c.email);
+        let mut v = crate::mail::vars(&[
+            ("name", &name),
+            ("items", &c.items.to_string()),
+            ("item_summary", &item_summary),
+            ("total", &total),
+            ("currency", &currency),
+            ("link", &link),
+            ("unsubscribe_url", &unsub_url),
+        ]);
+        v.insert(
+            "unsubscribe_footer".into(),
+            s.i18n
+                .t(&locale, "email.cart_abandoned.unsubscribe")
+                .replace("{{unsubscribe_url}}", &unsub_url),
+        );
+        crate::mail::enqueue_with_unsubscribe(
             s,
             "cart_abandoned",
             &locale,
             &c.email,
-            crate::mail::vars(&[("items", &c.items.to_string()), ("link", &link)]),
+            v,
+            Some(unsub_api),
         )
         .await?;
         sent += 1;
     }
     Ok(sent)
+}
+
+fn greeting_name(first: &str, email: &str) -> String {
+    let t = first.trim();
+    if t.is_empty() {
+        email.split('@').next().unwrap_or(email).to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+fn format_cart_money(amount: rust_decimal::Decimal, currency: &str) -> String {
+    format!("{} {currency}", amount.round_dp(2))
+}
+
+fn cart_item_summary(p: &sf::Preview) -> String {
+    p.lines
+        .iter()
+        .map(|l| {
+            if l.addons.is_empty() {
+                l.product_name.clone()
+            } else {
+                format!(
+                    "{} (+ {})",
+                    l.product_name,
+                    l.addons
+                        .iter()
+                        .map(|a| a.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod cart_recovery_mail_tests {
+    use super::*;
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn greeting_falls_back_to_email_local_part() {
+        assert_eq!(greeting_name("", "buyer@example.com"), "buyer");
+        assert_eq!(greeting_name("Alex", "buyer@example.com"), "Alex");
+    }
+
+    #[test]
+    fn item_summary_lists_products() {
+        let p = sf::Preview {
+            currency: "EUR".into(),
+            lines: vec![sf::PreviewLine {
+                product_id: uuid::Uuid::nil(),
+                product_name: "VPS".into(),
+                cycle: "monthly".into(),
+                amount: Decimal::ONE,
+                setup_fee: Decimal::ZERO,
+                labels: vec![],
+                addons: vec![sf::PreviewAddon {
+                    addon_id: uuid::Uuid::nil(),
+                    name: "Backup".into(),
+                    cycle: "monthly".into(),
+                    amount: Decimal::ONE,
+                    setup_fee: Decimal::ZERO,
+                }],
+                discount: Decimal::ZERO,
+                sale_discount: Decimal::ZERO,
+                sale: None,
+                creator_discount: Decimal::ZERO,
+                bundle_discount: Decimal::ZERO,
+                upgrade_credit: Decimal::ZERO,
+                upgrade_from: None,
+            }],
+            subtotal: Decimal::ONE,
+            discount: Decimal::ZERO,
+            group_discount: Decimal::ZERO,
+            sale_discount: Decimal::ZERO,
+            creator_discount: Decimal::ZERO,
+            tax: Decimal::ZERO,
+            taxes: vec![],
+            total: Decimal::new(2, 0),
+            inclusive: false,
+            coupon: None,
+            coupon_error: None,
+            creator_code: None,
+            creator_error: None,
+            bundle: None,
+            bundle_discount: Decimal::ZERO,
+            bundle_owned: 0,
+            bundle_size: 0,
+            upgrade_credit: Decimal::ZERO,
+        };
+        assert_eq!(cart_item_summary(&p), "VPS (+ Backup)");
+        assert_eq!(format_cart_money(Decimal::new(1999, 2), "EUR"), "19.99 EUR");
+    }
 }
 
 // admin orders

@@ -215,7 +215,7 @@ pub async fn send_test(
     let me = pelty_database::users::find(&s.pool, u.user_id)
         .await?
         .ok_or(AppError::Unauthenticated)?;
-    mail::enqueue_always(&s, name.as_str(), &locale, &me.email, sample(d, &s)).await?;
+    mail::enqueue_always(&s, name.as_str(), &locale, &me.email, sample(d, &s), None).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),

@@ -150,22 +150,48 @@ pub async fn mark_converted(
 #[derive(Debug, Clone, FromRow)]
 pub struct Abandoned {
     pub id: Uuid,
+    pub customer_id: Option<Uuid>,
     pub email: String,
     pub items: i32,
     pub locale: String,
+    pub currency: String,
+    pub country: String,
+    pub cart_items: Value,
+    pub coupon: Option<String>,
+    pub creator_code: Option<String>,
+    pub recovery_unsub_token: Uuid,
+    pub first_name: String,
 }
 
-pub async fn abandoned(pool: &PgPool, idle_minutes: i64, limit: i64) -> AppResult<Vec<Abandoned>> {
-    sqlx::query_as(
-        "SELECT c.id, COALESCE(c.email, cu.email::text) AS email, jsonb_array_length(c.items) AS items, c.locale
-         FROM carts c LEFT JOIN customers cu ON cu.id = c.customer_id
-         LEFT JOIN customer_email_prefs p ON p.customer_id = c.customer_id
-         WHERE c.order_id IS NULL AND c.reminded_at IS NULL AND jsonb_array_length(c.items) > 0
+const ABANDONED_WHERE: &str = "c.order_id IS NULL AND c.reminded_at IS NULL AND jsonb_array_length(c.items) > 0
            AND c.updated_at < now() - make_interval(mins => $1::int)
            AND COALESCE(c.email, cu.email::text) IS NOT NULL
+           AND NOT COALESCE(cu.marketing_opt_out, false)
            AND COALESCE(p.marketing, true)
-         ORDER BY c.updated_at LIMIT $2",
-    )
+           AND NOT EXISTS (
+               SELECT 1 FROM cart_marketing_opt_outs o
+               WHERE o.email = lower(trim(COALESCE(c.email, cu.email::text)))
+           )";
+
+pub async fn abandoned(pool: &PgPool, idle_minutes: i64, limit: i64) -> AppResult<Vec<Abandoned>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT c.id, c.customer_id,
+                COALESCE(c.email, cu.email::text) AS email,
+                jsonb_array_length(c.items) AS items,
+                c.locale,
+                c.currency::text AS currency,
+                c.country,
+                c.items AS cart_items,
+                c.coupon,
+                c.creator_code,
+                c.recovery_unsub_token,
+                COALESCE(NULLIF(trim(cu.first_name), ''), '') AS first_name
+         FROM carts c
+         LEFT JOIN customers cu ON cu.id = c.customer_id
+         LEFT JOIN customer_email_prefs p ON p.customer_id = c.customer_id
+         WHERE {ABANDONED_WHERE}
+         ORDER BY c.updated_at LIMIT $2"
+    )))
     .bind(idle_minutes as i32)
     .bind(limit)
     .fetch_all(pool)
@@ -181,6 +207,105 @@ pub async fn mark_reminded(pool: &PgPool, id: Uuid) -> AppResult<bool> {
         .await
         .map_err(db_err)?;
     Ok(r.rows_affected() == 1)
+}
+
+/// Admin setting for the abandoned-cart reminder job (shared key with storefront UI).
+pub const CART_ABANDON_KEY: &str = "store.cart_abandon";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CartAbandonSettings {
+    pub enabled: bool,
+    /// Hours a cart must sit idle before a reminder is mailed (1..=168).
+    pub idle_hours: i32,
+}
+
+impl Default for CartAbandonSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            idle_hours: 2,
+        }
+    }
+}
+
+impl CartAbandonSettings {
+    pub fn normalized(self) -> AppResult<Self> {
+        if !(1..=168).contains(&self.idle_hours) {
+            return Err(AppError::Validation("error.invalid_idle_hours"));
+        }
+        Ok(self)
+    }
+
+    pub fn idle_minutes(&self) -> i64 {
+        i64::from(self.idle_hours) * 60
+    }
+}
+
+pub async fn cart_abandon_settings(pool: &PgPool) -> AppResult<CartAbandonSettings> {
+    Ok(crate::settings::get(pool, CART_ABANDON_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// Cart-recovery unsubscribe by `recovery_unsub_token` (scanner-safe lookup).
+pub async fn cart_recovery_unsubscribe(
+    pool: &PgPool,
+    token: Uuid,
+    apply: bool,
+) -> AppResult<Option<String>> {
+    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT lower(trim(COALESCE(c.email, cu.email::text))), c.customer_id
+         FROM carts c LEFT JOIN customers cu ON cu.id = c.customer_id
+         WHERE c.recovery_unsub_token = $1
+           AND COALESCE(c.email, cu.email::text) IS NOT NULL",
+    )
+    .bind(token)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    let Some((email, customer_id)) = row else {
+        return Ok(None);
+    };
+    if !apply {
+        return Ok(Some(mask_cart_email(&email)));
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query(
+        "INSERT INTO cart_marketing_opt_outs (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
+    )
+    .bind(&email)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if let Some(cid) = customer_id {
+        sqlx::query(
+            "UPDATE customers SET marketing_opt_out = true, updated_at = now() WHERE id = $1",
+        )
+        .bind(cid)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        sqlx::query(
+            "INSERT INTO customer_email_prefs (customer_id, invoices, services, support, marketing)
+             VALUES ($1, true, true, true, false)
+             ON CONFLICT (customer_id) DO UPDATE SET marketing = false, updated_at = now()",
+        )
+        .bind(cid)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(Some(mask_cart_email(&email)))
+}
+
+fn mask_cart_email(e: &str) -> String {
+    match e.split_once('@') {
+        Some((u, d)) => format!("{}***@{d}", u.chars().next().unwrap_or('*')),
+        None => "***".into(),
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1046,4 +1171,33 @@ pub async fn disable_user(pool: &PgPool, user: Uuid) -> AppResult<()> {
         .await
         .map_err(db_err)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod cart_abandon_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_legacy_two_hour_idle() {
+        let s = CartAbandonSettings::default();
+        assert!(s.enabled);
+        assert_eq!(s.idle_hours, 2);
+        assert_eq!(s.idle_minutes(), 120);
+    }
+
+    #[test]
+    fn rejects_out_of_range_hours() {
+        assert!(CartAbandonSettings {
+            enabled: true,
+            idle_hours: 0
+        }
+        .normalized()
+        .is_err());
+        assert!(CartAbandonSettings {
+            enabled: false,
+            idle_hours: 169
+        }
+        .normalized()
+        .is_err());
+    }
 }

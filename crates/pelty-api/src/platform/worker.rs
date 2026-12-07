@@ -177,14 +177,20 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
         // Used by tests and ops to exercise retry/backoff.
         crate::plugin_hooks::JOB_KIND => crate::plugin_hooks::run_job(s, job).await,
         crate::routes::store::RECOVERY_JOB => {
+            let cfg = pelty_database::storefront::cart_abandon_settings(&s.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            if !cfg.enabled {
+                return Ok(json!({ "reminded": 0, "skipped": "disabled" }));
+            }
             let idle = job.payload["idle_minutes"]
                 .as_i64()
-                .unwrap_or(crate::routes::store::IDLE_MINUTES)
+                .unwrap_or(cfg.idle_minutes())
                 .max(0);
             let n = crate::routes::store::run_recovery(s, idle)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(json!({ "reminded": n }))
+            Ok(json!({ "reminded": n, "idle_minutes": idle }))
         }
         crate::updates::JOB_KIND => Ok(crate::updates::check(s)
             .await

@@ -260,8 +260,59 @@ async fn public_cart_preview_checkout_status_and_recovery() {
     assert_eq!(got.len(), 1, "one reminder");
     assert!(got[0].text.contains(&idle), "link restores the cart");
     assert!(
+        got[0].list_unsubscribe.is_some(),
+        "cart recovery includes List-Unsubscribe"
+    );
+    let cart_id = uuid::Uuid::parse_str(&idle).unwrap();
+    let token_row: (uuid::Uuid,) =
+        sqlx::query_as("SELECT recovery_unsub_token FROM carts WHERE id = $1")
+            .bind(cart_id)
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+    assert!(
+        got[0]
+            .list_unsubscribe
+            .as_ref()
+            .unwrap()
+            .contains(&token_row.0.to_string())
+    );
+    assert!(
         mails_to(&st, &mail2).await.is_empty(),
         "empty carts are skipped"
+    );
+    // Unsubscribe blocks another idle cart to the same address.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/unsubscribe/{}", token_row.0),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let idle2 = uuid4();
+    call(
+        &app,
+        "PUT",
+        &format!("/api/v1/store/carts/{idle2}"),
+        Some(json!({"currency": "EUR", "items": [item], "email": mail})),
+        &[],
+    )
+    .await;
+    pelty_database::raw_execute(
+        &st.pool,
+        &format!("UPDATE carts SET updated_at = now() - interval '3 hours', reminded_at = NULL WHERE id = '{idle2}'"),
+    )
+    .await
+    .unwrap();
+    pelty_api::routes::store::run_recovery(&st, 120)
+        .await
+        .unwrap();
+    assert_eq!(
+        mails_to(&st, &mail).await.len(),
+        1,
+        "opt-out prevents another reminder"
     );
     pelty_api::routes::store::run_recovery(&st, 120)
         .await

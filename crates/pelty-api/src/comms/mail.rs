@@ -84,19 +84,29 @@ pub async fn render_email(
     })
 }
 
-/// Queue a templated email. The payload holds the merge vars (which may
-/// contain one-time links); it is redacted in the API and wiped on success.
-pub async fn enqueue(s: &AppState, name: &str, locale: &str, to: &str, v: Vars) -> AppResult<()> {
+/// Queue a templated email with optional RFC 8058 one-click unsubscribe. The
+/// payload holds merge vars (which may contain one-time links); it is redacted
+/// in the API and wiped on success.
+pub async fn enqueue_with_unsubscribe(
+    s: &AppState,
+    name: &str,
+    locale: &str,
+    to: &str,
+    v: Vars,
+    list_unsubscribe: Option<String>,
+) -> AppResult<()> {
     if disabled(s).await?.iter().any(|d| d == name) {
         return Ok(());
     }
     if ALWAYS_ON.contains(&name) {
-        return enqueue_always(s, name, locale, to, v).await;
+        return enqueue_always(s, name, locale, to, v, list_unsubscribe).await;
     }
     #[derive(serde::Serialize, serde::Deserialize)]
     struct MailInput {
         locale: String,
         vars: Vars,
+        #[serde(default)]
+        list_unsubscribe: Option<String>,
     }
     let i = crate::addon_functions::rewrite_input(
         s,
@@ -105,6 +115,7 @@ pub async fn enqueue(s: &AppState, name: &str, locale: &str, to: &str, v: Vars) 
         MailInput {
             locale: locale.to_string(),
             vars: v,
+            list_unsubscribe: list_unsubscribe.clone(),
         },
     )
     .await;
@@ -113,7 +124,11 @@ pub async fn enqueue(s: &AppState, name: &str, locale: &str, to: &str, v: Vars) 
     } else {
         locale.to_string()
     };
-    enqueue_always(s, name, &locale, to, i.vars).await
+    enqueue_always(s, name, &locale, to, i.vars, i.list_unsubscribe.or(list_unsubscribe)).await
+}
+
+pub async fn enqueue(s: &AppState, name: &str, locale: &str, to: &str, v: Vars) -> AppResult<()> {
+    enqueue_with_unsubscribe(s, name, locale, to, v, None).await
 }
 
 /// Templates an operator may never switch off (account security).
@@ -152,16 +167,15 @@ pub async fn enqueue_always(
     locale: &str,
     to: &str,
     v: Vars,
+    list_unsubscribe: Option<String>,
 ) -> AppResult<()> {
-    pelty_database::jobs::enqueue(
-        &s.pool,
-        JOB_KIND,
-        json!({ "template": name, "locale": locale, "to": to, "vars": v }),
-        None,
-        None,
-        6,
-    )
-    .await?;
+    let mut body = json!({ "template": name, "locale": locale, "to": to, "vars": v });
+    if let Some(u) = list_unsubscribe {
+        if let Some(o) = body.as_object_mut() {
+            o.insert("list_unsubscribe".into(), json!(u));
+        }
+    }
+    pelty_database::jobs::enqueue(&s.pool, JOB_KIND, body, None, None, 6).await?;
     Ok(())
 }
 
@@ -174,6 +188,9 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
     let mut email = render_email(s, name, locale, to, v)
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(u) = payload["list_unsubscribe"].as_str() {
+        email.list_unsubscribe = Some(u.to_string());
+    }
     // Pre-event: addons may drop the mail or rewrite subject and text.
     // Security mails (one-time links) never leave the host.
     if !SENSITIVE.contains(&name) {
