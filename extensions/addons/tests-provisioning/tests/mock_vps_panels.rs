@@ -242,6 +242,54 @@ async fn virtfusion_lifecycle() {
 }
 
 #[tokio::test]
+async fn virtfusion_sso_template_and_panel_fallback() {
+    let rel = "extrel42";
+    let auth = format!("/api/v1/users/{rel}/serverAuthenticationTokens/");
+    let (m_ok, url_ok) = start(vec![(
+        "POST",
+        &auth,
+        200,
+        json!({"data": {"authentication": {"endpoint_complete": "/token/api"}}}),
+    )])
+    .await;
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let mo = reg.get("virtfusion").unwrap();
+    let cfg = json!({"package_id": 3, "hypervisor_group_id": 2});
+    let sv = svc(
+        cfg,
+        Some("55"),
+        json!({"ext_relation_id": rel, "user_id": 9}),
+    );
+    let templated = conn(
+        &url_ok,
+        "k",
+        json!({"sso_url": "{base_url}/consume?rid={remote_id}&t={token}"}),
+    );
+    assert_eq!(
+        mo.sso_url(&templated, &sv, "PELTOK")
+            .await
+            .unwrap()
+            .unwrap(),
+        format!("{url_ok}/consume?rid=55&t=PELTOK")
+    );
+    let plain = conn(&url_ok, "k", json!({}));
+    assert_eq!(
+        mo.sso_url(&plain, &sv, "x").await.unwrap().unwrap(),
+        format!("{url_ok}/token/api")
+    );
+    let n = reqs(&m_ok).len();
+
+    let (m_fail, url_fail) = start(vec![("POST", &auth, 503, json!({"msg": "down"}))]).await;
+    let plain_fail = conn(&url_fail, "k", json!({}));
+    assert_eq!(
+        mo.sso_url(&plain_fail, &sv, "x").await.unwrap().unwrap(),
+        format!("{url_fail}/server/55")
+    );
+    assert_eq!(reqs(&m_fail).len(), 1);
+    assert_eq!(reqs(&m_ok).len(), n);
+}
+
+#[tokio::test]
 async fn enhance_lifecycle() {
     let (m, url) = start(vec![
         (

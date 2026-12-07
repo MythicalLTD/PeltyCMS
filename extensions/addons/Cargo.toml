@@ -63,6 +63,8 @@ members = [
     "prov-solusvm",
     "prov-solusio",
     "google-analytics",
+    "mail-mailgun",
+    "mail-brevo",
     "prov-amp",
     "prov-docker",
     "prov-openstack",
