@@ -3180,16 +3180,12 @@ name = "pelty-addon-gateway-paystack"
 version = "0.1.0"
 dependencies = [
  "hex",
- "hmac",
  "pelty-addon-sdk",
  "pelty-core",
  "pelty-payments",
  "rust_decimal",
  "serde",
  "serde_json",
- "sha2 0.11.3",
- "subtle",
- "time",
 ]
 
 [[package]]
