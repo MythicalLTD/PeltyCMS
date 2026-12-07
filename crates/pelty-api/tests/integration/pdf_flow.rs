@@ -239,3 +239,42 @@ async fn invoice_pdf_branding_and_ownership() {
     assert_eq!(s, StatusCode::OK);
     assert!(admin_qpdf.starts_with(b"%PDF-"));
 }
+/// Diagonal watermarks often come out of pdftotext as one letter per line, and
+/// sometimes in reverse reading order. Collapse whitespace and accept either.
+fn pdf_has_stamp(text: &str, stamp: &str) -> bool {
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let rev: String = stamp.chars().rev().collect();
+    compact.contains(stamp) || compact.contains(&rev)
+    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "red", "watermark": "", "status_watermarks": true})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "#111827", "watermark": "x".repeat(41), "status_watermarks": true})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = call(&app, "PUT", br, Some(json!({"company_name": "Pelty Test SRL", "address": "Str. Ștefan cel Mare 1\nBucurești", "tax_id": "RO123", "footer": "Thank you!", "accent": "#1E40AF", "watermark": "COPY", "status_watermarks": true})), &admin.h()).await;
+    assert_eq!(r.body["watermark"], "COPY");
+    assert_eq!(r.body["status_watermarks"], true);
+    let total = r.body["invoice"]["total"].as_str().unwrap().to_string();
+        pdf_has_stamp(&text, "COPY"),
+        "missing COPY watermark in {text}"
+    // Status overlay: clear custom stamp, pay the invoice, expect PAID watermark.
+            "company_name": "Pelty Test SRL",
+            "address": "Str. Ștefan cel Mare 1\nBucurești",
+            "tax_id": "RO123",
+            "footer": "Thank you!",
+            "accent": "#1E40AF",
+            "watermark": "",
+            "status_watermarks": true
+    assert_eq!(r.body["watermark"], "");
+    let unpaid = pdf_text(&get_raw(&app, &url, &alice.h()).await.2);
+        !pdf_has_stamp(&unpaid, "PAID"),
+        "unpaid invoice must not stamp PAID: {unpaid}"
+    let pay = call(
+        &format!("/api/v1/admin/invoices/{id}/payments"),
+            "amount": total,
+            "idempotency_key": uuid::Uuid::new_v4().to_string(),
+            "reference": format!("wm-paid-{id}"),
+            "gateway": "manual"
+    assert_eq!(pay.status, StatusCode::OK, "{:?}", pay.body);
+    let (s, _, paid_pdf) = get_raw(&app, &url, &alice.h()).await;
+    let paid_text = pdf_text(&paid_pdf);
+        pdf_has_stamp(&paid_text, "PAID"),
+        "paid invoice PDF missing PAID watermark: {paid_text}"
+        String::from_utf8_lossy(&paid_pdf).contains("/ExtGState"),
+        "paid watermark should use ExtGState alpha"

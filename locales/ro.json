@@ -7263,5 +7263,9 @@
   "domains.epp_admin_hint": "Afișează codul de transfer (EPP) pentru mutare. Domeniul trebuie să fie deblocat. Codul este trimis pe email clientului în mod implicit.",
   "email.name.domain_epp_code": "Cod de transfer domeniu (EPP)",
   "email.domain_epp_code.subject": "Cod de transfer pentru {{domain}}",
-  "email.domain_epp_code.body": "Bună {{name}},\n\nCodul tău de transfer (EPP) pentru {{domain}} este:\n\n{{code}}\n\nOferă acest cod doar registrarului la care muți domeniul. Gestionează domeniul: {{link}}"
+  "email.domain_epp_code.body": "Bună {{name}},\n\nCodul tău de transfer (EPP) pentru {{domain}} este:\n\n{{code}}\n\nOferă acest cod doar registrarului la care muți domeniul. Gestionează domeniul: {{link}}",
+  "admin.branding.watermark": "Filigran PDF",
+  "admin.branding.watermark_hint": "Ștampilă diagonală personalizată opțională (de ex. COPY). Gol = ștampile de status (PAID, DRAFT, VOID, REFUNDED) dacă sunt activate mai jos.",
+  "admin.branding.status_watermarks": "Filigrane de status",
+  "admin.branding.status_watermarks_hint": "Aplică PAID, DRAFT, VOID sau REFUNDED pe PDF-urile facturilor după status când nu există filigran personalizat."
 }

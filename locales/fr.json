@@ -7263,5 +7263,9 @@
   "domains.epp_admin_hint": "Reveal the transfer (EPP) code for transfer-out. The domain must be unlocked. The code is emailed to the client by default.",
   "email.name.domain_epp_code": "Domain transfer (EPP) code",
   "email.domain_epp_code.subject": "Transfer code for {{domain}}",
-  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}"
+  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}",
+  "admin.branding.watermark": "Filigrane PDF",
+  "admin.branding.watermark_hint": "Tampon diagonal personnalisé optionnel (par ex. COPY). Vide = tampons de statut (PAID, DRAFT, VOID, REFUNDED) si activés ci-dessous.",
+  "admin.branding.status_watermarks": "Filigranes de statut",
+  "admin.branding.status_watermarks_hint": "Appose PAID, DRAFT, VOID ou REFUNDED sur les PDF de factures selon le statut lorsqu’aucun filigrane personnalisé n’est défini."
 }

@@ -99,6 +99,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
         accent: b.rgb(),
         page_label: t("pdf.page"),
         logo: crate::routes::invoice_pdf::logo(s).await,
+        watermark: (!b.watermark.is_empty()).then_some(b.watermark),
     };
     Ok(pdf::render(&doc))
 }

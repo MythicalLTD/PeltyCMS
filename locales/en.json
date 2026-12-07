@@ -7270,5 +7270,9 @@
   "domains.epp_admin_hint": "Reveal the transfer (EPP) code for transfer-out. The domain must be unlocked. The code is emailed to the client by default.",
   "email.name.domain_epp_code": "Domain transfer (EPP) code",
   "email.domain_epp_code.subject": "Transfer code for {{domain}}",
-  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}"
+  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}",
+  "admin.branding.watermark": "PDF watermark",
+  "admin.branding.watermark_hint": "Optional custom diagonal stamp (for example COPY). When blank, status stamps (PAID, DRAFT, VOID, REFUNDED) apply if enabled below.",
+  "admin.branding.status_watermarks": "Status watermarks",
+  "admin.branding.status_watermarks_hint": "Stamp PAID, DRAFT, VOID, or REFUNDED on invoice PDFs from the invoice status when no custom watermark is set."
 }

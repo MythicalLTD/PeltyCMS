@@ -7263,5 +7263,9 @@
   "domains.epp_admin_hint": "Reveal the transfer (EPP) code for transfer-out. The domain must be unlocked. The code is emailed to the client by default.",
   "email.name.domain_epp_code": "Domain transfer (EPP) code",
   "email.domain_epp_code.subject": "Transfer code for {{domain}}",
-  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}"
+  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}",
+  "admin.branding.watermark": "Marca de agua PDF",
+  "admin.branding.watermark_hint": "Sello diagonal personalizado opcional (p. ej. COPY). Si está vacío, se usan sellos de estado (PAID, DRAFT, VOID, REFUNDED) si están activados abajo.",
+  "admin.branding.status_watermarks": "Marcas de agua de estado",
+  "admin.branding.status_watermarks_hint": "Estampa PAID, DRAFT, VOID o REFUNDED en los PDF de facturas según el estado cuando no hay marca personalizada."
 }
