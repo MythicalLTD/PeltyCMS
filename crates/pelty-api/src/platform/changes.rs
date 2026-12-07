@@ -16,6 +16,8 @@ pub async fn after_payment(s: &AppState, invoice_id: Uuid) {
         }
         Err(e) => tracing::error!(error = %e, %invoice_id, "applying paid plan change failed"),
     }
+    // MarketConnect-style: paid renewal invoices also renew the SSL order.
+    crate::ssl_renew::after_payment(s, invoice_id).await;
 }
 
 /// Daily work: scheduled downgrades and effective end-of-period cancellations.

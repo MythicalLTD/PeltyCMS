@@ -12,6 +12,7 @@ Search for a name at `/domain-search` (or from the store), add it to the cart an
 - Edit the **contact** details.
 - Manage **DNS** records, when your provider hosts DNS.
 - Turn **auto-renew** on or off, or **renew** now.
+- See **grace** / **redemption** deadlines after expiry and renew before they end (late fees may apply).
 - Get the **EPP / transfer code** to move the domain elsewhere.
 - Order domain **addons** your provider offers (for example ID protection).
 - Follow an inbound **transfer** (`pending` / `completed` / `failed`) and refresh its status while it is in progress. You also get email when the transfer starts, completes, or fails.

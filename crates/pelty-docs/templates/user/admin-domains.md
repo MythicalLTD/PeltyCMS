@@ -11,7 +11,11 @@ Set TLD prices in Admin → Domains (the setup checklist asks for at least one T
 
 On a domain page, staff can refresh transfer status with **Refresh transfer status**. Clients see the same progress on their domain page.
 
+On the **Pricing** tab you can select extensions and bulk-edit active state, group, or the per-TLD **Allow premium names** flag (WHMCS-style). **Price sync** can preview and apply registrar cost updates with margin rules, and optionally **add missing TLDs** from the registrar that are not yet on your price list. Global premium markup still lives under Price sync → Premium domains.
+
 Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+
+Staff can **Sync with registrar** (expiry, status, nameservers and WHOIS contact when the registrar returns it) or **Refresh WHOIS contacts** alone from a domain’s detail page or the domains mass bar. Clients have the same WHOIS refresh on their domain page and in bulk actions.
 
 ## Registrars
 
@@ -20,3 +24,13 @@ Registrars are addons of kind `registrar`. Install, then configure their API cre
 {{addons:registrar}}
 
 Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`.
+Clients manage nameservers, contacts, DNS, auto-renew, registrar transfer lock, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can toggle the lock on a domain (or in bulk); sync also refreshes the lock state from the registrar when supported.
+- `domains.daily` handles renewals and expiry, moving lapsed domains through grace → redemption → expired and recording `grace_period_ends` / `redemption_period_ends` on each domain.
+Open a domain to see those deadlines alongside status and expiry. Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`. Staff can mark a contact verified on the domain page. When the registrar addon exposes contact-verification ops, sync pulls that status and mark-verified / resend also call the registrar.
+## EPP message poll
+Some registrars (including the mock registrar used in demos) expose an EPP message queue (RFC 5730 `<msgQ>`). In Admin → Domains → **EPP poll**:
+- **Poll next** fetches one message and leaves it pending for staff review.
+- **Acknowledge** confirms that message at the registrar so the next queue item becomes available.
+- **Drain queue** polls and acknowledges up to 50 messages in one pass (WHMCS-style poll scripts).
+`domains.daily` also drains supporting registrar queues automatically; messages stay in the audit table after acknowledgement.

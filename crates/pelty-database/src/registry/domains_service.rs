@@ -213,6 +213,25 @@ impl DomainService {
         domains::set_flags(&self.pool, id, dns_management, registrar_lock, privacy).await
     }
 
+    /// Same as [`domains::set_dnssec`].
+    pub async fn set_dnssec(&self, id: Uuid, enabled: bool) -> AppResult<()> {
+        domains::set_dnssec(&self.pool, id, enabled).await
+    }
+
+    /// Same as [`domains::ds_records`].
+    pub async fn ds_records(&self, domain_id: Uuid) -> AppResult<Vec<DsRecord>> {
+        domains::ds_records(&self.pool, domain_id).await
+    }
+
+    /// Same as [`domains::replace_ds`].
+    pub async fn replace_ds(
+        &self,
+        domain_id: Uuid,
+        records: &[DsRecord],
+    ) -> AppResult<Vec<DsRecord>> {
+        domains::replace_ds(&self.pool, domain_id, records).await
+    }
+
     /// Same as [`domains::set_admin_notes`].
     pub async fn set_admin_notes(&self, id: Uuid, notes: &str) -> AppResult<()> {
         domains::set_admin_notes(&self.pool, id, notes).await
@@ -253,6 +272,15 @@ impl DomainService {
         overwrite: bool,
     ) -> AppResult<u64> {
         domains::copy_currency(&self.pool, from, to, rate, overwrite).await
+    }
+
+    /// Same as [`domains::bulk_edit_tlds`].
+    pub async fn bulk_edit_tlds(
+        &self,
+        keys: &[TldKey],
+        patch: &TldBulkPatch,
+    ) -> AppResult<(u64, Vec<TldBulkResult>)> {
+        domains::bulk_edit_tlds(&self.pool, keys, patch).await
     }
 
     /// Same as [`domains::claim_reminder`].

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysUntil, mulDecimal, orderPrice, parseNameservers, showTransferStatus, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, parseTldRowKey, statusVariant, tldRowKey, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
 
 const t: Tld = { tld: "com", currency: "EUR", register_price: "10.9900", renew_price: "12.50", transfer_price: "8.00", min_years: 1, max_years: 3, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -24,11 +24,9 @@ describe("domains", () => {
     expect(daysUntil("2026-11-05", "2026-10-29")).toBe(7);
     expect(daysUntil(null, "2026-10-29")).toBeNull();
     expect(statusVariant("expired")).toBe("destructive");
+    expect(statusVariant("redemption")).toBe("destructive");
+    expect(statusVariant("grace")).toBe("outline");
     expect(statusVariant("active")).toBe("default");
-    expect(statusVariant("transferring")).toBe("outline");
-    expect(statusVariant("completed")).toBe("default");
-    expect(showTransferStatus({ kind: "transfer", status: "transferring", transfer_status: "pending" })).toBe(true);
-    expect(showTransferStatus({ kind: "register", status: "active", transfer_status: null })).toBe(false);
   });
 });
 
@@ -66,4 +64,16 @@ describe("premium + extra fields", () => {
     expect(missingFields(f, { cnp: "  ", agree: false })).toEqual(["cnp", "agree"]);
     expect(missingFields(f, { cnp: "1", agree: true })).toEqual([]);
   });
+  it("round-trips TLD row keys for bulk edit", () => {
+    expect(tldRowKey(base)).toBe("ro:EUR");
+    expect(parseTldRowKey("ro:EUR")).toEqual({ tld: "ro", currency: "EUR" });
+    expect(parseTldRowKey("co.uk:USD")).toEqual({ tld: "co.uk", currency: "USD" });
+    expect(parseTldRowKey("bad")).toBeNull();
+    expect(parseTldRowKey(":EUR")).toBeNull();
+  });
 });
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, showTransferStatus, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+    expect(statusVariant("transferring")).toBe("outline");
+    expect(statusVariant("completed")).toBe("default");
+    expect(showTransferStatus({ kind: "transfer", status: "transferring", transfer_status: "pending" })).toBe(true);
+    expect(showTransferStatus({ kind: "register", status: "active", transfer_status: null })).toBe(false);
