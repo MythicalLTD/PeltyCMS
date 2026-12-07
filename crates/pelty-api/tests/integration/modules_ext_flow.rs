@@ -471,7 +471,10 @@ async fn client_panel_exposes_tabs_and_action_meta() {
         .iter()
         .any(|t| t["view"]["text"] == "Bind on first check."));
     let meta = panel.body["action_meta"].as_array().unwrap();
-    let ri = meta.iter().find(|a| a["id"] == "reissue").expect("{meta:?}");
+    let ri = meta
+        .iter()
+        .find(|a| a["id"] == "reissue")
+        .expect("{meta:?}");
     // action_labels wins over actions[].label when both are set.
     assert_eq!(ri["label"], "Reissue key", "{ri:?}");
     assert_eq!(ri["description"], "Wipe the install bind.", "{ri:?}");
@@ -495,7 +498,12 @@ async fn client_panel_exposes_tabs_and_action_meta() {
         &cust.h(),
     )
     .await;
-    assert_eq!(missing.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", missing.body);
+    assert_eq!(
+        missing.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        missing.body
+    );
     let bad_choice = call(
         &app,
         "POST",

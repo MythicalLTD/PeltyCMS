@@ -433,8 +433,7 @@ pub async fn client_action(
                 .collect()
         })
         .unwrap_or_default();
-    if allowed_fields.is_empty()
-        && matches!(action.as_str(), "change_password" | "reset_password")
+    if allowed_fields.is_empty() && matches!(action.as_str(), "change_password" | "reset_password")
     {
         allowed_fields.push(("password".into(), "password".into()));
     }

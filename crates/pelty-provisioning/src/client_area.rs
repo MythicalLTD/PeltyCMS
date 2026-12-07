@@ -117,9 +117,21 @@ fn meta_for(id: &str) -> ClientActionMeta {
         "shutdown" => ("Shut down", "Gracefully shut down the service.", vec![]),
         "reboot" | "restart" => ("Reboot", "Restart the service.", vec![]),
         "console" => ("Console", "Open a remote console session.", vec![]),
-        "login" => ("Log in to panel", "Open a single sign-on session to the panel.", vec![]),
-        "reinstall" => ("Reinstall", "Wipe and reinstall the operating system.", vec![]),
-        "rebuild" => ("Rebuild", "Rebuild the instance from a fresh image.", vec![]),
+        "login" => (
+            "Log in to panel",
+            "Open a single sign-on session to the panel.",
+            vec![],
+        ),
+        "reinstall" => (
+            "Reinstall",
+            "Wipe and reinstall the operating system.",
+            vec![],
+        ),
+        "rebuild" => (
+            "Rebuild",
+            "Rebuild the instance from a fresh image.",
+            vec![],
+        ),
         _ => (id, "", vec![]),
     };
     ClientActionMeta {
@@ -234,10 +246,7 @@ fn parse_field(v: &Value) -> Option<ClientActionField> {
         .chars()
         .take(80)
         .collect();
-    let required = v
-        .get("required")
-        .and_then(|x| x.as_bool())
-        .unwrap_or(false);
+    let required = v.get("required").and_then(|x| x.as_bool()).unwrap_or(false);
     let choices: Vec<String> = v
         .get("choices")
         .and_then(|c| c.as_array())
@@ -347,11 +356,8 @@ pub fn parse_override(v: &Value, fallback: ClientArea) -> ClientArea {
                 m.danger = danger;
             }
             if let Some(fields) = a.get("fields").and_then(|f| f.as_array()) {
-                let parsed: Vec<ClientActionField> = fields
-                    .iter()
-                    .filter_map(parse_field)
-                    .take(8)
-                    .collect();
+                let parsed: Vec<ClientActionField> =
+                    fields.iter().filter_map(parse_field).take(8).collect();
                 // Empty array explicitly clears fields; partial/invalid entries keep prior.
                 if fields.is_empty() || !parsed.is_empty() {
                     m.fields = parsed;
