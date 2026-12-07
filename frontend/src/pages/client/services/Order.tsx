@@ -194,7 +194,7 @@ export function ClientOrderPage() {
     if (!enabled.has("creator_codes")) return;
     const n = normalizeCreatorCode(creatorFromUrl);
     if (n) void checkCreator.mutate(n);
-  }, [creatorFromUrl, enabled]);
+  }, [creatorFromUrl, enabled, checkCreator]);
   const current = product && cycle ? estimate(product, cycle, currency, config, coupon) : null;
   const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, coupon) : null }; });
   const items = cart.length > 0 ? cart : product && cycle ? [{ product_id: product.id, cycle, config }] : [];

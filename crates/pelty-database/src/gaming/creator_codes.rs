@@ -109,7 +109,11 @@ async fn reject_own(pool: &PgPool, customer: Option<Uuid>, owner: Uuid) -> AppRe
 
 /// Checkout row for an affiliate: their vanity code, or their signup link code
 /// when they have not picked one yet.
-async fn for_checkout(pool: &PgPool, affiliate_id: Uuid, link_code: &str) -> AppResult<CreatorCode> {
+async fn for_checkout(
+    pool: &PgPool,
+    affiliate_id: Uuid,
+    link_code: &str,
+) -> AppResult<CreatorCode> {
     if let Some(c) = for_affiliate(pool, affiliate_id).await? {
         return Ok(c);
     }
