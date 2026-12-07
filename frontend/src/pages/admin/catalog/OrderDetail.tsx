@@ -5,7 +5,8 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CheckIcon, ClockCounterClockwiseIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { orderStatusTransitionLabel } from "@/pages/admin/catalog/orderStatusHistory";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,6 +36,7 @@ interface AdminOrder {
   invoice: { id: string; number: string | null; status: string; total: string; amount_paid: string } | null;
   fraud: { score: number; verdict: string; reasons: unknown[]; ip: string | null; created_at: string } | null;
   notes: { id: string; author: string | null; body: string; created_at: string }[];
+  status_history: { id: string; from_status: string | null; to_status: string; actor: string | null; created_at: string }[];
   services: { id: string; product_name: string; status: string }[];
 }
 
@@ -141,6 +143,22 @@ export function AdminOrderPage() {
         </Card>
         </Replaceable>
       </div>
+      <Replaceable section="status_history" ctx={{ order_id: o.id, status: o.status }}>
+      <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2"><ClockCounterClockwiseIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("admin_orders.status_history")}</CardTitle></CardHeader>
+        <CardContent className="grid gap-2">
+          {data.status_history.length === 0 && <p className="text-sm text-muted-foreground">{t("admin_orders.no_status_history")}</p>}
+          <ul className="flex flex-col divide-y rounded-md border text-sm">
+            {data.status_history.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                <span>{orderStatusTransitionLabel(e.from_status, e.to_status, t, tCode)}</span>
+                <span className="text-xs text-muted-foreground">{e.actor ?? t("admin_orders.system")} · {formatDate(e.created_at, lang)}</span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+      </Replaceable>
       <PluginSlot slot="admin.order.detail" ctx={{ order_id: o.id }} />
     </div>
   );
@@ -207,3 +225,24 @@ export function ManualOrderDialog() {
     </Dialog>
   );
 }
+import { ArrowCounterClockwiseIcon, CheckIcon, LockSimpleIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ORDER_NOTE_MAX, orderNoteMeta, validOrderNote } from "@/pages/admin/catalog/orderStaffNotes";
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <NoteIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("admin_orders.notes")}
+              <Badge variant="outline"><LockSimpleIcon aria-hidden />{t("admin_orders.notes_internal")}</Badge>
+            </CardTitle>
+          </CardHeader>
+            {data.notes.length > 0 && (
+              <ul className="flex flex-col divide-y rounded-md border text-sm" aria-label={t("admin_orders.notes")}>
+                {data.notes.map((n) => (
+                  <li key={n.id} className="grid gap-1 p-3">
+                    <p className="whitespace-pre-line">{n.body}</p>
+                    <p className="text-xs text-muted-foreground">{orderNoteMeta(n.author, n.created_at, (iso) => formatDate(iso, lang))}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (validOrderNote(note)) act.mutate({ path: "notes", body: { body: note.trim() } }); }}>
+              <Textarea id="order-note" value={note} maxLength={ORDER_NOTE_MAX} onChange={(e) => setNote(e.target.value)} placeholder={t("admin_orders.note_placeholder")} />
+              <Button type="submit" size="sm" variant="outline" className="justify-self-end" disabled={!validOrderNote(note) || act.isPending}><PlusIcon aria-hidden />{t("admin_orders.add_note")}</Button>
