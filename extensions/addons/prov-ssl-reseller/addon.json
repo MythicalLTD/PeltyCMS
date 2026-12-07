@@ -1,0 +1,26 @@
+{
+  "id": "provisioning-ssl-reseller",
+  "name": "SSL reseller",
+  "version": "0.2.1",
+  "kind": "provisioning",
+  "engine": "wasm",
+  "provides": "ssl_reseller",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.provisioning.ssl_reseller",
+  "author": "MythicalSystems",
+  "maturity": "mock",
+  "permissions": [
+    "provisioning.manage",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "$server"
+    ],
+    "secrets": [
+      "api_key"
+    ]
+  },
+  "settings": []
+}

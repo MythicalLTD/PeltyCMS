@@ -3,7 +3,13 @@ export interface CreditBalance { currency: string; amount: string }
 export interface CreditEntry { id: string; currency: string; amount: string; kind: string; invoice_id: string | null; note: string; created_at: string }
 export interface CreditState { balances: CreditBalance[]; entries: CreditEntry[] }
 
+/** WHMCS-style staff adjustment: add or remove a positive amount with a reason. */
+export type CreditAction = "add" | "remove";
+
+export const CREDIT_REASON_MAX = 500;
+
 const DEC = /^-?\d+(\.\d+)?$/;
+const POS = /^\d+(?:\.\d+)?$/;
 
 const decNeg = (s: string) => s.startsWith("-");
 const decNorm = (s: string) => {
@@ -45,16 +51,25 @@ export function isAdjustment(s: string, exp = 2): boolean {
   return !!m && (m[1]?.length ?? 0) <= exp && cmpDec(s.trim(), "0") !== 0;
 }
 
-const POS = /^\d+(?:\.\d+)?$/;
-
-/** Positive decimal for a partial apply amount (at most `exp` fractional digits). */
+/** Positive amount for add/remove (WHMCS style). */
 export function isPositiveAmount(s: string, exp = 2): boolean {
   const t = s.trim();
   const m = /^(\d+)(?:\.(\d+))?$/.exec(t);
   return !!m && (m[2]?.length ?? 0) <= exp && POS.test(t) && cmpDec(t, "0") > 0;
 }
 
-/** Optional apply-credit body: empty means “as much as credit and the invoice allow”. */
+/** Required reason for a credit adjustment (WHMCS description). */
+export function isReason(s: string, max = CREDIT_REASON_MAX): boolean {
+  const t = s.trim();
+  return t.length > 0 && [...t].length <= max;
+}
+
+/** Body for `POST /admin/customers/{id}/credit`. */
+export function adjustPayload(currency: string, amount: string, action: CreditAction, reason: string) {
+  return { currency: currency.trim().toUpperCase(), amount: amount.trim(), action, note: reason.trim() };
+}
+
+/** Optional apply-credit amount: empty means “as much as possible”. */
 export function applyCreditBody(amount: string): { amount?: string } {
   const t = amount.trim();
   return t ? { amount: t } : {};
@@ -68,4 +83,14 @@ export function isApplyAmount(amount: string, available: string, exp = 2): boole
   return cmpDec(t, available) <= 0;
 }
 
+/** Ledger line label: prefer the staff reason, else a translated kind. */
+export function creditKindLabel(kind: string, note: string, tCode: (k: string) => string): string {
+  if (note.trim()) return note.trim();
+  const key = `credit.kind.${kind}`;
+  const labeled = tCode(key);
+  return labeled === key ? kind : labeled;
+}
+
 export const pdfUrl = (scope: "client" | "admin", id: string) => `/api/v1/${scope}/invoices/${id}/pdf`;
+/** Positive decimal for a partial apply amount (at most `exp` fractional digits). */
+/** Optional apply-credit body: empty means “as much as credit and the invoice allow”. */

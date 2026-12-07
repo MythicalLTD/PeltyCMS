@@ -6,7 +6,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{perms, CurrentUser, RequirePermission, SESSION_COOKIE};
 use crate::routes::auth::{cookie_header, AuthGuard};
 use crate::AppState;
-use axum::extract::{ConnectInfo, Path, Request, State};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -42,6 +42,10 @@ pub fn router() -> Router<AppState> {
         .route("/auth/impersonation/stop", post(stop_impersonation))
         .route("/admin/customers/{id}/close", post(close_customer))
         .route("/admin/customers/{id}/merge", post(merge_customer))
+        .route(
+            "/admin/customers/{id}/merge-preview",
+            get(merge_customer_preview),
+        )
         .route("/admin/security/tos", get(list_tos).post(publish_tos))
         .route("/account/tos", get(my_tos))
         .route("/account/tos/accept", post(accept_tos))
@@ -600,6 +604,25 @@ pub async fn close_customer(
 pub struct MergeBody {
     /// Customer that keeps everything.
     pub into: Uuid,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct MergePreviewQuery {
+    /// Customer that keeps everything.
+    pub into: Uuid,
+}
+
+/// Dry-run of a client merge: counts of rows that would move, by bucket.
+#[utoipa::path(get, path = "/api/v1/admin/customers/{id}/merge-preview", params(("id" = Uuid, Path), ("into" = Uuid, Query, description = "Surviving customer")), responses((status = 200), (status = 404), (status = 422)))]
+pub async fn merge_customer_preview(
+    State(s): State<AppState>,
+    RequirePermission(_u, _): RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<MergePreviewQuery>,
+) -> ApiResult<Json<db::MergePreview>> {
+    Ok(Json(
+        db::preview_merge_customers(&s.pool, id, q.into).await?,
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/customers/{id}/merge", params(("id" = Uuid, Path)), request_body = MergeBody, responses((status = 200), (status = 404), (status = 422)))]
