@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, displayRegisterPrice, missingFields, type TldField } from "./domains";
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, parseTldRowKey, statusVariant, tldRowKey, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
 
 const t: Tld = { tld: "com", currency: "EUR", register_price: "10.9900", renew_price: "12.50", transfer_price: "8.00", min_years: 1, max_years: 3, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -24,6 +24,8 @@ describe("domains", () => {
     expect(daysUntil("2026-11-05", "2026-10-29")).toBe(7);
     expect(daysUntil(null, "2026-10-29")).toBeNull();
     expect(statusVariant("expired")).toBe("destructive");
+    expect(statusVariant("redemption")).toBe("destructive");
+    expect(statusVariant("grace")).toBe("outline");
     expect(statusVariant("active")).toBe("default");
   });
 });
@@ -52,19 +54,6 @@ describe("premium + extra fields", () => {
     expect([p.register_price, p.renew_price, p.transfer_price]).toEqual(["275.00", "33.00", "8.00"]);
     expect(effectivePricing(base, null)).toBe(base);
   });
-  it("bills premium multi-year as register + (n-1)*renew", () => {
-    const p = effectivePricing(base, { register_price: "275.00", renew_price: "33.00" });
-    expect(orderPrice(p, "register", 1, true)).toBe("275.00");
-    expect(orderPrice(p, "register", 3, true)).toBe("341.00");
-    expect(orderTotal(p, "register", 3, false, false, true)).toBe("341.00");
-    expect(orderTotal(p, "register", 2, true, false, true)).toBe(addDecimal("308.00", mulDecimal(p.id_protection_price, 2)));
-  });
-  it("shows premium sell price on public lookup rows", () => {
-    const row = { available: true, pricing: base, premium: { register_price: "275.00", renew_price: "33.00" } };
-    expect(displayRegisterPrice(row)).toEqual({ amount: "275.00", currency: "EUR" });
-    expect(displayRegisterPrice({ available: false, pricing: base, premium: null })).toEqual({ amount: "8.00", currency: "EUR" });
-    expect(displayRegisterPrice({ available: true, pricing: null })).toBeNull();
-  });
   it("lists missing required fields", () => {
     const f: TldField[] = [
       { tld: "ro", key: "cnp", label: "CNP", kind: "text", options: [], required: true, max_length: 13, sort_order: 0 },
@@ -75,4 +64,39 @@ describe("premium + extra fields", () => {
     expect(missingFields(f, { cnp: "  ", agree: false })).toEqual(["cnp", "agree"]);
     expect(missingFields(f, { cnp: "1", agree: true })).toEqual([]);
   });
+  it("round-trips TLD row keys for bulk edit", () => {
+    expect(tldRowKey(base)).toBe("ro:EUR");
+    expect(parseTldRowKey("ro:EUR")).toEqual({ tld: "ro", currency: "EUR" });
+    expect(parseTldRowKey("co.uk:USD")).toEqual({ tld: "co.uk", currency: "USD" });
+    expect(parseTldRowKey("bad")).toBeNull();
+    expect(parseTldRowKey(":EUR")).toBeNull();
+  });
 });
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, showTransferStatus, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+    expect(statusVariant("transferring")).toBe("outline");
+    expect(statusVariant("completed")).toBe("default");
+    expect(showTransferStatus({ kind: "transfer", status: "transferring", transfer_status: "pending" })).toBe(true);
+    expect(showTransferStatus({ kind: "register", status: "active", transfer_status: null })).toBe(false);
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField, domainSyncFreshness, domainSyncFreshnessVariant } from "./domains";
+describe("domainSyncFreshness", () => {
+  const now = Date.parse("2026-05-01T12:00:00Z");
+  it("classifies never / due / ok against stale hours", () => {
+    expect(domainSyncFreshness(null, 20, now)).toBe("never");
+    expect(domainSyncFreshness("2026-05-01T00:00:00Z", 20, now)).toBe("ok");
+    expect(domainSyncFreshness("2026-04-30T12:00:00Z", 20, now)).toBe("due");
+    expect(domainSyncFreshness("not-a-date", 20, now)).toBe("never");
+  it("maps freshness to badge variants", () => {
+    expect(domainSyncFreshnessVariant("ok")).toBe("default");
+    expect(domainSyncFreshnessVariant("due")).toBe("secondary");
+    expect(domainSyncFreshnessVariant("never")).toBe("outline");
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, displayRegisterPrice, missingFields, type TldField } from "./domains";
+  it("bills premium multi-year as register + (n-1)*renew", () => {
+    expect(orderPrice(p, "register", 1, true)).toBe("275.00");
+    expect(orderPrice(p, "register", 3, true)).toBe("341.00");
+    expect(orderTotal(p, "register", 3, false, false, true)).toBe("341.00");
+    expect(orderTotal(p, "register", 2, true, false, true)).toBe(addDecimal("308.00", mulDecimal(p.id_protection_price, 2)));
+  it("shows premium sell price on public lookup rows", () => {
+    const row = { available: true, pricing: base, premium: { register_price: "275.00", renew_price: "33.00" } };
+    expect(displayRegisterPrice(row)).toEqual({ amount: "275.00", currency: "EUR" });
+    expect(displayRegisterPrice({ available: false, pricing: base, premium: null })).toEqual({ amount: "8.00", currency: "EUR" });
+    expect(displayRegisterPrice({ available: true, pricing: null })).toBeNull();

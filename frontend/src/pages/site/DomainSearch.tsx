@@ -14,28 +14,33 @@ import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { displayRegisterPrice, effectivePricing, type PublicCheck, type Tld, type WhoisInfo } from "@/lib/store/domains";
+import type { PublicCheck, Tld, WhoisInfo } from "@/lib/store/domains";
+import { CurrencySelect, useStoreCurrency } from "@/pages/store/Store";
 
 /** Storefront domain search, TLD price list and WHOIS (no login needed). */
 export function DomainSearchPage() {
   const { t, tCode, lang } = useI18n();
+  const { currency } = useStoreCurrency();
   const [q, setQ] = useState("");
   const [w, setW] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { data: tlds, isLoading } = useQuery({ queryKey: ["public", "tlds"], queryFn: () => api<{ items: Tld[] }>("/public/domains/tlds") });
+  const { data: tlds, isLoading } = useQuery({
+    queryKey: ["public", "tlds", currency],
+    queryFn: () => api<{ items: Tld[] }>(`/public/domains/tlds?currency=${encodeURIComponent(currency)}`),
+  });
   const err = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const check = useMutation({
     mutationFn: () => {
       let name = q.trim().toLowerCase();
       if (name && !name.includes(".") && tlds?.items[0]) name = `${name}.${tlds.items[0].tld}`;
-      return api<{ supported: boolean; results: PublicCheck[] }>(`/public/domains/check?suggest=true&name=${encodeURIComponent(name)}`);
+      return api<{ supported: boolean; results: PublicCheck[] }>(`/public/domains/check?suggest=true&name=${encodeURIComponent(name)}&currency=${encodeURIComponent(currency)}`);
     },
     onSuccess: () => setError(null), onError: err,
   });
   const whois = useMutation({ mutationFn: () => api<{ whois: WhoisInfo }>(`/public/domains/whois?name=${encodeURIComponent(w.trim())}`), onSuccess: () => setError(null), onError: err });
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-8">
-      <PageHeader title={t("domains.find_title")} description={t("domains.find_hint")} />
+      <PageHeader title={t("domains.find_title")} description={t("domains.find_hint")} actions={<CurrencySelect />} />
       <FormError message={error} />
       <Tabs defaultValue="search">
         <TabsList className="w-full sm:w-auto">
@@ -48,33 +53,25 @@ export function DomainSearchPage() {
             <Button type="submit" disabled={check.isPending}><MagnifyingGlassIcon aria-hidden />{t("domains.check")}</Button>
           </form>
           {check.data && !check.data.supported && <p className="text-sm text-muted-foreground">{t("error.tld_unsupported")}</p>}
-          {check.data?.results.map((r) => {
-            const shown = displayRegisterPrice(r);
-            const priced = r.pricing ? (r.available ? effectivePricing(r.pricing, r.premium) : r.pricing) : null;
-            return (
+          {check.data?.results.map((r) => (
             <Card key={r.name}>
               <CardContent className="flex flex-col gap-2 pt-6 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="break-all font-medium">{r.name}</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    <Badge variant={r.available ? "default" : "outline"}>{r.available ? t("domains.available") : r.premium_error ? tCode(r.premium_error) : t("domains.taken")}</Badge>
-                    {r.premium && <Badge variant="secondary" data-testid="public-premium-badge">{t("domains.premium")}</Badge>}
+                    <Badge variant={r.available ? "default" : "outline"}>{r.available ? t("domains.available") : t("domains.taken")}</Badge>
                     {r.pricing?.tld_group && <Badge variant="muted">{tCode(`domains.group.${r.pricing.tld_group}`)}</Badge>}
                   </div>
-                  {r.premium && priced && (
-                    <p className="mt-1 text-xs text-muted-foreground">{t("domains.premium_badge", { price: formatMoney(r.premium.register_price, priced.currency, lang), renew: formatMoney(r.premium.renew_price, priced.currency, lang) })}</p>
-                  )}
                 </div>
-                {shown && (
+                {r.pricing && (
                   <div className="flex items-center gap-3">
-                    <span className="text-sm" data-testid="public-domain-price">{formatMoney(shown.amount, shown.currency, lang)}</span>
+                    <span className="text-sm">{formatMoney(r.available ? r.pricing.register_price : r.pricing.transfer_price, r.pricing.currency, lang)}</span>
                     <Button asChild size="sm" variant={r.available ? "default" : "outline"}><Link to={`/domains?name=${encodeURIComponent(r.name)}`}>{r.available ? t("domains.order") : t("domains.kind.transfer")}</Link></Button>
                   </div>
                 )}
               </CardContent>
             </Card>
-            );
-          })}
+          ))}
           <Card>
             <CardHeader><CardTitle>{t("domains.pricing")}</CardTitle></CardHeader>
             <CardContent>
@@ -113,3 +110,20 @@ export function DomainSearchPage() {
     </div>
   );
 }
+import { displayRegisterPrice, effectivePricing, type PublicCheck, type Tld, type WhoisInfo } from "@/lib/store/domains";
+  const { data: tlds, isLoading } = useQuery({ queryKey: ["public", "tlds"], queryFn: () => api<{ items: Tld[] }>("/public/domains/tlds") });
+      return api<{ supported: boolean; results: PublicCheck[] }>(`/public/domains/check?suggest=true&name=${encodeURIComponent(name)}`);
+      <PageHeader title={t("domains.find_title")} description={t("domains.find_hint")} />
+          {check.data?.results.map((r) => {
+            const shown = displayRegisterPrice(r);
+            const priced = r.pricing ? (r.available ? effectivePricing(r.pricing, r.premium) : r.pricing) : null;
+            return (
+                    <Badge variant={r.available ? "default" : "outline"}>{r.available ? t("domains.available") : r.premium_error ? tCode(r.premium_error) : t("domains.taken")}</Badge>
+                    {r.premium && <Badge variant="secondary" data-testid="public-premium-badge">{t("domains.premium")}</Badge>}
+                  {r.premium && priced && (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("domains.premium_badge", { price: formatMoney(r.premium.register_price, priced.currency, lang), renew: formatMoney(r.premium.renew_price, priced.currency, lang) })}</p>
+                  )}
+                {shown && (
+                    <span className="text-sm" data-testid="public-domain-price">{formatMoney(shown.amount, shown.currency, lang)}</span>
+            );
+          })}

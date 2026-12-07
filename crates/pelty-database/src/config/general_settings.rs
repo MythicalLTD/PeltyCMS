@@ -73,6 +73,12 @@ pub struct Ordering {
     pub show_cart_after_add: bool,
     pub grace_days: u32,
     pub enable_promo_field: bool,
+    /// WHMCS-lite Product Recommendations: show upsell / cross-sell offers.
+    pub product_cross_selling: bool,
+    /// Max cross-sell offers on the order form / cart (1..=10).
+    pub cross_sell_max: u32,
+    /// Keep offering cross-sells while the cart has matching products.
+    pub cross_sell_in_cart: bool,
 }
 
 impl Default for Ordering {
@@ -84,6 +90,11 @@ impl Default for Ordering {
             show_cart_after_add: true,
             grace_days: 0,
             enable_promo_field: true,
+            // On by default so existing installs that already link products keep
+            // showing offers (WHMCS ships the toggle off until configured).
+            product_cross_selling: true,
+            cross_sell_max: 3,
+            cross_sell_in_cart: true,
         }
     }
 }
@@ -186,6 +197,7 @@ pub fn validate(s: &GeneralSettings) -> AppResult<()> {
         && l.default_country.chars().all(|c| c.is_ascii_uppercase())
         && ORDER_FORMS.contains(&s.ordering.default_order_form.as_str())
         && s.ordering.grace_days <= 365
+        && (1..=10).contains(&s.ordering.cross_sell_max)
         && (1..=ATTACHMENT_HARD_MAX_MB).contains(&s.support.attachment_max_mb)
         && (1..=20).contains(&s.support.attachments_per_message);
     if ok {
@@ -272,8 +284,56 @@ mod tests {
         assert!(s.maintenance.enabled);
         assert_eq!(s.localisation.date_format, "DD/MM/YYYY");
         assert_eq!(s.support.max_bytes(), 5 * 1024 * 1024);
+        assert!(s.ordering.product_cross_selling);
+        assert_eq!(s.ordering.cross_sell_max, 3);
+        assert!(s.ordering.cross_sell_in_cart);
         let mut s = s;
         s.support.attachment_max_mb = 51;
         assert!(validate(&s).is_err());
+        s.support.attachment_max_mb = 5;
+        s.ordering.cross_sell_max = 0;
+        assert!(validate(&s).is_err());
+        s.ordering.cross_sell_max = 11;
+        assert!(validate(&s).is_err());
+        s.ordering.cross_sell_max = 5;
+        assert!(validate(&s).is_ok());
     }
 }
+    /// WHMCS-style: block orders and new support tickets until the account email is verified.
+    pub require_email_verification: bool,
+            require_email_verification: false,
+        assert!(!s.ordering.require_email_verification);
+    /// WHMCS-style virus/malware scan before accepting ticket uploads.
+    pub attachment_scan_enabled: bool,
+    /// Optional HTTPS/HTTP webhook; POSTs the raw file bytes (see attachment_scan).
+    pub attachment_scan_webhook: String,
+    /// Optional local scanner command (e.g. clamscan). Use `{file}` or append the path.
+    pub attachment_scan_command: String,
+            attachment_scan_enabled: false,
+            attachment_scan_webhook: String::new(),
+            attachment_scan_command: String::new(),
+/// Hook URLs may be http (local scanners) or https; empty is fine.
+fn hook_url_ok(u: &str) -> bool {
+        || ((u.starts_with("https://") || u.starts_with("http://"))
+            && u.len() <= 500
+            && !u.contains(char::is_whitespace))
+/// Local scanner argv template: no shell metacharacters.
+fn scan_command_ok(c: &str) -> bool {
+    c.len() <= 500
+        && !c.chars().any(|ch| {
+            matches!(
+                ch,
+                ';' | '|' | '&' | '`' | '$' | '<' | '>' | '\n' | '\r' | '\0'
+            )
+        && (1..=20).contains(&s.support.attachments_per_message)
+        && hook_url_ok(&s.support.attachment_scan_webhook)
+        && scan_command_ok(&s.support.attachment_scan_command);
+    let mut s = s.clone();
+    s.support.attachment_scan_webhook = s.support.attachment_scan_webhook.trim().to_string();
+    s.support.attachment_scan_command = s.support.attachment_scan_command.trim().to_string();
+    validate(&s)?;
+        serde_json::to_value(&s).map_err(|e| AppError::Internal(e.to_string()))?,
+        assert!(!s.support.attachment_scan_enabled);
+        assert!(s.support.attachment_scan_webhook.is_empty());
+        s.support.attachment_scan_webhook = "http://scanner.test/scan".into();
+        s.support.attachment_scan_command = "clamscan; rm -rf /".into();

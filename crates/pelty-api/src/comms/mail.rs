@@ -320,6 +320,7 @@ pub const SENSITIVE: &[&str] = &[
     "client_invite",
     "client_welcome",
     "staff_invite",
+    "domain_epp_code",
 ];
 
 pub const RAW_JOB_KIND: &str = "email.send_raw";
