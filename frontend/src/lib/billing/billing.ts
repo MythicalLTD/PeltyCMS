@@ -45,6 +45,8 @@ export function isInvoiceOverdue(inv: Pick<Invoice, "status" | "due_at">, now = 
 export interface Service {
   id: string; customer_id: string; product_id: string; product_name: string; status: string; cycle: string; currency: string;
   recurring_amount: string; next_due_date: string | null; suspend_reason: string; created_at: string;
+  /** Product has active meters or this service already has usage periods. */
+  has_usage?: boolean;
 }
 export interface Order { id: string; number: number; customer_id: string; status: string; currency: string; total: string; invoice_id: string | null; invoice_status?: string | null; created_at: string }
 export interface Customer { id: string; owner_user_id?: string | null; owner_avatar_version?: number | null; email: string; organization: string; first_name: string; last_name: string; country: string; currency: string; status: string; notes?: string; created_at: string; vat_number?: string; tax_exempt?: boolean }

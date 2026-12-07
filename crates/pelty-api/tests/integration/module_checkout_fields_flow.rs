@@ -33,7 +33,12 @@ async fn module_declared_checkout_fields() {
     )
     .await;
     let fields = ex.body["fields"].as_array().unwrap().clone();
-    assert_eq!(fields.len(), 2, "{fields:?}");
+    // common_name, approver_email, optional csr
+    assert_eq!(fields.len(), 3, "{fields:?}");
+    assert!(
+        fields.iter().any(|f| f["module_key"] == "csr"),
+        "ssl checkout should expose optional CSR field: {fields:?}"
+    );
     let cn = fields
         .iter()
         .find(|f| f["name"] == "Domain (common name)")

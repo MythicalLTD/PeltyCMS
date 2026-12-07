@@ -218,7 +218,18 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         .unwrap();
     assert!(res["suspended"].as_u64().unwrap() >= 1);
     assert_eq!(status().await, ("suspended".into(), "overdue".into()));
-    let mails = mails_to(&st, &alice.email).await;
+    // Suspend mail is event-driven (`emit` is async); poll briefly.
+    let mut mails = Vec::new();
+    for _ in 0..100 {
+        mails = mails_to(&st, &alice.email).await;
+        if mails
+            .iter()
+            .any(|m| m.subject.to_lowercase().contains("suspend"))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let reminders = mails
         .iter()
         .filter(|m| m.subject.contains("overdue"))
@@ -230,6 +241,13 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
             .any(|m| m.subject.to_lowercase().contains("suspend")),
         "{:?}",
         mails.iter().map(|m| &m.subject).collect::<Vec<_>>()
+    );
+    assert!(
+        mails
+            .iter()
+            .any(|m| m.text.contains("unpaid overdue invoice")),
+        "overdue reason should be localized in the body: {:?}",
+        mails.iter().map(|m| &m.text).collect::<Vec<_>>()
     );
     // The fee invoice itself is never reminded/fined/suspended for.
     let again = pelty_database::overdue::run_overdue(pool, due + Duration::days(40))
