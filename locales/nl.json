@@ -6677,7 +6677,7 @@
   "domains.dns_sync_hint": "Replace the local zone with records currently published at the registrar or DNS host.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS supports A, AAAA, CNAME, MX, TXT, SRV, CAA, and NS. URL/FRAME forwards are not published to Cloudflare.",
   "domains.dns_host_hint": "Deze provider is een DNS-host: verlengen, transfer, lock en WHOIS-privacy regelt je domeinregistrar.",
-  "modx.action.renew": "Renew",
+  "modx.action.renew": "Verlengen",
   "modx.data.valid_until": "Valid until",
   "admin.tax.require_vies": "Require VIES for reverse charge",
   "admin.tax.require_vies_hint": "Only skip VAT when the customer's VAT number was verified valid in the EU VIES registry.",

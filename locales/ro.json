@@ -6677,7 +6677,7 @@
   "domains.dns_sync_hint": "Înlocuiește zona locală cu înregistrările publicate acum la registrar sau gazda DNS.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS acceptă A, AAAA, CNAME, MX, TXT, SRV, CAA și NS. Redirectările URL/FRAME nu sunt publicate la Cloudflare.",
   "domains.dns_host_hint": "Acest provider este gazdă DNS: reînnoirea, transferul, lock-ul și confidențialitatea WHOIS le face registrarul de domenii.",
-  "modx.action.renew": "Reînnoiește",
+  "modx.action.renew": "Reînnoire",
   "modx.data.valid_until": "Valabil până la",
   "admin.tax.require_vies": "Cere VIES pentru reverse charge",
   "admin.tax.require_vies_hint": "Se omite TVA doar dacă numărul de TVA a fost validat în registrul UE VIES.",

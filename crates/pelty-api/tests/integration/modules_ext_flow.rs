@@ -326,6 +326,38 @@ async fn groups_licensing_custom_actions_and_log() {
         .execute(&st.pool)
         .await
         .unwrap();
+    let suspended = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/services/{sid}/module"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(suspended.status, StatusCode::OK, "{:?}", suspended.body);
+    assert_eq!(suspended.body["actions"], json!([]));
+    assert_eq!(suspended.body["action_meta"], json!([]));
+    assert!(
+        !suspended.body["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["kind"] == "actions"),
+        "suspended services hide the Actions tab: {:?}",
+        suspended.body["tabs"]
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/client/services/{sid}/module/reissue"),
+            Some(json!({})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
     let v4 = call(
         &app,
         "POST",
@@ -377,7 +409,19 @@ async fn client_panel_exposes_tabs_and_action_meta() {
                         {"id": "license", "title": "License", "kind": "data"},
                         {"id": "help", "title": "Help", "kind": "view", "view": {"type": "text", "text": "Bind on first check."}},
                         {"id": "actions", "title": "Actions", "kind": "actions"}
-                    ]
+                    ],
+                    "actions": [{
+                        "id": "reissue",
+                        "label": "Reissue license",
+                        "description": "Clears domain binding.",
+                        "danger": true,
+                        "fields": [
+                            {"key": "reason", "label": "Reason", "kind": "select", "required": true, "choices": ["lost", "moved"]},
+                            {"key": "note", "label": "Note", "kind": "textarea", "required": false}
+                        ]
+                    }],
+                    "action_labels": {"reissue": "Reissue key"},
+                    "action_descriptions": {"reissue": "Wipe the install bind."}
                 }
             }
         })),
@@ -427,10 +471,98 @@ async fn client_panel_exposes_tabs_and_action_meta() {
         .iter()
         .any(|t| t["view"]["text"] == "Bind on first check."));
     let meta = panel.body["action_meta"].as_array().unwrap();
-    assert!(meta.iter().any(|a| a["id"] == "reissue"), "{meta:?}");
+    let ri = meta
+        .iter()
+        .find(|a| a["id"] == "reissue")
+        .expect("{meta:?}");
+    // action_labels wins over actions[].label when both are set.
+    assert_eq!(ri["label"], "Reissue key", "{ri:?}");
+    assert_eq!(ri["description"], "Wipe the install bind.", "{ri:?}");
+    assert_eq!(ri["danger"], true);
+    assert_eq!(ri["fields"][0]["key"], "reason");
+    assert_eq!(ri["fields"][0]["kind"], "select");
+    assert_eq!(ri["fields"][0]["required"], true);
+    assert_eq!(ri["fields"][0]["choices"], json!(["lost", "moved"]));
     assert!(panel.body["actions"]
         .as_array()
         .unwrap()
         .iter()
         .any(|a| a == "reissue"));
+
+    // Required select missing → 422; unknown keys stripped; valid choice accepted.
+    let missing = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/services/{svc}/module/reissue"),
+        Some(json!({"note": "x", "rm_rf": "nope"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(
+        missing.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        missing.body
+    );
+    let bad_choice = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/services/{svc}/module/reissue"),
+        Some(json!({"reason": "not-a-choice"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(
+        bad_choice.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        bad_choice.body
+    );
+    let ok = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/services/{svc}/module/reissue"),
+        Some(json!({"reason": "lost", "note": "laptop stolen", "extra": "drop-me"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.body);
+
+    // client_actions allow-list hides module actions the product did not enable.
+    let pm2 = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/products/{pid}/module"),
+        Some(json!({
+            "module": "licensing",
+            "server_id": sid_server,
+            "config": {
+                "key_prefix": "PC",
+                "client_actions": [],
+                "client_area": {"tabs":[{"id":"license","title":"License","kind":"data"}]}
+            }
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pm2.status, StatusCode::OK, "{:?}", pm2.body);
+    let locked = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/services/{svc}/module"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(locked.body["actions"], json!([]));
+    assert_eq!(locked.body["action_meta"], json!([]));
+    assert!(
+        !locked.body["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["kind"] == "actions"),
+        "{:?}",
+        locked.body["tabs"]
+    );
 }
