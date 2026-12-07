@@ -315,6 +315,7 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         seller,
         bill_to_label: t("pdf.bill_to"),
         bill_to: bill_to(&snapshot),
+        subject: None,
         headers: [
             t("pdf.description"),
             t("pdf.qty"),
@@ -325,6 +326,7 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         lines,
         totals,
         notes,
+        cta: None,
         footer,
         accent: b.rgb(),
         page_label: t("pdf.page"),
