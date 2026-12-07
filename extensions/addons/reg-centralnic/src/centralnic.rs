@@ -493,6 +493,32 @@ impl RegistrarModule for CentralNic {
             self.crn("ModifyDNSZone", &refs).await.map(|_| ())
         })
     }
+
+    fn set_dnssec<'a>(
+        &'a self,
+        domain: &'a str,
+        enabled: bool,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async move {
+            // KeyDNS zone signing (`signed=1|0`). Disabling also clears registry DS.
+            self.crn(
+                "ModifyDNSZone",
+                &[
+                    ("dnszone", domain.into()),
+                    ("signed", if enabled { "1" } else { "0" }.into()),
+                ],
+            )
+            .await?;
+            if !enabled {
+                self.crn(
+                    "ModifyDomain",
+                    &[("domain", domain.into()), ("dnssecdelall", "1".into())],
+                )
+                .await?;
+            }
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]
@@ -634,5 +660,77 @@ mod tests {
             q.query("addrr0").as_deref(),
             Some("@ 600 IN TXT v=spf1 -all")
         );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_nameservers("pelty.xyz", &["ns1.c".into(), "ns2.c".into()])
+            .await
+            .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDomain"));
+            assert_eq!(q.query("nameserver0").as_deref(), Some("ns1.c"));
+            assert_eq!(q.query("nameserver1").as_deref(), Some("ns2.c"));
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_dnssec("pelty.xyz", true).await.unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(q.query("signed").as_deref(), Some("1"));
+            assert_eq!(q.query("dnszone").as_deref(), Some("pelty.xyz"));
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_dnssec("pelty.xyz", false).await.unwrap();
+        {
+            let reqs = t.requests();
+            let clear = &reqs[reqs.len() - 2];
+            let del = reqs.last().unwrap();
+            assert_eq!(clear.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(clear.query("signed").as_deref(), Some("0"));
+            assert_eq!(del.query("command").as_deref(), Some("ModifyDomain"));
+            assert_eq!(del.query("dnssecdelall").as_deref(), Some("1"));
+        }
+    }
+
+    #[test]
+    fn centralnic_rr_string_formats_mx() {
+        let r = DnsZoneRecord {
+            rtype: "MX".into(),
+            host: "@".into(),
+            value: "mail.pelty.xyz".into(),
+            ttl: 3600,
+            priority: Some(10),
+        };
+        assert_eq!(
+            CentralNic::crn_rr_string(&r),
+            "@ 3600 IN MX 10 mail.pelty.xyz"
+        );
+    }
+
+    #[test]
+    fn centralnic_dns_rows_split_mx_priority() {
+        let mut props = Map::new();
+        props.insert("name".into(), json!(["@"]));
+        props.insert("type".into(), json!(["MX"]));
+        props.insert("content".into(), json!(["10 mail.pelty.xyz"]));
+        props.insert("ttl".into(), json!(["600"]));
+        let rows = CentralNic::crn_dns_rows(&props);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].priority, Some(10));
+        assert_eq!(rows[0].value, "mail.pelty.xyz");
     }
 }

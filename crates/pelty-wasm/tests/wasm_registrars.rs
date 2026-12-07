@@ -372,6 +372,37 @@ mod registrars {
             let reqs = t.requests();
             assert!(reqs.last().unwrap().body.contains("SET_DNS_ZONE"));
         }
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.set_nameservers(
+            "pelty.org",
+            &["ns1.pelty.org".into(), "ns2.pelty.org".into()],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let body = &reqs.last().unwrap().body;
+            assert!(
+                body.contains("ADVANCED_UPDATE_NAMESERVERS")
+                    && body.contains("<item key=\"domain\">pelty.org</item>")
+                    && body.contains("<item key=\"op_type\">assign</item>")
+                    && body.contains("<item key=\"0\">ns1.pelty.org</item>")
+            );
+        }
+        assert!(matches!(
+            r.set_dnssec("pelty.org", true).await,
+            Err(RegistrarError::Unsupported)
+        ));
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.set_dnssec("pelty.org", false).await.unwrap();
+        {
+            let reqs = t.requests();
+            let body = &reqs.last().unwrap().body;
+            assert!(
+                body.contains("SET_DNSSEC_INFO")
+                    && body.contains("<item key=\"dnssec\"><dt_array></dt_array></item>")
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -544,6 +575,49 @@ mod registrars {
                 q.query("addrr0").as_deref(),
                 Some("@ 600 IN TXT v=spf1 -all")
             );
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_nameservers("pelty.xyz", &["ns1.c".into(), "ns2.c".into()])
+            .await
+            .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDomain"));
+            assert_eq!(q.query("nameserver0").as_deref(), Some("ns1.c"));
+            assert_eq!(q.query("nameserver1").as_deref(), Some("ns2.c"));
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_dnssec("pelty.xyz", true).await.unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(q.query("signed").as_deref(), Some("1"));
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_dnssec("pelty.xyz", false).await.unwrap();
+        {
+            let reqs = t.requests();
+            let clear = &reqs[reqs.len() - 2];
+            let del = reqs.last().unwrap();
+            assert_eq!(clear.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(clear.query("signed").as_deref(), Some("0"));
+            assert_eq!(del.query("command").as_deref(), Some("ModifyDomain"));
+            assert_eq!(del.query("dnssecdelall").as_deref(), Some("1"));
         }
     }
 

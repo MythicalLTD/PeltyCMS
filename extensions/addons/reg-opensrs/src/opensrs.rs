@@ -168,6 +168,24 @@ impl OpenSrs {
         }
     }
 
+    /// Names from a GET `all_info` (or similar) `nameserver_list` array only.
+    fn osrs_parse_nameservers(xml: &str) -> Vec<String> {
+        let marker = "<item key=\"nameserver_list\">";
+        let Some(start) = xml.find(marker) else {
+            return vec![];
+        };
+        let rest = &xml[start + marker.len()..];
+        let chunk = match rest.find("</dt_array>") {
+            Some(i) => &rest[..i],
+            None => rest,
+        };
+        chunk
+            .match_indices("<item key=\"name\">")
+            .filter_map(|(i, _)| xcp_item(&chunk[i..], "name"))
+            .filter(|n| !n.is_empty())
+            .collect()
+    }
+
     /// Flatten GET_DNS_ZONE `records` assoc into DnsZoneRecord rows.
     fn osrs_parse_dns(xml: &str) -> Vec<DnsZoneRecord> {
         let mut out = vec![];
@@ -399,11 +417,12 @@ impl RegistrarModule for OpenSrs {
         nameservers: &'a [String],
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async move {
+            // `domain` is a top-level XCP field for this action (not attributes).
             self.osrs(
                 "ADVANCED_UPDATE_NAMESERVERS",
                 "DOMAIN",
-                json!({"domain": domain, "op_type": "assign", "assign_ns": nameservers}),
-                &[],
+                json!({"op_type": "assign", "assign_ns": nameservers}),
+                &[("domain", domain)],
             )
             .await
             .map(|_| ())
@@ -473,14 +492,10 @@ impl RegistrarModule for OpenSrs {
                 let exp = xcp_item(&b, "registry_expiredate")
                     .and_then(|s| iso_date(&s))
                     .ok_or_else(bad)?;
-                let ns: Vec<String> = b
-                    .match_indices("<item key=\"name\">")
-                    .filter_map(|(i, _)| xcp_item(&b[i..], "name"))
-                    .collect();
                 Ok(RemoteDomain {
                     expires_on: exp,
                     status: "active".into(),
-                    nameservers: ns,
+                    nameservers: Self::osrs_parse_nameservers(&b),
                 })
             }
         })
@@ -528,6 +543,28 @@ impl RegistrarModule for OpenSrs {
                     "domain": domain,
                     "records": Self::osrs_dns_payload(records),
                 }),
+                &[],
+            )
+            .await
+            .map(|_| ())
+        })
+    }
+
+    fn set_dnssec<'a>(
+        &'a self,
+        domain: &'a str,
+        enabled: bool,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async move {
+            // OpenSRS only publishes caller-supplied DS records; there is no
+            // XCP auto-sign switch. Disabling clears the DS set at the registry.
+            if enabled {
+                return Err(RegistrarError::Unsupported);
+            }
+            self.osrs(
+                "SET_DNSSEC_INFO",
+                "DOMAIN",
+                json!({"domain": domain, "dnssec": []}),
                 &[],
             )
             .await
@@ -630,5 +667,63 @@ mod tests {
                 && body.contains("<item key=\"TXT\">")
                 && body.contains("<item key=\"text\">v=spf1 -all</item>")
         );
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.set_nameservers(
+            "pelty.org",
+            &["ns1.pelty.org".into(), "ns2.pelty.org".into()],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let body = &reqs.last().unwrap().body;
+            assert!(
+                body.contains("ADVANCED_UPDATE_NAMESERVERS")
+                    && body.contains("<item key=\"domain\">pelty.org</item>")
+                    && body.contains("<item key=\"op_type\">assign</item>")
+                    && body.contains("<item key=\"0\">ns1.pelty.org</item>")
+                    && body.contains("<item key=\"1\">ns2.pelty.org</item>")
+            );
+        }
+        assert!(matches!(
+            r.set_dnssec("pelty.org", true).await,
+            Err(RegistrarError::Unsupported)
+        ));
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.set_dnssec("pelty.org", false).await.unwrap();
+        {
+            let reqs = t.requests();
+            let body = &reqs.last().unwrap().body;
+            assert!(
+                body.contains("SET_DNSSEC_INFO")
+                    && body.contains("<item key=\"domain\">pelty.org</item>")
+                    && body.contains("<item key=\"dnssec\"><dt_array></dt_array></item>")
+            );
+        }
+    }
+
+    #[test]
+    fn opensrs_parses_nameserver_list_only() {
+        let xml = r#"<dt_assoc><item key="org_name">Acme</item><item key="nameserver_list"><dt_array><item key="0"><dt_assoc><item key="name">ns1.o.com</item></dt_assoc></item><item key="1"><dt_assoc><item key="name">ns2.o.com</item></dt_assoc></item></dt_array></item></dt_assoc>"#;
+        assert_eq!(
+            OpenSrs::osrs_parse_nameservers(xml),
+            vec!["ns1.o.com".to_string(), "ns2.o.com".into()]
+        );
+        assert!(OpenSrs::osrs_parse_nameservers(r#"<item key="name">orphan</item>"#).is_empty());
+    }
+
+    #[test]
+    fn opensrs_dns_payload_roundtrips_mx() {
+        let rows = [DnsZoneRecord {
+            rtype: "MX".into(),
+            host: "@".into(),
+            value: "mail.pelty.org".into(),
+            ttl: 3600,
+            priority: Some(10),
+        }];
+        let payload = OpenSrs::osrs_dns_payload(&rows);
+        assert_eq!(payload["MX"][0]["hostname"], "mail.pelty.org");
+        assert_eq!(payload["MX"][0]["priority"], "10");
+        assert_eq!(payload["MX"][0]["subdomain"], "");
     }
 }

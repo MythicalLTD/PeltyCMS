@@ -12,8 +12,9 @@ Resellers who sell domains next to hosting and need automated register / renew.
 
 - Availability checks against the official **OpenSRS** API
 - Register, renew and transfer domains from Pelty orders
-- Nameserver and contact updates where the API allows
-- TLD costs sync into Pelty pricing
+- Nameserver assign (`ADVANCED_UPDATE_NAMESERVERS`) and contact updates
+- DNS zone get/replace (`GET_DNS_ZONE` / `SET_DNS_ZONE`)
+- DNSSEC disable clears registry DS via `SET_DNSSEC_INFO` (enable needs caller-supplied DS records — not a boolean auto-sign)
 - Sandboxed WASM registrar — credentials stay in the panel
 
 ## How it works
