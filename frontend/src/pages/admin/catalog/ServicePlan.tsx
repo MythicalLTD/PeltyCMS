@@ -11,10 +11,11 @@ import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n-core";
 import { OptionField, type ConfigSel } from "@/pages/client/services/Order";
 import { OPEN_CHANGE, configSelection, type Lifecycle, type OptionQuote } from "@/pages/client/services/ServiceManage";
 
-function applyLabel(kind: OptionQuote["kind"] | undefined, t: (k: string) => string) {
+function applyLabel(kind: OptionQuote["kind"] | undefined, t: (k: TranslationKey) => string) {
   if (kind === "downgrade") return t("lifecycle.schedule_downgrade");
   if (kind === "change") return t("lifecycle.apply_options");
   return t("lifecycle.upgrade_now");

@@ -13,6 +13,7 @@ import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n-core";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { OptionField, type ConfigSel } from "./Order";
 
@@ -45,7 +46,7 @@ export function configSelection(options: ProductOption[], config?: Record<string
   return out;
 }
 
-function applyLabel(kind: OptionQuote["kind"] | undefined, t: (k: string) => string) {
+function applyLabel(kind: OptionQuote["kind"] | undefined, t: (k: TranslationKey) => string) {
   if (kind === "downgrade") return t("lifecycle.schedule_downgrade");
   if (kind === "change") return t("lifecycle.apply_options");
   return t("lifecycle.upgrade_now");
