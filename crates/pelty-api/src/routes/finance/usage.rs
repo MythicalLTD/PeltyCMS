@@ -25,9 +25,17 @@ pub fn router() -> Router<AppState> {
             "/admin/usage-metrics/{id}",
             put(metric_update).delete(metric_delete),
         )
+        .route(
+            "/admin/services/{id}/usage/series",
+            get(admin_usage_series),
+        )
         .route("/admin/services/{id}/usage", get(admin_usage).post(record))
         .route("/admin/usage/bill", post(bill_now))
         .route("/admin/usage/sample", post(sample_now))
+        .route(
+            "/client/services/{id}/usage/series",
+            get(client_usage_series),
+        )
         .route("/client/services/{id}/usage", get(client_usage))
 }
 
@@ -227,6 +235,61 @@ pub async fn admin_usage(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     history(&s, id).await
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct SeriesQuery {
+    /// Lookback window in days (1–90, default 30).
+    pub days: Option<i32>,
+    /// `hour` or `day` buckets (default `hour` for ≤14 days, else `day`).
+    pub step: Option<String>,
+}
+
+async fn usage_series_json(
+    s: &AppState,
+    service: Uuid,
+    q: SeriesQuery,
+) -> ApiResult<Json<Value>> {
+    let days = q.days.unwrap_or(30);
+    let step = q.step.unwrap_or_default();
+    let step = if step.is_empty() {
+        if days <= 14 {
+            "hour".to_string()
+        } else {
+            "day".to_string()
+        }
+    } else {
+        step
+    };
+    let (days, step, metrics, series) = usage::usage_series(&s.pool, service, days, &step).await?;
+    Ok(Json(json!({ "days": days, "step": step, "metrics": metrics, "series": series })))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/services/{id}/usage/series", params(SeriesQuery), responses((status = 200)))]
+pub async fn admin_usage_series(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<SeriesQuery>,
+) -> ApiResult<Json<Value>> {
+    usage_series_json(&s, id, q).await
+}
+
+#[utoipa::path(get, path = "/api/v1/client/services/{id}/usage/series", params(SeriesQuery), responses((status = 200), (status = 404)))]
+pub async fn client_usage_series(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<SeriesQuery>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_of(&s, &u).await?;
+    let svc = s
+        .hosting()
+        .get(id)
+        .await?
+        .filter(|x| x.customer_id == c)
+        .ok_or(AppError::NotFound)?;
+    usage_series_json(&s, svc.id, q).await
 }
 
 #[utoipa::path(get, path = "/api/v1/client/services/{id}/usage", responses((status = 200), (status = 404)))]

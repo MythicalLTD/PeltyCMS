@@ -10,4 +10,5 @@ pub mod service_changes;
 pub mod services;
 pub mod services_service;
 pub mod ssl_checks;
+pub mod ssl_services;
 pub use services_service::HostingService;

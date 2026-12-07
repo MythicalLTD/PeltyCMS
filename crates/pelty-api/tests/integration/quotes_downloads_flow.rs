@@ -168,6 +168,7 @@ async fn quote_send_accept_creates_invoice_once() {
     .await;
     assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
     let iid = a.body["invoice_id"].as_str().unwrap().to_string();
+    let oid = a.body["order_id"].as_str().unwrap().to_string();
     let inv = call(
         &app,
         "GET",
@@ -177,6 +178,59 @@ async fn quote_send_accept_creates_invoice_once() {
     )
     .await;
     assert_eq!(inv.status, StatusCode::OK, "{:?}", inv.body);
+    assert_eq!(inv.body["invoice"]["order_id"], oid);
+    let order = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/orders/{oid}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(order.status, StatusCode::OK, "{:?}", order.body);
+    assert_eq!(order.body["order"]["quote_id"], qid);
+    assert_eq!(order.body["order"]["invoice_id"], iid);
+    assert_eq!(order.body["order"]["status"], "active");
+    let qget = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/quotes/{qid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(qget.body["order_id"], oid);
+    let stats = call(
+        &app,
+        "GET",
+        "/api/v1/admin/quotes/conversion",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(stats.status, StatusCode::OK, "{:?}", stats.body);
+    assert!(stats.body["accepted"].as_i64().unwrap() >= 1);
+    assert!(stats.body["with_order"].as_i64().unwrap() >= 1);
+    assert!(
+        stats.body["conversion_rate"]
+            .as_str()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap()
+            > 0.0
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/quotes/conversion",
+            None,
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(
             &app,
@@ -514,3 +568,170 @@ async fn downloads_are_gated_by_active_service() {
         StatusCode::OK
     );
 }
+async fn quote_expiry_reminders_once_per_threshold() {
+    let ah = admin.h();
+            "PUT",
+            "/api/v1/admin/settings/quote-expiry-reminders",
+            Some(json!({"enabled": true, "days_before": [0]})),
+            &ah
+        StatusCode::UNPROCESSABLE_ENTITY
+    let r = call(
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({"enabled": true, "days_before": [7, 3, 3]})),
+        &ah,
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["days_before"], json!([3, 7]));
+    let today = time::OffsetDateTime::now_utc().date();
+    let until = today + time::Duration::days(2);
+    let q = call(
+        Some(json!({
+            "customer_id": cid,
+            "currency": "EUR",
+            "subject": "Expiring soon",
+            "valid_until": until.to_string(),
+            "items": [{"description": "Line", "quantity": "1", "unit_price": "10"}]
+        })),
+        &ah,
+            &ah
+    let mine = |v: Vec<pelty_database::quotes::ExpiringSoon>| {
+        v.into_iter()
+            .filter(|d| d.quote_id.to_string() == qid)
+            .collect::<Vec<_>>()
+    };
+    let first = mine(
+        pelty_database::quotes::run_expiry_reminders(&st.pool, today)
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].days_left, 2);
+    assert!(
+        mine(
+            pelty_database::quotes::run_expiry_reminders(&st.pool, today)
+        .is_empty(),
+        "sent once"
+    // Full job path mails exactly once for this quote.
+    let before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'quote_expiry_soon' AND payload->>'to' = $1",
+    let out = pelty_api::quote_reminders::run(&st, today).await.unwrap();
+    assert_eq!(out["sent"], 0, "already claimed by run_expiry_reminders");
+    // Remail after clearing claim rows to exercise mail enqueue.
+    sqlx::query("DELETE FROM quote_expiry_reminders WHERE quote_id = $1::uuid")
+        .bind(&qid)
+    let out = pelty_api::quote_reminders::run(&st, today).await.unwrap();
+    assert!(out["sent"].as_u64().unwrap() >= 1, "{out}");
+    let after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'quote_expiry_soon' AND payload->>'to' = $1",
+    assert_eq!(after, before + 1);
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({"enabled": false, "days_before": [3]})),
+        &ah,
+        a.body["checkout_path"].as_str().unwrap(),
+        format!("/invoices/{iid}/pay")
+    let pay_url = a.body["payment_url"].as_str().unwrap();
+        pay_url.ends_with(&format!("/invoices/{iid}/pay")),
+        "{pay_url}"
+    // quote.accepted → quote_accepted mail with the invoice pay link.
+    let mut pay_link_ok = false;
+    for _ in 0..100 {
+        let jobs: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'quote_accepted' AND payload->>'to' = $1",
+        .bind(&alice.email)
+        .fetch_one(&st.pool)
+        if jobs >= 1 {
+            let mails = mails_to(&st, &alice.email).await;
+            pay_link_ok = mails.iter().any(|m| {
+                let needle = format!("/invoices/{iid}/pay");
+                m.text.contains(&needle) || m.html.contains(&needle)
+            });
+            if pay_link_ok {
+                break;
+            }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(pay_link_ok, "quote_accepted email with pay link for {iid}");
+async fn quote_expiry_reminders_schedule_preview_and_once() {
+            Some(json!({
+                "enabled": true,
+                "first_notice_days": 61,
+                "second_notice_days": 0,
+                "third_notice_days": 0,
+                "days_before": []
+            })),
+            "enabled": true,
+            "first_notice_days": 7,
+            "second_notice_days": 3,
+            "third_notice_days": 3,
+            "days_before": [7, 3]
+    assert_eq!(r.body["first_notice_days"], 7);
+    assert_eq!(r.body["second_notice_days"], 3);
+    assert_eq!(r.body["third_notice_days"], 0);
+    // Legacy days_before-only PUT still hydrates notices.
+    let legacy = call(
+        Some(json!({"enabled": true, "days_before": [7, 3, 1]})),
+    assert_eq!(legacy.status, StatusCode::OK, "{:?}", legacy.body);
+    assert_eq!(legacy.body["first_notice_days"], 7);
+    assert_eq!(legacy.body["second_notice_days"], 3);
+    assert_eq!(legacy.body["third_notice_days"], 1);
+    let preview = call(
+        "/api/v1/admin/quotes/expiry-reminder-preview?days=7",
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["enabled"], true);
+    let items = preview.body["items"].as_array().unwrap();
+        items.iter().any(|i| i["quote_id"] == qid),
+        "preview should list the sent quote: {items:?}"
+    let out = call(
+        "/api/v1/admin/quotes/expiry-reminders/run",
+        Some(json!({})),
+    assert_eq!(out.status, StatusCode::OK, "{:?}", out.body);
+    assert!(out.body["sent"].as_u64().unwrap() >= 1, "{:?}", out.body);
+            "enabled": false,
+            "first_notice_days": 7,
+            "second_notice_days": 3,
+            "third_notice_days": 1,
+            "days_before": [1, 3, 7]
+async fn quote_expiry_reminders_fires_each_threshold_on_separate_days() {
+    let cid = cust_id(&app, &sess(&app, &st, "customer").await).await;
+    let until = today + time::Duration::days(10);
+            "subject": "Three-step",
+    let mine = |run: time::Date| async {
+        pelty_database::quotes::run_expiry_reminders(&st.pool, run)
+            .into_iter()
+            .filter(|x| x.quote_id.to_string() == qid)
+    let d7 = mine(today + time::Duration::days(3)).await;
+    assert_eq!(d7.len(), 1);
+    assert_eq!(d7[0].days_left, 7);
+        mine(today + time::Duration::days(3)).await.is_empty(),
+        "7d claim is once"
+    let d3 = mine(today + time::Duration::days(7)).await;
+    assert_eq!(d3.len(), 1);
+    assert_eq!(d3[0].days_left, 3);
+    let d1 = mine(today + time::Duration::days(9)).await;
+    assert_eq!(d1.len(), 1);
+    assert_eq!(d1[0].days_left, 1);
+    let marks: Vec<i32> = sqlx::query_scalar(
+        "SELECT days FROM quote_expiry_reminders WHERE quote_id = $1::uuid ORDER BY days",
+    .bind(&qid)
+    .fetch_all(&st.pool)
+    assert_eq!(marks, vec![1, 3, 7]);
+        Some(json!({"enabled": false, "first_notice_days": 7, "second_notice_days": 3, "third_notice_days": 1, "days_before": [1, 3, 7]})),
+async fn quote_expiry_reminders_skip_draft_and_already_expired() {
+    let cid = cust_id(&app, &sess(&app, &st, "customer").await).await;
+            "second_notice_days": 0,
+            "third_notice_days": 0,
+            "days_before": [7]
+    let draft = call(
+            "subject": "Draft only",
+            "valid_until": (today + time::Duration::days(2)).to_string(),
+    let draft_id = draft.body["id"].as_str().unwrap();
+    let expired = call(
+            "subject": "Expired sent",
+            "valid_until": (today - time::Duration::days(1)).to_string(),
+    let expired_id = expired.body["id"].as_str().unwrap();
+            &format!("/api/v1/admin/quotes/{expired_id}/send"),
+        "/api/v1/admin/quotes/expiry-reminder-preview?days=14",
+    let ids: Vec<_> = preview.body["items"]
+        .map(|i| i["quote_id"].as_str().unwrap())
+    assert!(!ids.contains(&draft_id));
+    assert!(!ids.contains(&expired_id));
+            .iter()
+            .all(|r| r.quote_id.to_string() != draft_id && r.quote_id.to_string() != expired_id)
+        Some(json!({"enabled": false, "first_notice_days": 7, "second_notice_days": 0, "third_notice_days": 0, "days_before": [7]})),

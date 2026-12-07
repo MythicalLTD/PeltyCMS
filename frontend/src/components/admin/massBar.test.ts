@@ -31,3 +31,10 @@ import { massBody } from "./MassBar";
     expect(massBody({ key: "lock", label: "", body: (ids, value) => ({ ids, action: "lock", value: value === "true" }) }, ["a"], "true")).toEqual({ ids: ["a"], action: "lock", value: true });
     expect(massBody({ key: "lock", label: "", body: (ids, value) => ({ ids, action: "lock", value: value === "true" }) }, ["a", "b"], "false")).toEqual({ ids: ["a", "b"], action: "lock", value: false });
     expect(massEndpoint({ key: "lock", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");
+  it("builds domain bulk renew bodies with years", () => {
+    expect(massBody({
+      key: "renew",
+      label: "",
+      body: (ids, value) => ({ ids, action: "renew", years: Number(value ?? 1) }),
+    }, ["a", "b"], "2")).toEqual({ ids: ["a", "b"], action: "renew", years: 2 });
+    expect(massEndpoint({ key: "renew", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");

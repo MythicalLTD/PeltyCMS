@@ -207,3 +207,97 @@ export function AdminClientAnnouncementsPage() {
     </div>
   );
 }
+import { useMemo, useState } from "react";
+import { InfoIcon, CheckCircleIcon, WarningIcon, XCircleIcon, MegaphoneIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+  filterByStatus,
+  type ClientAnnouncementStatus,
+import { cn } from "@/lib/utils";
+type StatusFilter = ClientAnnouncementStatus | "all";
+const TONE_ICON: Record<AnnouncementTone, typeof InfoIcon> = {
+  info: InfoIcon,
+  success: CheckCircleIcon,
+  warning: WarningIcon,
+  danger: XCircleIcon,
+const TONE_PREVIEW: Record<AnnouncementTone, string> = {
+  info: "border-primary/40 bg-primary/10",
+  success: "border-success/40 bg-success/10",
+  warning: "border-warning/40 bg-warning/10",
+  danger: "border-destructive/40 bg-destructive/10",
+  const [filter, setFilter] = useState<StatusFilter>("all");
+  const label: Record<ClientAnnouncementStatus, string> = {
+  const toneLabel: Record<AnnouncementTone, string> = {
+    info: t("client_announcements.tone_info"),
+    success: t("client_announcements.tone_success"),
+    warning: t("client_announcements.tone_warning"),
+    danger: t("client_announcements.tone_danger"),
+  const filters: StatusFilter[] = ["all", "running", "scheduled", "ended", "off"];
+  const rows = useMemo(() => filterByStatus(q.data?.items ?? [], filter), [q.data?.items, filter]);
+      {q.isError && !q.data ? <LoadError retry={() => void q.refetch()} /> : !q.data ? <Skeleton className="h-40 w-full" /> : (
+        <>
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("client_announcements.status")}>
+            {filters.map((f) => (
+              <Button
+                key={f}
+                size="sm"
+                variant={filter === f ? "secondary" : "outline"}
+                role="tab"
+                aria-selected={filter === f}
+                onClick={() => setFilter(f)}
+              >
+                {f === "all" ? t("client_announcements.filter_all") : label[f]}
+                <span className="ms-1 text-muted-foreground">
+                  ({f === "all" ? q.data.items.length : filterByStatus(q.data.items, f).length})
+                </span>
+              </Button>
+            ))}
+          </div>
+          {rows.length === 0 ? (
+            <EmptyState icon={MegaphoneIcon} title={q.data.items.length === 0 ? t("client_announcements.empty") : t("client_announcements.empty_filter")} />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("client_announcements.col_title")}</TableHead>
+                  <TableHead>{t("client_announcements.col_tone")}</TableHead>
+                  <TableHead>{t("client_announcements.window")}</TableHead>
+                  <TableHead>{t("client_announcements.status")}</TableHead>
+                  <TableHead />
+              </TableHeader>
+              <TableBody>
+                {rows.map((a) => {
+                  const st = announcementStatus(a);
+                  const ToneIcon = TONE_ICON[a.tone] ?? InfoIcon;
+                  return (
+                    <TableRow key={a.id}>
+                      <TableCell className="font-medium">
+                        {a.title}
+                        <div className="line-clamp-1 text-xs text-muted-foreground">{a.body}</div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="gap-1 font-normal">
+                          <ToneIcon aria-hidden className="size-3.5" />
+                          {toneLabel[a.tone] ?? a.tone}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs">{formatDateTime(a.starts_at, lang)} → {formatDateTime(a.ends_at, lang)}</TableCell>
+                      <TableCell><Badge variant={st === "running" ? "secondary" : "outline"}>{label[st]}</Badge></TableCell>
+                      <TableCell className="text-right">
+                        <Button size="icon" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit({ id: a.id, f: fromRow(a) })}><PencilSimpleIcon aria-hidden /></Button>
+                        <Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => setDel(a)}><TrashIcon aria-hidden /></Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+        </>
+                <Label>{t("client_announcements.preview")}</Label>
+                <div
+                  data-testid="client-announcement-preview"
+                  className={cn("flex items-start gap-2 rounded-md border py-2 pr-1 pl-3 text-sm", TONE_PREVIEW[edit.f.tone])}
+                >
+                  {(() => { const Icon = TONE_ICON[edit.f.tone]; return <Icon aria-hidden className="mt-0.5 size-5 shrink-0" />; })()}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{edit.f.title.trim() || t("client_announcements.col_title")}</p>
+                    <p className="whitespace-pre-wrap break-words text-muted-foreground">{edit.f.body.trim() || t("client_announcements.body")}</p>
+                  </div>

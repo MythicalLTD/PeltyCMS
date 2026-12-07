@@ -535,3 +535,35 @@ mod tests {
         assert!(validate(&i).is_err(), "fixed needs a currency");
     }
 }
+/// Whether an auto-apply promo should be considered for this cart snapshot.
+/// Empty `products` means "no lines yet" → only unscoped promos qualify, so a
+/// product-locked sale never appears on an empty order form.
+pub fn auto_apply_matches_cart(c: &Coupon, products: &[Uuid]) -> bool {
+    if products.is_empty() {
+        return c.product_ids.is_empty();
+    products.iter().any(|p| c.applies_to(*p))
+/// cart line (so a scoped sale never poisons unrelated checkouts). When empty,
+/// only global (unscoped) auto-apply promos are considered.
+         ORDER BY CASE WHEN c.kind = 'percent' THEN c.value ELSE 0 END DESC,
+                  CASE WHEN c.kind = 'fixed' THEN c.value ELSE 0 END DESC,
+                  c.created_at ASC"
+        if !auto_apply_matches_cart(&c, products) {
+    fn coupon(products: Vec<Uuid>) -> Coupon {
+        Coupon {
+            id: Uuid::new_v4(),
+            code: "AUTO".into(),
+            uses: 0,
+            auto_apply: true,
+            product_ids: products,
+    fn auto_apply_cart_match_requires_overlap_or_global() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let global = coupon(vec![]);
+        let scoped = coupon(vec![a]);
+        assert!(auto_apply_matches_cart(&global, &[]));
+        assert!(auto_apply_matches_cart(&global, &[b]));
+        assert!(
+            !auto_apply_matches_cart(&scoped, &[]),
+            "empty cart hides scoped"
+        assert!(auto_apply_matches_cart(&scoped, &[a]));
+        assert!(!auto_apply_matches_cart(&scoped, &[b]));
+        assert!(auto_apply_matches_cart(&scoped, &[b, a]));

@@ -140,7 +140,8 @@ pub fn xml_attrs_all(xml: &str, tag: &str, attr: &str) -> Vec<String> {
     while let Some(i) = xml[from..].find(&needle) {
         let start = from + i;
         let gt = start + xml[start..].find('>').unwrap_or(xml.len() - start);
-        if let Some(v) = xml_attr(&xml[start..gt], tag, attr) {
+        // Include `>` so xml_attr can parse the element attributes.
+        if let Some(v) = xml_attr(&xml[start..=gt.min(xml.len().saturating_sub(1))], tag, attr) {
             out.push(v);
         }
         from = gt + 1;

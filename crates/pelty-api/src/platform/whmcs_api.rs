@@ -612,9 +612,11 @@ pub fn translate(
             (
                 Method::POST,
                 format!("/api/v1/admin/customers/{}/credit", need("clientid")?),
-                Some(
-                    json!({ "currency": need("currency")?.to_ascii_uppercase(), "amount": amt, "note": s(p, "description").unwrap_or("") }),
-                ),
+                Some(json!({
+                    "currency": need("currency")?.to_ascii_uppercase(),
+                    "amount": amt,
+                    "note": need("description")?,
+                })),
             )
         }
         "ApplyCredit" => {
@@ -1106,16 +1108,23 @@ mod tests {
         assert_eq!(body.unwrap()["body"], "Called");
         let (_, _, b) = translate(
             "AddCredit",
-            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove"})),
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove", "description": "goodwill clawback"})),
         )
         .unwrap();
         assert_eq!(
             (
                 b.as_ref().unwrap()["amount"].as_str(),
-                b.as_ref().unwrap()["currency"].as_str()
+                b.as_ref().unwrap()["currency"].as_str(),
+                b.as_ref().unwrap()["note"].as_str(),
             ),
-            (Some("-5.00"), Some("EUR"))
+            (Some("-5.00"), Some("EUR"), Some("goodwill clawback"))
         );
+        assert!(translate(
+            "AddCredit",
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur"})),
+        )
+        .unwrap_err()
+        .contains("description"));
         let (_, path, b) = translate(
             "MergeTicket",
             &m(json!({"ticketid": "t1", "mergeticketids": "t2"})),

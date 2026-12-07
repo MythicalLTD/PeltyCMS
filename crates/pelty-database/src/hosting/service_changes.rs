@@ -92,6 +92,30 @@ pub struct ChangeOption {
     pub effective_date: Option<Date>,
 }
 
+/// One line that would appear on the upgrade invoice (WHMCS-style quote).
+#[derive(Debug, Clone, Serialize)]
+pub struct PlanQuoteLine {
+    pub description: String,
+    pub amount: Decimal,
+}
+
+/// Full prorated plan-change quote shown before the client confirms.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlanQuote {
+    pub kind: &'static str,
+    pub from_product_id: Uuid,
+    pub from_product_name: String,
+    pub to_product_id: Uuid,
+    pub to_product_name: String,
+    pub old_amount: Decimal,
+    pub new_amount: Decimal,
+    pub due_now: Decimal,
+    pub proration: Option<proration::Proration>,
+    pub effective_date: Option<Date>,
+    /// Invoice lines for an upgrade; empty for a scheduled downgrade.
+    pub lines: Vec<PlanQuoteLine>,
+}
+
 struct Svc {
     customer_id: Uuid,
     product_id: Uuid,
@@ -258,6 +282,110 @@ pub async fn options(pool: &PgPool, sid: Uuid, today: Date) -> AppResult<Vec<Cha
         .collect())
 }
 
+struct UpgradeBill<'a> {
+    from_name: &'a str,
+    to_name: &'a str,
+    old_amount: Decimal,
+    new_amount: Decimal,
+    proration: &'a proration::Proration,
+    today: Date,
+    end: Date,
+    ahead: i64,
+}
+
+fn upgrade_invoice_items(b: &UpgradeBill<'_>) -> Vec<NewItem> {
+    let mut items = vec![
+        NewItem {
+            description: format!("{} → {} ({}, {})", b.from_name, b.to_name, b.today, b.end),
+            quantity: Decimal::ONE,
+            unit_price: b.proration.charge,
+            tax_rate: Decimal::ZERO,
+            service_id: None,
+            period: None,
+            auto_tax: true,
+        },
+        NewItem {
+            description: format!("{}, unused ({}, {})", b.from_name, b.today, b.end),
+            quantity: Decimal::ONE,
+            unit_price: -b.proration.credit,
+            tax_rate: Decimal::ZERO,
+            service_id: None,
+            period: None,
+            auto_tax: true,
+        },
+    ];
+    if b.ahead > 0 {
+        items.push(NewItem {
+            description: format!(
+                "{} → {} (billed periods after {})",
+                b.from_name, b.to_name, b.end
+            ),
+            quantity: Decimal::from(b.ahead),
+            unit_price: b.new_amount - b.old_amount,
+            tax_rate: Decimal::ZERO,
+            service_id: None,
+            period: None,
+            auto_tax: true,
+        });
+    }
+    items
+}
+
+fn quote_lines_from_items(items: &[NewItem]) -> Vec<PlanQuoteLine> {
+    items
+        .iter()
+        .map(|i| PlanQuoteLine {
+            description: i.description.clone(),
+            amount: i.unit_price * i.quantity,
+        })
+        .collect()
+}
+
+/// Prorated upgrade/downgrade quote for one target product (no side effects).
+pub async fn quote_change(pool: &PgPool, sid: Uuid, to: Uuid, today: Date) -> AppResult<PlanQuote> {
+    let s = load(pool, sid).await?;
+    let opt = options(pool, sid, today)
+        .await?
+        .into_iter()
+        .find(|o| o.product_id == to)
+        .ok_or(AppError::Validation("error.invalid_product"))?;
+    let lines = if opt.kind == "upgrade" {
+        let p = opt
+            .proration
+            .as_ref()
+            .ok_or(AppError::Conflict("error.service_not_changeable"))?;
+        let (_, end) = current_period(pool, sid, &s, today)
+            .await?
+            .ok_or(AppError::Conflict("error.service_not_changeable"))?;
+        let ahead = billed_ahead(pool, sid, end).await?;
+        quote_lines_from_items(&upgrade_invoice_items(&UpgradeBill {
+            from_name: &s.name,
+            to_name: &opt.name,
+            old_amount: s.amount,
+            new_amount: opt.amount,
+            proration: p,
+            today,
+            end,
+            ahead,
+        }))
+    } else {
+        Vec::new()
+    };
+    Ok(PlanQuote {
+        kind: opt.kind,
+        from_product_id: s.product_id,
+        from_product_name: s.name,
+        to_product_id: opt.product_id,
+        to_product_name: opt.name,
+        old_amount: s.amount,
+        new_amount: opt.amount,
+        due_now: opt.due_now,
+        proration: opt.proration,
+        effective_date: opt.effective_date,
+        lines,
+    })
+}
+
 /// Request a plan change. Returns the change and the upgrade invoice (if any).
 pub async fn request_change(
     pool: &PgPool,
@@ -302,37 +430,16 @@ pub async fn request_change(
             .await?
             .ok_or(AppError::Conflict("error.service_not_changeable"))?;
         let ahead = billed_ahead(pool, sid, end).await?;
-        let mut items = vec![
-            NewItem {
-                description: format!("{} → {} ({today}, {end})", s.name, opt.name),
-                quantity: Decimal::ONE,
-                unit_price: p.charge,
-                tax_rate: Decimal::ZERO,
-                service_id: None,
-                period: None,
-                auto_tax: true,
-            },
-            NewItem {
-                description: format!("{}, unused ({today}, {end})", s.name),
-                quantity: Decimal::ONE,
-                unit_price: -p.credit,
-                tax_rate: Decimal::ZERO,
-                service_id: None,
-                period: None,
-                auto_tax: true,
-            },
-        ];
-        if ahead > 0 {
-            items.push(NewItem {
-                description: format!("{} → {} (billed periods after {end})", s.name, opt.name),
-                quantity: Decimal::from(ahead),
-                unit_price: opt.amount - s.amount,
-                tax_rate: Decimal::ZERO,
-                service_id: None,
-                period: None,
-                auto_tax: true,
-            });
-        }
+        let items = upgrade_invoice_items(&UpgradeBill {
+            from_name: &s.name,
+            to_name: &opt.name,
+            old_amount: s.amount,
+            new_amount: opt.amount,
+            proration: &p,
+            today,
+            end,
+            ahead,
+        });
         let inv = invoices::create_draft(&mut tx, s.customer_id, &s.currency, None).await?;
         invoices::add_items(&mut tx, inv, &s.currency, &items).await?;
         let fin = invoices::finalize(&mut tx, inv, due_days).await?;

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import {
   CaretDownIcon, CoinsIcon, CopyIcon, FileCodeIcon, FilePdfIcon, GitMergeIcon, NoteIcon,
-  NotePencilIcon, ReceiptIcon, ScissorsIcon,
+  NotePencilIcon, PaperPlaneTiltIcon, ReceiptIcon, ScissorsIcon,
 } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmAction } from "@/components/ConfirmAction";
@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FormError } from "@/components/Field";
 import { AddLinesDialog } from "@/pages/admin/billing/BillableItems";
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { DebitNoteDialog } from "@/components/billing/DebitNotes";
 import { api, ApiError } from "@/lib/api";
@@ -26,6 +27,12 @@ import { formatDate, formatMoney, type Invoice, type InvoiceItem } from "@/lib/b
 import { ublUrl } from "@/lib/billing/einvoice";
 import { pdfUrl } from "@/lib/billing/credit";
 import { useI18n } from "@/lib/i18n";
+import { Input } from "@/components/ui/input";
+import {
+  ITEM_DESCRIPTION_MAX,
+  ITEM_NOTES_MAX,
+  itemNotesPayload,
+} from "@/components/billing/invoiceItemNotes";
 
 export interface MergeCandidate { id: string; number: string | null; currency: string; total: string; due_at: string | null }
 
@@ -73,14 +80,16 @@ function MenuLabel({ icon, children }: { icon: ReactNode; children: ReactNode })
  * Drafts get Edit (add lines). Issued unpaid invoices get Edit → editable draft copy.
  */
 export function InvoiceActions({
-  inv, items, pending, onRun,
+  inv, items, pending, onRun, balance,
 }: {
   inv: Invoice;
   items: InvoiceItem[];
   pending: boolean;
   onRun: (path: string, body?: unknown) => void;
+  /** Remaining invoice balance; used when applying credit. */
+  balance?: string;
 }) {
-  const { t, lang } = useI18n();
+  const { t, tCode, lang } = useI18n();
   const nav = useNavigate();
   const qc = useQueryClient();
   const err = useErr();
@@ -112,8 +121,14 @@ export function InvoiceActions({
   const canDebit = inv.kind === "invoice" && (inv.status === "unpaid" || inv.status === "paid");
   const canVoid = inv.status === "unpaid" && Number(inv.amount_paid) === 0;
   const canCreditNote = inv.status === "paid" && inv.kind === "invoice";
+  const canResendPayment = inv.status === "paid" && inv.kind === "invoice";
   const canApplyCredit = inv.status === "unpaid";
-  const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote);
+  const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote || canResendPayment);
+  const resendPayment = useMutation({
+    mutationFn: () => api<{ ok: boolean }>(`/admin/invoices/${inv.id}/resend-payment-confirmation`, { method: "POST" }),
+    onSuccess: () => toast.success(t("invoice_ops.payment_confirmation_sent")),
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -138,7 +153,13 @@ export function InvoiceActions({
         <Button size="sm" disabled={pending} onClick={() => onRun(`/admin/invoices/${inv.id}/finalize`)}>{t("billing.finalize")}</Button>
       )}
       {canApplyCredit && (
-        <Button size="sm" variant="secondary" disabled={pending} onClick={() => onRun(`/admin/invoices/${inv.id}/apply-credit`)}>{t("credit.apply_admin")}</Button>
+        <ApplyCreditDialog
+          invoiceId={inv.id}
+          customerId={inv.customer_id}
+          currency={inv.currency}
+          balance={balance ?? inv.total}
+          trigger={<Button size="sm" variant="secondary" disabled={pending}><CoinsIcon aria-hidden />{t("credit.apply_admin")}</Button>}
+        />
       )}
 
       <div className="mx-0.5 hidden h-5 w-px bg-border sm:block" aria-hidden />
@@ -195,6 +216,11 @@ export function InvoiceActions({
             {canCreditNote && (
               <DropdownMenuItem disabled={pending} onSelect={() => { setCnMode("full"); setCnLines([]); setCnAmount(""); setCnOpen(true); }}>
                 <MenuLabel icon={<ReceiptIcon aria-hidden />}>{t("billing.credit_note")}</MenuLabel>
+              </DropdownMenuItem>
+            )}
+            {canResendPayment && (
+              <DropdownMenuItem disabled={pending || resendPayment.isPending} onSelect={() => resendPayment.mutate()}>
+                <MenuLabel icon={<PaperPlaneTiltIcon aria-hidden />}>{t("invoice_ops.resend_payment_confirmation")}</MenuLabel>
               </DropdownMenuItem>
             )}
             {canVoid && (
@@ -298,6 +324,89 @@ export function InvoiceOpsBar({ inv, items }: { inv: Invoice; items: InvoiceItem
   return <InvoiceActions inv={inv} items={items} pending={false} onRun={() => undefined} />;
 }
 
+/** Edit a line description and client-visible note (allowed after issue). */
+export function InvoiceItemEditButton({
+  invoiceId,
+  item,
+}: {
+  invoiceId: string;
+  item: InvoiceItem;
+}) {
+  const { t } = useI18n();
+  const err = useErr();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [description, setDescription] = useState(item.description);
+  const [notes, setNotes] = useState(item.notes ?? "");
+  const body = itemNotesPayload(description, notes);
+  const save = useMutation({
+    mutationFn: () => {
+      if (!body) throw new Error("invalid");
+      return api(`/admin/invoices/${invoiceId}/items/${item.id}`, {
+        method: "PATCH",
+        body,
+      });
+    },
+    onSuccess: () => {
+      setOpen(false);
+      toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: ["admin", "invoice", invoiceId] });
+    },
+  });
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-2"
+        aria-label={t("invoice_ops.edit_line")}
+        onClick={() => {
+          setDescription(item.description);
+          setNotes(item.notes ?? "");
+          setOpen(true);
+        }}
+      >
+        <NotePencilIcon aria-hidden />
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("invoice_ops.edit_line")}</DialogTitle>
+            <DialogDescription>{t("invoice_ops.edit_line_help")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor={`item-desc-${item.id}`}>{t("billing.description")}</Label>
+              <Input
+                id={`item-desc-${item.id}`}
+                maxLength={ITEM_DESCRIPTION_MAX}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`item-notes-${item.id}`}>{t("invoice_ops.line_notes")}</Label>
+              <Textarea
+                id={`item-notes-${item.id}`}
+                maxLength={ITEM_NOTES_MAX}
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+            <FormError message={err(save.error)} />
+          </div>
+          <DialogFooter>
+            <Button disabled={!body || save.isPending} onClick={() => save.mutate()}>
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 /** Staff-only and client-visible notes on an invoice. */
 export function InvoiceNotesCard({ invoiceId }: { invoiceId: string }) {
   const { t } = useI18n();
@@ -353,3 +462,14 @@ export function VatVerifyButton({ customerId }: { customerId: string }) {
     </span>
   );
 }
+  const canApplyCredit = inv.status === "unpaid" && inv.kind === "invoice";
+          scope="admin"
+          trigger={<Button size="sm" variant="secondary" disabled={pending} data-testid="apply-credit"><CoinsIcon aria-hidden />{t("credit.apply_admin")}</Button>}
+              <DropdownMenuItem disabled={pending} onSelect={() => onRun(`/admin/invoices/${inv.id}/credit-note`)}>
+                {t("billing.credit_note")}
+    mutationFn: () => api<{ valid: boolean; name?: string | null }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
+    onSuccess: (r) => (r.valid ? toast.success(t("vat.valid")) : toast.error(t("vat.invalid"))),
+  return <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>{t("vat.verify")}</Button>;
+  NotePencilIcon, ReceiptIcon, ScissorsIcon,
+  const { t, lang } = useI18n();
+  const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote);

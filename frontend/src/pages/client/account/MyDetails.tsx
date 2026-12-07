@@ -15,6 +15,7 @@ import { normalizeVat, vatHint } from "@/lib/billing/vat";
 import { useI18n } from "@/lib/i18n";
 import { CountryRegionFields } from "@/components/geo/CountryRegionFields";
 import { ClientAccountFields } from "@/pages/admin/clients/ClientExtras";
+import { TaxExemptBadge } from "@/components/billing/TaxExemptToggle";
 
 interface Profile {
   email: string;
@@ -31,6 +32,7 @@ interface Profile {
   tax_id: string;
   vat_number: string;
   currency: string;
+  tax_exempt?: boolean;
 }
 
 interface Contact {
@@ -121,10 +123,11 @@ function ProfileCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><UserCircleIcon aria-hidden />{t("profile.billing_title")}</CardTitle>
+        <CardTitle className="flex flex-wrap items-center gap-2"><UserCircleIcon aria-hidden />{t("profile.billing_title")}<TaxExemptBadge exempt={data?.tax_exempt} /></CardTitle>
         <CardDescription>{t("profile.billing_hint")}</CardDescription>
       </CardHeader>
       <CardContent>
+        {data?.tax_exempt ? <p className="mb-4 text-sm text-muted-foreground" role="status">{t("profile.tax_exempt_notice")}</p> : null}
         <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <Field id="pr-email" label={t("field.email")} value={data?.email ?? ""} disabled />
           <Field id="pr-cur" label={t("billing.currency")} value={data?.currency ?? ""} disabled />
@@ -276,3 +279,7 @@ export function MyDetailsPage() {
     </div>
   );
 }
+          vat_number: draft.vat_number.trim(),
+          <Field id="pr-tax" label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} autoComplete="off" value={draft.tax_id} onChange={set("tax_id")} placeholder="RO12345678" />
+          <Field id="pr-vat" label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} autoComplete="off" spellCheck={false} value={draft.vat_number} onChange={set("vat_number")} placeholder="DE123456789" />
+          <div className="flex justify-end sm:col-span-2"><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>

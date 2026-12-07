@@ -10,7 +10,7 @@ import { orderStatusTransitionLabel } from "@/pages/admin/catalog/orderStatusHis
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -27,17 +27,34 @@ import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { useCrumb } from "@/lib/crumb";
+import { toast } from "sonner";
 import type { CatalogProduct } from "@/pages/client/services/Order";
+
+interface OrderFraud {
+  id: string;
+  score: number;
+  verdict: string;
+  reasons: unknown[];
+  ip: string | null;
+  created_at: string;
+  decision?: "approved" | "rejected" | null;
+  review_note?: string;
+}
 
 interface AdminOrder {
   order: { id: string; number: number; status: string; currency: string; total: string; invoice_id: string | null; created_at: string; approved_at: string | null };
   items: { id: string; product_name: string; cycle: string; amount: string; setup_fee: string }[];
   customer: { id: string; email: string; first_name: string; last_name: string; organization: string; country: string } | null;
   invoice: { id: string; number: string | null; status: string; total: string; amount_paid: string } | null;
-  fraud: { score: number; verdict: string; reasons: unknown[]; ip: string | null; created_at: string } | null;
+  fraud: OrderFraud | null;
   notes: { id: string; author: string | null; body: string; created_at: string }[];
   status_history: { id: string; from_status: string | null; to_status: string; actor: string | null; created_at: string }[];
   services: { id: string; product_name: string; status: string }[];
+}
+
+/** Open review hold on a still-pending order. */
+export function isOpenFraudReview(fraud: Pick<OrderFraud, "verdict" | "decision"> | null | undefined, orderStatus: string): boolean {
+  return !!fraud && fraud.verdict === "review" && !fraud.decision && orderStatus === "pending";
 }
 
 /** Admin order page: items, customer, invoice, fraud, notes, accept/cancel/refund. */
@@ -47,6 +64,9 @@ export function AdminOrderPage() {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const [overrideNote, setOverrideNote] = useState("");
+  const [overrideErr, setOverrideErr] = useState<string | null>(null);
   const key = ["admin", "order", id];
   const { data, isError, error: queryError } = useQuery({ queryKey: key, queryFn: () => api<AdminOrder>(`/admin/orders/${encodeURIComponent(id)}`), retry: false });
   const nav = useNavigate();
@@ -54,6 +74,26 @@ export function AdminOrderPage() {
     mutationFn: ({ path, body }: { path: string; body?: unknown }) => api(`/admin/orders/${id}/${path}`, { method: "POST", body: body ?? {} }),
     onSuccess: () => { setError(null); setNote(""); void qc.invalidateQueries({ queryKey: ["admin"] }); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const decide = useMutation({
+    mutationFn: (d: { action: "approve" | "reject"; note: string }) =>
+      api(`/admin/fraud/checks/${data!.fraud!.id}/${d.action}`, { method: "POST", body: { note: d.note, ...(d.action === "approve" ? { approve_order: false } : {}) } }),
+    onSuccess: (_r, d) => {
+      toast.success(d.action === "reject" ? t("fraud.rejected_toast") : t("fraud.approved_toast"));
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+    },
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const override = useMutation({
+    mutationFn: (reason: string) => api(`/admin/orders/${id}/pending`, { method: "POST", body: { note: reason } }),
+    onSuccess: () => {
+      setOverrideOpen(false);
+      setOverrideNote("");
+      setOverrideErr(null);
+      toast.success(t("admin_orders.override_toast"));
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+    },
+    onError: (e) => setOverrideErr(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   useCrumb(data ? `#${data.order.number}` : null);
   // Opened by order number: switch to the canonical UUID URL so actions target the right order.
@@ -71,6 +111,7 @@ export function AdminOrderPage() {
   const o = data.order;
   const m = (v: string) => formatMoney(v, o.currency, lang);
   const c = data.customer;
+  const openReview = isOpenFraudReview(data.fraud, o.status);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("store.order_n", { n: o.number })} badge={<OrderStatusBadge status={o.status} invoiceStatus={data.invoice?.status} />}
@@ -79,6 +120,16 @@ export function AdminOrderPage() {
             {o.status === "pending" && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: "approve" })}><CheckIcon aria-hidden />{t("billing.approve")}</Button>}
             {o.status === "pending" && <ConfirmAction description={t("admin_orders.cancel_hint")} onConfirm={() => act.mutate({ path: "cancel" })}><Button size="sm" variant="outline"><XIcon aria-hidden />{t("billing.cancel")}</Button></ConfirmAction>}
             {o.status === "pending" && <ConfirmAction description={t("admin_orders.fraud_hint")} onConfirm={() => act.mutate({ path: "cancel", body: { fraud: true } })}><Button size="sm" variant="outline"><ShieldWarningIcon aria-hidden />{t("billing.fraud")}</Button></ConfirmAction>}
+            {o.status === "fraud" && (
+              <Button size="sm" variant="outline" onClick={() => { setOverrideOpen(true); setOverrideNote(""); setOverrideErr(null); }}>
+                <ArrowCounterClockwiseIcon aria-hidden />{t("admin_orders.override")}
+              </Button>
+            )}
+            {o.status === "cancelled" && (
+              <ConfirmAction description={t("admin_orders.set_pending_hint")} onConfirm={() => act.mutate({ path: "pending" })}>
+                <Button size="sm" variant="outline"><ArrowCounterClockwiseIcon aria-hidden />{t("admin_orders.set_pending")}</Button>
+              </ConfirmAction>
+            )}
             {data.invoice?.status === "paid" && o.status !== "cancelled" && <ConfirmAction description={t("admin_orders.refund_hint")} onConfirm={() => act.mutate({ path: "refund" })}><Button size="sm" variant="outline"><ArrowCounterClockwiseIcon aria-hidden />{t("admin_orders.refund")}</Button></ConfirmAction>}
         </>} />
       <FormError message={error} />
@@ -115,9 +166,24 @@ export function AdminOrderPage() {
           <CardContent className="text-sm">
             {data.fraud ? (
               <div className="grid gap-2">
-                <div className="flex items-center gap-2"><Badge variant={data.fraud.verdict === "accept" ? "secondary" : "destructive"}>{tCode(`admin_orders.verdict_${data.fraud.verdict}`)}</Badge><span className="tabular-nums">{t("admin_orders.score", { n: data.fraud.score })}</span></div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={data.fraud.verdict === "accept" ? "secondary" : "destructive"}>{tCode(`admin_orders.verdict_${data.fraud.verdict}`)}</Badge>
+                  <span className="tabular-nums">{t("admin_orders.score", { n: data.fraud.score })}</span>
+                  {data.fraud.decision && <Badge variant={data.fraud.decision === "rejected" ? "destructive" : "secondary"}>{t(`admin_orders.decision_${data.fraud.decision}`)}</Badge>}
+                </div>
                 {data.fraud.ip && <p className="font-mono text-xs text-muted-foreground">{data.fraud.ip}</p>}
                 {data.fraud.reasons.length > 0 && <ul className="list-inside list-disc text-muted-foreground">{data.fraud.reasons.map((r, i) => <li key={i}>{typeof r === "string" ? r : JSON.stringify(r)}</li>)}</ul>}
+                {data.fraud.review_note && <p className="text-xs italic text-muted-foreground">{data.fraud.review_note}</p>}
+                {openReview && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate({ action: "approve", note: "" })}>
+                      <CheckIcon aria-hidden />{t("admin_orders.fraud_approve")}
+                    </Button>
+                    <ConfirmAction description={t("fraud.reject_hint")} onConfirm={() => decide.mutate({ action: "reject", note: "" })}>
+                      <Button size="sm" variant="destructive" disabled={decide.isPending}><XIcon aria-hidden />{t("admin_orders.fraud_reject")}</Button>
+                    </ConfirmAction>
+                  </div>
+                )}
               </div>
             ) : <p className="text-muted-foreground">{t("admin_orders.no_fraud")}</p>}
           </CardContent>
@@ -160,6 +226,33 @@ export function AdminOrderPage() {
       </Card>
       </Replaceable>
       <PluginSlot slot="admin.order.detail" ctx={{ order_id: o.id }} />
+      <Dialog open={overrideOpen} onOpenChange={(open) => !open && setOverrideOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("admin_orders.override")}</DialogTitle>
+            <DialogDescription>{t("admin_orders.override_hint")}</DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const reason = overrideNote.trim();
+              if (!reason) { setOverrideErr(t("error.fraud_override_reason")); return; }
+              override.mutate(reason);
+            }}
+          >
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="fraud-override-note">{t("admin_orders.override_reason")}</Label>
+              <Textarea id="fraud-override-note" rows={3} maxLength={2000} value={overrideNote} onChange={(e) => setOverrideNote(e.target.value)} required />
+            </div>
+            <FormError message={overrideErr} />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOverrideOpen(false)}>{t("common.cancel")}</Button>
+              <Button type="submit" disabled={override.isPending || !overrideNote.trim()}>{t("admin_orders.override")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -246,3 +339,11 @@ import { ORDER_NOTE_MAX, orderNoteMeta, validOrderNote } from "@/pages/admin/cat
             <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (validOrderNote(note)) act.mutate({ path: "notes", body: { body: note.trim() } }); }}>
               <Textarea id="order-note" value={note} maxLength={ORDER_NOTE_MAX} onChange={(e) => setNote(e.target.value)} placeholder={t("admin_orders.note_placeholder")} />
               <Button type="submit" size="sm" variant="outline" className="justify-self-end" disabled={!validOrderNote(note) || act.isPending}><PlusIcon aria-hidden />{t("admin_orders.add_note")}</Button>
+import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PaperPlaneTiltIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
+            {c && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ path: "resend-confirmation" }, { onSuccess: () => toast.success(t("admin_orders.confirmation_sent")) })}><PaperPlaneTiltIcon aria-hidden />{t("admin_orders.resend_confirmation")}</Button>}
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+  fraud: { score: number; verdict: string; reasons: unknown[]; ip: string | null; created_at: string } | null;
+                <div className="flex items-center gap-2"><Badge variant={data.fraud.verdict === "accept" ? "secondary" : "destructive"}>{tCode(`admin_orders.verdict_${data.fraud.verdict}`)}</Badge><span className="tabular-nums">{t("admin_orders.score", { n: data.fraud.score })}</span></div>
+import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+                {openReview && data.fraud.id && (

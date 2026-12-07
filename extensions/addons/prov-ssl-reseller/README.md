@@ -37,6 +37,8 @@ Official provisioning module for [PeltyCMS](https://github.com/MythicalLTD/Pelty
 | GET | `/orders/{id}/certificate` | Download PEM |
 | POST | `/orders/{id}/cancel` | Terminate |
 
+Host automation (`ssl.daily`) sends expiry notices and auto-renews within 14 days of `valid_until`; paid renewal invoices also call renew.
+
 Maturity is declared as `mock` until exercised against a live reseller sandbox.
 
 ## Requirements

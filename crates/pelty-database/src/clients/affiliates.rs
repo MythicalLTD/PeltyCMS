@@ -1,5 +1,6 @@
 //! Affiliates: referral codes, signup attribution, commissions (accrued by a
-//! DB trigger when a referred customer's invoice is paid) and payouts.
+//! DB trigger when a referred customer's invoice is paid) and payouts
+//! (request → approve → pay, with a configurable minimum balance).
 use crate::db_err;
 use pelty_core::{AppError, AppResult};
 use rust_decimal::Decimal;
@@ -7,6 +8,51 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+pub const SETTINGS_KEY: &str = "affiliates";
+
+/// Program-wide payout settings (WHMCS minimum withdrawal).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+#[serde(default)]
+pub struct AffiliateSettings {
+    /// Smallest amount an affiliate may request per payout. `0` disables the floor.
+    #[schema(value_type = String)]
+    pub min_payout: Decimal,
+}
+
+impl Default for AffiliateSettings {
+    fn default() -> Self {
+        Self {
+            min_payout: Decimal::ZERO,
+        }
+    }
+}
+
+impl AffiliateSettings {
+    pub fn validate(&self) -> AppResult<()> {
+        if self.min_payout.is_sign_negative() || self.min_payout.scale() > 4 {
+            return Err(AppError::Validation("error.validation"));
+        }
+        Ok(())
+    }
+}
+
+pub async fn settings(pool: &PgPool) -> AppResult<AffiliateSettings> {
+    Ok(crate::settings::get(pool, SETTINGS_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_settings(pool: &PgPool, s: &AffiliateSettings) -> AppResult<()> {
+    s.validate()?;
+    crate::settings::set(
+        pool,
+        SETTINGS_KEY,
+        serde_json::to_value(s).map_err(|_| AppError::Validation("error.validation"))?,
+    )
+    .await
+}
 
 #[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
 pub struct Affiliate {
@@ -174,7 +220,8 @@ pub async fn payouts(pool: &PgPool, affiliate_id: Option<Uuid>) -> AppResult<Vec
 }
 
 /// Request a payout. The affiliate row is locked so two concurrent requests
-/// cannot both spend the same balance.
+/// cannot both spend the same balance. Amounts below [`AffiliateSettings::min_payout`]
+/// are rejected (WHMCS minimum withdrawal).
 pub async fn request_payout(
     pool: &PgPool,
     affiliate_id: Uuid,
@@ -183,6 +230,10 @@ pub async fn request_payout(
 ) -> AppResult<Uuid> {
     if amount <= Decimal::ZERO {
         return Err(AppError::Validation("error.invalid_amount"));
+    }
+    let min = settings(pool).await?.min_payout;
+    if min > Decimal::ZERO && amount < min {
+        return Err(AppError::Validation("error.affiliate.below_minimum"));
     }
     let mut tx = pool.begin().await.map_err(db_err)?;
     let st: Option<String> =
@@ -230,22 +281,44 @@ pub async fn request_payout(
     Ok(id)
 }
 
-/// Admin: settle (`paid`) or reject a requested payout.
+/// Admin: approve, settle (`paid`), or reject a payout.
+///
+/// Transitions: `requested` → `approved` | `paid` | `rejected`;
+/// `approved` → `paid` | `rejected`. Direct `requested` → `paid` remains
+/// allowed so staff can pay in one step.
 pub async fn process_payout(pool: &PgPool, id: Uuid, status: &str, note: &str) -> AppResult<()> {
-    if !matches!(status, "paid" | "rejected") || note.len() > 1000 {
+    if !matches!(status, "approved" | "paid" | "rejected") || note.len() > 1000 {
         return Err(AppError::Validation("error.validation"));
     }
+    let from = match status {
+        "approved" => &["requested"][..],
+        "paid" | "rejected" => &["requested", "approved"][..],
+        _ => unreachable!(),
+    };
     let r = sqlx::query(
-        "UPDATE affiliate_payouts SET status = $2, note = $3, processed_at = now() WHERE id = $1 AND status = 'requested'",
+        "UPDATE affiliate_payouts SET status = $2, note = $3,
+                processed_at = CASE WHEN $2 IN ('paid','rejected') THEN now() ELSE processed_at END
+           WHERE id = $1 AND status = ANY($4)",
     )
     .bind(id)
     .bind(status)
     .bind(note)
+    .bind(from)
     .execute(pool)
     .await
     .map_err(db_err)?;
     if r.rows_affected() == 0 {
-        return Err(AppError::Conflict("error.affiliate.payout_processed"));
+        let cur: Option<String> =
+            sqlx::query_scalar("SELECT status FROM affiliate_payouts WHERE id = $1")
+                .bind(id)
+                .fetch_optional(pool)
+                .await
+                .map_err(db_err)?;
+        return Err(match cur.as_deref() {
+            Some("paid" | "rejected") => AppError::Conflict("error.affiliate.payout_processed"),
+            Some(_) => AppError::Conflict("error.affiliate.payout_state"),
+            None => AppError::NotFound,
+        });
     }
     Ok(())
 }
@@ -322,6 +395,8 @@ pub async fn update(pool: &PgPool, id: Uuid, b: &AffiliateUpdate) -> AppResult<(
 
 #[cfg(test)]
 mod tests {
+    use rust_decimal::Decimal;
+
     #[test]
     fn codes() {
         assert!(super::valid_code("abc123def0"));
@@ -329,4 +404,105 @@ mod tests {
         assert!(!super::valid_code("abc"));
         assert!(!super::valid_code("abc-123-x"));
     }
+
+    #[test]
+    fn settings_reject_negative_min() {
+        let s = super::AffiliateSettings {
+            min_payout: -Decimal::ONE,
+        };
+        assert!(s.validate().is_err());
+        assert!(super::AffiliateSettings::default().validate().is_ok());
+    }
 }
+//! Affiliates: referral codes, signup/checkout attribution, commissions
+//! (accrued by a DB trigger when a referred customer's invoice is paid) and
+//! payouts. Cookie lifetime and first/last-click mode live in settings.
+use crate::{db_err, settings};
+pub const SETTINGS_KEY: &str = "affiliates.attribution";
+/// How a second affiliate click is resolved before (and at) conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AttributionMode {
+    /// Keep the first tracking cookie / referral (do not overwrite).
+    FirstClick,
+    /// WHMCS default: each new click overwrites the cookie and referral.
+    #[default]
+    LastClick,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+    /// Tracking cookie lifetime in days (WHMCS default is 90).
+    pub cookie_days: i32,
+    pub mode: AttributionMode,
+            cookie_days: 90,
+            mode: AttributionMode::LastClick,
+    pub fn normalized(self) -> Result<Self, &'static str> {
+        if !(1..=3650).contains(&self.cookie_days) {
+            return Err("error.invalid_cookie_days");
+        Ok(self)
+    pub fn cookie_max_age_secs(&self) -> i64 {
+        i64::from(self.cookie_days) * 86_400
+pub async fn get_settings(pool: &PgPool) -> AppResult<AffiliateSettings> {
+    Ok(settings::get(pool, SETTINGS_KEY)
+pub async fn put_settings(pool: &PgPool, s: &AffiliateSettings) -> AppResult<()> {
+    settings::set(
+        serde_json::to_value(s).map_err(|e| AppError::Internal(e.to_string()))?,
+    let n: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM affiliates WHERE code = $1 AND status = 'active'")
+            .bind(code)
+            .fetch_optional(pool)
+    Ok(n.is_some())
+/// Attribute a user to the affiliate owning `code`. Self-referrals and unknown
+/// codes are ignored. `FirstClick` keeps an existing referral; `LastClick`
+/// overwrites it (WHMCS-style).
+pub async fn attribute(
+    user_id: Uuid,
+    code: &str,
+    mode: AttributionMode,
+) -> AppResult<bool> {
+    let sql = match mode {
+        AttributionMode::FirstClick => {
+            "INSERT INTO affiliate_referrals (user_id, affiliate_id)
+             SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
+             ON CONFLICT (user_id) DO NOTHING"
+        AttributionMode::LastClick => {
+            "INSERT INTO affiliate_referrals (user_id, affiliate_id)
+             SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
+             ON CONFLICT (user_id) DO UPDATE
+               SET affiliate_id = EXCLUDED.affiliate_id
+             WHERE affiliate_referrals.affiliate_id IS DISTINCT FROM EXCLUDED.affiliate_id"
+    let r = sqlx::query(sql)
+/// Current affiliate id for a referred user, if any.
+pub async fn referral_affiliate(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Uuid>> {
+    sqlx::query_scalar("SELECT affiliate_id FROM affiliate_referrals WHERE user_id = $1")
+        .fetch_optional(pool)
+/// cannot both spend the same balance.
+/// Admin: settle (`paid`) or reject a requested payout.
+    if !matches!(status, "paid" | "rejected") || note.len() > 1000 {
+        "UPDATE affiliate_payouts SET status = $2, note = $3, processed_at = now() WHERE id = $1 AND status = 'requested'",
+        return Err(AppError::Conflict("error.affiliate.payout_processed"));
+    use super::*;
+        assert!(valid_code("abc123def0"));
+        assert!(!valid_code("ABC123"));
+        assert!(!valid_code("abc"));
+        assert!(!valid_code("abc-123-x"));
+    fn settings_default_matches_whmcs() {
+        let s = AffiliateSettings::default();
+        assert_eq!(s.cookie_days, 90);
+        assert_eq!(s.mode, AttributionMode::LastClick);
+        assert_eq!(s.cookie_max_age_secs(), 90 * 86_400);
+    fn settings_reject_out_of_range_days() {
+        assert!(AffiliateSettings {
+            cookie_days: 0,
+            ..Default::default()
+        .normalized()
+        .is_err());
+        assert!(AffiliateSettings {
+            cookie_days: 3651,
+            ..Default::default()
+        .normalized()
+        .is_err());
+        assert!(AffiliateSettings {
+            cookie_days: 30,
+            mode: AttributionMode::FirstClick,
+        .normalized()
+        .is_ok());

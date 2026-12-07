@@ -1,5 +1,24 @@
 export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health", "notifications"] as const;
 export type Widget = (typeof WIDGETS)[number];
+
+/** Default enabled widgets (mirrors server `Prefs::default`). */
+export const DEFAULT_WIDGETS: Widget[] = [
+  "stats", "revenue", "activity", "orders_today", "overdue_invoices", "open_tickets", "expiring_domains", "staff_online", "quick_links",
+];
+
+/** Customize dialog groupings. */
+export const WIDGET_GROUPS: { key: string; widgets: readonly Widget[] }[] = [
+  { key: "kpi", widgets: ["stats"] },
+  { key: "charts", widgets: ["revenue", "activity"] },
+  { key: "lists", widgets: ["orders_today", "overdue_invoices", "open_tickets", "expiring_domains"] },
+  { key: "tools", widgets: ["staff_online", "quick_links", "todos", "calendar", "health"] },
+];
+
+const FULL_WIDTH = new Set<Widget>(["stats", "revenue", "activity"]);
+export function widgetGridClass(w: Widget): string {
+  return FULL_WIDTH.has(w) ? "col-span-full" : "";
+}
+
 export interface QuickLink { label: string; url: string }
 export interface Prefs { widgets: Widget[]; quick_links: QuickLink[] }
 export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo" | "appointment"; id: string; date: string; title: string; customer_id: string | null }
@@ -58,3 +77,21 @@ export function formatBytes(n: number | null): string {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${i === 0 ? v : v.toFixed(1)} ${u[i]}`;
 }
+export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health", "orders_today", "overdue_invoices", "open_tickets", "expiring_domains"] as const;
+export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo"; id: string; date: string; title: string; customer_id: string | null }
+export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "notes", "todos", "calendar", "health"] as const;
+export const STICKY_COLORS = ["yellow", "blue", "green", "pink", "purple"] as const;
+export type StickyColor = (typeof STICKY_COLORS)[number];
+export interface StickyNote {
+  id: string;
+  author_id: string | null;
+  author_name: string | null;
+  body: string;
+  color: StickyColor | string;
+  shared: boolean;
+  sort_order: number;
+  mine: boolean;
+  created_at: string;
+  updated_at: string;
+export function stickyColorOk(color: string): boolean {
+  return (STICKY_COLORS as readonly string[]).includes(color);
