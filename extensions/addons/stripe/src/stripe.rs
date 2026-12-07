@@ -429,7 +429,7 @@ impl PaymentGateway for StripeGateway {
             }
             "payment_intent.payment_failed" => (WebhookKind::PaymentFailed, s("id")),
             // Only a full refund flips the payment; partial refunds are
-            // tracked by the refunds ledger.
+            // tracked by the refunds ledger (ignore charge.refunded).
             "charge.refunded" => (
                 if obj["refunded"].as_bool() == Some(false) {
                     WebhookKind::Ignored
@@ -437,6 +437,14 @@ impl PaymentGateway for StripeGateway {
                     WebhookKind::Refunded
                 },
                 s("payment_intent"),
+            ),
+            // Async refunds settle later; host matches `re_*` on pending rows.
+            "refund.created" | "refund.updated" => (
+                match obj["status"].as_str() {
+                    Some("succeeded") => WebhookKind::Refunded,
+                    _ => WebhookKind::Ignored,
+                },
+                s("id"),
             ),
             "charge.dispute.created" | "charge.dispute.funds_withdrawn" => {
                 (WebhookKind::Disputed, s("payment_intent"))
@@ -910,6 +918,16 @@ mod flow_tests {
                 Some("pi_1"),
             ),
             (
+                r#"{"id":"e2b","type":"refund.updated","data":{"object":{"id":"re_partial","status":"succeeded","payment_intent":"pi_1","metadata":{"pelty_payment_id":"pay-9"}}}}"#,
+                WebhookKind::Refunded,
+                Some("re_partial"),
+            ),
+            (
+                r#"{"id":"e2c","type":"refund.updated","data":{"object":{"id":"re_wait","status":"pending","payment_intent":"pi_1"}}}"#,
+                WebhookKind::Ignored,
+                Some("re_wait"),
+            ),
+            (
                 r#"{"id":"e3","type":"charge.dispute.created","data":{"object":{"payment_intent":"pi_2"}}}"#,
                 WebhookKind::Disputed,
                 Some("pi_2"),
@@ -932,7 +950,7 @@ mod flow_tests {
             assert_eq!(e.kind, k, "{b}");
             assert_eq!(e.provider_ref.as_deref(), r);
         }
-        let b = cases[4].0;
+        let b = cases[6].0;
         assert_eq!(
             gw.parse_webhook(&signed(b, 100), b.as_bytes(), 100)
                 .unwrap()
@@ -940,5 +958,23 @@ mod flow_tests {
                 .as_deref(),
             Some("p-1")
         );
+        let b = cases[2].0;
+        assert_eq!(
+            gw.parse_webhook(&signed(b, 100), b.as_bytes(), 100)
+                .unwrap()
+                .payment_id
+                .as_deref(),
+            Some("pay-9")
+        );
+    }
+
+    #[test]
+    fn advertises_refunds_and_mock_maturity() {
+        assert!(descriptor().capabilities.refunds);
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../addon.json")).unwrap();
+        assert_eq!(manifest["maturity"], "mock");
     }
 }
+            // tracked by the refunds ledger.
+        let b = cases[4].0;

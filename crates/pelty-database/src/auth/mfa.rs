@@ -5,6 +5,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 pub const MAX_ATTEMPTS: i32 = 5;
+/// How long a generated backup-code reveal stays downloadable.
+pub const REVEAL_TTL_SECS: i64 = 900;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Mfa {
@@ -84,6 +86,11 @@ async fn replace_codes_tx(
         .execute(&mut **tx)
         .await
         .map_err(db_err)?;
+    sqlx::query("DELETE FROM user_mfa_backup_reveal WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
     for c in codes {
         sqlx::query("INSERT INTO user_backup_codes (user_id, code_hash) VALUES ($1, $2)")
             .bind(user_id)
@@ -101,9 +108,59 @@ pub async fn replace_codes(pool: &PgPool, user_id: Uuid, codes: &[[u8; 32]]) -> 
     tx.commit().await.map_err(db_err)
 }
 
+/// Store sealed plaintext backup codes for a one-time download.
+pub async fn put_reveal(
+    pool: &PgPool,
+    user_id: Uuid,
+    codes_enc: &[u8],
+    ttl_secs: i64,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO user_mfa_backup_reveal (user_id, codes_enc, expires_at)
+         VALUES ($1, $2, now() + make_interval(secs => $3))
+         ON CONFLICT (user_id) DO UPDATE
+         SET codes_enc = EXCLUDED.codes_enc, created_at = now(), expires_at = EXCLUDED.expires_at",
+    )
+    .bind(user_id)
+    .bind(codes_enc)
+    .bind(ttl_secs as f64)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Consume a live reveal (single use). Returns sealed bytes if still valid.
+pub async fn take_reveal(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Vec<u8>>> {
+    sqlx::query_scalar(
+        "DELETE FROM user_mfa_backup_reveal
+         WHERE user_id = $1 AND expires_at > now()
+         RETURNING codes_enc",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub async fn reveal_pending(pool: &PgPool, user_id: Uuid) -> AppResult<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_mfa_backup_reveal WHERE user_id = $1 AND expires_at > now())",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn disable(pool: &PgPool, user_id: Uuid) -> AppResult<()> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     sqlx::query("DELETE FROM user_backup_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    sqlx::query("DELETE FROM user_mfa_backup_reveal WHERE user_id = $1")
         .bind(user_id)
         .execute(&mut *tx)
         .await
@@ -140,6 +197,21 @@ pub async fn backup_remaining(pool: &PgPool, user_id: Uuid) -> AppResult<i64> {
     .fetch_one(pool)
     .await
     .map_err(db_err)
+}
+
+/// Drop expired one-time reveals and stale login challenges (housekeeping).
+pub async fn purge_expired(pool: &PgPool) -> AppResult<u64> {
+    let reveals = sqlx::query("DELETE FROM user_mfa_backup_reveal WHERE expires_at <= now()")
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+    let challenges = sqlx::query("DELETE FROM mfa_challenges WHERE expires_at <= now()")
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+    Ok(reveals + challenges)
 }
 
 pub async fn create_challenge(

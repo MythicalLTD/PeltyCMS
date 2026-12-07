@@ -107,3 +107,37 @@ async fn stripe_checkout_and_refund_over_http() {
         ("rf-1", "payment_intent=pi_t1&amount=500")
     );
 }
+
+#[test]
+fn partial_charge_refunded_ignored_refund_updated_succeeds() {
+    use pelty_payments::http::hmac_sha256;
+    let gw = reg()
+        .build(
+            "stripe",
+            &GatewayConfig {
+                secrets: [
+                    ("secret_key".into(), "sk".into()),
+                    ("webhook_secret".into(), "whsec".into()),
+                ]
+                .into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let body = r#"{"id":"evt_p","type":"charge.refunded","data":{"object":{"refunded":false,"payment_intent":"pi_t1"}}}"#;
+    let ts: i64 = 1_700_000_000;
+    let sig = hex::encode(hmac_sha256(b"whsec", format!("{ts}.{body}").as_bytes()));
+    let mut h = Headers::new();
+    h.insert("stripe-signature".into(), format!("t={ts},v1={sig}"));
+    let e = gw.parse_webhook(&h, body.as_bytes(), ts).unwrap();
+    assert_eq!(e.kind, WebhookKind::Ignored);
+
+    let body = r#"{"id":"evt_r","type":"refund.updated","data":{"object":{"id":"re_async","status":"succeeded","payment_intent":"pi_t1"}}}"#;
+    let sig = hex::encode(hmac_sha256(b"whsec", format!("{ts}.{body}").as_bytes()));
+    h.insert("stripe-signature".into(), format!("t={ts},v1={sig}"));
+    let e = gw.parse_webhook(&h, body.as_bytes(), ts).unwrap();
+    assert_eq!(
+        (e.kind, e.provider_ref.as_deref()),
+        (WebhookKind::Refunded, Some("re_async"))
+    );
+}
