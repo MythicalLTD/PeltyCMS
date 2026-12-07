@@ -128,6 +128,30 @@ mod registrars {
         ));
         t.push(200, r#"<ApiResponse Status="OK"><DomainDNSGetHostsResult Domain="pelty.com"><host HostId="1" Name="@" Type="A" Address="9.9.9.9" MXPref="0" TTL="300" /></DomainDNSGetHostsResult></ApiResponse>"#);
         assert_eq!(r.get_dns("pelty.com").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            r#"<ApiResponse Status="OK"><DomainDNSSetHostsResult IsSuccess="true"/></ApiResponse>"#,
+        );
+        r.replace_dns(
+            "pelty.com",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 300,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            t.requests().last().unwrap().query("Command").as_deref(),
+            Some("namecheap.domains.dns.setHosts")
+        );
+        assert!(matches!(
+            r.set_dnssec("pelty.com", true).await,
+            Err(RegistrarError::Remote(m)) if m.contains("DNSSEC")
+        ));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -309,9 +333,11 @@ mod registrars {
         ));
         t.push(
             200,
-            r#"[{"type":"A","name":"@","data":"1.2.3.4","ttl":600}]"#,
+            r#"[{"type":"A","name":"pelty.io","data":"1.2.3.4","ttl":600}]"#,
         );
-        assert_eq!(r.get_dns("pelty.io").await.unwrap()[0].value, "1.2.3.4");
+        let zone = r.get_dns("pelty.io").await.unwrap();
+        assert_eq!(zone[0].host, "@");
+        assert_eq!(zone[0].value, "1.2.3.4");
         t.push(200, "");
         r.replace_dns(
             "pelty.io",
@@ -326,6 +352,31 @@ mod registrars {
         .await
         .unwrap();
         assert_eq!(t.requests().last().unwrap().method, "PUT");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn godaddy_dnssec_flow() {
+        let (r, t) = reg(
+            "godaddy",
+            json!({
+                "api_key": "K",
+                "api_secret": "S",
+                "customer_id": "cust-1",
+                "dnssec_records": [{"keyTag": 1, "algorithm": "RSASHA256", "digestType": "SHA256", "digest": "ab"}]
+            }),
+        );
+        t.push(200, "");
+        r.set_dnssec("pelty.io", true).await.unwrap();
+        assert!(t
+            .requests()
+            .last()
+            .unwrap()
+            .url
+            .contains("/v2/customers/cust-1/domains/pelty.io/dnssecRecords"));
+        t.push(200, r#"{"dnssecRecords":[{"keyTag":1,"algorithm":"RSASHA256","digestType":"SHA256","digest":"ab"}]}"#);
+        t.push(200, "");
+        r.set_dnssec("pelty.io", false).await.unwrap();
+        assert_eq!(t.requests().last().unwrap().method, "DELETE");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -166,14 +166,6 @@
 	path = extensions/addons/reg-generic
 	url = https://github.com/PeltyCMS/addon-registrar-generic.git
 	branch = main
-[submodule "extensions/addons/reg-godaddy"]
-	path = extensions/addons/reg-godaddy
-	url = https://github.com/PeltyCMS/addon-registrar-godaddy.git
-	branch = main
-[submodule "extensions/addons/reg-namecheap"]
-	path = extensions/addons/reg-namecheap
-	url = https://github.com/PeltyCMS/addon-registrar-namecheap.git
-	branch = main
 [submodule "extensions/addons/reg-opensrs"]
 	path = extensions/addons/reg-opensrs
 	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
