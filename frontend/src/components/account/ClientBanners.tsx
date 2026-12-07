@@ -38,7 +38,7 @@ export function ClientBanners() {
   const items = data?.items ?? [];
   if (items.length === 0) return null;
   return (
-    <div className="mb-4 flex flex-col gap-2" data-testid="client-banners" role="region" aria-label={t("banners.region")}>
+    <section className="mb-4 flex flex-col gap-2" data-testid="client-banners" aria-label={t("banners.region")}>
       {items.map((b) => {
         const tone = TONE[b.tone as keyof typeof TONE] ?? TONE.info;
         const Icon = tone.icon;
@@ -69,6 +69,6 @@ export function ClientBanners() {
           </aside>
         );
       })}
-    </div>
+    </section>
   );
 }
