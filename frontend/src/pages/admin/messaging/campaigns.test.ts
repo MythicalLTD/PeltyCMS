@@ -40,3 +40,17 @@ describe("campaign helpers", () => {
     expect(p).toMatchObject({ body: "Plain {{name}}", html: "<p>Hi</p>" });
   });
 });
+import { cleanSegment, emptyAudience, emptySegment, localToIso, MERGE_KEY, pendingOf, progress, takeMergeIds } from "./Campaigns";
+    expect(cleanSegment({ ...emptySegment(), country: " ro ", currency: "", product_ids: ["p1"] })).toMatchObject({
+      country: "RO",
+      currency: null,
+      statuses: ["active"],
+      product_ids: ["p1"],
+    });
+  it("computes progress and pending", () => {
+    expect(pendingOf({ total: 4, sent: 2, failed: 0, skipped: 1 })).toBe(1);
+    expect(pendingOf({ total: 4, sent: 2, failed: 0, skipped: 1, pending: 9 })).toBe(9);
+  it("detects an empty dry-run audience", () => {
+    expect(emptyAudience(undefined)).toBe(true);
+    expect(emptyAudience({ recipients: 0 })).toBe(true);
+    expect(emptyAudience({ recipients: 3 })).toBe(false);
