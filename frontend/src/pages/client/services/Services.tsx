@@ -9,9 +9,11 @@ import { RenewNowButton } from "@/components/billing/RenewNowButton";
 import { ServiceUsageDialog } from "@/pages/admin/billing/Usage";
 import { ServiceSsoButton } from "./ServiceSso";
 import { ServiceModuleDialog } from "./ServiceModule";
+import { SslProductBadge, useClientSslProducts } from "@/components/domains/SslStatus";
 
 export function ClientServicesPage() {
   const { t, tCode, lang } = useI18n();
+  const sslProducts = useClientSslProducts();
   return (
     <DataTable<Service>
       emptyIcon={HardDrivesIcon} emptyTitle={t("dashboard.no_services")}
@@ -24,6 +26,7 @@ export function ClientServicesPage() {
         { header: t("billing.cycle"), cell: (s) => tCode(`cycle.${s.cycle}`) },
         { header: t("billing.amount"), cell: (s) => formatMoney(s.recurring_amount, s.currency, lang) },
         { header: t("billing.next_due"), cell: (s) => formatDate(s.next_due_date, lang) },
+        { header: t("ssl.product.cert"), cell: (s) => <SslProductBadge product={sslProducts.get(s.id)} /> },
         { header: "", cell: (s) => <div className="flex flex-wrap gap-1"><ServiceSsoButton service={s} /><ServiceModuleDialog service={s} /><ServiceUsageDialog service={s} /><ServiceManageDialog service={s} /><RenewNowButton service={s} /></div> },
       ]}
     />

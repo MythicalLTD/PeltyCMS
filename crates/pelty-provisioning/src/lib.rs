@@ -17,8 +17,31 @@ pub mod util;
 pub mod wire;
 
 pub use client_area::{
-    default_area, parse_override, ClientActionField, ClientActionMeta, ClientArea, ClientAreaTab,
+    action_field_keys, csr_field, default_area, field_max_len, filter_actions, parse_override,
+    password_field, resolve_area, validate_client_actions, ClientActionField, ClientActionMeta,
+    ClientArea, ClientAreaTab,
 };
+
+/// Custom actions a customer may trigger from the client area when the product
+/// enables them. Must stay in sync with the API allow-list.
+pub const CLIENT_MODULE_ACTIONS: &[&str] = &[
+    "start",
+    "stop",
+    "reboot",
+    "restart",
+    "shutdown",
+    "console",
+    "change_password",
+    "reset_password",
+    "login",
+    "reissue",
+    "renew",
+    "status",
+    "download",
+    "resend_validation",
+    "reinstall",
+    "rebuild",
+];
 
 use serde::Serialize;
 use serde_json::Value;

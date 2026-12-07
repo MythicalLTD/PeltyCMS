@@ -21,7 +21,21 @@ Clients can sign in to their panel from the service page with a one-time token (
 
 - **cPanel / WHM** creates a real session token via the API.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
-- **Softaculous** creates a Remote session via `createSession` and returns the `rsid` login URL.
+- **SSL reseller** calls the upstream `POST /orders/{id}/login` when the provider exposes a portal; otherwise the SSO button stays hidden.
+
+## SSL reseller certificates
+
+- Order certificates with CSR / DCV, then **status**, **resend validation**, **download**, **reissue** (new CSR) and **renew** from the client module panel.
+- Automation task **ssl.daily** mails upcoming-expiry notices (30 / 14 / 7 / 1 days) and auto-renews with the reseller within 14 days of `valid_until` when the service is not cancelling. Paid renewal invoices also trigger a vendor renew.
+- Catalog sync feeds Admin → Marketplace. Suspend is a no-op; terminate cancels the order.
+
+### Softaculous / Installatron (cPanel)
+
+WHMCS Extended-style one-click installers on **cPanel / WHM** products:
+
+- Product fields: `auto_installer` (`none`, `softaculous`, `installatron`, or `both`), `installer_enabled` (checkbox), optional `installer_apps` allowlist, and optional `installer_default_app` for a Site Software deep-link.
+- Client actions **Softaculous** / **Installatron** open a WHM `create_user_session` deep-link (`app=Softaculous` / `Installatron`, overridable on the server).
+- Optional server fields `softaculous_url` + API key/pass (Softaculous Remote) and/or `installatron_url` + `installatron_key` enable **vendor catalog sync** of installer apps (`POST /api/v1/admin/servers/{id}/vendor-catalog/sync`).
 
 ## Custom-field kit
 
@@ -60,12 +74,13 @@ Not supported yet on these modules:
 
 Prefer testing create → change password → suspend → unsuspend → change package → terminate on a staging server before going live.
 
-## Softaculous (auto-installer)
-
-Softaculous Remote (WHMCS Softaculous parity lite) creates Remote users on pay, optionally auto-installs a script when the product enables the installer (`auto_installer` = `softaculous`, `installer_enabled` on) and sets `soft` or `installer_script` (SID) plus FTP fields. Optional `installer_apps` limits which script IDs auto-install may use. **Marketplace → vendor catalog sync** on a Softaculous server imports available scripts (`act=home` → `iscripts`). Client **login** / SSO uses Softaculous `createSession`. Suspend and unsuspend are no-ops — Softaculous Remote has no account suspend API. Terminate deletes the Remote user (and removes a known install when `insid` is stored).
-
 ## Provisioning modules
 
 {{addons:provisioning}}
 
 Panel addresses that resolve to link-local addresses are refused unless `PELTY_PROVISION_ALLOW_LINK_LOCAL` is set; keep it unset in production.
+- Clients see the same custom actions the module declares (filtered by product `client_actions`), rendered as buttons or short forms from `client_area` action metadata (labels, danger confirm, select/text fields). Product config can override tabs and button chrome under `client_area` without inventing new action ids.
+- On the product provisioning dialog, pick which client-area module buttons are enabled per plan; staff service management shows the full module action set with the same metadata (danger confirms and field forms).
+- **Softaculous** creates a Remote session via `createSession` and returns the `rsid` login URL.
+## Softaculous (auto-installer)
+Softaculous Remote (WHMCS Softaculous parity lite) creates Remote users on pay, optionally auto-installs a script when the product enables the installer (`auto_installer` = `softaculous`, `installer_enabled` on) and sets `soft` or `installer_script` (SID) plus FTP fields. Optional `installer_apps` limits which script IDs auto-install may use. **Marketplace → vendor catalog sync** on a Softaculous server imports available scripts (`act=home` → `iscripts`). Client **login** / SSO uses Softaculous `createSession`. Suspend and unsuspend are no-ops — Softaculous Remote has no account suspend API. Terminate deletes the Remote user (and removes a known install when `insid` is stored).

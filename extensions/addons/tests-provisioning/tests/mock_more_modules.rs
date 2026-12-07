@@ -42,7 +42,14 @@ async fn handler(
     });
     for (rm, rp, st, rb) in m.routes.iter() {
         if rm == method.as_str() && path.starts_with(rp.as_str()) {
-            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            let mut res =
+                (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            // Keystone puts the token only in X-Subject-Token.
+            if path.contains("/auth/tokens") {
+                res.headers_mut()
+                    .insert("x-subject-token", "KS-TOKEN".parse().unwrap());
+            }
+            return res;
         }
     }
     (
@@ -130,6 +137,8 @@ fn registry_lists_all_new_modules_with_actions() {
         "docker",
         "openstack",
         "ssl_reseller",
+        "mailchannels",
+        "spamexperts",
         "licensing",
         "pterodactyl",
         "pelican",
@@ -237,6 +246,22 @@ async fn proxmox_lxc_lifecycle_and_console() {
     assert!(
         out["url"].as_str().unwrap().contains("console=lxc")
             && out["url"].as_str().unwrap().contains("vmid=105")
+    );
+    assert_eq!(
+        p.sso_url(&c, &s, "pelty").await.unwrap().unwrap(),
+        out["url"].as_str().unwrap()
+    );
+    let templated = conn(
+        &url,
+        "root@pam!pelty=secret-uuid",
+        json!({
+            "node": "pve1",
+            "sso_url": "{base_url}/gate?vm={remote_id}&token={token}"
+        }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=105&token=SSO")
     );
     let usage = p.usage(&c, &s).await.unwrap().unwrap();
     assert_eq!(usage["status"], "running");
@@ -413,6 +438,147 @@ async fn cpanel_whm_lifecycle_sso_and_errors() {
 }
 
 #[tokio::test]
+async fn cpanel_softaculous_installatron_parity() {
+    use pelty_addon_provisioning_cpanel::installer::{
+        kind_enabled, parse_installatron_catalog, parse_softaculous_catalog,
+    };
+
+    let soft_home = json!({
+        "iscripts": {
+            "26": {"name": "WordPress", "softname": "wp", "desc": "Blog"},
+            "18": {"name": "Joomla", "softname": "joomla"}
+        }
+    });
+    let inst_browser = json!({
+        "data": {
+            "wordpress": {"name": "WordPress"},
+            "drupal": {"name": "Drupal", "id": "drupal"}
+        }
+    });
+    let sess = json!({
+        "metadata": {"result": 1},
+        "data": {"url": "https://h:2083/cpsess9/login/?session=x&app=Softaculous"}
+    });
+
+    // Softaculous Remote + Installatron Server on separate listeners.
+    let (soft_m, soft_url) = start(vec![("GET", "/index.php", 200, soft_home)]).await;
+    let (inst_m, inst_url) = start(vec![("POST", "/", 200, inst_browser)]).await;
+    let (whm_m, whm_url) = start(vec![
+        ("GET", "/json-api/create_user_session", 200, sess),
+        (
+            "GET",
+            "/json-api/version",
+            200,
+            json!({"metadata": {"result": 1}, "data": {}}),
+        ),
+    ])
+    .await;
+
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("cpanel").unwrap();
+    let info = p.info();
+    assert!(info
+        .product_fields
+        .iter()
+        .any(|f| f.key == "auto_installer"));
+    assert!(info
+        .product_fields
+        .iter()
+        .any(|f| f.key == "installer_enabled"));
+    assert!(info
+        .server_fields
+        .iter()
+        .any(|f| f.key == "softaculous_url"));
+    assert!(p.custom_actions().contains(&"softaculous"));
+    assert!(p.custom_actions().contains(&"installatron"));
+    assert!(p
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "softaculous" && a.label.contains("Softaculous")));
+
+    // Catalog sync merges Softaculous + Installatron when both are configured.
+    let catalog_conn = conn(
+        &whm_url,
+        "TOKEN",
+        json!({
+            "username": "root",
+            "softaculous_url": soft_url,
+            "softaculous_api_key": "k",
+            "softaculous_api_pass": "p",
+            "installatron_url": inst_url,
+            "installatron_key": "ik"
+        }),
+    );
+    let catalog = p.catalog(&catalog_conn).await.unwrap().unwrap();
+    assert!(catalog.iter().any(|r| r.sku == "wp"));
+    assert!(catalog.iter().any(|r| r.sku == "drupal"));
+    assert!(reqs(&soft_m).iter().any(|r| r.path.contains("api_key=k")));
+    assert!(reqs(&inst_m)
+        .iter()
+        .any(|r| r.method == "POST" && r.body.contains("cmd=browser")));
+
+    // Unit parsers stay stable.
+    assert_eq!(
+        parse_softaculous_catalog(&json!({"iscripts":{"1":{"softname":"wp","name":"WP"}}})).len(),
+        1
+    );
+    assert_eq!(
+        parse_installatron_catalog(&json!({"data":{"wordpress":{"name":"WP"}}})).len(),
+        1
+    );
+
+    // Client SSO deep-link + product enable gates.
+    let disabled =
+        json!({"package": "starter", "auto_installer": "softaculous", "installer_enabled": false});
+    assert!(!kind_enabled(&disabled, "softaculous"));
+    let svc_off = svc(disabled, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let whm = conn(&whm_url, "TOKEN", json!({"username": "root"}));
+    assert!(
+        run_custom(p.as_ref(), "softaculous", &whm, &svc_off, &json!({}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("disabled")
+    );
+
+    let enabled =
+        json!({"package": "starter", "auto_installer": "softaculous", "installer_enabled": true});
+    let svc_on = svc(enabled, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let out = run_custom(p.as_ref(), "softaculous", &whm, &svc_on, &json!({}))
+        .await
+        .unwrap();
+    assert!(out["url"].as_str().unwrap().contains("cpsess9"));
+    assert_eq!(out["installer"], "softaculous");
+    let whm_reqs = reqs(&whm_m);
+    let hit = whm_reqs
+        .iter()
+        .find(|r| r.path.starts_with("/json-api/create_user_session"))
+        .unwrap();
+    assert!(
+        hit.path.contains("app=Softaculous") && hit.path.contains("user=alic0b7a"),
+        "{}",
+        hit.path
+    );
+
+    // Installatron deep-link uses overridable app key.
+    let both = json!({"package": "starter", "auto_installer": "both"});
+    let svc_both = svc(both, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let whm_app = conn(
+        &whm_url,
+        "TOKEN",
+        json!({"username": "root", "installatron_app": "InstallatronPlugin"}),
+    );
+    let inst = run_custom(p.as_ref(), "installatron", &whm_app, &svc_both, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(inst["app"], "InstallatronPlugin");
+    assert!(reqs(&whm_m)
+        .iter()
+        .any(|r| r.path.contains("app=InstallatronPlugin")));
+}
+
+#[tokio::test]
 async fn plesk_creates_client_and_subscription() {
     let (m, url) = start(vec![
         ("GET", "/api/v2/server", 200, json!({"platform": "Unix"})),
@@ -435,6 +601,12 @@ async fn plesk_creates_client_and_subscription() {
             json!({"code": 0, "stdout": "ok", "stderr": ""}),
         ),
         ("POST", "/api/v2/cli/customer/call", 200, json!({"code": 0})),
+        (
+            "POST",
+            "/api/v2/server/session",
+            201,
+            json!({"id": "mock-plesk-sess"}),
+        ),
         ("DELETE", "/api/v2/domains/34", 200, json!({})),
         (
             "DELETE",
@@ -484,9 +656,26 @@ async fn plesk_creates_client_and_subscription() {
     )
     .await
     .unwrap();
+    let sso = p.sso_url(&c, &s, "tok").await.unwrap().unwrap();
     assert!(
-        p.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "Plesk SSO needs sso_url with {{token}}"
+        sso.contains("/enterprise/rsession_init.php?PLESKSESSID=mock-plesk-sess"),
+        "{sso}"
+    );
+    let sess: Value =
+        serde_json::from_str(&find(&reqs(&m), "POST", "/api/v2/server/session").body).unwrap();
+    assert_eq!(sess["login"], created.remote_id);
+    let staff = run_custom(p.as_ref(), "login", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(staff["url"], sso);
+    let templated = conn(
+        &url,
+        "plesk-key",
+        json!({ "sso_url": "{base_url}/consume?t={token}&u={remote_id}" }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "TOK").await.unwrap().unwrap(),
+        format!("{url}/consume?t=TOK&u={}", created.remote_id)
     );
     assert!(p.usage(&c, &s).await.unwrap().is_none());
     let r = reqs(&m);
@@ -533,6 +722,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
             "/CMD_API_USER_PASSWD",
             200,
             json!({"error": "0", "text": "Password Changed"}),
+        ),
+        (
+            "POST",
+            "/CMD_API_LOGIN_KEYS",
+            200,
+            json!({
+                "error": "0",
+                "text": "One-Time Login URL Created",
+                "details": "https://da.test:2222/CMD_LOGIN_URL?hash=mock-sso-hash"
+            }),
         ),
         ("POST", "/CMD_API_SELECT_USERS", 200, json!({"error": "0"})),
         (
@@ -630,9 +829,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     )
     .await
     .unwrap();
+    let sso = da.sso_url(&c, &s, "tok").await.unwrap().unwrap();
+    assert!(sso.contains("CMD_LOGIN_URL?hash="), "{sso}");
+    let r_sso = reqs(&m);
+    let lk = find(&r_sso, "POST", "/CMD_API_LOGIN_KEYS");
     assert!(
-        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "DirectAdmin SSO needs sso_url with {{token}}"
+        lk.body.contains("type=one_time_url")
+            && lk.body.contains("action=create")
+            && lk.body.contains("user=admin%7C"),
+        "{}",
+        lk.body
     );
     assert!(da.usage(&c, &s).await.unwrap().is_none());
     let e = run(da.as_ref(), "change_package", &c, &s)
@@ -652,6 +858,23 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     assert_eq!(b["domainName"], "alice.example");
     let s = svc(json!({}), Some(&made.remote_id), made.module_data);
     run(cp.as_ref(), "suspend", &cc, &s).await.unwrap();
+    assert_eq!(
+        cp.sso_url(&cc, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/")
+    );
+    let cp_tpl = conn(
+        &url,
+        "adminpw",
+        json!({ "sso_url": "{base_url}/bridge?t={token}&u={remote_id}" }),
+    );
+    assert_eq!(
+        cp.sso_url(&cp_tpl, &s, "TOK").await.unwrap().unwrap(),
+        format!("{url}/bridge?t=TOK&u={}", made.remote_id)
+    );
+    let staff = run_custom(cp.as_ref(), "login", &cc, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(staff["url"], format!("{url}/"));
     assert!(run(cp.as_ref(), "terminate", &cc, &s)
         .await
         .unwrap_err()
@@ -916,6 +1139,12 @@ async fn virtualizor_and_solusvm() {
         ),
         (
             "POST",
+            "/index.php?act=sso",
+            200,
+            json!({"token_key": "tokABC", "sid": "sidXYZ"}),
+        ),
+        (
+            "POST",
             "/api/admin/command.php",
             200,
             json!({"status": "success", "vserverid": "17", "mainipaddress": "9.9.9.9"}),
@@ -949,6 +1178,35 @@ async fn virtualizor_and_solusvm() {
         "https://vnc"
     );
     assert!(reqs(&m).iter().any(|x| x.path.contains("suspend=88")));
+    let sso = v.sso_url(&c, &s, "pelty").await.unwrap().unwrap();
+    assert_eq!(sso, format!("{url}/tokABC/?as=sidXYZ&svs=88"));
+    let after_sso = reqs(&m);
+    let sso_req = find(&after_sso, "POST", "/index.php?act=sso");
+    assert!(sso_req.path.contains("svs=88"));
+    assert_eq!(
+        run_custom(v.as_ref(), "login", &c, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/tokABC/?as=sidXYZ&svs=88")
+    );
+    let enduser = conn(
+        &url,
+        "akey:apass",
+        json!({ "enduser_url": "https://vz.panel:4083/" }),
+    );
+    assert_eq!(
+        v.sso_url(&enduser, &s, "x").await.unwrap().unwrap(),
+        "https://vz.panel:4083/tokABC/?as=sidXYZ&svs=88"
+    );
+    let templated = conn(
+        &url,
+        "akey:apass",
+        json!({ "sso_url": "{base_url}/gate?vm={remote_id}&t={token}" }),
+    );
+    assert_eq!(
+        v.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=88&t=SSO")
+    );
     // SolusVM
     let sv = reg.get("solusvm").unwrap();
     let sc = conn(&url, "apiid:apikey", json!({}));
@@ -1044,12 +1302,32 @@ async fn amp_docker_openstack_ssl() {
             202,
             json!({"server": {"id": "1b2c-3d", "adminPass": "ap"}}),
         ),
+        // Specific /orders/{id}/… routes before POST /orders (prefix match).
         ("POST", "/api/v1/orders/77/resend", 200, json!({})),
+        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
+        (
+            "POST",
+            "/api/v1/orders/77/renew",
+            200,
+            json!({"status": "active", "valid_until": "2028-01-01"}),
+        ),
+        (
+            "POST",
+            "/api/v1/orders/77/login",
+            200,
+            json!({"url": "https://reseller.example/portal/77"}),
+        ),
+        (
+            "POST",
+            "/api/v1/orders/77/reissue",
+            200,
+            json!({"ok": true}),
+        ),
         (
             "GET",
             "/api/v1/orders/77",
             200,
-            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}, "valid_until": "2027-01-01"}),
         ),
         (
             "POST",
@@ -1057,7 +1335,15 @@ async fn amp_docker_openstack_ssl() {
             201,
             json!({"id": 77, "status": "pending_validation"}),
         ),
-        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
+        (
+            "GET",
+            "/api/v1/catalog",
+            200,
+            json!({"products": [
+                {"sku": "ssl-dv", "name": "DV", "cost": "4.50", "currency": "usd", "cycle": "annual",
+                 "config": {"product": "positivessl", "validity_months": 12}}
+            ]}),
+        ),
     ])
     .await;
     let reg = pelty_addon_tests_provisioning::builtins();
@@ -1100,6 +1386,34 @@ async fn amp_docker_openstack_ssl() {
         Some("abc123def"),
         json!({}),
     );
+    assert!(d.sso_url(&c, &s, "tok").await.unwrap().is_none());
+    let ui = conn(
+        &url,
+        "k",
+        json!({ "ui_url": "{base_url}/#!/containers/{remote_id}" }),
+    );
+    assert_eq!(
+        d.sso_url(&ui, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/#!/containers/abc123def")
+    );
+    assert_eq!(
+        run_custom(d.as_ref(), "login", &ui, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/#!/containers/abc123def")
+    );
+    let templated = conn(
+        &url,
+        "k",
+        json!({
+            "sso_url": "{base_url}/sso?c={remote_id}&t={token}",
+            "ui_url": "{base_url}/#!/containers/{remote_id}"
+        }),
+    );
+    assert_eq!(
+        d.sso_url(&templated, &s, "PEL").await.unwrap().unwrap(),
+        format!("{url}/sso?c=abc123def&t=PEL")
+    );
     run(d.as_ref(), "change_package", &c, &s).await.unwrap();
     run(d.as_ref(), "terminate", &c, &s).await.unwrap();
     assert!(reqs(&m)
@@ -1140,8 +1454,58 @@ async fn amp_docker_openstack_ssl() {
             .unwrap()["url"],
         "https://nova/vnc"
     );
+    // OpenStack Keystone password login → X-Subject-Token as Nova auth
+    let (mk, urlk) = start(vec![
+        (
+            "POST",
+            "/auth/tokens",
+            201,
+            json!({"token": {"expires_at": "2099-01-01T00:00:00.000000Z"}}),
+        ),
+        (
+            "POST",
+            "/servers",
+            202,
+            json!({"server": {"id": "ks-1", "adminPass": "x"}}),
+        ),
+    ])
+    .await;
+    let ck = conn(
+        &urlk,
+        "s3cret",
+        json!({
+            "auth_url": urlk,
+            "username": "admin",
+            "project_id": "proj-1",
+        }),
+    );
+    let made = run(
+        o.as_ref(),
+        "create",
+        &ck,
+        &svc(
+            json!({"flavor": "m1.tiny", "image": "img"}),
+            None,
+            json!({}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(made.remote_id, "ks-1");
+    assert!(reqs(&mk).iter().any(|x| x.path.starts_with("/auth/tokens")));
+    assert_eq!(
+        find(&reqs(&mk), "POST", "/servers").headers["x-auth-token"],
+        "KS-TOKEN"
+    );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();
+    assert!(ssl.custom_actions().contains(&"renew"));
+    assert!(ssl
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "reissue" && a.fields.iter().any(|f| f.key == "csr")));
     let made = run(
         ssl.as_ref(),
         "create",
@@ -1168,6 +1532,23 @@ async fn amp_docker_openstack_ssl() {
             .await
             .is_err()
     );
+    let pem = "-----BEGIN CERTIFICATE REQUEST-----\nMIIBnTCCAQYCAQAwXjELMAkGA1UEBhMCVVMx\n-----END CERTIFICATE REQUEST-----";
+    run_custom(ssl.as_ref(), "reissue", &c, &s, &json!({ "csr": pem }))
+        .await
+        .unwrap();
+    let renewed = run_custom(ssl.as_ref(), "renew", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(renewed["module_data_patch"]["valid_until"], "2028-01-01");
+    assert_eq!(
+        ssl.sso_url(&c, &s, "tok").await.unwrap().unwrap(),
+        "https://reseller.example/portal/77"
+    );
+    let catalog = ssl.catalog(&c).await.unwrap().unwrap();
+    assert_eq!(catalog[0].sku, "ssl-dv");
+    assert_eq!(catalog[0].product_config["ssl_product"], "positivessl");
+    let usage = ssl.usage(&c, &s).await.unwrap().unwrap();
+    assert_eq!(usage["status"], "pending_validation");
     run(ssl.as_ref(), "terminate", &c, &s).await.unwrap();
     let mut csvc = svc(json!({"ssl_product": "x"}), None, json!({}));
     csvc.custom_fields["csr"] = json!("not a csr");
@@ -1191,6 +1572,12 @@ async fn licensing_mints_key_and_reissue_clears_binding() {
         .test_connection(&conn("http://127.0.0.1:1", "short", json!({})))
         .await
         .is_err());
+    assert!(l
+        .sso_url(&c, &svc(json!({}), Some("K"), json!({})), "t")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(l.custom_actions().contains(&"status"));
     let made = run(
         l.as_ref(),
         "create",
@@ -1201,20 +1588,26 @@ async fn licensing_mints_key_and_reissue_clears_binding() {
     .unwrap()
     .unwrap();
     assert!(made.remote_id.starts_with("APP-"));
-    let out = run_custom(
-        l.as_ref(),
-        "reissue",
-        &c,
-        &svc(
-            json!({}),
-            Some(&made.remote_id),
-            json!({"bound_domain": "a.com"}),
-        ),
-        &json!({}),
-    )
-    .await
-    .unwrap();
+    let bound = svc(
+        json!({}),
+        Some(&made.remote_id),
+        json!({"bound_domain": "a.com", "bound_ip": "1.2.3.4"}),
+    );
+    let status = run_custom(l.as_ref(), "status", &c, &bound, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(status["bound_domain"], "a.com");
+    let usage = l.usage(&c, &bound).await.unwrap().unwrap();
+    assert_eq!(usage["bound_ip"], "1.2.3.4");
+    let out = run_custom(l.as_ref(), "reissue", &c, &bound, &json!({}))
+        .await
+        .unwrap();
     assert!(out["module_data_patch"]["bound_domain"].is_null());
+    assert!(l
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "reissue" && a.danger && a.fields.is_empty()));
 }
 
 #[tokio::test]
@@ -1256,7 +1649,6 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     );
 
     let cfg = json!({
-        "auto_installer": "softaculous",
         "soft": "26",
         "ftp_host": "ftp.alice.example",
         "ftp_user": "alice",
@@ -1366,61 +1758,40 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     );
     let _ = m2;
 }
-
-#[tokio::test]
+            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+        p.sso_url(&c, &s, "tok").await.unwrap().is_none(),
+        "Plesk SSO needs sso_url with {{token}}"
+        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
+        "DirectAdmin SSO needs sso_url with {{token}}"
+    let out = run_custom(
+        "reissue",
+            Some(&made.remote_id),
+            json!({"bound_domain": "a.com"}),
+        &json!({}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+        "auto_installer": "softaculous",
 async fn softaculous_installer_gates_and_vendor_catalog() {
     let (m, url) = start(vec![(
         "GET",
-        "/index.php",
-        200,
-        json!({
             "iscripts": {
                 "26": {"softname": "wp", "name": "WordPress", "desc": "CMS"}
-            }
-        }),
-    )])
-    .await;
-    let reg = pelty_addon_tests_provisioning::builtins();
-    let p = reg.get("softaculous").unwrap();
-    let c = conn(
-        &url,
         "KEY",
-        json!({"api_pass": "PASSPASSPASSPASSPASSPASSPASSPASS"}),
-    );
     let catalog = p.catalog(&c).await.unwrap().expect("catalog rows");
     assert_eq!(catalog.len(), 1);
     assert_eq!(catalog[0].sku, "wp");
     assert_eq!(catalog[0].product_config["auto_installer"], "softaculous");
-
-    let (m2, url2) = start(vec![(
-        "POST",
-        "/index.php",
-        200,
         json!({"done": true}),
-    )])
-    .await;
     let c2 = conn(
         &url2,
         "KEY",
-        json!({"api_pass": "PASSPASSPASSPASSPASSPASSPASSPASS"}),
-    );
-    let cfg = json!({
         "auto_installer": "none",
-        "soft": "26",
         "ftp_user": "u",
         "ftp_pass": "p"
-    });
     let created = run(p.as_ref(), "create", &c2, &svc(cfg, None, json!({})))
-        .await
-        .unwrap()
-        .unwrap();
     assert!(created.module_data.get("soft").is_none());
     let logged = reqs(&m2);
-    assert!(
         !logged
             .iter()
             .any(|x| x.method == "POST" && x.path.contains("act=software")),
         "install skipped when auto_installer is none"
-    );
     let _ = m;
-}
