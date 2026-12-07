@@ -37,12 +37,19 @@ function wrap() {
 }
 
 describe("ContactPage", () => {
-  it("keeps a honeypot field off-screen and rejects filled bots server-side by sending website", async () => {
+  it("keeps a honeypot field off-screen, aria-hidden, and sends website when filled", async () => {
     wrap();
     const pot = document.getElementById("c-website") as HTMLInputElement | null;
     expect(pot).toBeTruthy();
     expect(pot?.getAttribute("tabIndex")).toBe("-1");
+    expect(pot?.getAttribute("autoComplete")).toBe("off");
+    expect(pot?.getAttribute("data-lpignore")).toBe("true");
+    expect(pot?.getAttribute("data-1p-ignore")).toBe("true");
     expect(pot?.closest("[aria-hidden='true']")).toBeTruthy();
+    // Must not use display:none / sr-only (bots skip those; AT must also skip).
+    expect(pot?.closest(".sr-only")).toBeNull();
+    expect(pot?.style.display).not.toBe("none");
+    expect(getComputedStyle(pot!.closest("[aria-hidden='true']")!).display).not.toBe("none");
 
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Ana" } });
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "ana@pelty.test" } });

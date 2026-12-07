@@ -316,29 +316,70 @@ export function TicketTimeCard({ ticketId }: { ticketId: string }) {
   );
 }
 
-/** Extra staff who follow a ticket and get its notifications. */
+type TicketWatcher = { id: string; email: string; display_name: string; added_at: string };
+type WatchersResp = { watching: boolean; watchers: TicketWatcher[] };
+
+/** Extra staff who follow a ticket and get its reply notifications (WHMCS watchers). */
 export function TicketWatchersCard({ ticketId }: { ticketId: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const key = ["admin", "ticket-watchers", ticketId];
   const staff = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: { id: string; email: string; display_name: string }[] }>("/admin/ticket-staff") }).data?.items ?? [];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`) });
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<WatchersResp>(`/admin/tickets/${ticketId}/watchers`) });
   const { error, onError } = useErr();
-  const save = useMutation({ mutationFn: (ids: string[]) => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }), onSuccess: (r) => qc.setQueryData(key, r), onError });
+  const setWatchers = useMutation({
+    mutationFn: (ids: string[]) => api<WatchersResp>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+    onError,
+  });
+  const toggleMine = useMutation({
+    mutationFn: (watch: boolean) => api<WatchersResp>(`/admin/tickets/${ticketId}/watch`, { method: watch ? "POST" : "DELETE" }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+    onError,
+  });
   const cur = data?.watchers ?? [];
+  const curIds = cur.map((w) => w.id);
+  const pending = setWatchers.isPending || toggleMine.isPending;
   return (
     <Card>
-      <CardHeader><CardTitle>{t("support_ext.watchers")}</CardTitle><CardDescription>{t("support_ext.watchers_hint")}</CardDescription></CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {staff.map((s) => {
-          const on = cur.includes(s.id);
-          return (
-            <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
-              <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
-              <Switch id={`w-${s.id}`} checked={on} disabled={save.isPending} onCheckedChange={(v) => save.mutate(v ? [...cur, s.id] : cur.filter((x) => x !== s.id))} />
-            </div>
-          );
-        })}
+      <CardHeader>
+        <CardTitle>{t("support_ext.watchers")}</CardTitle>
+        <CardDescription>{t("support_ext.watchers_hint")}</CardDescription>
+        <CardAction>
+          <Button
+            size="sm"
+            variant={data?.watching ? "secondary" : "outline"}
+            disabled={pending || data === undefined}
+            onClick={() => toggleMine.mutate(!data?.watching)}
+          >
+            {data?.watching ? t("support_ext.unwatch") : t("support_ext.watch")}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {cur.length > 0 && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {cur.map((w) => (
+              <li key={w.id} className="truncate text-muted-foreground">{w.display_name || w.email}</li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2">
+          {staff.map((s) => {
+            const on = curIds.includes(s.id);
+            return (
+              <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
+                <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
+                <Switch
+                  id={`w-${s.id}`}
+                  checked={on}
+                  disabled={pending}
+                  onCheckedChange={(v) => setWatchers.mutate(v ? [...curIds, s.id] : curIds.filter((x) => x !== s.id))}
+                />
+              </div>
+            );
+          })}
+        </div>
         <FormError message={error} />
       </CardContent>
     </Card>
@@ -415,3 +456,58 @@ export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; cus
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
           <span>{t("support_ext.unbilled", { time: formatMinutes(unbilled) })}</span>
           <Button size="sm" variant="outline" disabled={!unbilled || !customerId || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>
+import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactFormMetrics, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
+  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ messages: ContactMessage[]; metrics?: ContactFormMetrics }>(`/admin/contact-messages${status === "all" ? "" : `?status=${status}`}`) });
+  const metrics = data?.metrics;
+          {metrics && (
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5" data-testid="contact-form-metrics">
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_new")}</div><div className="text-lg font-medium tabular-nums">{metrics.new}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_spam")}</div><div className="text-lg font-medium tabular-nums">{metrics.spam}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_read")}</div><div className="text-lg font-medium tabular-nums">{metrics.read}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_honeypot")}</div><div className="text-lg font-medium tabular-nums">{metrics.honeypot_discards}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_rate")}</div><div className="text-lg font-medium tabular-nums">{metrics.rate_limited}</div></div>
+/** Extra staff who follow a ticket and get its notifications. */
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`) });
+  const save = useMutation({ mutationFn: (ids: string[]) => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }), onSuccess: (r) => qc.setQueryData(key, r), onError });
+      <CardHeader><CardTitle>{t("support_ext.watchers")}</CardTitle><CardDescription>{t("support_ext.watchers_hint")}</CardDescription></CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {staff.map((s) => {
+          const on = cur.includes(s.id);
+          return (
+            <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
+              <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
+              <Switch id={`w-${s.id}`} checked={on} disabled={save.isPending} onCheckedChange={(v) => save.mutate(v ? [...cur, s.id] : cur.filter((x) => x !== s.id))} />
+          );
+        })}
+import { defaultPort, entryRate, formatAmount, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, unbilledTicketAmount, unbilledTicketMinutes, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TicketTimeSummary } from "@/lib/support/supportExt";
+  const [entryRateInput, setEntryRateInput] = useState("");
+  const [invoiceFallbackRate, setInvoiceFallbackRate] = useState("");
+      if (entryRateInput.trim()) body.hourly_rate = entryRateInput.trim();
+    onSuccess: () => { setMinutes(""); setNote(""); setEntryRateInput(""); setError(null); refresh(); },
+    mutationFn: () => api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
+      method: "POST",
+      body: invoiceFallbackRate.trim() ? { hourly_rate: invoiceFallbackRate.trim() } : {},
+    }),
+    onSuccess: (res) => {
+      if (res.invoice_id) void qc.invalidateQueries({ queryKey: ["admin", "invoice", res.invoice_id] });
+  const estimate = data ? unbilledTicketAmount(data.entries, invoiceFallbackRate) : 0;
+  const canInvoice = unbilled > 0 && !!customerId && estimate > 0;
+            <Input className="w-28" inputMode="decimal" aria-label={t("support_ext.entry_rate")} placeholder={t("support_ext.entry_rate")} value={entryRateInput} onChange={(e) => setEntryRateInput(e.target.value)} />
+          {data?.entries.map((e) => {
+            const rate = entryRate(e.hourly_rate);
+                  {rate > 0 && <span className="ml-2 text-xs font-normal text-muted-foreground">{t("support_ext.rate_label", { rate: formatAmount(rate) })}</span>}
+                <p className="truncate text-xs text-muted-foreground">
+                  {[e.staff_name, formatDateTime(e.created_at, lang), e.note].filter(Boolean).join(" · ")}
+                  {e.invoice_id && (
+                    <>
+                      {" · "}
+                      <Link className="underline" to={`/admin/invoices/${e.invoice_id}`}>{t("support_ext.open_invoice")}</Link>
+                    </>
+                  )}
+        <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+          <span>{t("support_ext.unbilled_amount", { time: formatMinutes(unbilled), amount: formatAmount(estimate) })}</span>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex min-w-[8rem] flex-col gap-1">
+              <Label htmlFor={`inv-rate-${ticketId}`}>{t("support_ext.invoice_fallback_rate")}</Label>
+              <Input id={`inv-rate-${ticketId}`} className="w-28" inputMode="decimal" value={invoiceFallbackRate} onChange={(e) => setInvoiceFallbackRate(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={!canInvoice || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>

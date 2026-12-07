@@ -11,6 +11,8 @@ Hosts who want customers to pay invoices without leaving Pelty checkout.
 ## Features
 
 - Take invoice and checkout payments through **Authorize.net**
+- **CIM stored cards** for client auto-pay (Accept.js opaque data → customer profile)
+- Off-session **charge_saved** against stored payment profiles
 - Signed webhook handling so paid invoices mark paid automatically
 - Fits Pelty tax, credits, refunds and multi-currency
 - Runs as sandboxed WASM — no custom PHP on your panel
@@ -21,6 +23,7 @@ Hosts who want customers to pay invoices without leaving Pelty checkout.
 1. Install **Authorize.net** from the [Mythical marketplace](https://market.mythicalsystems.org/marketplace/product/gateway-authorizenet) inside Pelty Admin → Addons.
 2. Open Pelty Admin → Payments, add your Authorize.net keys, and enable the gateway on the products you sell.
 3. Customers hit checkout / login / order flow as usual — Authorize.net runs in the background.
+4. For **saved cards**, clients paste an Accept.js opaque token (`COMMON.…|dataValue` or bare value) under Billing → Payment methods; Pelty creates a CIM profile and can auto-pay unpaid invoices.
 
 ## Requirements
 

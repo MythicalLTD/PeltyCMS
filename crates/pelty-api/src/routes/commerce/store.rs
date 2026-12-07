@@ -1,9 +1,9 @@
 //! Public storefront (no login): carts with a live price/tax preview,
 //! storefront checkout for a signed-in customer, the client order status
 //! page, the client home widgets, contacts / sub-accounts, email
-//! preferences, login history and the cart-recovery email job.
+//! preferences, successful login history and the cart-recovery email job.
 use crate::error::ApiResult;
-use crate::extract::CurrentUser;
+use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::{customer_for, customer_of};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
@@ -11,14 +11,14 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::orders::{self, CartItem};
-use pelty_database::storefront::{self as sf, CartInput, EmailPrefs};
+use pelty_database::storefront::{self as sf, CartAbandonSettings, CartInput, EmailPrefs};
 use pelty_database::{audit, sessions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub const RECOVERY_JOB: &str = "store.cart_recovery";
-/// A cart counts as abandoned after this many idle minutes.
+/// Fallback idle minutes when settings are unavailable (matches default 2h).
 pub const IDLE_MINUTES: i64 = 120;
 
 pub fn router() -> Router<AppState> {
@@ -42,6 +42,11 @@ pub fn router() -> Router<AppState> {
         )
         .route("/client/login-history", get(login_history))
         .route("/client/access", get(client_access))
+        .route(
+            "/admin/settings/cart-abandon",
+            get(cart_abandon_get).put(cart_abandon_put),
+        )
+        .route("/admin/cart-abandon/run", post(cart_abandon_run))
 }
 
 /// Optional session: the storefront works signed out, but a signed-in
@@ -224,6 +229,8 @@ pub async fn checkout(
         return Err(AppError::Validation("error.cart_invalid").into());
     }
     crate::routes::games::apply_checkout_identity(&s, &u, cid, &items, &b.identity).await?;
+    // Affiliate cookie at checkout (WHMCS-style conversion attribution).
+    crate::routes::affiliates::attribute_signup(&s, &headers, u.user_id).await;
     let input = CheckoutInput {
         fields: b.fields,
         country: b.country,
@@ -346,6 +353,7 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
                     services: has("services"),
                     invoices: has("invoices"),
                     tickets: has("tickets"),
+                    domains: has("domains"),
                 },
                 false,
             )
@@ -356,6 +364,7 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
                 services: true,
                 invoices: true,
                 tickets: true,
+                domains: true,
             },
             true,
         ),
@@ -365,15 +374,12 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
 #[utoipa::path(get, path = "/api/v1/client/access", responses((status = 200), (status = 401)))]
 pub async fn client_access(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let (_, sc, owner) = access(&s, &u).await?;
-    let extra = match sf::contact_for_user(&s.pool, u.user_id).await? {
-        Some(c) => (
-            c.permissions.iter().any(|p| p == "orders"),
-            c.permissions.iter().any(|p| p == "domains"),
-        ),
-        None => (true, true),
+    let orders = match sf::contact_for_user(&s.pool, u.user_id).await? {
+        Some(c) => c.permissions.iter().any(|p| p == "orders"),
+        None => true,
     };
     Ok(Json(
-        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": extra.0, "domains": extra.1 }),
+        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": orders, "domains": sc.domains }),
     ))
 }
 
@@ -685,30 +691,54 @@ pub async fn put_prefs(
     Ok(Json(b))
 }
 
-/// The caller's own recent sign-ins, failures and lockouts.
+/// The caller's own successful sign-ins (WHMCS Login History parity).
 #[utoipa::path(get, path = "/api/v1/client/login-history", responses((status = 200)))]
 pub async fn login_history(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": sf::login_history(&s.pool, u.user_id, 50).await? }),
-    ))
+    Ok(Json(json!({
+        "items": pelty_database::login_history::for_user(&s.pool, u.user_id, 50).await?
+    })))
 }
 
 // cart recovery job
 
-/// Enqueue one recovery pass per hour (deduplicated).
+/// Enqueue one recovery pass per hour (deduplicated). No-op when disabled.
 pub async fn schedule_recovery(s: &AppState) -> pelty_core::AppResult<Option<i64>> {
+    let cfg = sf::cart_abandon_settings(&s.pool).await?;
+    if !cfg.enabled {
+        return Ok(None);
+    }
     let key = format!(
         "{RECOVERY_JOB}:{}",
         time::OffsetDateTime::now_utc().unix_timestamp() / 3600
     );
-    pelty_database::jobs::enqueue(&s.pool, RECOVERY_JOB, json!({}), None, Some(&key), 3).await
+    pelty_database::jobs::enqueue(
+        &s.pool,
+        RECOVERY_JOB,
+        json!({ "idle_minutes": cfg.idle_minutes() }),
+        None,
+        Some(&key),
+        3,
+    )
+    .await
+}
+
+/// Load admin settings and run a recovery pass (or skip when disabled).
+pub async fn run_recovery_configured(
+    s: &AppState,
+) -> pelty_core::AppResult<(usize, CartAbandonSettings)> {
+    let cfg = sf::cart_abandon_settings(&s.pool).await?;
+    if !cfg.enabled {
+        return Ok((0, cfg));
+    }
+    let n = run_recovery(s, cfg.idle_minutes()).await?;
+    Ok((n, cfg))
 }
 
 /// Email each abandoned cart once, with a link that restores it. Respects
 /// the customer's marketing email preference.
 pub async fn run_recovery(s: &AppState, idle_minutes: i64) -> pelty_core::AppResult<usize> {
     let mut sent = 0;
-    for c in sf::abandoned(&s.pool, idle_minutes, 200).await? {
+    for c in sf::abandoned(&s.pool, idle_minutes.max(0), 200).await? {
         if !sf::mark_reminded(&s.pool, c.id).await? {
             continue;
         }
@@ -727,6 +757,54 @@ pub async fn run_recovery(s: &AppState, idle_minutes: i64) -> pelty_core::AppRes
         sent += 1;
     }
     Ok(sent)
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/cart-abandon", responses((status = 200, body = CartAbandonSettings), (status = 403)))]
+pub async fn cart_abandon_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<CartAbandonSettings>> {
+    Ok(Json(sf::cart_abandon_settings(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/cart-abandon", request_body = CartAbandonSettings, responses((status = 200, body = CartAbandonSettings), (status = 422)))]
+pub async fn cart_abandon_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<CartAbandonSettings>,
+) -> ApiResult<Json<CartAbandonSettings>> {
+    let v = sf::set_cart_abandon_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.cart_abandon",
+        None,
+        u.ip.as_deref(),
+        json!(v),
+    )
+    .await?;
+    Ok(Json(v))
+}
+
+/// Run one abandoned-cart reminder pass now (respects saved settings).
+#[utoipa::path(post, path = "/api/v1/admin/cart-abandon/run", responses((status = 200), (status = 403)))]
+pub async fn cart_abandon_run(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<Value>> {
+    let (reminded, cfg) = run_recovery_configured(&s).await?;
+    let body =
+        json!({ "reminded": reminded, "enabled": cfg.enabled, "idle_hours": cfg.idle_hours });
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "cart_abandon.run",
+        None,
+        u.ip.as_deref(),
+        body.clone(),
+    )
+    .await?;
+    Ok(Json(body))
 }
 
 // admin orders
@@ -874,6 +952,39 @@ pub async fn admin_add_note(
     Ok(Json(json!({ "id": nid })))
 }
 
+/// Resend the customer order confirmation email (WHMCS "Resend Order Confirmation").
+#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/resend-confirmation", responses((status = 202), (status = 404), (status = 422)))]
+pub async fn admin_resend_confirmation(
+    State(s): State<AppState>,
+    crate::extract::RequirePermission(u, _): crate::extract::RequirePermission<
+        crate::extract::perms::OrdersManage,
+    >,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    let o = s.orders().get(id).await?.ok_or(AppError::NotFound)?;
+    if crate::mail::disabled(&s)
+        .await?
+        .iter()
+        .any(|d| d == "order_confirmation")
+    {
+        return Err(AppError::Validation("error.email_template_disabled").into());
+    }
+    crate::event_mail::send_order_confirmation(&s, o.id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "order.confirmation_resent",
+        Some(&o.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "number": o.number }),
+    )
+    .await?;
+    Ok((
+        axum::http::StatusCode::ACCEPTED,
+        Json(json!({ "ok": true, "template": "order_confirmation" })),
+    ))
+}
+
 /// Refund an order: credit the paid invoice in full (credit note) and close
 /// the order. Unpaid orders must be cancelled instead.
 #[utoipa::path(post, path = "/api/v1/admin/orders/{id}/refund", responses((status = 200), (status = 404), (status = 409)))]
@@ -922,3 +1033,137 @@ pub async fn admin_refund_order(
         "status_history": sf::order_status_history(&s.pool, o.id).await?,
     let cn = s.invoices().credit_note(inv.id).await?;
     sf::mark_order_refunded(&s.pool, id, u.user_id).await?;
+//! preferences, login history and the cart-recovery email job.
+use crate::extract::CurrentUser;
+    let extra = match sf::contact_for_user(&s.pool, u.user_id).await? {
+        Some(c) => (
+            c.permissions.iter().any(|p| p == "orders"),
+            c.permissions.iter().any(|p| p == "domains"),
+        None => (true, true),
+        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": extra.0, "domains": extra.1 }),
+/// The caller's own recent sign-ins, failures and lockouts.
+        json!({ "items": sf::login_history(&s.pool, u.user_id, 50).await? }),
+/// marketing consent and cart-recovery opt-outs.
+        let unsub_api = format!(
+            "{}/api/v1/unsubscribe/{}",
+            s.cfg.public_url, c.recovery_unsub_token
+        );
+        let unsub_url = format!(
+            "{}/unsubscribe/{}",
+            s.cfg.public_url, c.recovery_unsub_token
+        );
+        let items = sf::parse_items(&c.cart_items);
+        let preview = sf::preview(
+            &s.pool,
+            c.customer_id,
+            &c.country,
+            &c.currency,
+            &items,
+            c.coupon.as_deref(),
+            c.creator_code.as_deref(),
+        .ok();
+        let (total, currency, item_summary) = match &preview {
+            Some(p) => (
+                format_cart_money(p.total, &p.currency),
+                p.currency.clone(),
+                cart_item_summary(p),
+            ),
+            None => (String::new(), c.currency.clone(), String::new()),
+        };
+        let name = greeting_name(&c.first_name, &c.email);
+        let mut v = crate::mail::vars(&[
+            ("name", &name),
+            ("items", &c.items.to_string()),
+            ("item_summary", &item_summary),
+            ("total", &total),
+            ("currency", &currency),
+            ("unsubscribe_url", &unsub_url),
+        ]);
+        v.insert(
+            "unsubscribe_footer".into(),
+            s.i18n
+                .t(&locale, "email.cart_abandoned.unsubscribe")
+                .replace("{{unsubscribe_url}}", &unsub_url),
+        );
+        crate::mail::enqueue_with_unsubscribe(
+            Some(unsub_api),
+fn greeting_name(first: &str, email: &str) -> String {
+    let t = first.trim();
+    if t.is_empty() {
+        email.split('@').next().unwrap_or(email).to_string()
+    } else {
+        t.to_string()
+fn format_cart_money(amount: rust_decimal::Decimal, currency: &str) -> String {
+    format!("{} {currency}", amount.round_dp(2))
+fn cart_item_summary(p: &sf::Preview) -> String {
+    p.lines
+        .map(|l| {
+            if l.addons.is_empty() {
+                l.product_name.clone()
+            } else {
+                format!(
+                    "{} (+ {})",
+                    l.product_name,
+                    l.addons
+                        .iter()
+                        .map(|a| a.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+        .collect::<Vec<_>>()
+        .join("\n")
+#[cfg(test)]
+mod cart_recovery_mail_tests {
+    use super::*;
+    use rust_decimal::Decimal;
+    #[test]
+    fn greeting_falls_back_to_email_local_part() {
+        assert_eq!(greeting_name("", "buyer@example.com"), "buyer");
+        assert_eq!(greeting_name("Alex", "buyer@example.com"), "Alex");
+    #[test]
+    fn item_summary_lists_products() {
+        let p = sf::Preview {
+            currency: "EUR".into(),
+            lines: vec![sf::PreviewLine {
+                product_id: uuid::Uuid::nil(),
+                product_name: "VPS".into(),
+                cycle: "monthly".into(),
+                amount: Decimal::ONE,
+                setup_fee: Decimal::ZERO,
+                labels: vec![],
+                addons: vec![sf::PreviewAddon {
+                    addon_id: uuid::Uuid::nil(),
+                    name: "Backup".into(),
+                    cycle: "monthly".into(),
+                    amount: Decimal::ONE,
+                    setup_fee: Decimal::ZERO,
+                }],
+                discount: Decimal::ZERO,
+                sale_discount: Decimal::ZERO,
+                sale: None,
+                creator_discount: Decimal::ZERO,
+                bundle_discount: Decimal::ZERO,
+                upgrade_credit: Decimal::ZERO,
+                upgrade_from: None,
+            }],
+            subtotal: Decimal::ONE,
+            discount: Decimal::ZERO,
+            group_discount: Decimal::ZERO,
+            sale_discount: Decimal::ZERO,
+            creator_discount: Decimal::ZERO,
+            tax: Decimal::ZERO,
+            taxes: vec![],
+            total: Decimal::new(2, 0),
+            inclusive: false,
+            coupon: None,
+            coupon_error: None,
+            creator_code: None,
+            creator_error: None,
+            bundle: None,
+            bundle_discount: Decimal::ZERO,
+            bundle_owned: 0,
+            bundle_size: 0,
+            upgrade_credit: Decimal::ZERO,
+        };
+        assert_eq!(cart_item_summary(&p), "VPS (+ Backup)");
+        assert_eq!(format_cart_money(Decimal::new(1999, 2), "EUR"), "19.99 EUR");

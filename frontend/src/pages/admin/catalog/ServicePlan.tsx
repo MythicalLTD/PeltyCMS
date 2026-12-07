@@ -229,3 +229,15 @@ function applyLabel(kind: OptionQuote["kind"] | undefined, t: (k: TranslationKey
                 </>
               )}
             </section>
+import { OPEN_CHANGE, QuoteSummary, applyPlanLabel, type Lifecycle, type PlanQuote } from "@/pages/client/services/ServiceManage";
+  const [planQuote, setPlanQuote] = useState<PlanQuote | null>(null);
+  const done = () => { setError(null); setTarget(""); setPlanQuote(null); void qc.invalidateQueries({ queryKey: ["admin"] }); };
+  const quotePlan = useMutation({
+    mutationFn: () => api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }),
+    onSuccess: (q) => setPlanQuote(q),
+  const quotedForTarget = planQuote && planQuote.to_product_id === target ? planQuote : null;
+            <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); }}>
+            {quotedForTarget && <QuoteSummary quote={quotedForTarget} money={money} lang={lang} t={t} />}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>{t("lifecycle.quote_plan")}</Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>

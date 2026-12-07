@@ -91,7 +91,7 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
     cell.get_or_init(|| async {
         for sql in [
             // Global settings with a non-default value in some suite.
-            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
             // addon_power_flow's external-login user: wrong-password checks
             // of earlier runs lock it out for a while.
             "UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE email = 'alice@ext.test'",
@@ -104,6 +104,8 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
             "DELETE FROM tax_rules",
             // Client custom fields are global (a required one blocks every profile save).
             "DELETE FROM client_fields",
+            // Affiliate signup fields are global (a required one blocks enroll).
+            "DELETE FROM affiliate_fields",
             // Jobs left queued by earlier suites or killed runs (hundreds of
             // retrying mails) would starve tests that pump the queue.
             "UPDATE jobs SET status = 'dead' WHERE status IN ('queued', 'running')",
@@ -748,3 +750,15 @@ pub async fn call_from(
         pelty_addon_gateway_worldpay::worldpay::factory,
         pelty_addon_gateway_twocheckout::twocheckout::descriptor(),
         pelty_addon_gateway_twocheckout::twocheckout::factory,
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+        pelty_addon_gateway_skrill::skrill::descriptor(),
+        pelty_addon_gateway_skrill::skrill::factory,
+        pelty_addon_gateway_checkout::checkout::descriptor(),
+        pelty_addon_gateway_checkout::checkout::factory,
+        pelty_addon_gateway_nuvei::nuvei::descriptor(),
+        pelty_addon_gateway_nuvei::nuvei::factory,
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'affiliates')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.autopay')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'store.cart_abandon')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.invoice_generation')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'domains.premium')",

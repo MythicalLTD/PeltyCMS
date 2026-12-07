@@ -83,6 +83,9 @@ pub struct Domain {
     pub created_at: OffsetDateTime,
     pub dns_management: bool,
     pub registrar_lock: bool,
+    /// DNSSEC enabled at the registrar / DNS host.
+    #[serde(default)]
+    pub dnssec: bool,
     pub admin_notes: String,
     #[serde(with = "time::serde::rfc3339::option")]
     pub synced_at: Option<OffsetDateTime>,
@@ -94,7 +97,7 @@ pub struct Domain {
 }
 
 const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, auto_renew, \
-    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
+    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, dnssec, admin_notes, synced_at, \
     premium, premium_renew_price, extra_fields";
 
 pub const STATUSES: &[&str] = &[
@@ -367,11 +370,19 @@ pub async fn create_order(
     .await
     .map_err(db_err)?;
     let inv = invoices::create_draft(&mut tx, o.customer_id, &o.tld.currency, None).await?;
+    let premium = o.premium_renew.is_some();
     let (desc, qty, unit) = if o.kind == "transfer" {
         (
             format!("Domain transfer: {} (+1 year)", o.name),
             Decimal::ONE,
             o.tld.transfer_price,
+        )
+    } else if let Some(renew) = o.premium_renew {
+        // WHMCS: year 1 at premium register, remaining years at premium renew.
+        (
+            format!("Premium domain registration: {} ({} yr)", o.name, years),
+            Decimal::ONE,
+            crate::domain_pricing::premium_registration_total(o.tld.register_price, renew, years),
         )
     } else {
         (
@@ -416,8 +427,13 @@ pub async fn create_order(
     } else {
         o.tld.register_price
     };
+    let registration_total = unit * qty;
     let mut free = false;
     if o.free_service.is_some() || o.free_order_item.is_some() {
+        // WHMCS: premium names cannot be claimed as a product free domain.
+        if premium {
+            return Err(AppError::Validation("error.domain_premium_not_free"));
+        }
         let (rule, tlds, cycles, cyc) =
             free_rule(&mut tx, o.customer_id, o.free_service, o.free_order_item)
                 .await?
@@ -459,7 +475,7 @@ pub async fn create_order(
             return Err(AppError::Validation("error.coupon_not_applicable"));
         }
         let exp = invoices::exponent(&mut tx, &o.tld.currency).await?;
-        let base = first_year * qty - if free { first_year } else { Decimal::ZERO };
+        let base = registration_total - if free { first_year } else { Decimal::ZERO };
         let d = crate::coupons::line_discount(&c.kind, c.value, base, exp);
         if d <= Decimal::ZERO {
             return Err(AppError::Validation("error.coupon_not_applicable"));
@@ -849,6 +865,22 @@ pub fn late_fee(status: &str, t: &Tld) -> Decimal {
     }
 }
 
+/// Expected renewal subtotal for `years` (base renew + enabled paid add-ons +
+/// grace/redemption fee). Matches [`create_renewal`] line items except free-domain
+/// credits (those need a live service check).
+pub fn renew_total(d: &Domain, t: &Tld, years: i32) -> Decimal {
+    let y = Decimal::from(years.max(1));
+    let renew_price = d.premium_renew_price.unwrap_or(t.renew_price);
+    let mut total = renew_price * y;
+    if d.privacy && !t.id_protection_price.is_zero() {
+        total += t.id_protection_price * y;
+    }
+    if d.dns_management && !t.dns_management_price.is_zero() {
+        total += t.dns_management_price * y;
+    }
+    total + late_fee(&d.status, t)
+}
+
 /// Lifecycle state for a domain `days_past` days after its expiry date:
 /// active → grace → redemption → expired (WHMCS-style).
 pub fn lapse_status(days_past: i64, grace_days: i32, redemption_days: i32) -> &'static str {
@@ -1025,6 +1057,123 @@ pub async fn set_flags(
     Ok(())
 }
 
+pub async fn set_dnssec(pool: &PgPool, id: Uuid, enabled: bool) -> AppResult<()> {
+    sqlx::query("UPDATE domains SET dnssec = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(enabled)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+// ---- DNSSEC DS records ----
+
+/// Common DNSSEC algorithms offered in the DS editor (IANA registry).
+pub const DS_ALGORITHMS: &[(u8, &str)] = &[
+    (8, "RSA/SHA-256"),
+    (13, "ECDSA P-256 SHA-256"),
+    (14, "ECDSA P-384 SHA-384"),
+    (15, "Ed25519"),
+    (16, "Ed448"),
+];
+
+/// Common DS digest types (IANA registry).
+pub const DS_DIGEST_TYPES: &[(u8, &str)] = &[(1, "SHA-1"), (2, "SHA-256"), (4, "SHA-384")];
+
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize, PartialEq)]
+pub struct DsRecord {
+    #[serde(default = "Uuid::nil")]
+    pub id: Uuid,
+    pub key_tag: i32,
+    pub algorithm: i32,
+    pub digest_type: i32,
+    pub digest: String,
+}
+
+/// Validate one DS record (key tag, algorithm, digest type, hex digest).
+pub fn validate_ds(r: &DsRecord) -> AppResult<DsRecord> {
+    let bad = || AppError::Validation("error.invalid_ds_record");
+    if !(0..=65_535).contains(&r.key_tag) {
+        return Err(bad());
+    }
+    if !(1..=255).contains(&r.algorithm) || !(1..=255).contains(&r.digest_type) {
+        return Err(bad());
+    }
+    let digest = r.digest.trim().to_ascii_uppercase().replace(' ', "");
+    if digest.len() < 8 || digest.len() > 256 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    // Digest length hints for common types (SHA-1 / SHA-256 / SHA-384 hex).
+    let len_ok = match r.digest_type {
+        1 => digest.len() == 40,
+        2 => digest.len() == 64,
+        4 => digest.len() == 96,
+        _ => true,
+    };
+    if !len_ok {
+        return Err(bad());
+    }
+    Ok(DsRecord {
+        id: r.id,
+        key_tag: r.key_tag,
+        algorithm: r.algorithm,
+        digest_type: r.digest_type,
+        digest,
+    })
+}
+
+pub async fn ds_records(pool: &PgPool, domain_id: Uuid) -> AppResult<Vec<DsRecord>> {
+    sqlx::query_as(
+        "SELECT id, key_tag, algorithm, digest_type, digest FROM domain_ds_records \
+         WHERE domain_id = $1 ORDER BY key_tag, algorithm, digest_type, created_at",
+    )
+    .bind(domain_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Replace all DS records atomically (max 20).
+pub async fn replace_ds(
+    pool: &PgPool,
+    domain_id: Uuid,
+    records: &[DsRecord],
+) -> AppResult<Vec<DsRecord>> {
+    if records.len() > 20 {
+        return Err(AppError::Validation("error.too_many_records"));
+    }
+    let clean: Vec<DsRecord> = records.iter().map(validate_ds).collect::<AppResult<_>>()?;
+    let mut seen = std::collections::BTreeSet::new();
+    for r in &clean {
+        if !seen.insert((r.key_tag, r.algorithm, r.digest_type, r.digest.clone())) {
+            return Err(AppError::Validation("error.invalid_ds_record"));
+        }
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM domain_ds_records WHERE domain_id = $1")
+        .bind(domain_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    for r in &clean {
+        sqlx::query(
+            "INSERT INTO domain_ds_records (domain_id, key_tag, algorithm, digest_type, digest) \
+             VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(domain_id)
+        .bind(r.key_tag)
+        .bind(r.algorithm)
+        .bind(r.digest_type)
+        .bind(&r.digest)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    ds_records(pool, domain_id).await
+}
+
 pub async fn set_admin_notes(pool: &PgPool, id: Uuid, notes: &str) -> AppResult<()> {
     sqlx::query(
         "UPDATE domains SET admin_notes = left($2, 5000), updated_at = now() WHERE id = $1",
@@ -1059,13 +1208,35 @@ pub async fn mark_synced(
 }
 
 /// Live domains least recently synced (for the daily registrar sync).
-pub async fn sync_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+///
+/// `stale_hours` is how old a successful sync may be before the domain is
+/// picked again (WHMCS-style domain sync cadence).
+pub async fn sync_batch(pool: &PgPool, limit: i64, stale_hours: i64) -> AppResult<Vec<Domain>> {
+    let hours = stale_hours.clamp(1, 168) as i32;
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM domains WHERE status IN ('active','grace','redemption','transferring')
-           AND (synced_at IS NULL OR synced_at < now() - interval '20 hours') ORDER BY synced_at NULLS FIRST LIMIT $1"
+           AND (synced_at IS NULL OR synced_at < now() - make_interval(hours => $2))
+         ORDER BY synced_at NULLS FIRST LIMIT $1"
     )))
     .bind(limit)
+    .bind(hours)
     .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Registrar-sync coverage for live domains: never synced, due again, or fresh.
+pub async fn sync_status_counts(pool: &PgPool, stale_hours: i64) -> AppResult<(i64, i64, i64)> {
+    let hours = stale_hours.clamp(1, 168) as i32;
+    sqlx::query_as(
+        "SELECT
+            count(*) FILTER (WHERE synced_at IS NULL),
+            count(*) FILTER (WHERE synced_at IS NOT NULL AND synced_at < now() - make_interval(hours => $1)),
+            count(*) FILTER (WHERE synced_at IS NOT NULL AND synced_at >= now() - make_interval(hours => $1))
+         FROM domains WHERE status IN ('active','grace','redemption','transferring')",
+    )
+    .bind(hours)
+    .fetch_one(pool)
     .await
     .map_err(db_err)
 }
@@ -1361,6 +1532,13 @@ mod tests {
         assert!(validate_dns(&r("A", "www", "1.2.3")).is_err());
         assert!(validate_dns(&r("AAAA", "v6", "2001:db8::1")).is_ok());
         assert_eq!(
+            validate_dns(&r("CNAME", "www", "cdn.example.com."))
+                .unwrap()
+                .rtype,
+            "CNAME"
+        );
+        assert!(validate_dns(&r("CNAME", "www", "nospace")).is_err());
+        assert_eq!(
             validate_dns(&r("MX", "@", "mx.example.com"))
                 .unwrap()
                 .priority,
@@ -1371,6 +1549,28 @@ mod tests {
         assert!(validate_dns(&r("BOGUS", "@", "x")).is_err());
         assert!(validate_dns(&r("A", "bad host", "1.1.1.1")).is_err());
         assert!(validate_dns(&r("TXT", "@", "a\nb")).is_err());
+        let ds = |tag, alg, dt, dig: &str| DsRecord {
+            id: Uuid::nil(),
+            key_tag: tag,
+            algorithm: alg,
+            digest_type: dt,
+            digest: dig.into(),
+        };
+        assert_eq!(
+            validate_ds(&ds(
+                2371,
+                13,
+                2,
+                "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+            ))
+            .unwrap()
+            .digest
+            .len(),
+            64
+        );
+        assert!(validate_ds(&ds(2371, 13, 2, "not-hex")).is_err());
+        assert!(validate_ds(&ds(2371, 13, 2, "abcd")).is_err());
+        assert!(validate_ds(&ds(-1, 13, 2, &"aa".repeat(32))).is_err());
     }
     #[test]
     fn dates_and_thresholds() {
@@ -1381,4 +1581,236 @@ mod tests {
         assert_eq!(threshold(40, &[30, 7, 1]), None);
         assert_eq!(threshold(-1, &[30, 7, 1]), None);
     }
+    #[test]
+    fn renew_total_includes_privacy_and_late_fee() {
+        let t = Tld {
+            tld: "com".into(),
+            currency: "EUR".into(),
+            register_price: Decimal::new(10, 0),
+            renew_price: Decimal::new(12, 0),
+            transfer_price: Decimal::new(10, 0),
+            min_years: 1,
+            max_years: 10,
+            registrar: "mock".into(),
+            active: true,
+            grace_days: 30,
+            grace_fee: Decimal::new(5, 0),
+            redemption_days: 30,
+            redemption_fee: Decimal::new(80, 0),
+            id_protection_price: Decimal::new(250, 2),
+            dns_management_price: Decimal::new(1, 0),
+            epp_required: true,
+            tld_group: String::new(),
+            sort_order: 0,
+        };
+        let mut d = Domain {
+            id: Uuid::nil(),
+            customer_id: Uuid::nil(),
+            name: "example.com".into(),
+            tld: "com".into(),
+            kind: "register".into(),
+            status: "active".into(),
+            registrar: "mock".into(),
+            years: 1,
+            registered_on: None,
+            expires_on: None,
+            auto_renew: true,
+            nameservers: vec![],
+            contact: Value::Null,
+            privacy: true,
+            invoice_id: None,
+            last_error: None,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            dns_management: false,
+            registrar_lock: true,
+            admin_notes: String::new(),
+            synced_at: None,
+            premium: false,
+            premium_renew_price: None,
+            extra_fields: Value::Null,
+        };
+        // 12 renew + 2.50 privacy.
+        assert_eq!(renew_total(&d, &t, 1), Decimal::new(1450, 2));
+        d.dns_management = true;
+        assert_eq!(renew_total(&d, &t, 2), Decimal::new(3100, 2)); // 2×(12+2.50+1)
+        d.status = "grace".into();
+        assert_eq!(renew_total(&d, &t, 1), Decimal::new(2050, 2)); // +5 grace
+        d.privacy = false;
+        d.dns_management = false;
+        d.premium = true;
+        d.premium_renew_price = Some(Decimal::new(99, 0));
+        d.status = "active".into();
+        assert_eq!(renew_total(&d, &t, 1), Decimal::new(99, 0));
+    }
 }
+    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order";
+    /// Last day of the post-expiry grace window (WHMCS-style); set while lapsed.
+    pub grace_period_ends: Option<Date>,
+    /// Last day of the redemption window; set while lapsed.
+    pub redemption_period_ends: Option<Date>,
+const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, \
+    grace_period_ends, redemption_period_ends, auto_renew, \
+    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+           sort_order = EXCLUDED.sort_order
+    // Keep grace/redemption end dates in sync with status + expiry (clear when active).
+        "UPDATE domains d SET status = COALESCE($2, d.status), expires_on = COALESCE($3, d.expires_on), auto_renew = COALESCE($4, d.auto_renew),
+           grace_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on) + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on)
+                 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           updated_at = now() WHERE d.id = $1 RETURNING {COLS}"
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3,
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, auth_code_sealed = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE domains SET expires_on = $2, status = 'active',
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, updated_at = now() WHERE id = $1",
+    .bind(r.domain_id)
+    .bind(new_expiry)
+/// Last inclusive calendar day of the grace and redemption windows after
+/// `expires_on` (WHMCS-style: grace ends at expiry + grace_days).
+pub fn period_ends(expires_on: Date, grace_days: i32, redemption_days: i32) -> (Date, Date) {
+    let g = time::Duration::days(grace_days.max(0) as i64);
+    let r = time::Duration::days(redemption_days.max(0) as i64);
+    let grace_end = expires_on + g;
+    (grace_end, grace_end + r)
+/// periods (defaults 30/30 when the TLD is no longer priced). Also stamps
+/// `grace_period_ends` / `redemption_period_ends`. Returns how many rows
+/// changed status or period dates.
+           SELECT d.id, ($1::date - d.expires_on) AS past, d.expires_on,
+                grace_period_ends = p.expires_on + p.g,
+                redemption_period_ends = p.expires_on + p.g + p.r,
+           AND (d.status IS DISTINCT FROM (CASE WHEN p.past <= p.g THEN 'grace' WHEN p.past <= p.g + p.r THEN 'redemption' ELSE 'expired' END)
+                OR d.grace_period_ends IS DISTINCT FROM (p.expires_on + p.g)
+                OR d.redemption_period_ends IS DISTINCT FROM (p.expires_on + p.g + p.r))",
+    // Active (or unspecified keeping active) clears lapse windows; other
+    // statuses recompute ends from the synced expiry + TLD days.
+        "UPDATE domains d SET expires_on = $2, status = COALESCE($3, d.status), last_error = $4, synced_at = now(), updated_at = now(),
+           grace_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END
+         WHERE d.id = $1",
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+           epp_required, tld_group, sort_order
+           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price
+        let exp = date!(2026 - 01 - 01);
+            period_ends(exp, 10, 20),
+            (date!(2026 - 01 - 11), date!(2026 - 01 - 31))
+            period_ends(exp, 0, 30),
+            (date!(2026 - 01 - 01), date!(2026 - 01 - 31))
+    /// Inbound transfer poll: `pending` | `completed` | `failed` (null when N/A).
+    pub transfer_status: Option<String>,
+    pub transfer_status_detail: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option", default)]
+    pub transfer_status_checked_at: Option<OffsetDateTime>,
+    premium, premium_renew_price, extra_fields, transfer_status, transfer_status_detail, transfer_status_checked_at";
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = COALESCE(transfer_status, 'completed'), transfer_status_checked_at = COALESCE(transfer_status_checked_at, now()), \
+         updated_at = now() WHERE id = $1",
+/// Mark an inbound transfer as accepted by the registrar and awaiting completion.
+pub async fn mark_transferring(pool: &PgPool, id: Uuid, expires_on: Date) -> AppResult<()> {
+        "UPDATE domains SET status = 'transferring', expires_on = $2, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = 'pending', transfer_status_detail = NULL, transfer_status_checked_at = now(), updated_at = now() WHERE id = $1",
+/// Persist the latest registrar transfer poll (and optional domain status).
+pub async fn set_transfer_status(
+    status: &str,
+    detail: Option<&str>,
+    domain_status: Option<&str>,
+        "UPDATE domains SET transfer_status = $2, transfer_status_detail = left($3, 500), transfer_status_checked_at = now(), \
+         status = COALESCE($4, status), last_error = CASE WHEN $2 = 'failed' THEN left(COALESCE($3, last_error), 500) ELSE last_error END, \
+         updated_at = now() WHERE id = $1",
+    .bind(detail)
+    .bind(domain_status)
+/// Domains stuck in `transferring`, oldest poll first.
+pub async fn transferring_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+        "SELECT {COLS} FROM domains WHERE status = 'transferring' \
+         ORDER BY transfer_status_checked_at NULLS FIRST, created_at LIMIT $1"
+        "UPDATE domains SET last_error = left($2, 500), status = CASE WHEN $3 THEN 'failed' ELSE status END, \
+         transfer_status = CASE WHEN $3 AND kind = 'transfer' THEN 'failed' ELSE transfer_status END, \
+         transfer_status_detail = CASE WHEN $3 AND kind = 'transfer' THEN left($2, 500) ELSE transfer_status_detail END, \
+         transfer_status_checked_at = CASE WHEN $3 AND kind = 'transfer' THEN now() ELSE transfer_status_checked_at END, \
+         updated_at = now() WHERE id = $1",
+    .bind(fatal)
+pub async fn sync_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+           AND (synced_at IS NULL OR synced_at < now() - interval '20 hours') ORDER BY synced_at NULLS FIRST LIMIT $1"
+pub const RENEWAL_REMINDER_KEY: &str = "domains.renewal_reminders";
+/// WHMCS-style default: notices at 30, 14 and 7 days before expiry.
+pub const DEFAULT_REMINDER_DAYS: &[i32] = &[30, 14, 7];
+pub struct RenewalReminderSettings {
+    pub enabled: bool,
+    /// Days before expiry on which a renewal notice is mailed (1..=60).
+    pub days_before: Vec<i32>,
+impl Default for RenewalReminderSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            days_before: DEFAULT_REMINDER_DAYS.to_vec(),
+impl RenewalReminderSettings {
+    pub fn normalized(mut self) -> AppResult<Self> {
+        self.days_before.sort_unstable();
+        self.days_before.dedup();
+        if self.days_before.len() > 5
+            || self.days_before.iter().any(|d| !(1..=60).contains(d))
+            || (self.enabled && self.days_before.is_empty())
+            return Err(AppError::Validation("error.invalid_reminder_days"));
+        Ok(self)
+    pub fn as_thresholds(&self) -> Vec<i64> {
+        self.days_before.iter().map(|d| i64::from(*d)).collect()
+pub async fn renewal_reminder_settings(pool: &PgPool) -> AppResult<RenewalReminderSettings> {
+    Ok(crate::settings::get(pool, RENEWAL_REMINDER_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+pub async fn set_renewal_reminder_settings(
+    s: RenewalReminderSettings,
+) -> AppResult<RenewalReminderSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        RENEWAL_REMINDER_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    .await?;
+    Ok(s)
+        assert_eq!(threshold(5, &[30, 14, 7]), Some(7));
+        assert_eq!(threshold(10, &[30, 14, 7]), Some(14));
+        assert_eq!(threshold(0, &[30, 14, 7]), Some(7));
+        assert_eq!(threshold(40, &[30, 14, 7]), None);
+        assert_eq!(threshold(-1, &[30, 14, 7]), None);
+    fn renewal_reminder_settings_normalize() {
+        let s = RenewalReminderSettings {
+            enabled: true,
+            days_before: vec![14, 30, 14, 7],
+        .normalized()
+        .unwrap();
+        assert_eq!(s.days_before, vec![7, 14, 30]);
+        assert!(RenewalReminderSettings {
+            enabled: true,
+            days_before: vec![]
+        .normalized()
+        assert!(RenewalReminderSettings {
+            enabled: false,
+            days_before: vec![0]
+        .normalized()
+        assert!(RenewalReminderSettings {
+            enabled: false,
+            days_before: vec![]
+        .normalized()
+        assert!(RenewalReminderSettings {
+            enabled: true,
+            days_before: vec![61]
+        .normalized()
+        let base = first_year * qty - if free { first_year } else { Decimal::ZERO };

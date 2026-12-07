@@ -137,9 +137,12 @@ fn registry_lists_all_new_modules_with_actions() {
         "docker",
         "openstack",
         "ssl_reseller",
+        "mailchannels",
+        "spamexperts",
         "licensing",
         "pterodactyl",
         "pelican",
+        "softaculous",
     ] {
         assert!(ids.contains(&id), "missing {id}");
     }
@@ -432,6 +435,147 @@ async fn cpanel_whm_lifecycle_sso_and_errors() {
     assert!(reqs(&m)
         .iter()
         .any(|x| x.path.starts_with("/json-api/removeacct") && x.path.contains("user=alic0b7a")));
+}
+
+#[tokio::test]
+async fn cpanel_softaculous_installatron_parity() {
+    use pelty_addon_provisioning_cpanel::installer::{
+        kind_enabled, parse_installatron_catalog, parse_softaculous_catalog,
+    };
+
+    let soft_home = json!({
+        "iscripts": {
+            "26": {"name": "WordPress", "softname": "wp", "desc": "Blog"},
+            "18": {"name": "Joomla", "softname": "joomla"}
+        }
+    });
+    let inst_browser = json!({
+        "data": {
+            "wordpress": {"name": "WordPress"},
+            "drupal": {"name": "Drupal", "id": "drupal"}
+        }
+    });
+    let sess = json!({
+        "metadata": {"result": 1},
+        "data": {"url": "https://h:2083/cpsess9/login/?session=x&app=Softaculous"}
+    });
+
+    // Softaculous Remote + Installatron Server on separate listeners.
+    let (soft_m, soft_url) = start(vec![("GET", "/index.php", 200, soft_home)]).await;
+    let (inst_m, inst_url) = start(vec![("POST", "/", 200, inst_browser)]).await;
+    let (whm_m, whm_url) = start(vec![
+        ("GET", "/json-api/create_user_session", 200, sess),
+        (
+            "GET",
+            "/json-api/version",
+            200,
+            json!({"metadata": {"result": 1}, "data": {}}),
+        ),
+    ])
+    .await;
+
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("cpanel").unwrap();
+    let info = p.info();
+    assert!(info
+        .product_fields
+        .iter()
+        .any(|f| f.key == "auto_installer"));
+    assert!(info
+        .product_fields
+        .iter()
+        .any(|f| f.key == "installer_enabled"));
+    assert!(info
+        .server_fields
+        .iter()
+        .any(|f| f.key == "softaculous_url"));
+    assert!(p.custom_actions().contains(&"softaculous"));
+    assert!(p.custom_actions().contains(&"installatron"));
+    assert!(p
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "softaculous" && a.label.contains("Softaculous")));
+
+    // Catalog sync merges Softaculous + Installatron when both are configured.
+    let catalog_conn = conn(
+        &whm_url,
+        "TOKEN",
+        json!({
+            "username": "root",
+            "softaculous_url": soft_url,
+            "softaculous_api_key": "k",
+            "softaculous_api_pass": "p",
+            "installatron_url": inst_url,
+            "installatron_key": "ik"
+        }),
+    );
+    let catalog = p.catalog(&catalog_conn).await.unwrap().unwrap();
+    assert!(catalog.iter().any(|r| r.sku == "wp"));
+    assert!(catalog.iter().any(|r| r.sku == "drupal"));
+    assert!(reqs(&soft_m).iter().any(|r| r.path.contains("api_key=k")));
+    assert!(reqs(&inst_m)
+        .iter()
+        .any(|r| r.method == "POST" && r.body.contains("cmd=browser")));
+
+    // Unit parsers stay stable.
+    assert_eq!(
+        parse_softaculous_catalog(&json!({"iscripts":{"1":{"softname":"wp","name":"WP"}}})).len(),
+        1
+    );
+    assert_eq!(
+        parse_installatron_catalog(&json!({"data":{"wordpress":{"name":"WP"}}})).len(),
+        1
+    );
+
+    // Client SSO deep-link + product enable gates.
+    let disabled =
+        json!({"package": "starter", "auto_installer": "softaculous", "installer_enabled": false});
+    assert!(!kind_enabled(&disabled, "softaculous"));
+    let svc_off = svc(disabled, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let whm = conn(&whm_url, "TOKEN", json!({"username": "root"}));
+    assert!(
+        run_custom(p.as_ref(), "softaculous", &whm, &svc_off, &json!({}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("disabled")
+    );
+
+    let enabled =
+        json!({"package": "starter", "auto_installer": "softaculous", "installer_enabled": true});
+    let svc_on = svc(enabled, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let out = run_custom(p.as_ref(), "softaculous", &whm, &svc_on, &json!({}))
+        .await
+        .unwrap();
+    assert!(out["url"].as_str().unwrap().contains("cpsess9"));
+    assert_eq!(out["installer"], "softaculous");
+    let whm_reqs = reqs(&whm_m);
+    let hit = whm_reqs
+        .iter()
+        .find(|r| r.path.starts_with("/json-api/create_user_session"))
+        .unwrap();
+    assert!(
+        hit.path.contains("app=Softaculous") && hit.path.contains("user=alic0b7a"),
+        "{}",
+        hit.path
+    );
+
+    // Installatron deep-link uses overridable app key.
+    let both = json!({"package": "starter", "auto_installer": "both"});
+    let svc_both = svc(both, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let whm_app = conn(
+        &whm_url,
+        "TOKEN",
+        json!({"username": "root", "installatron_app": "InstallatronPlugin"}),
+    );
+    let inst = run_custom(p.as_ref(), "installatron", &whm_app, &svc_both, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(inst["app"], "InstallatronPlugin");
+    assert!(reqs(&whm_m)
+        .iter()
+        .any(|r| r.path.contains("app=InstallatronPlugin")));
 }
 
 #[tokio::test]
@@ -1465,3 +1609,189 @@ async fn licensing_mints_key_and_reissue_clears_binding() {
         .iter()
         .any(|a| a.id == "reissue" && a.danger && a.fields.is_empty()));
 }
+
+#[tokio::test]
+async fn softaculous_remote_user_install_sso_and_terminate() {
+    // Softaculous always hits `/index.php`; one GET/POST stub must satisfy
+    // auth, createSession, deluser, adduser, adddomain and software install.
+    let (m, url) = start(vec![
+        (
+            "GET",
+            "/index.php",
+            200,
+            json!({
+                "done": true,
+                "rsid": "sess-soft-1",
+                "redirect_url": "https://soft.test/index.php?rsid=sess-soft-1"
+            }),
+        ),
+        (
+            "POST",
+            "/index.php",
+            200,
+            json!({"done": true, "insid": "26_1001"}),
+        ),
+    ])
+    .await;
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("softaculous").unwrap();
+    let c = conn(
+        &url,
+        "TESTAPIKEYREMOTE",
+        json!({"api_pass": "PASSPASSPASSPASSPASSPASSPASSPASS"}),
+    );
+    p.test_connection(&c).await.unwrap();
+    assert!(
+        p.test_connection(&conn(&url, "TESTAPIKEYREMOTE", json!({})))
+            .await
+            .is_err(),
+        "api_pass required"
+    );
+
+    let cfg = json!({
+        "soft": "26",
+        "ftp_host": "ftp.alice.example",
+        "ftp_user": "alice",
+        "ftp_pass": "FtpSecret1!",
+        "directory": "blog",
+        "site_name": "Alice Blog"
+    });
+    let created = run(p.as_ref(), "create", &c, &svc(cfg.clone(), None, json!({})))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(created.remote_id, "alic0b7a");
+    assert_eq!(created.module_data["soft"], "26");
+    assert_eq!(created.module_data["insid"], "26_1001");
+
+    let r = reqs(&m);
+    let adduser = find(&r, "POST", "/index.php");
+    assert!(
+        adduser.path.contains("api_key=TESTAPIKEYREMOTE")
+            && adduser
+                .path
+                .contains("api_pass=PASSPASSPASSPASSPASSPASSPASSPASS")
+            && adduser.path.contains("api=json")
+            && adduser.path.contains("act=adduser"),
+        "{}",
+        adduser.path
+    );
+    assert!(
+        adduser.body.contains("saveuser=1")
+            && adduser.body.contains("username=alic0b7a")
+            && adduser.body.contains("user_email=alice%40example.com"),
+        "{}",
+        adduser.body
+    );
+    let domain_req = r
+        .iter()
+        .find(|x| x.method == "POST" && x.path.contains("act=adddomain"))
+        .expect("adddomain");
+    assert!(
+        domain_req.path.contains("useuser=alic0b7a")
+            && domain_req.body.contains("domain=alice.example")
+            && domain_req.body.contains("ftp_user=alice"),
+        "{} {}",
+        domain_req.path,
+        domain_req.body
+    );
+    let install = r
+        .iter()
+        .find(|x| {
+            x.method == "POST" && x.path.contains("act=software") && x.path.contains("soft=26")
+        })
+        .expect("software install");
+    assert!(
+        install.body.contains("softsubmit=1")
+            && install.body.contains("softdomain=alice.example")
+            && install.body.contains("softdirectory=blog"),
+        "{}",
+        install.body
+    );
+
+    let s = svc(cfg, Some("alic0b7a"), created.module_data.clone());
+    run(p.as_ref(), "suspend", &c, &s).await.unwrap();
+    run(p.as_ref(), "unsuspend", &c, &s).await.unwrap();
+    let before = reqs(&m).len();
+    run(p.as_ref(), "suspend", &c, &s).await.unwrap();
+    assert_eq!(reqs(&m).len(), before, "suspend is a no-op");
+
+    let login = run_custom(p.as_ref(), "login", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(login["url"], "https://soft.test/index.php?rsid=sess-soft-1");
+    let sso = p.sso_url(&c, &s, "tok").await.unwrap().unwrap();
+    assert!(sso.contains("rsid=sess-soft-1"), "{sso}");
+
+    run(p.as_ref(), "terminate", &c, &s).await.unwrap();
+    let after = reqs(&m);
+    assert!(
+        after.iter().any(|x| {
+            x.method == "POST" && x.path.contains("act=remove") && x.body.contains("insid=26_1001")
+        }),
+        "expected remove install"
+    );
+    assert!(
+        after.iter().any(|x| {
+            x.method == "GET"
+                && x.path.contains("act=listuser")
+                && x.path.contains("deluser=alic0b7a")
+        }),
+        "expected deluser"
+    );
+
+    // Softaculous error object on HTTP 200 must surface as Rejected.
+    let (m2, url2) = start(vec![(
+        "POST",
+        "/index.php",
+        200,
+        json!({"error": {"username": "user already exists"}}),
+    )])
+    .await;
+    let c2 = conn(&url2, "KEY", json!({"api_pass": "PASS"}));
+    let e = run(p.as_ref(), "create", &c2, &svc(json!({}), None, json!({})))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, ProvisionError::Rejected { .. }) && e.to_string().contains("already exists"),
+        "{e}"
+    );
+    let _ = m2;
+}
+            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+        p.sso_url(&c, &s, "tok").await.unwrap().is_none(),
+        "Plesk SSO needs sso_url with {{token}}"
+        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
+        "DirectAdmin SSO needs sso_url with {{token}}"
+    let out = run_custom(
+        "reissue",
+            Some(&made.remote_id),
+            json!({"bound_domain": "a.com"}),
+        &json!({}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+        "auto_installer": "softaculous",
+async fn softaculous_installer_gates_and_vendor_catalog() {
+    let (m, url) = start(vec![(
+        "GET",
+            "iscripts": {
+                "26": {"softname": "wp", "name": "WordPress", "desc": "CMS"}
+        "KEY",
+    let catalog = p.catalog(&c).await.unwrap().expect("catalog rows");
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].sku, "wp");
+    assert_eq!(catalog[0].product_config["auto_installer"], "softaculous");
+        json!({"done": true}),
+    let c2 = conn(
+        &url2,
+        "KEY",
+        "auto_installer": "none",
+        "ftp_user": "u",
+        "ftp_pass": "p"
+    let created = run(p.as_ref(), "create", &c2, &svc(cfg, None, json!({})))
+    assert!(created.module_data.get("soft").is_none());
+    let logged = reqs(&m2);
+        !logged
+            .iter()
+            .any(|x| x.method == "POST" && x.path.contains("act=software")),
+        "install skipped when auto_installer is none"
+    let _ = m;

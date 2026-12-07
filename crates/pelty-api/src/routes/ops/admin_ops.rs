@@ -24,6 +24,10 @@ pub fn router() -> Router<AppState> {
             get(get_housekeeping).put(put_housekeeping),
         )
         .route(
+            "/admin/settings/ssl-renew",
+            get(get_ssl_renew).put(put_ssl_renew),
+        )
+        .route(
             "/admin/settings/inactive-clients",
             get(get_inactive).put(put_inactive),
         )
@@ -395,6 +399,35 @@ pub async fn put_proforma(
     )
     .await?;
     Ok(Json(json!(b)))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/ssl-renew", responses((status = 200), (status = 403)))]
+pub async fn get_ssl_renew(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<pelty_database::ssl_renew_settings::SslRenewSettings>> {
+    Ok(Json(
+        pelty_database::ssl_renew_settings::get(&s.pool).await?,
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/ssl-renew", responses((status = 200), (status = 422)))]
+pub async fn put_ssl_renew(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<pelty_database::ssl_renew_settings::SslRenewSettings>,
+) -> ApiResult<Json<pelty_database::ssl_renew_settings::SslRenewSettings>> {
+    pelty_database::ssl_renew_settings::put(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.ssl_renew_updated",
+        None,
+        u.ip.as_deref(),
+        json!(&b),
+    )
+    .await?;
+    Ok(Json(b))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/settings/housekeeping", responses((status = 200), (status = 403)))]

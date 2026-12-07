@@ -101,3 +101,22 @@ export function GiftCardBalancePage() {
     </div>
   );
 }
+import { api } from "@/lib/api";
+import {
+  GiftBalanceResult,
+  giftBalanceError,
+  normalizeGiftCode,
+  type GiftBalance,
+} from "@/lib/billing/giftBalance";
+export type { GiftBalance };
+export { GiftBalanceResult, giftBalanceError, normalizeGiftCode };
+  const { t, tCode } = useI18n();
+  const err = giftBalanceError(check.error, t, tCode);
+              maxLength={19}
+                setCode(normalizeGiftCode(e.target.value));
+            <Button type="submit" disabled={check.isPending || code.length !== 19}>{t("gift.check")}</Button>
+          <div className="grid gap-3">
+            <GiftBalanceResult b={b} />
+              <Button asChild variant="outline" className="w-fit">
+                <Link to="/billing">{t("gift.redeem")}</Link>
+              </Button>

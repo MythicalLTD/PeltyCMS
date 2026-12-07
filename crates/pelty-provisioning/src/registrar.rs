@@ -82,6 +82,23 @@ fn dns_ttl_default() -> u32 {
     3600
 }
 
+/// Delegation Signer (DS) record published at the parent / registry.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct DsRecord {
+    pub key_tag: u16,
+    pub algorithm: u8,
+    pub digest_type: u8,
+    pub digest: String,
+}
+
+/// DNSSEC status returned by a registrar or DNS host.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq, Default)]
+pub struct DnssecInfo {
+    pub enabled: bool,
+    #[serde(default)]
+    pub ds_records: Vec<DsRecord>,
+}
+
 /// Custom domain fields as flat `(key, value)` registrar parameters (pure).
 /// Only scalar values and safe keys pass; keys in `reserved` (compared
 /// case-insensitively) are dropped so a field can't override credentials
@@ -226,12 +243,20 @@ pub trait RegistrarModule: Send + Sync {
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
+    /// Read transfer lock at the registry. Default: unsupported.
+    fn get_lock<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
     /// WHOIS / ID protection. Default: unsupported.
     fn set_id_protection<'a>(
         &'a self,
         _domain: &'a str,
         _enabled: bool,
     ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Read WHOIS / ID protection at the registry. Default: unsupported.
+    fn get_id_protection<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
     /// Replace the DNS zone at the registrar or DNS host. Default: unsupported
@@ -250,11 +275,24 @@ pub trait RegistrarModule: Send + Sync {
     ) -> BoxFuture<'a, RegistrarResult<Vec<DnsZoneRecord>>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
-    /// Enable or disable DNSSEC (DS at registry). Default: unsupported.
+    /// Enable or disable DNSSEC (zone signing / DS at registry). Default: unsupported.
     fn set_dnssec<'a>(
         &'a self,
         _domain: &'a str,
         _enabled: bool,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Read DNSSEC status and DS records. Default: unsupported.
+    fn get_dnssec<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<DnssecInfo>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Replace DS records at the registry (WHMCS-style DNSSEC management).
+    /// Default: unsupported.
+    fn replace_ds<'a>(
+        &'a self,
+        _domain: &'a str,
+        _records: &'a [DsRecord],
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
@@ -335,3 +373,48 @@ impl RegistrarRegistry {
             .collect()
     }
 }
+/// ICANN / RAA registrant contact verification as reported by a registrar.
+pub struct ContactVerification {
+    /// `pending`, `verified`, `overdue`, or `suspended`.
+    /// ISO date `YYYY-MM-DD` while verification is open.
+    pub deadline: Option<String>,
+    /// True when missing verification may suspend the name at the registry.
+    pub pending_suspension: bool,
+    /// Enable or disable DNSSEC (DS at registry). Default: unsupported.
+    /// ICANN registrant / WHOIS contact verification status. Default: unsupported.
+    fn get_contact_verification<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<ContactVerification>> {
+    /// Ask the registrar to (re)send the registrant verification e-mail.
+    fn resend_contact_verification<'a>(
+    /// Staff confirmation: mark the registrant contact verified at the registrar.
+    fn confirm_contact_verification<'a>(
+/// One message from a registrar EPP poll queue (RFC 5730 `<msgQ>`).
+pub struct EppMessage {
+    /// Registrar message id (`msgID`).
+    pub id: String,
+    /// Human-readable message body.
+    pub msg: String,
+    /// Remaining queue depth including this message, when the registrar reports it.
+    pub queue_count: Option<u32>,
+    /// Queue date from the registrar (ISO date or RFC3339), when present.
+    pub q_date: Option<String>,
+    /// Related domain name, when the message is about one name.
+    pub domain: Option<String>,
+    /// Registrar-specific message type / code.
+    pub code: Option<String>,
+    /// Poll the next message from the registrar EPP message queue (RFC 5730).
+    /// `Ok(None)` = empty queue. Default: unsupported.
+    fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<EppMessage>>> {
+    /// Acknowledge (dequeue) a previously polled EPP message by id.
+    fn ack_message<'a>(&'a self, _msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
+/// Inbound transfer progress as reported by a registrar.
+pub struct TransferStatus {
+    /// `pending`, `completed`, or `failed`.
+    /// Optional registrar message (rejection reason, FOA waiting, …).
+    pub detail: Option<String>,
+    /// ISO date `YYYY-MM-DD` once the transfer has completed.
+    pub expires_on: Option<String>,
+    /// Poll an inbound transfer. Default: unsupported (caller treats a
+    /// successful `transfer` as completed immediately).
+    fn get_transfer_status<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<TransferStatus>> {

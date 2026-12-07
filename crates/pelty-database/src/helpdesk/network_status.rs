@@ -72,6 +72,32 @@ pub fn validate(b: &IssueBody) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Whether an issue counts as actively affecting the public page (matches UI grouping).
+pub fn issue_is_publicly_active(i: &serde_json::Value, now: OffsetDateTime) -> bool {
+    let status = i.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if status == "resolved" {
+        return false;
+    }
+    if status == "scheduled" {
+        let starts = i
+            .get("starts_at")
+            .and_then(|v| v.as_str())
+            .and_then(|s| {
+                OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()
+            });
+        return starts.is_some_and(|s| s <= now);
+    }
+    true
+}
+
+/// True when no listed issue is actively affecting customers.
+pub fn public_operational(items: &Value, now: OffsetDateTime) -> bool {
+    items
+        .as_array()
+        .map(|a| !a.iter().any(|i| issue_is_publicly_active(i, now)))
+        .unwrap_or(true)
+}
+
 /// Whether a linked issue should highlight for this customer's services.
 pub fn affects_customer(
     server_id: Option<Uuid>,
@@ -322,6 +348,24 @@ mod tests {
             ..body()
         })
         .is_err());
+    }
+
+    #[test]
+    fn operational_matches_public_grouping() {
+        let now = OffsetDateTime::from_unix_timestamp(1_780_876_800).unwrap(); // 2026-06-01
+        let items = json!([
+            {"status": "resolved", "starts_at": "2026-01-01T00:00:00Z"},
+            {"status": "scheduled", "starts_at": "2026-07-01T00:00:00Z"},
+            {"status": "scheduled", "starts_at": "2026-05-01T00:00:00Z"},
+        ]);
+        assert!(!public_operational(&items, now)); // in-progress scheduled (May) is active
+        let calm = json!([
+            {"status": "resolved", "starts_at": "2026-01-01T00:00:00Z"},
+            {"status": "scheduled", "starts_at": "2026-07-01T00:00:00Z"},
+        ]);
+        assert!(public_operational(&calm, now));
+        let items = json!([{"status": "investigating", "starts_at": "2026-01-01T00:00:00Z"}]);
+        assert!(!public_operational(&items, now));
     }
 
     #[test]

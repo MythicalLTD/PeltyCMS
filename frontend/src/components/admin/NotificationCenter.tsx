@@ -173,3 +173,6 @@ export function AdminNotificationBell() {
     </Popover>
   );
 }
+  feedPath,
+    queryKey: [...feedKey, "bell"],
+    queryFn: () => api<NotifFeed>(feedPath({ limit: 12 })),

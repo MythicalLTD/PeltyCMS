@@ -15,8 +15,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
-import { formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, WIDGETS, type Backup, type CalendarItem, type EmailLogEntry, type LoginEntry, type OnlineStaff, type Prefs, type QuickLink } from "@/lib/admin/adminOps";
+import { formatBytes, linkOk, monthGrid, move, shiftMonth, stickyColorOk, STICKY_COLORS, toggle, WIDGETS, type Backup, type CalendarItem, type EmailLogEntry, type LoginEntry, type OnlineStaff, type Prefs, type QuickLink, type StickyNote } from "@/lib/admin/adminOps";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -124,6 +125,83 @@ export function TodosCard() {
           <ul className="flex flex-col gap-2 text-sm">{q.data.items.slice(0, 6).map((x) => <li key={x.id} className="flex justify-between gap-2"><span className="truncate">{x.title}</span><span className="shrink-0 text-xs text-muted-foreground">{x.due_date ? formatDate(x.due_date, lang) : ""}</span></li>)}</ul>
         )}
         <Button asChild variant="link" className="px-0"><Link to="/admin/todos">{t("common.view_all")}</Link></Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+const stickyTone: Record<string, string> = {
+  yellow: "border-amber-300/80 bg-amber-50 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-50",
+  blue: "border-sky-300/80 bg-sky-50 text-sky-950 dark:border-sky-700/60 dark:bg-sky-950/40 dark:text-sky-50",
+  green: "border-emerald-300/80 bg-emerald-50 text-emerald-950 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:text-emerald-50",
+  pink: "border-rose-300/80 bg-rose-50 text-rose-950 dark:border-rose-700/60 dark:bg-rose-950/40 dark:text-rose-50",
+  purple: "border-violet-300/80 bg-violet-50 text-violet-950 dark:border-violet-700/60 dark:bg-violet-950/40 dark:text-violet-50",
+};
+
+const stickyFail = (e: unknown) => toast.error(e instanceof ApiError ? e.message : String(e));
+
+/** Compact WHMCS-style sticky notes for the admin home. */
+export function StickyNotesCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin", "sticky-notes"], queryFn: () => api<{ items: StickyNote[] }>("/admin/sticky-notes") });
+  const [body, setBody] = useState("");
+  const [color, setColor] = useState<string>("yellow");
+  const [shared, setShared] = useState(false);
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin", "sticky-notes"] }); };
+  const add = useMutation({
+    mutationFn: () => api("/admin/sticky-notes", { method: "POST", body: { body: body.trim(), color, shared } }),
+    onSuccess: () => { setBody(""); setShared(false); refresh(); toast.success(t("sticky_notes.saved")); },
+    onError: stickyFail,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => api(`/admin/sticky-notes/${id}`, { method: "DELETE" }),
+    onSuccess: refresh,
+    onError: stickyFail,
+  });
+  const items = q.data?.items ?? [];
+  return (
+    <Card className="h-full md:col-span-2 xl:col-span-3">
+      <CardHeader>
+        <CardTitle>{t("ops.widget.notes")}</CardTitle>
+        <CardDescription>{t("sticky_notes.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {!q.data ? <Skeleton className="h-24" /> : items.length === 0 ? <p className="text-sm text-muted-foreground">{t("sticky_notes.empty")}</p> : (
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {items.slice(0, 9).map((n) => (
+              <li key={n.id} className={`flex min-h-28 flex-col gap-2 rounded-md border p-3 shadow-sm ${stickyTone[n.color] ?? stickyTone.yellow}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <Badge variant="secondary">{n.shared ? t("sticky_notes.shared") : t("sticky_notes.personal")}</Badge>
+                  {n.mine && (
+                    <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={t("common.delete")} onClick={() => del.mutate(n.id)} disabled={del.isPending}>
+                      <TrashIcon />
+                    </Button>
+                  )}
+                </div>
+                <p className="whitespace-pre-wrap break-words text-sm">{n.body}</p>
+                {!n.mine && n.author_name && <p className="mt-auto text-xs opacity-70">{n.author_name}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2 rounded-md border p-3">
+          <Textarea rows={3} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} aria-label={t("sticky_notes.new")} placeholder={t("sticky_notes.new")} />
+          <div className="flex flex-wrap items-center gap-3">
+            <fieldset className="flex flex-wrap gap-1 border-0 p-0">
+              <legend className="sr-only">{t("sticky_notes.color")}</legend>
+              {STICKY_COLORS.map((c) => (
+                <button key={c} type="button" aria-label={tCode(`sticky_notes.color_${c}`)} aria-pressed={color === c} className={`size-7 rounded-full border-2 ${stickyTone[c]} ${color === c ? "ring-2 ring-ring" : ""}`} onClick={() => setColor(c)} />
+              ))}
+            </fieldset>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={shared} onCheckedChange={(v) => setShared(v === true)} id="sticky-shared" />
+              <Label htmlFor="sticky-shared">{t("sticky_notes.share")}</Label>
+            </label>
+            <Button className="ml-auto" disabled={!body.trim() || !stickyColorOk(color) || add.isPending} onClick={() => add.mutate()}>{t("sticky_notes.add")}</Button>
+          </div>
+        </div>
+        <Button asChild variant="link" className="self-start px-0"><Link to="/admin/my-notes">{t("sticky_notes.manage")}</Link></Button>
       </CardContent>
     </Card>
   );
@@ -257,3 +335,10 @@ export function ClientEmailLog({ customerId }: { customerId: string }) {
     ]} />
   );
 }
+import { DEFAULT_WIDGETS, formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, WIDGET_GROUPS, WIDGETS, type Backup, type CalendarItem, type EmailLogEntry, type LoginEntry, type OnlineStaff, type Prefs, type QuickLink, type Widget } from "@/lib/admin/adminOps";
+  const widgetGroup = (x: Widget) => WIDGET_GROUPS.find((g) => g.widgets.includes(x))?.key ?? "tools";
+        <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setW([...DEFAULT_WIDGETS])}>{t("ops.reset_dashboard")}</Button>
+                <Label htmlFor={`w-${x}`} className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span>{tCode(`ops.widget.${x}`)}</span>
+                  <span className="text-xs font-normal text-muted-foreground">{tCode(`ops.widget_group.${widgetGroup(x)}`)}</span>
+                </Label>
