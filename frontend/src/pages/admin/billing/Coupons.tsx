@@ -20,12 +20,12 @@ import { splitList, tldList } from "@/lib/store/orderForms";
 export interface Coupon {
   id: string; code: string; description: string; kind: "percent" | "fixed"; value: string; currency: string | null;
   recurring: boolean; max_uses: number | null; max_uses_per_customer: number | null; uses: number;
-  starts_at: string | null; expires_at: string | null; active: boolean; product_ids: string[];
+  starts_at: string | null; expires_at: string | null; active: boolean; auto_apply: boolean; product_ids: string[];
   recurring_cycles: number | null; applies_addons: boolean; applies_domains: boolean; tlds: string[]; customer_ids: string[]; client_group_ids: string[];
 }
 
 type Draft = Omit<Coupon, "id" | "uses">;
-const blank: Draft = { code: "", description: "", kind: "percent", value: "10", currency: null, recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
+const blank: Draft = { code: "", description: "", kind: "percent", value: "10", currency: null, recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, auto_apply: false, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
 
 const couponIso = (v: string | null) => (v ? new Date(v).toISOString() : null);
 
@@ -143,6 +143,10 @@ function CouponDialog({ initial, onDone, trigger }: { initial?: Coupon; onDone: 
               ))}
             </div>
           </div>
+          <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+            <div><Label htmlFor="c-auto">{t("coupons.auto_apply")}</Label><p className="text-sm text-muted-foreground">{t("coupons.auto_apply_hint")}</p></div>
+            <Switch id="c-auto" checked={d.auto_apply} onCheckedChange={(v) => set("auto_apply", v)} />
+          </div>
           <div className="flex items-center justify-between rounded-md border p-3">
             <Label htmlFor="c-act">{t("coupons.active")}</Label>
             <Switch id="c-act" checked={d.active} onCheckedChange={(v) => set("active", v)} />
@@ -172,7 +176,7 @@ export function AdminCouponsPage() {
       actions={<CouponDialog onDone={refresh} trigger={<Button><PlusIcon aria-hidden />{t("coupons.new")}</Button>} />}
       rows={data?.items} rowKey={(c) => c.id} loading={isLoading} emptyIcon={TicketIcon} emptyTitle={t("coupons.empty")}
       columns={[
-              { header: t("coupons.code"), primary: true, cell: (c) => <span className="font-mono font-medium">{c.code}</span> },
+              { header: t("coupons.code"), primary: true, cell: (c) => <span className="flex flex-wrap items-center gap-2 font-mono font-medium">{c.code}{c.auto_apply && <Badge variant="outline">{t("coupons.auto_apply")}</Badge>}</span> },
               { header: t("coupons.value"), cell: (c) => couponValue(c, lang) },
               { header: t("coupons.type"), cell: (c) => <Badge variant="outline">{c.recurring ? (c.recurring_cycles ? t("coupons.recurring_n", { n: c.recurring_cycles }) : t("coupons.recurring")) : t("coupons.first_only")}</Badge> },
               { header: t("coupons.uses"), cell: (c) => <span className="tabular-nums">{limit(c)}</span> },

@@ -137,16 +137,21 @@ pub async fn enroll(pool: &PgPool, user_id: Uuid) -> AppResult<Affiliate> {
 
 /// Is `code` a valid, active referral code?
 pub async fn code_exists(pool: &PgPool, code: &str) -> AppResult<bool> {
+    Ok(by_active_code(pool, code).await?.is_some())
+}
+
+/// Active affiliate that owns this signup referral code (exact match, lower-case).
+pub async fn by_active_code(pool: &PgPool, code: &str) -> AppResult<Option<Affiliate>> {
     if !valid_code(code) {
-        return Ok(false);
+        return Ok(None);
     }
-    let n: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM affiliates WHERE code = $1 AND status = 'active'")
-            .bind(code)
-            .fetch_optional(pool)
-            .await
-            .map_err(db_err)?;
-    Ok(n.is_some())
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLS} FROM affiliates a JOIN users u ON u.id = a.user_id WHERE a.code = $1 AND a.status = 'active'"
+    )))
+    .bind(code)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
 }
 
 pub fn valid_code(code: &str) -> bool {
