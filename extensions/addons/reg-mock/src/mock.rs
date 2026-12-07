@@ -380,6 +380,11 @@ mod tests {
         assert!(info.enabled);
         assert_eq!(info.ds_records.len(), 1);
         m.set_dnssec("example.com", false).await.unwrap();
-        assert!(m.get_dnssec("example.com").await.unwrap().ds_records.is_empty());
+        assert!(m
+            .get_dnssec("example.com")
+            .await
+            .unwrap()
+            .ds_records
+            .is_empty());
     }
 }
