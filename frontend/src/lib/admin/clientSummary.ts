@@ -8,7 +8,7 @@ export interface ClientSummary {
   transactions: { id: string; gateway: string; provider_ref: string | null; amount: string; currency: string; status: string; created_at: string }[];
   credit_ledger: { id: string; amount: string; currency: string; kind: string; note: string; created_at: string }[];
   tickets: { id: string; number: number; subject: string; status: string; priority: string; last_reply_at: string }[];
-  notes: { id: string; body: string; sticky: boolean; created_at: string; author: string | null }[];
+  notes: { id: string; body: string; sticky: boolean; pinned_at?: string | null; created_at: string; author: string | null }[];
   log: { id: string; action: string; target: string | null; ip: string | null; created_at: string; actor: string | null }[];
 }
 export const CLIENT_TABS = ["summary", "contacts", "services", "domains", "invoices", "transactions", "tickets", "notes", "emails", "log"] as const;
