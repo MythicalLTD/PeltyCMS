@@ -14,11 +14,11 @@ pub fn template_for(event: &str) -> Option<&'static str> {
         "invoice.created" => "invoice_created",
         "invoice.paid" => "invoice_payment_confirmation",
         "invoice.refunded" => "invoice_refund_confirmation",
-        "service.provisioned" => "new_service_info",
         "service.unsuspended" => "service_unsuspended",
         "service.terminated" => "service_terminated",
         "service.cancelled" => "cancellation_confirmation",
         "ticket.created" => "ticket_opened",
+        // Product welcome emails are resolved per product/group (see `maybe_welcome`).
         _ => return None,
     })
 }
@@ -28,12 +28,65 @@ fn id(p: &Value, k: &str) -> Option<Uuid> {
 }
 
 pub async fn on_event(s: &AppState, e: &DomainEvent) {
+    if maybe_welcome(s, e).await {
+        return;
+    }
     let Some(tpl) = template_for(e.name) else {
         return;
     };
     if let Err(err) = send(s, tpl, &e.payload).await {
         tracing::warn!(event = e.name, error = %err, "event mail failed");
     }
+}
+
+/// WHMCS product welcome email: once per service, when it first becomes active
+/// (or after a successful module `create`). Returns true when the event was
+/// handled here (caller must not fall through to a second template).
+async fn maybe_welcome(s: &AppState, e: &DomainEvent) -> bool {
+    let sid = match e.name {
+        "service.activated" => id(&e.payload, "service_id"),
+        "service.created" => id(&e.payload, "service_id"),
+        "service.provisioned" if e.payload["action"].as_str() == Some("create") => {
+            id(&e.payload, "service_id")
+        }
+        _ => return false,
+    };
+    let Some(sid) = sid else {
+        return true;
+    };
+    if let Err(err) = send_welcome(s, e.name, sid).await {
+        tracing::warn!(event = e.name, error = %err, "welcome mail failed");
+    }
+    true
+}
+
+async fn send_welcome(s: &AppState, event: &str, sid: Uuid) -> pelty_core::AppResult<()> {
+    let Some((tpl, module)) = pelty_database::catalog::service_welcome(&s.pool, sid).await? else {
+        return Ok(());
+    };
+    // Module products wait for a successful `create` so credentials are in the mail.
+    if event == "service.created" {
+        if let Some(m) = module.as_deref() {
+            if s.provisioning.get(m).is_some()
+                && crate::addons::provisioning_enabled(s, m)
+                    .await
+                    .unwrap_or(false)
+            {
+                return Ok(());
+            }
+        }
+    }
+    let Some(tpl) = tpl else {
+        return Ok(());
+    };
+    if pelty_notifications::template::def(&tpl).is_none() {
+        tracing::warn!(%sid, template = %tpl, "unknown welcome email template");
+        return Ok(());
+    }
+    if !pelty_database::catalog::claim_welcome_sent(&s.pool, sid).await? {
+        return Ok(());
+    }
+    send(s, &tpl, &serde_json::json!({ "service_id": sid })).await
 }
 
 async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
@@ -167,6 +220,8 @@ mod tests {
             Some("invoice_payment_confirmation")
         );
         assert_eq!(template_for("invoice.overdue"), None);
+        assert_eq!(template_for("service.provisioned"), None);
+        assert_eq!(template_for("service.activated"), None);
         assert_eq!(money("49.5000 EUR"), "49.50 EUR");
         for e in [
             "user.registered",

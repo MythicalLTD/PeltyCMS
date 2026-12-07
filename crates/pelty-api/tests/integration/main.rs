@@ -191,3 +191,4 @@ mod update_check_flow;
 mod usage_flow;
 mod vendor_marketplace_flow;
 mod webhook_endpoints_flow;
+mod welcome_email_flow;

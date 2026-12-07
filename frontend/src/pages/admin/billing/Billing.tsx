@@ -9,7 +9,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { taskLabel } from "@/lib/admin/automation";
 import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
 import { ServiceUsageDialog } from "@/pages/admin/billing/Usage";
-import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog } from "@/pages/admin/billing/BillableItems";
+import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog, welcomeSelectBody, welcomeSelectValue } from "@/pages/admin/billing/BillableItems";
 import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
 import { ProductOptionsDialog } from "@/pages/admin/catalog/ConfigOptions";
 import { ProductCheckoutFieldsDialog } from "@/pages/admin/catalog/CheckoutFields";
@@ -28,7 +28,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { FormError } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
 import { newUuid } from "@/lib/ids";
@@ -126,11 +127,60 @@ export function AdminCustomersPage() {
   );
 }
 
+function GroupWelcomeRow({ group }: { group: { id: string; name: string } }) {
+  const { t, tCode } = useI18n();
+  const q = useQuery({ queryKey: ["admin", "group-welcome", group.id], queryFn: () => api<{ welcome_email: string | null }>(`/admin/catalog/groups/${group.id}/welcome-email`) });
+  const templates = useQuery({ queryKey: ["admin", "email-templates"], queryFn: () => api<{ items: { name: string; category: string }[] }>("/admin/email-templates") });
+  const [value, setValue] = useState<string | null>(null);
+  const cur = value ?? welcomeSelectValue(q.data?.welcome_email);
+  const productTemplates = (templates.data?.items ?? []).filter((i) => i.category === "product");
+  const save = useMutation({
+    mutationFn: () => api(`/admin/catalog/groups/${group.id}/welcome-email`, { method: "PUT", body: { welcome_email: welcomeSelectBody(cur) } }),
+    onSuccess: () => toast.success(t("common.saved")),
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div className="grid min-w-0 flex-1 gap-1.5">
+        <Label htmlFor={`gw-${group.id}`}>{group.name}</Label>
+        <Select value={cur} onValueChange={setValue} disabled={!q.data}>
+          <SelectTrigger id={`gw-${group.id}`} className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__inherit">{t("billable.welcome_default")}</SelectItem>
+            <SelectItem value="__none">{t("billable.welcome_none")}</SelectItem>
+            {productTemplates.map((tpl) => <SelectItem key={tpl.name} value={tpl.name}>{tpl.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button size="sm" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>{t("common.save")}</Button>
+    </div>
+  );
+}
+
+/** Per-group default welcome email (products may inherit). */
+export function GroupWelcomeCard() {
+  const { t } = useI18n();
+  const groups = useQuery({ queryKey: ["admin", "catalog", "groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/groups") });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("billable.group_welcome_title")}</CardTitle>
+        <CardDescription>{t("billable.group_welcome_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid max-w-xl gap-4">
+        {(groups.data?.items ?? []).map((g) => <GroupWelcomeRow key={g.id} group={g} />)}
+        {groups.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t("products.empty")}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminProductsPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["admin", "products"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products") });
   return (
+    <div className="flex flex-col gap-6">
       <ListPage<Product>
         title={t("billing.products")} actions={<ProductDialog />} emptyIcon={PackageIcon} emptyTitle={t("products.empty")} emptyDescription={t("products.empty_help")}
         rows={data?.items} rowKey={(p) => p.id} loading={isLoading}
@@ -142,6 +192,8 @@ export function AdminProductsPage() {
           { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
         ]}
       />
+      <GroupWelcomeCard />
+    </div>
   );
 }
 
