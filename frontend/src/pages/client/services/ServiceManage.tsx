@@ -295,3 +295,28 @@ export function ServiceManageDialog({ service }: { service: Service }) {
     </Dialog>
   );
 }
+export interface CancellationReason {
+  label: string;
+  requires_note: boolean;
+  sort_order?: number;
+  enabled?: boolean;
+export interface OptionQuote { kind: "upgrade" | "downgrade"; old_amount: string; new_amount: string; due_now: string; effective_date: string | null; proration: ChangeOption["proration"]; labels: string[] }
+  // When there is no free-text note we snapshot the catalog label into `reason`,
+  // so avoid "Label: Label" when both fields match.
+  if (r.reason_label && r.reason && r.reason !== r.reason_label) {
+    return `${r.reason_label}: ${r.reason}`;
+  const [optSel, setOptSel] = useState<Record<string, string>>({});
+    onSuccess: () => { setOptSel({}); done(); },
+                    <div key={o.id} className="grid gap-2">
+                      <Label htmlFor={`opt-${o.id}`}>{o.name}</Label>
+                      <Select
+                        value={String(optSel[o.id] ?? data?.config?.[o.id] ?? "")}
+                        onValueChange={(v) => { setOptSel((s) => ({ ...s, [o.id]: v })); setOptQuote(null); }}
+                      >
+                        <SelectTrigger id={`opt-${o.id}`}><SelectValue placeholder={t("lifecycle.choose_option")} /></SelectTrigger>
+                        <SelectContent>
+                          {o.choices.map((c) => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button size="sm" disabled={!optQuote || changeOpts.isPending} onClick={() => changeOpts.mutate()}>{optQuote?.kind === "downgrade" ? t("lifecycle.schedule_downgrade") : t("lifecycle.upgrade_now")}</Button>
