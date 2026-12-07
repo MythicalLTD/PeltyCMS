@@ -421,7 +421,7 @@ pub async fn disable(pool: &PgPool, id: Uuid) -> AppResult<()> {
 }
 
 /// What the holder of a code may see before redeeming it.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct Balance {
     /// `active`, `redeemed` or `expired`.
     pub status: &'static str,
@@ -430,6 +430,30 @@ pub struct Balance {
     pub balance: Decimal,
     #[serde(with = "time::serde::rfc3339::option")]
     pub expires_at: Option<OffsetDateTime>,
+}
+
+/// Maps a row to the public balance view (no code or internal id is exposed).
+pub(crate) fn public_balance(
+    st: &str,
+    currency: String,
+    bal: Decimal,
+    expires_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> Balance {
+    let expired = expires_at.is_some_and(|e| e <= now);
+    let status = if st == "redeemed" || bal <= Decimal::ZERO {
+        "redeemed"
+    } else if expired {
+        "expired"
+    } else {
+        "active"
+    };
+    Balance {
+        status,
+        currency,
+        balance: if status == "active" { bal } else { Decimal::ZERO },
+        expires_at,
+    }
 }
 
 /// Balance for a code. Unknown and disabled codes are both `None`.
@@ -445,25 +469,9 @@ pub async fn balance(pool: &PgPool, code: &str) -> AppResult<Option<Balance>> {
     .fetch_optional(pool)
     .await
     .map_err(db_err)?;
+    let now = OffsetDateTime::now_utc();
     Ok(row.map(|(st, currency, bal, expires_at)| {
-        let expired = expires_at.is_some_and(|e| e <= OffsetDateTime::now_utc());
-        let status = if st == "redeemed" || bal <= Decimal::ZERO {
-            "redeemed"
-        } else if expired {
-            "expired"
-        } else {
-            "active"
-        };
-        Balance {
-            status,
-            currency,
-            balance: if status == "active" {
-                bal
-            } else {
-                Decimal::ZERO
-            },
-            expires_at,
-        }
+        public_balance(&st, currency, bal, expires_at, now)
     }))
 }
 
@@ -513,5 +521,24 @@ mod tests {
         assert_eq!(normalize(&c).len(), 16);
         assert_eq!(hash(&c.to_lowercase()), hash(&c.replace('-', " ")));
         assert!(!normalize(&c).contains('O') && !normalize(&c).contains('0'));
+    }
+
+    #[test]
+    fn public_balance_view() {
+        let now = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
+        let future = now + time::Duration::days(30);
+        let past = now - time::Duration::days(1);
+        let bal425: Decimal = "42.5".parse().unwrap();
+        let bal10: Decimal = "10".parse().unwrap();
+        let active = public_balance("active", "EUR".into(), bal425, Some(future), now);
+        assert_eq!(active.status, "active");
+        assert_eq!(active.balance, bal425);
+        let expired = public_balance("active", "USD".into(), bal10, Some(past), now);
+        assert_eq!(expired.status, "expired");
+        assert_eq!(expired.balance, Decimal::ZERO);
+        let redeemed = public_balance("redeemed", "EUR".into(), Decimal::ZERO, None, now);
+        assert_eq!(redeemed.status, "redeemed");
+        let zero_bal = public_balance("active", "EUR".into(), Decimal::ZERO, None, now);
+        assert_eq!(zero_bal.status, "redeemed");
     }
 }
