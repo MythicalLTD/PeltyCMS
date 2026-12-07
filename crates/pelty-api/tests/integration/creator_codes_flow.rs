@@ -281,7 +281,8 @@ async fn creator_code_discounts_and_credits_the_creator() {
         &creator.h(),
     )
     .await;
-    assert_eq!(me.body["orders"], 1);
+    // Referral-code checkout above also records against the same creator code.
+    assert_eq!(me.body["orders"], 2);
 
     // Disabled code: refused. Module off: ignored again.
     let r = call(
