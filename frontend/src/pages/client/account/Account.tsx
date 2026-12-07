@@ -21,7 +21,7 @@ import { useI18n } from "@/lib/i18n";
 export const PERMS = ["invoices", "tickets", "services", "orders", "domains"] as const;
 interface SubAccount { id: string; email: string; name: string; permissions: string[]; created_at: string }
 interface Prefs { invoices: boolean; services: boolean; support: boolean; marketing: boolean }
-interface LoginEvent { action: string; ip: string | null; user_agent: string | null; created_at: string }
+interface LoginEvent { id: string; ip: string | null; user_agent: string | null; created_at: string }
 
 function useErr() {
   const { t, tCode } = useI18n();
@@ -127,16 +127,17 @@ function EmailPrefs() {
 }
 
 function LoginHistory() {
-  const { t, tCode, lang } = useI18n();
+  const { t, lang } = useI18n();
   const { data, isLoading } = useQuery({ queryKey: ["client", "login-history"], queryFn: () => api<{ items: LoginEvent[] }>("/client/login-history") });
   return (
     <div className="flex flex-col gap-3">
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><ClockCounterClockwiseIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("account.login_history")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><ClockCounterClockwiseIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("account.login_history")}</CardTitle>
+          <CardDescription>{t("account.login_history_hint")}</CardDescription>
+        </CardHeader>
       </Card>
-      <ListCard<LoginEvent> rows={data?.items} rowKey={(e) => `${e.created_at}-${e.action}`} loading={isLoading} columns={[
+      <ListCard<LoginEvent> rows={data?.items} rowKey={(e) => e.id} loading={isLoading} columns={[
         { header: t("account.when"), primary: true, cell: (e) => new Date(e.created_at).toLocaleString(lang) },
-        { header: t("account.event"), cell: (e) => <Badge variant={e.action.includes("fail") ? "destructive" : "secondary"}>{tCode(`account.ev_${e.action.replace("auth.", "")}`)}</Badge> },
         { header: "IP", cell: (e) => <span className="font-mono text-xs">{e.ip ?? "-"}</span> },
         { header: t("account.device"), cell: (e) => { const d = parseUserAgent(e.user_agent); const label = [d.browser, d.os].filter(Boolean).join(" · "); return <span className="line-clamp-1 text-xs text-muted-foreground" title={e.user_agent ?? undefined}>{label || "-"}</span>; } },
       ]} />

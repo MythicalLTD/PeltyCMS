@@ -1,0 +1,27 @@
+{
+  "id": "provisioning-mailchannels",
+  "name": "MailChannels Inbound",
+  "version": "0.1.0",
+  "kind": "provisioning",
+  "engine": "wasm",
+  "provides": "mailchannels",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.provisioning.mailchannels",
+  "author": "MythicalSystems",
+  "permissions": [
+    "provisioning.manage",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "$server",
+      "api.mailchannels.net"
+    ],
+    "secrets": [
+      "api_key"
+    ]
+  },
+  "settings": [],
+  "maturity": "mock"
+}

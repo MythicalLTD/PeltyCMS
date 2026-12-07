@@ -116,12 +116,15 @@ async fn projects_tasks_time_and_billing() {
         .status,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    // 90m @ entry 100.00; 7m inherits project 50.00; 30m non-billable.
     assert_eq!(
         call(
             &app,
             "POST",
             &format!("{base}/time"),
-            Some(json!({"minutes": 90, "task_id": task, "note": "Mockups"})),
+            Some(
+                json!({"minutes": 90, "task_id": task, "note": "Mockups", "hourly_rate": "100.00"})
+            ),
             &ah
         )
         .await
@@ -152,11 +155,30 @@ async fn projects_tasks_time_and_billing() {
         .status,
         StatusCode::OK
     );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("{base}/time"),
+            Some(json!({"minutes": 15, "hourly_rate": "1.234"})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     let d = call(&app, "GET", &base, None, &ah).await.body;
     assert_eq!(d["project"]["tasks_done"], 1);
     assert_eq!(d["project"]["minutes_total"], 127);
+    assert_eq!(d["project"]["minutes_billable"], 97);
+    assert_eq!(d["project"]["minutes_unbilled"], 97);
     assert_eq!(d["time"].as_array().unwrap().len(), 3);
+    assert!(d["time"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["hourly_rate"] == "100.00" && e["minutes"] == 90));
 
     // Invisible to the client until shared; never to another client.
     assert_eq!(
@@ -206,8 +228,15 @@ async fn projects_tasks_time_and_billing() {
         StatusCode::NOT_FOUND
     );
 
-    // Invoice billable time: 90 min = 75.00, 7 min = 5.83.
-    let r = call(&app, "POST", &format!("{base}/invoice-time"), None, &ah).await;
+    // Invoice: 90m @ 100.00 = 150.00, 7m @ project 50.00 = 5.83.
+    let r = call(
+        &app,
+        "POST",
+        &format!("{base}/invoice-time"),
+        Some(json!({})),
+        &ah,
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let inv = r.body["invoice_id"].as_str().unwrap().to_string();
     let sub: rust_decimal::Decimal =
@@ -216,19 +245,27 @@ async fn projects_tasks_time_and_billing() {
             .fetch_one(&st.pool)
             .await
             .unwrap();
-    assert_eq!(sub, "80.83".parse().unwrap());
-    let r = call(&app, "POST", &format!("{base}/invoice-time"), None, &ah).await;
+    assert_eq!(sub, "155.83".parse().unwrap());
+    let r = call(
+        &app,
+        "POST",
+        &format!("{base}/invoice-time"),
+        Some(json!({"hourly_rate": "50.00"})),
+        &ah,
+    )
+    .await;
     assert_eq!(
         (r.status, r.body["error"]["code"].as_str()),
         (StatusCode::CONFLICT, Some("error.project_nothing_to_bill"))
     );
     let d = call(&app, "GET", &base, None, &ah).await.body;
+    assert_eq!(d["project"]["minutes_unbilled"], 0);
     assert!(d["links"]
         .as_array()
         .unwrap()
         .iter()
         .any(|l| l["kind"] == "invoice" && l["target_id"] == inv.as_str()));
-    // Invoiced time is locked.
+    // Invoiced time is locked; missing entries are 404.
     let billed = d["time"]
         .as_array()
         .unwrap()
@@ -243,6 +280,76 @@ async fn projects_tasks_time_and_billing() {
             .await
             .status,
         StatusCode::CONFLICT
+    );
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("{base}/time/{}", Uuid::new_v4()),
+            None,
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Zero-rate project + fallback body rates an unbilled entry.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/projects",
+        Some(json!({"title": "Fallback", "customer_id": cid, "hourly_rate": "0"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let pid2 = r.body["id"].as_str().unwrap().to_string();
+    let base2 = format!("/api/v1/admin/projects/{pid2}");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("{base2}/time"),
+            Some(json!({"minutes": 60, "billable": true})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("{base2}/invoice-time"),
+            Some(json!({})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
+    let r = call(
+        &app,
+        "POST",
+        &format!("{base2}/invoice-time"),
+        Some(json!({"hourly_rate": "40.00"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let inv2 = r.body["invoice_id"].as_str().unwrap().to_string();
+    let sub2: rust_decimal::Decimal =
+        sqlx::query_scalar("SELECT sum(amount) FROM invoice_items WHERE invoice_id = $1::uuid")
+            .bind(&inv2)
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+    assert_eq!(sub2, "40.00".parse().unwrap());
+    assert_eq!(
+        call(&app, "DELETE", &base2, None, &ah).await.status,
+        StatusCode::OK
     );
 
     // Links must belong to the project's client.

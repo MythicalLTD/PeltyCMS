@@ -72,9 +72,17 @@ impl ClientService {
         status: Option<&str>,
         notes: Option<&str>,
         tax_exempt: Option<bool>,
-        marketing_opt_out: Option<bool>,
+        overdue_reminders_opt_out: Option<bool>,
     ) -> AppResult<Option<Customer>> {
-        customers::update_admin(&self.pool, id, status, notes, tax_exempt, marketing_opt_out).await
+        customers::update_admin(
+            &self.pool,
+            id,
+            status,
+            notes,
+            tax_exempt,
+            overdue_reminders_opt_out,
+        )
+        .await
     }
 
     /// Same as [`customers::list`].
@@ -112,3 +120,5 @@ impl ClientService {
         customers::update_contact(&self.pool, customer_id, id, name, email, phone, is_billing).await
     }
 }
+        marketing_opt_out: Option<bool>,
+        customers::update_admin(&self.pool, id, status, notes, tax_exempt, marketing_opt_out).await

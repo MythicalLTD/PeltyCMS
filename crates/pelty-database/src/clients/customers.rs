@@ -7,7 +7,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 const COLS: &str = "id, owner_user_id, organization, first_name, last_name, email::text AS email, phone, address_line1, \
-    address_line2, city, region, postal_code, country, tax_id, vat_number, tax_exempt, marketing_opt_out, currency::text AS currency, status, notes, created_at, updated_at, \
+    address_line2, city, region, postal_code, country, tax_id, vat_number, tax_exempt, overdue_reminders_opt_out, \
+    currency::text AS currency, status, notes, created_at, updated_at, \
     (SELECT u.avatar_version FROM users u WHERE u.id = customers.owner_user_id) AS owner_avatar_version";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -30,8 +31,8 @@ pub struct Customer {
     pub vat_number: String,
     /// Staff-set: no tax rules apply.
     pub tax_exempt: bool,
-    /// When true, mass-mail / campaigns / marketing recovery mail are skipped.
-    pub marketing_opt_out: bool,
+    /// Staff-set: skip overdue invoice reminder emails (WHMCS parity).
+    pub overdue_reminders_opt_out: bool,
     pub currency: String,
     pub status: String,
     /// Staff-only. Client endpoints must use [`Customer::for_client`].
@@ -45,11 +46,12 @@ pub struct Customer {
 }
 
 impl Customer {
-    /// Customer-facing view: drops staff notes.
+    /// Customer-facing view: drops staff-only fields.
     pub fn for_client(&self) -> serde_json::Value {
         let mut v = serde_json::to_value(self).unwrap_or_default();
         if let Some(m) = v.as_object_mut() {
             m.remove("notes");
+            m.remove("overdue_reminders_opt_out");
         }
         v
     }
@@ -217,7 +219,7 @@ pub async fn update_admin(
     status: Option<&str>,
     notes: Option<&str>,
     tax_exempt: Option<bool>,
-    marketing_opt_out: Option<bool>,
+    overdue_reminders_opt_out: Option<bool>,
 ) -> AppResult<Option<Customer>> {
     if status.is_some_and(|s| !["active", "inactive", "closed"].contains(&s)) {
         return Err(AppError::Validation("error.invalid_status"));
@@ -225,18 +227,17 @@ pub async fn update_admin(
     if notes.is_some_and(|n| n.len() > 10_000) {
         return Err(AppError::Validation("error.field_too_long"));
     }
-    if let Some(v) = marketing_opt_out {
-        // Keep customer_email_prefs.marketing mirrored.
-        crate::messaging::campaigns::set_opt_out(pool, id, v).await?;
-    }
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE customers SET status = COALESCE($2, status), notes = COALESCE($3, notes), tax_exempt = COALESCE($4, tax_exempt), updated_at = now()
+        "UPDATE customers SET status = COALESCE($2, status), notes = COALESCE($3, notes), \
+         tax_exempt = COALESCE($4, tax_exempt), \
+         overdue_reminders_opt_out = COALESCE($5, overdue_reminders_opt_out), updated_at = now()
          WHERE id = $1 RETURNING {COLS}"
     )))
     .bind(id)
     .bind(status)
     .bind(notes)
     .bind(tax_exempt)
+    .bind(overdue_reminders_opt_out)
     .fetch_optional(pool)
     .await
     .map_err(db_err)
@@ -368,3 +369,12 @@ pub async fn update_contact(
     .await
     .map_err(db_err)
 }
+    address_line2, city, region, postal_code, country, tax_id, vat_number, tax_exempt, marketing_opt_out, currency::text AS currency, status, notes, created_at, updated_at, \
+    /// When true, mass-mail / campaigns / marketing recovery mail are skipped.
+    pub marketing_opt_out: bool,
+    /// Customer-facing view: drops staff notes.
+    marketing_opt_out: Option<bool>,
+    if let Some(v) = marketing_opt_out {
+        // Keep customer_email_prefs.marketing mirrored.
+        crate::messaging::campaigns::set_opt_out(pool, id, v).await?;
+        "UPDATE customers SET status = COALESCE($2, status), notes = COALESCE($3, notes), tax_exempt = COALESCE($4, tax_exempt), updated_at = now()

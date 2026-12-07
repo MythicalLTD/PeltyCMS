@@ -34,6 +34,9 @@ pub struct CampaignInput {
     pub name: String,
     pub subject: String,
     pub body: String,
+    /// Optional visual/HTML body from the block editor. Empty/null → text path.
+    #[serde(default)]
+    pub html: Option<String>,
     #[serde(default)]
     pub segment: Segment,
 }
@@ -44,6 +47,7 @@ pub struct Campaign {
     pub name: String,
     pub subject: String,
     pub body: String,
+    pub html: Option<String>,
     pub segment: serde_json::Value,
     pub status: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -75,11 +79,23 @@ pub struct Recipient {
 
 const STATUSES: [&str; 3] = ["active", "inactive", "closed"];
 
+pub fn html_opt(i: &CampaignInput) -> Option<&str> {
+    i.html.as_deref().map(str::trim).filter(|h| !h.is_empty())
+}
+
 pub fn check(i: &CampaignInput) -> AppResult<()> {
     let n = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
+    let has_html = html_opt(i).is_some();
+    if let Some(h) = html_opt(i) {
+        if h.chars().count() > 100_000 {
+            return Err(AppError::Validation("error.invalid_campaign"));
+        }
+    }
+    // Body may be empty when HTML is set (visual editor); otherwise required.
     if !n(&i.name, 200)
         || !n(&i.subject, 300)
-        || !n(&i.body, 50000)
+        || !(has_html || n(&i.body, 50000))
+        || (!i.body.is_empty() && i.body.chars().count() > 50000)
         || i.subject.contains(['\r', '\n'])
     {
         return Err(AppError::Validation("error.invalid_campaign"));
@@ -137,7 +153,7 @@ pub async fn count_segment(pool: &PgPool, seg: &Segment) -> AppResult<i64> {
     .map_err(db_err)
 }
 
-const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
+const COLS: &str = "m.id, m.name, m.subject, m.body, m.html, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id) AS total, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'sent') AS sent, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'failed') AS failed, \
@@ -166,11 +182,12 @@ pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<Campaign> {
 pub async fn create(pool: &PgPool, by: Uuid, i: &CampaignInput) -> AppResult<Uuid> {
     check(i)?;
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO mail_campaigns (id, name, subject, body, segment, created_by) VALUES ($1,$2,$3,$4,$5,$6)")
+    sqlx::query("INSERT INTO mail_campaigns (id, name, subject, body, html, segment, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)")
         .bind(id)
         .bind(i.name.trim())
         .bind(i.subject.trim())
         .bind(&i.body)
+        .bind(html_opt(i))
         .bind(serde_json::to_value(&i.segment).map_err(AppError::internal)?)
         .bind(by)
         .execute(pool)
@@ -182,11 +199,12 @@ pub async fn create(pool: &PgPool, by: Uuid, i: &CampaignInput) -> AppResult<Uui
 /// Only drafts can be edited or deleted.
 pub async fn update(pool: &PgPool, id: Uuid, i: &CampaignInput) -> AppResult<()> {
     check(i)?;
-    let r = sqlx::query("UPDATE mail_campaigns SET name = $2, subject = $3, body = $4, segment = $5 WHERE id = $1 AND status = 'draft'")
+    let r = sqlx::query("UPDATE mail_campaigns SET name = $2, subject = $3, body = $4, html = $5, segment = $6 WHERE id = $1 AND status = 'draft'")
         .bind(id)
         .bind(i.name.trim())
         .bind(i.subject.trim())
         .bind(&i.body)
+        .bind(html_opt(i))
         .bind(serde_json::to_value(&i.segment).map_err(AppError::internal)?)
         .execute(pool)
         .await
@@ -448,6 +466,7 @@ mod tests {
             name: "News".into(),
             subject: "Hello".into(),
             body: "Hi {{first_name}}".into(),
+            html: None,
             segment: Segment::default(),
         }
     }
@@ -464,6 +483,12 @@ mod tests {
             ..inp()
         })
         .is_err());
+        assert!(check(&CampaignInput {
+            body: String::new(),
+            html: Some("<p>Hi</p>".into()),
+            ..inp()
+        })
+        .is_ok());
         let mut i = inp();
         i.segment.statuses = vec!["weird".into()];
         assert!(check(&i).is_err());
@@ -477,3 +502,134 @@ mod tests {
         assert_eq!(mask("bad"), "***");
     }
 }
+    /// Recipients still waiting in the send queue (`pending` status).
+    pub pending: i64,
+        || !n(&i.body, 50000)
+/// A few matching customers for dry-run / segment preview (admins already see emails).
+pub struct SegmentSample {
+/// Up to `limit` recipients matching `seg` (same filters as `count_segment` / queue).
+pub async fn sample_segment(
+    seg: &Segment,
+    limit: i64,
+) -> AppResult<Vec<SegmentSample>> {
+    let limit = limit.clamp(0, 20);
+        "SELECT c.id AS customer_id, c.email::text AS email, c.first_name, c.last_name, \
+         c.organization AS company_name, c.city, c.country \
+         FROM customers c WHERE {SEG_WHERE} ORDER BY c.email LIMIT $8"
+    .bind(limit)
+/// Parse the saved segment JSON on a campaign (empty object → default filters).
+pub fn segment_of(c: &Campaign) -> Segment {
+    serde_json::from_value(c.segment.clone()).unwrap_or_default()
+const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
+    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'skipped') AS skipped, \
+    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'pending') AS pending";
+    sqlx::query("INSERT INTO mail_campaigns (id, name, subject, body, segment, created_by) VALUES ($1,$2,$3,$4,$5,$6)")
+    let r = sqlx::query("UPDATE mail_campaigns SET name = $2, subject = $3, body = $4, segment = $5 WHERE id = $1 AND status = 'draft'")
+    fn segment_roundtrip_defaults() {
+        let c = Campaign {
+            id: Uuid::nil(),
+            name: "n".into(),
+            subject: "s".into(),
+            body: "b".into(),
+            segment: serde_json::json!({}),
+            status: "draft".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            queued_at: None,
+            finished_at: None,
+            scheduled_at: None,
+            total: 0,
+            sent: 0,
+            failed: 0,
+            skipped: 0,
+            pending: 0,
+        };
+        assert_eq!(segment_of(&c), Segment::default());
+        let mut seg = Segment::default();
+        seg.with_active_service = true;
+        let c = Campaign {
+            segment: serde_json::to_value(&seg).unwrap(),
+            ..c
+        };
+        assert!(segment_of(&c).with_active_service);
+    /// Legacy single-group filter; merged into `client_group_ids` when set.
+    /// One or more client groups (WHMCS-style multi-select). Empty = any.
+    pub client_group_ids: Vec<Uuid>,
+/// Dry-run recipient estimate for a segment (no mail is queued).
+pub struct SegmentPreview {
+    pub recipients: i64,
+    /// Matching recipients broken down by customer status.
+    pub by_status: SegmentStatusCounts,
+    /// Would match the same filters but are marketing-opted-out.
+    pub opted_out: i64,
+    pub dry_run: bool,
+pub struct SegmentStatusCounts {
+    pub active: i64,
+    pub inactive: i64,
+    pub closed: i64,
+/// Validate segment filters (statuses, country code). Used by preview + create/update.
+pub fn check_segment(seg: &Segment) -> AppResult<()> {
+    if seg.statuses.iter().any(|s| !STATUSES.contains(&s.as_str())) {
+    if seg
+    check_segment(&i.segment)
+/// Filters over `customers c` excluding opt-out/email/status (those are applied
+/// in SELECT aggregates so preview can report opted-out + by-status).
+/// Binds: $1 statuses, $2 group ids, $3 products, $4 country, $5 currency,
+/// $6 with_active_service, $7 customer_ids.
+const SEG_FILTER: &str = "(cardinality($2::uuid[]) = 0 OR c.client_group_id = ANY($2)) \
+/// Merge legacy `client_group_id` into `client_group_ids`.
+fn group_ids(seg: &Segment) -> Vec<Uuid> {
+    let mut ids = seg.client_group_ids.clone();
+    if let Some(id) = seg.client_group_id {
+        if !ids.contains(&id) {
+            ids.push(id);
+    ids
+    Ok(preview_segment(pool, seg).await?.recipients)
+/// Dry-run estimate: matching recipients, status breakdown, and opted-out skip count.
+pub async fn preview_segment(pool: &PgPool, seg: &Segment) -> AppResult<SegmentPreview> {
+    check_segment(seg)?;
+    let groups = group_ids(seg);
+    let st = statuses(seg);
+    #[derive(FromRow)]
+    struct Row {
+        recipients: i64,
+        active: i64,
+        inactive: i64,
+        closed: i64,
+        opted_out: i64,
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS recipients, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'active')::bigint AS active, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'inactive')::bigint AS inactive, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'closed')::bigint AS closed, \
+            count(*) FILTER (WHERE c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS opted_out \
+         FROM customers c WHERE {SEG_FILTER}"
+    .bind(&st)
+    .bind(&groups)
+    Ok(SegmentPreview {
+        recipients: row.recipients,
+        by_status: SegmentStatusCounts {
+            active: row.active,
+            inactive: row.inactive,
+            closed: row.closed,
+        },
+        opted_out: row.opted_out,
+        dry_run: true,
+    })
+    let groups = group_ids(&seg);
+    let st = statuses(&seg);
+         SELECT $8, c.id, c.email, gen_random_uuid() FROM customers c \
+         WHERE c.marketing_opt_out = false AND c.email <> '' AND c.status = ANY($1) AND {SEG_FILTER}"
+    .bind(&st)
+    .bind(&groups)
+    fn merges_legacy_group_id() {
+        let id = Uuid::nil();
+        let mut seg = Segment {
+            client_group_id: Some(id),
+            ..Segment::default()
+        assert_eq!(group_ids(&seg), vec![id]);
+        seg.client_group_ids = vec![id];
+        assert_eq!(group_ids(&seg), vec![id]);
+        let other = Uuid::from_u128(1);
+        seg.client_group_ids = vec![other];
+        assert_eq!(group_ids(&seg), vec![other, id]);

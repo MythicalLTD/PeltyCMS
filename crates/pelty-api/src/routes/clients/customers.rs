@@ -29,6 +29,10 @@ pub fn router() -> Router<AppState> {
             "/admin/customers/{id}/contacts/{cid}",
             put(admin_update_contact),
         )
+        .route(
+            "/admin/customers/{id}/login-history",
+            get(admin_login_history),
+        )
         .route("/admin/customers", get(admin_list).post(admin_create))
         .route("/admin/customers/{id}", get(admin_get).patch(admin_update))
 }
@@ -230,6 +234,27 @@ pub async fn admin_update_contact(
     )
     .await?;
     Ok(Json(json!(c)))
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams, utoipa::ToSchema)]
+pub struct LoginHistoryQuery {
+    pub limit: Option<i64>,
+}
+
+/// Successful client sign-ins for this customer (WHMCS Login History).
+#[utoipa::path(get, path = "/api/v1/admin/customers/{id}/login-history", params(LoginHistoryQuery), responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_login_history(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<LoginHistoryQuery>,
+) -> ApiResult<Json<Value>> {
+    if s.clients().get(id).await?.is_none() {
+        return Err(AppError::NotFound.into());
+    }
+    Ok(Json(json!({
+        "items": pelty_database::login_history::for_customer(&s.pool, id, q.limit.unwrap_or(100)).await?
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/customers", params(ListQuery), responses((status = 200), (status = 403)))]
@@ -455,7 +480,7 @@ pub struct AdminUpdate {
     pub status: Option<String>,
     pub notes: Option<String>,
     pub tax_exempt: Option<bool>,
-    pub marketing_opt_out: Option<bool>,
+    pub overdue_reminders_opt_out: Option<bool>,
     #[serde(flatten)]
     pub profile: Profile,
 }
@@ -479,7 +504,7 @@ pub async fn admin_update(
         b.status.as_deref(),
         b.notes.as_deref(),
         b.tax_exempt,
-        b.marketing_opt_out,
+        b.overdue_reminders_opt_out,
     )
     .await?
     .ok_or(AppError::NotFound)?;
@@ -489,12 +514,16 @@ pub async fn admin_update(
         "customer.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status, "marketing_opt_out": b.marketing_opt_out }),
+        json!({ "status": b.status, "tax_exempt": b.tax_exempt }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "customer.updated",
-        json!({ "customer_id": id, "by_staff": true, "status": b.status }),
+        json!({ "customer_id": id, "by_staff": true, "status": b.status, "tax_exempt": b.tax_exempt }),
     ));
     Ok(Json(json!(c)))
 }
+    pub marketing_opt_out: Option<bool>,
+        b.marketing_opt_out,
+        json!({ "status": b.status, "marketing_opt_out": b.marketing_opt_out }),
+        json!({ "customer_id": id, "by_staff": true, "status": b.status }),

@@ -73,6 +73,8 @@ export interface Me {
   mfa_enabled: boolean;
   /** Passkey opted in as a standalone second factor. */
   passkey_2fa?: boolean;
+  /** Admin required a password change before other account actions. */
+  must_change_password?: boolean;
   avatar_version: number | null;
   roles: string[];
   permissions: string[];
