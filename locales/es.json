@@ -7472,5 +7472,10 @@
   "tickets.cc_add": "Add CC",
   "campaign.admin_pref_label": "Recibir correos de marketing",
   "campaign.admin_pref_opted_in": "Incluido en el correo masivo y las campañas.",
-  "campaign.admin_pref_opted_out": "Dado de baja: se omiten campañas y el correo de carrito abandonado."
+  "campaign.admin_pref_opted_out": "Dado de baja: se omiten campañas y el correo de carrito abandonado.",
+  "products.featured": "Destacado",
+  "products.featured_hint": "Mostrar este producto primero en la tienda y en los formularios de pedido.",
+  "store.featured_badge": "Destacado",
+  "store.featured_heading": "Productos destacados",
+  "store.featured_section_hint": "Paquetes destacados marcados por el personal."
 }

@@ -7472,5 +7472,10 @@
   "tickets.cc_add": "Add CC",
   "campaign.admin_pref_label": "Marketing-E-Mails empfangen",
   "campaign.admin_pref_opted_in": "In Massenmails und Kampagnen eingeschlossen.",
-  "campaign.admin_pref_opted_out": "Abgemeldet — Kampagnen und Warenkorb-Erinnerungen werden übersprungen."
+  "campaign.admin_pref_opted_out": "Abgemeldet — Kampagnen und Warenkorb-Erinnerungen werden übersprungen.",
+  "products.featured": "Empfohlen",
+  "products.featured_hint": "Dieses Produkt zuerst im Shop und in Bestellformularen anzeigen.",
+  "store.featured_badge": "Empfohlen",
+  "store.featured_heading": "Empfohlene Produkte",
+  "store.featured_section_hint": "Hervorgehobene Pakete, die als empfohlen markiert wurden."
 }

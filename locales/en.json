@@ -7479,5 +7479,10 @@
   "tickets.cc_add": "Add CC",
   "campaign.admin_pref_label": "Receive marketing emails",
   "campaign.admin_pref_opted_in": "Included in mass mail and campaigns.",
-  "campaign.admin_pref_opted_out": "Opted out — campaigns and abandoned-cart mail are skipped."
+  "campaign.admin_pref_opted_out": "Opted out — campaigns and abandoned-cart mail are skipped.",
+  "products.featured": "Featured",
+  "products.featured_hint": "Show this product first in the storefront and order forms.",
+  "store.featured_badge": "Featured",
+  "store.featured_heading": "Featured products",
+  "store.featured_section_hint": "Highlighted packages staff marked as featured."
 }

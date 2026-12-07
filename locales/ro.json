@@ -7472,5 +7472,10 @@
   "tickets.cc_add": "Adaugă CC",
   "campaign.admin_pref_label": "Primește e-mailuri de marketing",
   "campaign.admin_pref_opted_in": "Inclus în mass-mail și campanii.",
-  "campaign.admin_pref_opted_out": "Dezabonat — campaniile și e-mailurile de coș abandonat sunt omise."
+  "campaign.admin_pref_opted_out": "Dezabonat — campaniile și e-mailurile de coș abandonat sunt omise.",
+  "products.featured": "Recomandat",
+  "products.featured_hint": "Afișează acest produs primul în magazin și formularele de comandă.",
+  "store.featured_badge": "Recomandat",
+  "store.featured_heading": "Produse recomandate",
+  "store.featured_section_hint": "Pachete evidențiate de echipă ca recomandate."
 }

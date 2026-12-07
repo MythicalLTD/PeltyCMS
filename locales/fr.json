@@ -7472,5 +7472,10 @@
   "tickets.cc_add": "Add CC",
   "campaign.admin_pref_label": "Recevoir les e-mails marketing",
   "campaign.admin_pref_opted_in": "Inclus dans les envois en masse et les campagnes.",
-  "campaign.admin_pref_opted_out": "Désinscrit — campagnes et paniers abandonnés ignorés."
+  "campaign.admin_pref_opted_out": "Désinscrit — campagnes et paniers abandonnés ignorés.",
+  "products.featured": "Mis en avant",
+  "products.featured_hint": "Afficher ce produit en premier sur la boutique et les formulaires de commande.",
+  "store.featured_badge": "Mis en avant",
+  "store.featured_heading": "Produits mis en avant",
+  "store.featured_section_hint": "Offres mises en avant par l’équipe."
 }

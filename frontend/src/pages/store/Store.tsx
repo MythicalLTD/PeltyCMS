@@ -90,12 +90,38 @@ export function CurrencySelect() {
   );
 }
 
+/** Split catalog products into featured-first / rest (API already sorts; this keeps the section split stable after client filters). */
+export function partitionFeatured<T extends { featured?: boolean }>(items: T[]): { featured: T[]; rest: T[] } {
+  const featured = items.filter((p) => p.featured);
+  const rest = items.filter((p) => !p.featured);
+  return { featured, rest };
+}
+
 /** Public product groups and product cards (`/store`, `/store/:group`). */
 function StockBadge({ p }: { p: CatalogProduct }) {
   const { t } = useI18n();
   const st = stockState(p);
   if (!st) return null;
   return <Badge className="w-fit" variant={st === "out" ? "destructive" : st === "in" ? "secondary" : "outline"}>{t(st === "backorder" ? "stock.backorder_badge" : `stock.${st}`, { n: p.stock_qty ?? 0 })}</Badge>;
+}
+
+function ProductCard({ p, currency, lang }: { p: CatalogProduct & { slug?: string }; currency: string; lang: string }) {
+  const { t } = useI18n();
+  const from = fromPrice(p.prices, currency);
+  return (
+    <Card className="flex flex-col" data-testid={p.featured ? "featured-product" : "catalog-product"}>
+      <CardHeader>
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>{p.name}</CardTitle>
+          {p.featured && <Badge variant="secondary">{t("store.featured_badge")}</Badge>}
+        </div>
+        <StockBadge p={p} />
+        {p.description && <CardDescription className="line-clamp-3">{p.description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="mt-auto">{from && <p className="text-lg font-semibold tabular-nums">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</p>}</CardContent>
+      <CardFooter><Button asChild className="w-full"><Link to={`/store/p/${p.id}`}><PackageIcon aria-hidden />{t("store.configure")}</Link></Button></CardFooter>
+    </Card>
+  );
 }
 
 export function StorePage() {
@@ -106,6 +132,7 @@ export function StorePage() {
   const groups = (data?.groups ?? []).filter((g) => data?.products.some((p) => p.group_id === g.id));
   const active = groups.find((g) => g.slug === group) ?? null;
   const products = (data?.products ?? []).filter((p) => (!active || p.group_id === active.id) && fromPrice(p.prices, currency));
+  const { featured, rest } = partitionFeatured(products);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -124,17 +151,23 @@ export function StorePage() {
       {!isLoading && products.length === 0 ? (
         <EmptyState icon={StorefrontIcon} title={t("store.empty")} />
       ) : (
-        <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
-          {products.map((p) => {
-            const from = fromPrice(p.prices, currency);
-            return (
-              <Card key={p.id} className="flex flex-col">
-                <CardHeader><CardTitle>{p.name}</CardTitle><StockBadge p={p} />{p.description && <CardDescription className="line-clamp-3">{p.description}</CardDescription>}</CardHeader>
-                <CardContent className="mt-auto">{from && <p className="text-lg font-semibold tabular-nums">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</p>}</CardContent>
-                <CardFooter><Button asChild className="w-full"><Link to={`/store/p/${p.id}`}><PackageIcon aria-hidden />{t("store.configure")}</Link></Button></CardFooter>
-              </Card>
-            );
-          })}
+        <div className="flex flex-col gap-6">
+          {featured.length > 0 && (
+            <section aria-labelledby="store-featured-heading" className="flex flex-col gap-3">
+              <div>
+                <h2 id="store-featured-heading" className="text-lg font-semibold tracking-tight">{t("store.featured_heading")}</h2>
+                <p className="text-sm text-muted-foreground">{t("store.featured_section_hint")}</p>
+              </div>
+              <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
+                {featured.map((p) => <ProductCard key={p.id} p={p} currency={currency} lang={lang} />)}
+              </div>
+            </section>
+          )}
+          {(rest.length > 0 || featured.length === 0) && (
+            <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
+              {(featured.length > 0 ? rest : products).map((p) => <ProductCard key={p.id} p={p} currency={currency} lang={lang} />)}
+            </div>
+          )}
         </div>
       )}
     </div>

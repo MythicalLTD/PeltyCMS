@@ -7472,5 +7472,10 @@
   "tickets.cc_add": "Add CC",
   "campaign.admin_pref_label": "Marketingmails ontvangen",
   "campaign.admin_pref_opted_in": "Opgenomen in massamail en campagnes.",
-  "campaign.admin_pref_opted_out": "Afgemeld — campagnes en verlaten-winkelwagenmail worden overgeslagen."
+  "campaign.admin_pref_opted_out": "Afgemeld — campagnes en verlaten-winkelwagenmail worden overgeslagen.",
+  "products.featured": "Uitgelicht",
+  "products.featured_hint": "Toon dit product eerst in de winkel en bestelformulieren.",
+  "store.featured_badge": "Uitgelicht",
+  "store.featured_heading": "Uitgelichte producten",
+  "store.featured_section_hint": "Pakketten die door het team zijn uitgelicht."
 }
