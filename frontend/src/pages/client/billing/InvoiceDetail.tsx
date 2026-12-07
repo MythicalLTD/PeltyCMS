@@ -124,7 +124,8 @@ export function ClientInvoicePage() {
   if (!data) return <PageSkeleton />;
   const inv = data.invoice;
   const m = (v: string) => formatMoney(v, inv.currency, lang);
-  const usable = applicable(creditIn(credit.data, inv.currency), data.balance);
+  const creditBal = creditIn(credit.data, inv.currency);
+  const usable = applicable(creditBal, data.balance);
   const facts: [string, string][] = [
     [t("billing.issued"), formatDate(inv.issued_at, lang)],
     [t("billing.due"), formatDate(inv.due_at, lang)],
@@ -181,6 +182,11 @@ export function ClientInvoicePage() {
           <CardHeader><CardTitle>{t("billing.pay")}</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3">
             <FormError message={error} />
+            {creditBal !== "0" && (
+              <p className="text-sm text-muted-foreground" data-testid="credit-available">
+                {t("credit.available")}: <span className="tabular-nums text-foreground">{m(creditBal)}</span>
+              </p>
+            )}
             <div className="flex flex-col gap-2 [&_button]:min-h-11 sm:[&_button]:min-h-9">
               {usable !== "0" && (
                 <Button variant="secondary" data-testid="apply-credit" disabled={applyCredit.isPending} onClick={() => applyCredit.mutate()}>

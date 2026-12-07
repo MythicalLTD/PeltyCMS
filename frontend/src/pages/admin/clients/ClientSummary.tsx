@@ -145,7 +145,8 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           <ResponsiveTable rows={d.credit_ledger} rowKey={(x) => x.id} columns={[
             { header: t("client.date"), cell: (x) => formatDateTime(x.created_at, lang), primary: true },
             { header: t("client.stat.credit"), cell: (x) => `${x.amount} ${x.currency}` },
-            { header: t("client.note"), cell: (x) => x.note || x.kind },
+            { header: t("credit.kind_col"), cell: (x) => tCode(`credit.kind.${x.kind}`) },
+            { header: t("credit.reason"), cell: (x) => x.note || "-" },
           ]} />
         </Replaceable></TabsContent>}
         {tab === "tickets" && access.support && <TabsContent value="tickets" className="pt-2"><Replaceable section="tab-tickets" ctx={{ customer_id: c.id, status: c.status }}>
