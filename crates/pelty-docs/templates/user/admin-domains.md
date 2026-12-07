@@ -9,7 +9,7 @@ Set TLD prices in Admin → Domains (the setup checklist asks for at least one T
 - `domains.process` (every 5 minutes) sends pending registrations and transfers to the registrar.
 - `domains.daily` handles renewals and expiry.
 
-Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+Clients manage nameservers, contacts, DNS, auto-renew, registrar transfer lock, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can toggle the lock on a domain (or in bulk); sync also refreshes the lock state from the registrar when supported.
 
 ## Registrars
 

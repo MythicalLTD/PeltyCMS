@@ -34,6 +34,27 @@ async fn push_lock(s: &AppState, d: &Domain, locked: bool) -> ApiResult<()> {
     reg_ok(reg.set_lock(&d.name, locked).await).await
 }
 
+/// Transfer-lock change via the registrar module. Requires an active domain and
+/// a configured registrar; `Unsupported` still updates the local flag (same as
+/// addons / bulk) so operators can track lock intent for registrars without API
+/// lock support.
+async fn apply_lock(s: &AppState, d: &Domain, locked: bool) -> ApiResult<()> {
+    if d.status != "active" {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    let reg = crate::addons::registrar(s, &d.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    match reg.set_lock(&d.name, locked).await {
+        Ok(()) | Err(RegistrarError::Unsupported) => {}
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    }
+    s.domains()
+        .set_flags(d.id, None, Some(locked), None)
+        .await?;
+    Ok(())
+}
+
 async fn push_privacy(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> {
     if d.status != "active" {
         return Ok(());
@@ -77,6 +98,7 @@ pub fn router() -> Router<AppState> {
         .route("/client/domains/{id}/nameservers", put(client_ns))
         .route("/client/domains/{id}/contact", put(client_contact))
         .route("/client/domains/{id}/auto-renew", put(client_auto_renew))
+        .route("/client/domains/{id}/lock", put(client_lock))
         .route("/client/domains/{id}/renew", post(client_renew))
         .route("/client/domains/{id}/epp", post(client_epp))
         .route("/admin/tlds", get(admin_tlds).put(admin_tld_upsert))
@@ -89,6 +111,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
+        .route("/admin/domains/{id}/lock", put(admin_lock))
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
             "/client/domains/{id}/dns",
@@ -549,6 +572,64 @@ pub async fn client_auto_renew(
     Ok(out)
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct LockBody {
+    pub locked: bool,
+}
+
+/// Enable or disable the registrar transfer lock for a client-owned domain.
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/lock", request_body = LockBody, responses((status = 200), (status = 422)))]
+pub async fn client_lock(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LockBody>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    apply_lock(&s, &d, b.locked).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.lock_changed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "locked": b.locked }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.lock_changed",
+        json!({ "domain_id": id, "locked": b.locked, "by_staff": false }),
+    ));
+    detail(&s, s.domains().get_owned(id, c).await?).await
+}
+
+/// Enable or disable the registrar transfer lock (staff).
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/lock", request_body = LockBody, responses((status = 200), (status = 422)))]
+pub async fn admin_lock(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LockBody>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    apply_lock(&s, &d, b.locked).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.lock_changed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "locked": b.locked, "by": "admin" }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.lock_changed",
+        json!({ "domain_id": id, "locked": b.locked, "by_staff": true }),
+    ));
+    detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
+}
+
 /// Reveal the transfer-out (EPP) code. Audited; owner only, active domains.
 #[utoipa::path(post, path = "/api/v1/client/domains/{id}/epp", responses((status = 200), (status = 409), (status = 422)))]
 pub async fn client_epp(
@@ -833,6 +914,12 @@ pub async fn admin_sync(
     s.domains().mark_synced(id, exp, status, None).await?;
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(id, &info.nameservers).await?;
+    }
+    if let Ok(locked) = reg.get_lock(&d.name).await {
+        let _ = s
+            .domains()
+            .set_flags(id, None, Some(locked), None)
+            .await;
     }
     audit::record(
         &s.pool,
@@ -1135,7 +1222,7 @@ pub async fn admin_bulk(
     Ok(out)
 }
 
-/// Pull the registrar's view (expiry, status, nameservers) into the database.
+/// Pull the registrar's view (expiry, status, nameservers, transfer lock) into the database.
 pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
@@ -1158,6 +1245,12 @@ pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     s.domains().mark_synced(d.id, exp, status, None).await?;
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(d.id, &info.nameservers).await?;
+    }
+    if let Ok(locked) = reg.get_lock(&d.name).await {
+        let _ = s
+            .domains()
+            .set_flags(d.id, None, Some(locked), None)
+            .await;
     }
     Ok(())
 }

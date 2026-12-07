@@ -251,6 +251,83 @@ async fn domains_end_to_end() {
         StatusCode::NOT_FOUND
     );
 
+    // Transfer lock: dedicated client/admin endpoints push via registrar module.
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/lock"),
+        Some(json!({"locked": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["registrar_lock"], false);
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/client/domains/{did}/lock"),
+            Some(json!({"locked": true})),
+            &other.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/domains/{did}/lock"),
+        Some(json!({"locked": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["registrar_lock"], true);
+    // Drift local flag; sync restores lock from the registrar module.
+    sqlx::query("UPDATE domains SET registrar_lock = false WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/sync"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["registrar_lock"], true);
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains/bulk",
+        Some(json!({"ids": [did], "action": "lock", "value": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/{did}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["registrar_lock"], false);
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/bulk",
+        Some(json!({"ids": [did], "action": "lock", "value": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+
     // EPP code: owner only, audited, stable for the mock registrar.
     let r = call(
         &app,

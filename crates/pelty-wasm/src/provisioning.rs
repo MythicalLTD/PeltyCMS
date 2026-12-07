@@ -559,6 +559,17 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_lock<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        Box::pin(async move {
+            match self.op("get_lock", json!({ "domain": domain })).await {
+                Ok(v) => Ok(v.as_bool().unwrap_or(false)),
+                Err(registrar::RegistrarError::Remote(m)) if m.starts_with("unknown op") => {
+                    Err(registrar::RegistrarError::Unsupported)
+                }
+                Err(e) => Err(e),
+            }
+        })
+    }
     fn set_id_protection<'a>(
         &'a self,
         domain: &'a str,

@@ -218,6 +218,11 @@ export function ClientDomainPage() {
   const saveNs = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/nameservers`, { method: "PUT", body: { nameservers: parseNameservers(ns ?? "") } }), onSuccess: (r) => { done(r); setNs(null); }, onError: onErr });
   const saveContact = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact`, { method: "PUT", body: { contact, privacy } }), onSuccess: (r) => { done(r); setContact(null); setPrivacy(null); }, onError: onErr });
   const autoRenew = useMutation({ mutationFn: (v: boolean) => api<DomainDetail>(`/client/domains/${id}/auto-renew`, { method: "PUT", body: { auto_renew: v } }), onSuccess: done, onError: onErr });
+  const lock = useMutation({
+    mutationFn: (locked: boolean) => api<DomainDetail>(`/client/domains/${id}/lock`, { method: "PUT", body: { locked } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.registrar_lock ? t("domains.lock_enabled") : t("domains.lock_disabled")); },
+    onError: onErr,
+  });
   const [epp, setEpp] = useState<string | null>(null);
   const reveal = useMutation({ mutationFn: () => api<{ code: string }>(`/client/domains/${id}/epp`, { method: "POST" }), onSuccess: (r) => { setEpp(r.code); setError(null); }, onError: onErr });
   const addons = useMutation({ mutationFn: (body: Record<string, boolean>) => api<DomainDetail>(`/client/domains/${id}/addons`, { method: "PUT", body }), onSuccess: (r) => { done(r); qc.invalidateQueries({ queryKey: ["dns"] }); }, onError: onErr });
@@ -228,7 +233,7 @@ export function ClientDomainPage() {
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<DomainStatus status={d.status} />} />
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} />{d.status === "active" && <Badge variant={d.registrar_lock ? "default" : "outline"}>{d.registrar_lock ? t("domains.locked") : t("domains.unlocked")}</Badge>}</div>} />
       <FormError message={error} />
       <RegistrantAlert domainId={id} v={data.registrant_verification} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -244,18 +249,26 @@ export function ClientDomainPage() {
             {d.status === "redemption" && <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>}
             {RENEWABLE.includes(d.status) && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
             {d.status === "active" && (
-              <div className="grid gap-2 border-t pt-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-muted-foreground"><KeyIcon aria-hidden />{t("domains.epp_code")}</span>
-                  {!epp && <Button size="sm" variant="outline" disabled={reveal.isPending} onClick={() => reveal.mutate()}>{t("domains.epp_reveal")}</Button>}
+              <div className="grid gap-3 border-t pt-3">
+                <div className="grid gap-2">
+                  <div className="flex items-center justify-between gap-2"><Label htmlFor="d-lock">{t("domains.registrar_lock")}</Label>
+                    <Switch id="d-lock" checked={!!d.registrar_lock} disabled={lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+                  <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
                 </div>
-                {epp && (
-                  <div className="flex items-center gap-2">
-                    <Input readOnly value={epp} className="font-mono" aria-label={t("domains.epp_code")} onFocus={(e) => e.currentTarget.select()} />
-                    <Button size="icon" variant="outline" aria-label={t("domains.epp_copy")} onClick={() => { void navigator.clipboard?.writeText(epp); toast.success(t("domains.epp_copied")); }}><CopyIcon aria-hidden /></Button>
+                <div className="grid gap-2 border-t pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-muted-foreground"><KeyIcon aria-hidden />{t("domains.epp_code")}</span>
+                    {!epp && <Button size="sm" variant="outline" disabled={reveal.isPending} onClick={() => reveal.mutate()}>{t("domains.epp_reveal")}</Button>}
                   </div>
-                )}
-                <p className="text-xs text-muted-foreground">{t("domains.epp_hint")}</p>
+                  {epp && (
+                    <div className="flex items-center gap-2">
+                      <Input readOnly value={epp} className="font-mono" aria-label={t("domains.epp_code")} onFocus={(e) => e.currentTarget.select()} />
+                      <Button size="icon" variant="outline" aria-label={t("domains.epp_copy")} onClick={() => { void navigator.clipboard?.writeText(epp); toast.success(t("domains.epp_copied")); }}><CopyIcon aria-hidden /></Button>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">{t("domains.epp_hint")}</p>
+                  {!!d.registrar_lock && <p className="text-xs text-muted-foreground">{t("domains.lock_unlock_for_transfer")}</p>}
+                </div>
               </div>
             )}
           </CardContent>
@@ -275,8 +288,6 @@ export function ClientDomainPage() {
         <CardContent className="grid gap-3 text-sm">
           <div className="flex items-center justify-between gap-2"><Label htmlFor="d-dns">{t("domains.dns_management")}</Label>
             <Switch id="d-dns" checked={!!d.dns_management} disabled={!editable || addons.isPending} onCheckedChange={(v) => addons.mutate({ dns_management: v })} /></div>
-          <div className="flex items-center justify-between gap-2"><Label htmlFor="d-lock">{t("domains.registrar_lock")}</Label>
-            <Switch id="d-lock" checked={!!d.registrar_lock} disabled={!editable || addons.isPending} onCheckedChange={(v) => addons.mutate({ registrar_lock: v })} /></div>
         </CardContent>
       </Card></Replaceable>
       <Replaceable section="dns" ctx={{ domain_id: d.id, status: d.status }}><Card>

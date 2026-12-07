@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { ArrowClockwiseIcon, ArrowLeftIcon, GlobeIcon, PlayIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -187,12 +188,23 @@ function DomainList() {
       <MassBar sel={sel} endpoint="/admin/mass/domains" invalidate={["admin", "domains"]} actions={[
         { key: "auto_renew_on", label: t("mass.auto_renew_on") },
         { key: "auto_renew_off", label: t("mass.auto_renew_off") },
+        {
+          key: "lock",
+          label: t("domains.registrar_lock"),
+          endpoint: "/admin/domains/bulk",
+          options: [
+            { value: "true", label: t("domains.lock_enable") },
+            { value: "false", label: t("domains.lock_disable") },
+          ],
+          body: (ids, value) => ({ ids, action: "lock", value: value === "true" }),
+        },
       ]} />
       <ListCard<Domain> rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.empty")}
         columns={[
           selectColumn<Domain>(sel, (x) => x.name),
           { header: t("domains.name"), primary: true, cell: (x) => <Link className="font-medium break-all hover:underline" to={`/admin/domains/${x.id}`}>{x.name}</Link> },
           { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
+          { header: t("domains.registrar_lock"), cell: (x) => (x.registrar_lock ? t("domains.locked") : t("domains.unlocked")) },
           { header: t("domains.order_kind"), cell: (x) => tCode(`domains.kind.${x.kind}`) },
           { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
         ]} />
@@ -299,12 +311,17 @@ export function AdminDomainPage() {
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); };
   const update = useMutation({ mutationFn: (body: Record<string, unknown>) => api<DomainDetail>(`/admin/domains/${id}`, { method: "PATCH", body }), onSuccess: done, onError: onErr });
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
+  const lock = useMutation({
+    mutationFn: (locked: boolean) => api<DomainDetail>(`/admin/domains/${id}/lock`, { method: "PUT", body: { locked } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.registrar_lock ? t("domains.lock_enabled") : t("domains.lock_disabled")); },
+    onError: onErr,
+  });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button>} />
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><Badge variant={d.registrar_lock ? "default" : "outline"}>{d.registrar_lock ? t("domains.locked") : t("domains.unlocked")}</Badge><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
       <FormError message={error} />
       {d.last_error && <p className="text-sm text-destructive break-words">{d.last_error}</p>}
       <AdminRegistrantCard domainId={id} v={data.registrant_verification} onDone={done} />
@@ -328,8 +345,11 @@ export function AdminDomainPage() {
               <Switch id="a-dns" checked={!!d.dns_management} onCheckedChange={(v) => update.mutate({ dns_management: v })} /></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
               <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
-              <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={d.status !== "active" || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
+            </div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
