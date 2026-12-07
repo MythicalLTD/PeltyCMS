@@ -1334,7 +1334,7 @@
   "fields.options": "Opțiuni (câte una pe linie)",
   "fields.required": "Obligatoriu",
   "fields.sort": "Ordine",
-  "fields.subtitle": "Câmpuri suplimentare colectate pentru fiecare client.",
+  "fields.subtitle": "Câmpuri personalizate pentru clienți. Opțional afișează sau cere un câmp când țara de facturare sau un alt câmp se potrivește.",
   "fields.title": "Câmpuri client",
   "fields.type": "Tip",
   "fields.type.checkbox": "Bifă",
@@ -6895,5 +6895,15 @@
   "domains.lock_enabled": "Blocarea la registrar a fost activată.",
   "domains.lock_disabled": "Blocarea la registrar a fost dezactivată.",
   "domains.locked": "Blocat",
-  "domains.unlocked": "Deblocat"
+  "domains.unlocked": "Deblocat",
+  "fields.show_countries": "Afișează doar pentru țări",
+  "fields.show_field": "Afișează când câmpul se potrivește",
+  "fields.show_values": "Valori pentru afișare",
+  "fields.require_countries": "Obligatoriu pentru țări",
+  "fields.require_field": "Obligatoriu când câmpul se potrivește",
+  "fields.require_values": "Valori pentru obligatoriu",
+  "fields.condition_none": "Fără condiție",
+  "fields.conditional": "Condițional",
+  "fields.countries_hint": "Coduri ISO, separate prin virgulă (ex. RO, DE)",
+  "fields.values_hint": "Câte o valoare pe linie"
 }

@@ -43,3 +43,69 @@ describe("todoListQuery", () => {
     expect(todoListQuery({ ticketId: "t1" })).toBe("?ticket_id=t1");
   });
 });
+import {
+  fieldError,
+  fieldPayload,
+  fieldRequired,
+  fieldVisible,
+  isConditional,
+  type ClientField,
+} from "./ClientExtras";
+const f = (o: Partial<ClientField>): ClientField => ({
+  id: "1",
+  name: "F",
+  description: "",
+  field_type: "text",
+  options: [],
+  required: false,
+  admin_only: false,
+  sort_order: 0,
+  show_countries: [],
+  show_field_id: null,
+  show_field_values: [],
+  require_countries: [],
+  require_field_id: null,
+  require_field_values: [],
+  ...o,
+    const base = {
+      name: " Src ",
+      description: "",
+      options: "A\n\n B \n",
+      required: true,
+      admin_only: false,
+      sort_order: 2,
+      show_countries: "ro, de",
+      show_field_id: "",
+      show_field_values: "",
+      require_countries: "RO",
+      require_field_id: "peer",
+      require_field_values: "Business\n",
+    };
+    expect(fieldPayload({ ...base, field_type: "dropdown" })).toMatchObject({
+      name: "Src",
+      options: ["A", "B"],
+      required: true,
+      sort_order: 2,
+      show_countries: ["RO", "DE"],
+      require_countries: ["RO"],
+      require_field_id: "peer",
+      require_field_values: ["Business"],
+    expect(fieldError(f({}), "", true)).toBe("error.field_required");
+describe("conditional visibility", () => {
+  it("gates show and require by country and peer field", () => {
+    const c = f({ show_countries: ["RO", "DE"], require_countries: ["RO"] });
+    expect(fieldVisible(c, "US", {})).toBe(false);
+    expect(fieldVisible(c, "ro", {})).toBe(true);
+    expect(fieldRequired(c, "RO", {})).toBe(true);
+    expect(fieldRequired(c, "DE", {})).toBe(false);
+    const peer = f({
+      id: "vat",
+      show_field_id: "type",
+      show_field_values: ["Business"],
+      require_field_id: "type",
+      require_field_values: ["Business"],
+    expect(fieldVisible(peer, "US", { type: "Personal" })).toBe(false);
+    expect(fieldVisible(peer, "US", { type: "Business" })).toBe(true);
+    expect(fieldRequired(peer, "US", { type: "Business" })).toBe(true);
+    expect(isConditional(peer)).toBe(true);
+    expect(isConditional(f({}))).toBe(false);

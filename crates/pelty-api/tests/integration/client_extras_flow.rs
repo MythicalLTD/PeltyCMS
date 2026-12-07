@@ -167,6 +167,173 @@ async fn notes_fields_and_todos() {
         StatusCode::OK
     );
 
+    // Conditional fields: show/require by country and peer field (Lite-style).
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/profile",
+            Some(json!({"country": "RO"})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/client-fields",
+        Some(json!({
+            "name": "Account type",
+            "field_type": "dropdown",
+            "options": ["Personal", "Business"]
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let typef = r.body["id"].as_str().unwrap().to_string();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/client-fields",
+        Some(json!({
+            "name": "CNP",
+            "field_type": "text",
+            "show_countries": ["RO"],
+            "require_countries": ["RO"]
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let cnp = r.body["id"].as_str().unwrap().to_string();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/client-fields",
+        Some(json!({
+            "name": "VAT ID",
+            "field_type": "text",
+            "show_field_id": typef,
+            "show_field_values": ["Business"],
+            "require_field_id": typef,
+            "require_field_values": ["Business"]
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let vat = r.body["id"].as_str().unwrap().to_string();
+
+    // RO customer: CNP required when visible.
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {cnp.clone(): ""}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {cnp.clone(): "123", typef.clone(): "Personal"}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    // Peer-gated VAT is hidden for Personal; client may not set it.
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {vat.clone(): "RO12"}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {typef.clone(): "Business"}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {typef.clone(): "Business", vat.clone(): "RO99"}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    // Outside RO the CNP gate no longer applies; writing a hidden field is rejected.
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/profile",
+            Some(json!({"country": "US"})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {typef.clone(): "Personal"}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/fields",
+            Some(json!({"values": {cnp.clone(): "x"}})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let listed = call(&app, "GET", "/api/v1/client/fields", None, &cust.h()).await;
+    assert_eq!(listed.body["country"], "US");
+    assert!(listed.body["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["id"] == cnp.as_str() && f["show_countries"][0] == "RO"));
+
     // To-dos: staff may manage; customer may not; bad status rejected.
     assert_eq!(
         call(

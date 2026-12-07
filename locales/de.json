@@ -1334,7 +1334,7 @@
   "fields.options": "Options (one per line)",
   "fields.required": "Required",
   "fields.sort": "Sort order",
-  "fields.subtitle": "Extra fields collected for each client.",
+  "fields.subtitle": "Custom profile fields for clients. Optionally show or require a field when the billing country or another field matches.",
   "fields.title": "Client fields",
   "fields.type": "Type",
   "fields.type.checkbox": "Checkbox",
@@ -6895,5 +6895,15 @@
   "domains.lock_enabled": "Registrar lock enabled.",
   "domains.lock_disabled": "Registrar lock disabled.",
   "domains.locked": "Locked",
-  "domains.unlocked": "Unlocked"
+  "domains.unlocked": "Unlocked",
+  "fields.show_countries": "Show only for countries",
+  "fields.show_field": "Show when field matches",
+  "fields.show_values": "Show when values",
+  "fields.require_countries": "Require for countries",
+  "fields.require_field": "Require when field matches",
+  "fields.require_values": "Require when values",
+  "fields.condition_none": "No condition",
+  "fields.conditional": "Conditional",
+  "fields.countries_hint": "ISO codes, comma-separated (e.g. RO, DE)",
+  "fields.values_hint": "One matching value per line"
 }

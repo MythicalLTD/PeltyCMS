@@ -185,9 +185,11 @@ pub async fn admin_values(
     _p: Cm,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "fields": cx::fields(&s.pool, true).await?, "values": cx::values(&s.pool, id).await? }),
-    ))
+    Ok(Json(json!({
+        "fields": cx::fields(&s.pool, true).await?,
+        "values": cx::values(&s.pool, id).await?,
+        "country": cx::customer_country(&s.pool, id).await?,
+    })))
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/customers/{id}/fields", request_body = ValuesBody, responses((status = 200), (status = 422)))]
@@ -216,7 +218,10 @@ pub async fn client_values(State(s): State<AppState>, u: CurrentUser) -> ApiResu
     let fields = cx::fields(&s.pool, false).await?;
     let mut vals = cx::values(&s.pool, cid).await?;
     vals.retain(|k, _| fields.iter().any(|f| f.id == *k));
-    Ok(Json(json!({ "fields": fields, "values": vals })))
+    let country = cx::customer_country(&s.pool, cid).await?;
+    Ok(Json(
+        json!({ "fields": fields, "values": vals, "country": country }),
+    ))
 }
 
 #[utoipa::path(put, path = "/api/v1/client/fields", request_body = ValuesBody, responses((status = 200), (status = 422)))]
