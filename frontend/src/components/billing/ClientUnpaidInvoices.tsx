@@ -37,10 +37,9 @@ export function ClientUnpaidInvoices() {
   }, [unpaid.data?.items, sel]);
   const oneCurrency = currencies.length === 1 ? currencies[0] : null;
   const creditAvail = oneCurrency ? creditIn(credit.data, oneCurrency) : "0";
-  const selectedTotal = useMemo(() => {
-    const n = selected.reduce((sum, i) => sum + Number(i.total) - Number(i.amount_paid), 0);
-    return n.toFixed(4);
-  }, [selected]);
+  const selectedTotal = selected
+    .reduce((sum, i) => sum + Number(i.total) - Number(i.amount_paid), 0)
+    .toFixed(4);
 
   const massPay = useMutation({
     mutationFn: () => api<{ paid: number; results: BulkResult[] }>("/client/invoices/mass-pay", { method: "POST", body: { ids: sel } }),
