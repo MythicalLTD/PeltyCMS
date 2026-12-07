@@ -561,7 +561,7 @@
   "automation.running": "Rulează acum",
   "automation.task.billing.overdue": "Remindere și suspendări restanțe",
   "automation.task.billing.recurring": "Facturi recurente",
-  "automation.task.domains.daily": "Reînnoiri și expirări domenii",
+  "automation.task.domains.daily": "Reînnoiri domenii, expirare și sincronizare registrar",
   "automation.task.domains.process": "Înregistrări domenii",
   "automation.task.tickets.escalate": "Escaladări tichete",
   "automation.task.uploads.purge_orphans": "Curățare fișiere orfane",
@@ -7242,5 +7242,18 @@
   "general.f.support.attachment_scan_enabled": "Scanează atașamentele tichetelor pentru malware",
   "general.f.support.attachment_scan_webhook": "URL webhook pentru scanarea atașamentelor (opțional)",
   "general.f.support.attachment_scan_command": "Comandă de scanare a atașamentelor (opțional, folosește {file})",
-  "error.attachment_infected": "Acest atașament a fost respins de scanerul de malware."
+  "error.attachment_infected": "Acest atașament a fost respins de scanerul de malware.",
+  "domains.registrar_sync": "Sincronizare registrar",
+  "domains.registrar_sync_hint": "domains.daily preia expirarea, statusul și nameserverele de la registrar pentru un lot de domenii active. Ajustează câte și cât de des.",
+  "domains.registrar_sync_enabled": "Activează sincronizarea programată cu registrarul",
+  "domains.registrar_sync_batch": "Dimensiune lot",
+  "domains.registrar_sync_batch_hint": "Domenii sincronizate per rulare zilnică (1–1000).",
+  "domains.registrar_sync_stale": "Resincronizare după (ore)",
+  "domains.registrar_sync_stale_hint": "Sari peste domeniile sincronizate mai recent (1–168 ore).",
+  "domains.registrar_sync_counts": "{never} nesincronizate · {due} scadente · {fresh} la zi",
+  "domains.registrar_sync_last": "Ultima rulare zilnică {at}: {synced} sincronizate, {failed} eșuate",
+  "domains.registrar_sync_never_run": "Nicio rulare domains.daily înregistrată încă.",
+  "domains.sync_freshness.never": "Niciodată",
+  "domains.sync_freshness.due": "Scadent",
+  "domains.sync_freshness.ok": "Sincronizat"
 }

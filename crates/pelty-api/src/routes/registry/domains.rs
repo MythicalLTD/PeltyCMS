@@ -2089,3 +2089,43 @@ pub async fn admin_transfer_status(
         json!({ "outcome": outcome, "by": "admin" }),
         "domain.transfer_status_polled",
         json!({ "domain_id": id, "outcome": outcome, "by_staff": true }),
+            "/admin/settings/domain-sync",
+            get(admin_domain_sync_settings).put(admin_domain_sync_settings_put),
+fn rfc3339(t: time::OffsetDateTime) -> String {
+    t.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| t.unix_timestamp().to_string())
+async fn domain_sync_payload(s: &AppState) -> ApiResult<Value> {
+    let cfg = crate::domains::sync_settings(s).await?;
+    let (never_synced, due, fresh) = s.domains().sync_status_counts(cfg.stale_hours).await?;
+    let stats = pelty_database::job_stats::for_kinds(&s.pool, &[crate::domains::DAILY_JOB]).await?;
+    let last = stats.first();
+    let last_result = last.and_then(|r| r.last_result.as_ref());
+    Ok(json!({
+        "enabled": cfg.enabled,
+        "batch_size": cfg.batch_size,
+        "stale_hours": cfg.stale_hours,
+        "never_synced": never_synced,
+        "due": due,
+        "fresh": fresh,
+        "last_run_at": last.and_then(|r| r.last_finished_at.map(rfc3339)),
+        "last_status": last.and_then(|r| r.last_status.clone()),
+        "last_synced": last_result.and_then(|v| v.get("synced")).and_then(|v| v.as_u64()).unwrap_or(0),
+        "last_sync_failed": last_result.and_then(|v| v.get("sync_failed")).and_then(|v| v.as_u64()).unwrap_or(0),
+    }))
+#[utoipa::path(get, path = "/api/v1/admin/settings/domain-sync", responses((status = 200)))]
+pub async fn admin_domain_sync_settings(
+    Ok(Json(domain_sync_payload(&s).await?))
+pub struct DomainSyncSettingsBody {
+    pub batch_size: i64,
+    pub stale_hours: i64,
+#[utoipa::path(put, path = "/api/v1/admin/settings/domain-sync", request_body = DomainSyncSettingsBody, responses((status = 200), (status = 422)))]
+pub async fn admin_domain_sync_settings_put(
+    Json(b): Json<DomainSyncSettingsBody>,
+    let cfg = crate::domains::RegistrarSyncSettings {
+        enabled: b.enabled,
+        batch_size: b.batch_size,
+        stale_hours: b.stale_hours,
+    crate::domains::set_sync_settings(&s, cfg.clone()).await?;
+        "settings.domain_sync",
+        json!({ "enabled": cfg.enabled, "batch_size": cfg.batch_size, "stale_hours": cfg.stale_hours }),
+    admin_domain_sync_settings(State(s), RequirePermission(u, p)).await

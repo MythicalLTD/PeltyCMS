@@ -480,3 +480,88 @@ import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricin
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">{t("domains.transfer_status_title")}</span>
                 <Badge variant={statusVariant(d.transfer_status)}>{tCode(`domains.transfer_status.${d.transfer_status}`)}</Badge>
+import { BlockSkeleton, PageSkeleton } from "@/components/PageSkeleton";
+import { Field, FormError } from "@/components/Field";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, domainSyncFreshness, domainSyncFreshnessVariant, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+type DomainSyncSettings = {
+  enabled: boolean;
+  batch_size: number;
+  stale_hours: number;
+  never_synced: number;
+  due: number;
+  fresh: number;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_synced: number;
+  last_sync_failed: number;
+};
+function DomainSyncSettingsCard() {
+  const key = ["admin", "domain-sync"];
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<DomainSyncSettings>("/admin/settings/domain-sync") });
+  const [form, setForm] = useState<{ enabled: boolean; batch_size: string; stale_hours: string } | null>(null);
+  const [seen, setSeen] = useState(data);
+  if (data !== seen) {
+    setSeen(data);
+    if (data) setForm({ enabled: data.enabled, batch_size: String(data.batch_size), stale_hours: String(data.stale_hours) });
+    mutationFn: (f: { enabled: boolean; batch_size: string; stale_hours: string }) =>
+      api<DomainSyncSettings>("/admin/settings/domain-sync", {
+        method: "PUT",
+        body: { enabled: f.enabled, batch_size: Number(f.batch_size) || 0, stale_hours: Number(f.stale_hours) || 0 },
+      }),
+    onSuccess: (r) => {
+      qc.setQueryData(key, r);
+      setForm({ enabled: r.enabled, batch_size: String(r.batch_size), stale_hours: String(r.stale_hours) });
+      toast.success(t("common.saved"));
+    },
+  if (!data || !form) return <BlockSkeleton />;
+    <Card data-testid="domain-sync-settings">
+      <CardHeader>
+        <CardTitle>{t("domains.registrar_sync")}</CardTitle>
+        <CardDescription>{t("domains.registrar_sync_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <Switch id="ds-on" checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
+            <Label htmlFor="ds-on">{t("domains.registrar_sync_enabled")}</Label>
+          <span className="text-muted-foreground" data-testid="domain-sync-counts">
+            {t("domains.registrar_sync_counts", { never: String(data.never_synced), due: String(data.due), fresh: String(data.fresh) })}
+          </span>
+        </div>
+        <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
+          <Field id="ds-batch" label={t("domains.registrar_sync_batch")} hint={t("domains.registrar_sync_batch_hint")} type="number" min={1} max={1000}
+            value={form.batch_size} onChange={(e) => setForm({ ...form, batch_size: e.target.value })} />
+          <Field id="ds-stale" label={t("domains.registrar_sync_stale")} hint={t("domains.registrar_sync_stale_hint")} type="number" min={1} max={168}
+            value={form.stale_hours} onChange={(e) => setForm({ ...form, stale_hours: e.target.value })} />
+        </div>
+        <p className="text-sm text-muted-foreground" data-testid="domain-sync-last-run">
+          {data.last_run_at
+            ? t("domains.registrar_sync_last", {
+                at: formatDateTime(data.last_run_at, lang),
+                synced: String(data.last_synced),
+                failed: String(data.last_sync_failed),
+              })
+            : t("domains.registrar_sync_never_run")}
+        </p>
+        <div>
+          <Button type="button" disabled={save.isPending} onClick={() => save.mutate(form)}>{t("common.save")}</Button>
+        </div>
+  const syncCfg = useQuery({ queryKey: ["admin", "domain-sync"], queryFn: () => api<DomainSyncSettings>("/admin/settings/domain-sync") });
+  const staleHours = syncCfg.data?.stale_hours ?? 20;
+          { header: t("domains.synced_at"), cell: (x) => {
+            const f = domainSyncFreshness(x.synced_at, staleHours);
+            return (
+              <span className="inline-flex flex-col gap-1 sm:flex-row sm:items-center">
+                <Badge variant={domainSyncFreshnessVariant(f)}>{tCode(`domains.sync_freshness.${f}`)}</Badge>
+                <span className="text-muted-foreground">{formatDateTime(x.synced_at ?? null, lang)}</span>
+              </span>
+            );
+      <DomainSyncSettingsCard />
+  const syncCfg = useQuery({ queryKey: ["admin", "domain-sync"], queryFn: () => api<DomainSyncSettings>("/admin/settings/domain-sync") });
+  const syncFresh = domainSyncFreshness(d.synced_at, syncCfg.data?.stale_hours ?? 20);
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span>
+              <span className="inline-flex flex-col items-end gap-1 sm:flex-row sm:items-center">
+                <Badge variant={domainSyncFreshnessVariant(syncFresh)}>{tCode(`domains.sync_freshness.${syncFresh}`)}</Badge>
+                <span>{formatDateTime(d.synced_at ?? null, lang)}</span>
+              </span>

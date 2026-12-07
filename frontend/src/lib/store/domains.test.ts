@@ -77,3 +77,15 @@ import { daysUntil, mulDecimal, orderPrice, parseNameservers, showTransferStatus
     expect(statusVariant("completed")).toBe("default");
     expect(showTransferStatus({ kind: "transfer", status: "transferring", transfer_status: "pending" })).toBe(true);
     expect(showTransferStatus({ kind: "register", status: "active", transfer_status: null })).toBe(false);
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField, domainSyncFreshness, domainSyncFreshnessVariant } from "./domains";
+describe("domainSyncFreshness", () => {
+  const now = Date.parse("2026-05-01T12:00:00Z");
+  it("classifies never / due / ok against stale hours", () => {
+    expect(domainSyncFreshness(null, 20, now)).toBe("never");
+    expect(domainSyncFreshness("2026-05-01T00:00:00Z", 20, now)).toBe("ok");
+    expect(domainSyncFreshness("2026-04-30T12:00:00Z", 20, now)).toBe("due");
+    expect(domainSyncFreshness("not-a-date", 20, now)).toBe("never");
+  it("maps freshness to badge variants", () => {
+    expect(domainSyncFreshnessVariant("ok")).toBe("default");
+    expect(domainSyncFreshnessVariant("due")).toBe("secondary");
+    expect(domainSyncFreshnessVariant("never")).toBe("outline");

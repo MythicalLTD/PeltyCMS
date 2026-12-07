@@ -561,7 +561,7 @@
   "automation.running": "Running now",
   "automation.task.billing.overdue": "Overdue reminders & suspensions",
   "automation.task.billing.recurring": "Recurring invoices",
-  "automation.task.domains.daily": "Domain renewals & expiry",
+  "automation.task.domains.daily": "Domain renewals, expiry & registrar sync",
   "automation.task.domains.process": "Domain registrations",
   "automation.task.tickets.escalate": "Ticket escalations",
   "automation.task.uploads.purge_orphans": "Orphan upload cleanup",
@@ -7249,5 +7249,18 @@
   "general.f.support.attachment_scan_enabled": "Scan ticket attachments for malware",
   "general.f.support.attachment_scan_webhook": "Attachment scan webhook URL (optional)",
   "general.f.support.attachment_scan_command": "Attachment scan command (optional, use {file})",
-  "error.attachment_infected": "This attachment was rejected by the malware scanner."
+  "error.attachment_infected": "This attachment was rejected by the malware scanner.",
+  "domains.registrar_sync": "Registrar sync",
+  "domains.registrar_sync_hint": "domains.daily pulls expiry, status and nameservers from the registrar for a batch of live domains. Adjust how many and how often.",
+  "domains.registrar_sync_enabled": "Enable scheduled registrar sync",
+  "domains.registrar_sync_batch": "Batch size",
+  "domains.registrar_sync_batch_hint": "Domains synced per daily run (1–1000).",
+  "domains.registrar_sync_stale": "Re-sync after (hours)",
+  "domains.registrar_sync_stale_hint": "Skip domains synced more recently than this (1–168 hours).",
+  "domains.registrar_sync_counts": "{never} never synced · {due} due · {fresh} up to date",
+  "domains.registrar_sync_last": "Last daily run {at}: {synced} synced, {failed} failed",
+  "domains.registrar_sync_never_run": "No domains.daily run recorded yet.",
+  "domains.sync_freshness.never": "Never",
+  "domains.sync_freshness.due": "Due",
+  "domains.sync_freshness.ok": "Synced"
 }

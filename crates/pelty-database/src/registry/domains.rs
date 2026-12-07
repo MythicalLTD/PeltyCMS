@@ -1179,13 +1179,35 @@ pub async fn mark_synced(
 }
 
 /// Live domains least recently synced (for the daily registrar sync).
-pub async fn sync_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+///
+/// `stale_hours` is how old a successful sync may be before the domain is
+/// picked again (WHMCS-style domain sync cadence).
+pub async fn sync_batch(pool: &PgPool, limit: i64, stale_hours: i64) -> AppResult<Vec<Domain>> {
+    let hours = stale_hours.clamp(1, 168) as i32;
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM domains WHERE status IN ('active','grace','redemption','transferring')
-           AND (synced_at IS NULL OR synced_at < now() - interval '20 hours') ORDER BY synced_at NULLS FIRST LIMIT $1"
+           AND (synced_at IS NULL OR synced_at < now() - make_interval(hours => $2))
+         ORDER BY synced_at NULLS FIRST LIMIT $1"
     )))
     .bind(limit)
+    .bind(hours)
     .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Registrar-sync coverage for live domains: never synced, due again, or fresh.
+pub async fn sync_status_counts(pool: &PgPool, stale_hours: i64) -> AppResult<(i64, i64, i64)> {
+    let hours = stale_hours.clamp(1, 168) as i32;
+    sqlx::query_as(
+        "SELECT
+            count(*) FILTER (WHERE synced_at IS NULL),
+            count(*) FILTER (WHERE synced_at IS NOT NULL AND synced_at < now() - make_interval(hours => $1)),
+            count(*) FILTER (WHERE synced_at IS NOT NULL AND synced_at >= now() - make_interval(hours => $1))
+         FROM domains WHERE status IN ('active','grace','redemption','transferring')",
+    )
+    .bind(hours)
+    .fetch_one(pool)
     .await
     .map_err(db_err)
 }

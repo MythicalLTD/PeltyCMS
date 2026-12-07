@@ -1590,3 +1590,6 @@ mod coverage {
         pelty_database::catalog::StockAlertSettings,
         super::domains::client_transfer_status,
         super::domains::admin_transfer_status,
+        super::domains::admin_domain_sync_settings,
+        super::domains::admin_domain_sync_settings_put,
+            super::domains::OrderBody, super::domains::NsBody, super::domains::ContactBody, super::domains::AutoRenewBody, super::domains::RenewBody, super::domains::AdminUpdate, super::domains::DomainSyncSettingsBody,

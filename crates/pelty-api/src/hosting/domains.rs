@@ -438,3 +438,77 @@ pub async fn poll_transfer(s: &AppState, d: &Domain) -> AppResult<TransferPoll> 
                 )
                 .await?;
                 st.transfers_pending += 1;
+use pelty_core::{AppError, AppResult};
+use serde::{Deserialize, Serialize};
+/// Domains synced with their registrar per daily run (default).
+/// Hours after which a live domain is eligible for another registrar sync.
+pub const SYNC_STALE_HOURS: i64 = 20;
+const SYNC_SETTINGS_KEY: &str = "domains.registrar_sync";
+/// WHMCS-style domain registrar sync cadence (Admin → Domains).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RegistrarSyncSettings {
+    pub enabled: bool,
+    pub batch_size: i64,
+    pub stale_hours: i64,
+impl Default for RegistrarSyncSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            batch_size: SYNC_BATCH,
+            stale_hours: SYNC_STALE_HOURS,
+impl RegistrarSyncSettings {
+    pub fn clamp(mut self) -> Self {
+        self.batch_size = self.batch_size.clamp(1, 1000);
+        self.stale_hours = self.stale_hours.clamp(1, 168);
+        self
+    pub fn validate(self) -> AppResult<Self> {
+        if !(1..=1000).contains(&self.batch_size) || !(1..=168).contains(&self.stale_hours) {
+            return Err(AppError::Validation("error.validation"));
+        Ok(self.clamp())
+pub async fn sync_settings(s: &AppState) -> AppResult<RegistrarSyncSettings> {
+    let v = pelty_database::settings::get(&s.pool, SYNC_SETTINGS_KEY).await?;
+    Ok(
+        v.and_then(|v| serde_json::from_value::<RegistrarSyncSettings>(v).ok())
+            .unwrap_or_default()
+            .clamp(),
+pub async fn set_sync_settings(s: &AppState, cfg: RegistrarSyncSettings) -> AppResult<()> {
+    let cfg = cfg.validate()?;
+    pelty_database::settings::set(&s.pool, SYNC_SETTINGS_KEY, json!(cfg)).await
+    // Registrar sync: pull expiry/status/nameservers for a configurable batch.
+    let sync = sync_settings(s).await?;
+    if sync.enabled {
+        for d in db::sync_batch(&s.pool, sync.batch_size, sync.stale_hours).await? {
+            match crate::routes::domains::sync_one(s, &d).await {
+                Ok(()) => st.synced += 1,
+                Err(e) => {
+                    db::mark_error(&s.pool, d.id, &format!("sync: {}", e.0), false).await?;
+                    st.sync_failed += 1;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sync_settings_defaults_and_clamp() {
+        let d = RegistrarSyncSettings::default();
+        assert!(d.enabled);
+        assert_eq!(d.batch_size, SYNC_BATCH);
+        assert_eq!(d.stale_hours, SYNC_STALE_HOURS);
+        let c = RegistrarSyncSettings {
+            enabled: false,
+            batch_size: 5000,
+            stale_hours: 0,
+        .clamp();
+        assert!(!c.enabled);
+        assert_eq!(c.batch_size, 1000);
+        assert_eq!(c.stale_hours, 1);
+        assert!(RegistrarSyncSettings {
+            enabled: true,
+            batch_size: 0,
+            stale_hours: 20,
+        .validate()
+        .is_err());
+        assert!(RegistrarSyncSettings {
+            enabled: true,
+            batch_size: 50,
+            stale_hours: 24,
+        .validate()
+        .is_ok());
