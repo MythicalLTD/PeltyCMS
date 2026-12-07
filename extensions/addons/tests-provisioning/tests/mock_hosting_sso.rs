@@ -202,10 +202,7 @@ async fn enhance_sso_api_template_plugin_and_fallback() {
         }),
     };
     assert_eq!(
-        e.sso_url(&templated, &s, "TPL")
-            .await
-            .unwrap()
-            .unwrap(),
+        e.sso_url(&templated, &s, "TPL").await.unwrap().unwrap(),
         format!("{url}/pelty?t=TPL")
     );
     let (m2, url2) = start(vec![
