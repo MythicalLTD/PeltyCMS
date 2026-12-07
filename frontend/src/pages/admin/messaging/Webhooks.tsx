@@ -22,6 +22,7 @@ export interface WebhookEndpoint { id: string; name: string; url: string; events
 export interface CatalogEvent { name: string; category: string; description: string }
 export interface WebhookDelivery { id: string; endpoint_id: string; event: string; payload: unknown; status: "pending" | "delivered" | "failed"; attempts: number; response_status: number | null; last_error: string | null; duration_ms: number | null; redelivery_of: string | null; created_at: string; delivered_at: string | null }
 interface ListResp { items: WebhookEndpoint[]; events: CatalogEvent[]; signing_available: boolean }
+interface DeliveryDetail { delivery: WebhookDelivery; next_retry_at: string | null }
 
 /** Group catalog events by category, categories sorted. */
 export function groupEvents(events: CatalogEvent[]): [string, CatalogEvent[]][] {
@@ -42,10 +43,11 @@ export function toggleFilter(sel: string[], f: string, on: boolean): string[] {
 }
 
 /** Delivery-log query path with optional filters. */
-export function deliveriesQuery(endpoint: string, status: string): string {
+export function deliveriesQuery(endpoint: string, status: string, event = ""): string {
   const q = new URLSearchParams();
   if (endpoint) q.set("endpoint_id", endpoint);
   if (status) q.set("status", status);
+  if (event.trim()) q.set("event", event.trim());
   const s = q.toString();
   return s ? `/admin/webhook-deliveries?${s}` : "/admin/webhook-deliveries";
 }
@@ -91,11 +93,12 @@ export function AdminWebhooksPage() {
   const [error, setError] = useState<string | null>(null);
   const [endpoint, setEndpoint] = useState("");
   const [status, setStatus] = useState("");
+  const [eventFilter, setEventFilter] = useState("");
   const [detail, setDetail] = useState<string | null>(null);
   const list = useQuery({ queryKey: ["admin", "webhook-endpoints"], queryFn: () => api<ListResp>("/admin/webhook-endpoints") });
-  const one = useQuery({ queryKey: ["admin", "webhook-delivery", detail], enabled: !!detail, queryFn: () => api<{ delivery: WebhookDelivery }>(`/admin/webhook-deliveries/${detail}`) });
+  const one = useQuery({ queryKey: ["admin", "webhook-delivery", detail], enabled: !!detail, queryFn: () => api<DeliveryDetail>(`/admin/webhook-deliveries/${detail}`) });
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
-  const refresh = () => { setError(null); void qc.invalidateQueries({ queryKey: ["admin", "webhook-endpoints"] }); void qc.invalidateQueries({ queryKey: ["admin", "webhook-deliveries"] }); };
+  const refresh = () => { setError(null); void qc.invalidateQueries({ queryKey: ["admin", "webhook-endpoints"] }); void qc.invalidateQueries({ queryKey: ["admin", "webhook-deliveries"] }); void qc.invalidateQueries({ queryKey: ["admin", "webhook-delivery"] }); };
   const save = useMutation({
     mutationFn: (d: Draft) => {
       const body = { name: d.name.trim(), url: d.url.trim(), events: d.events, enabled: d.enabled };
@@ -106,10 +109,21 @@ export function AdminWebhooksPage() {
   });
   const remove = useMutation({ mutationFn: (id: string) => api<void>(`/admin/webhook-endpoints/${id}`, { method: "DELETE" }), onSuccess: refresh, onError: fail });
   const rotate = useMutation({ mutationFn: (id: string) => api<{ secret: string }>(`/admin/webhook-endpoints/${id}/secret`, { method: "POST" }), onSuccess: (r) => { setSecret(r.secret); refresh(); }, onError: fail });
-  const test = useMutation({ mutationFn: (id: string) => api<{ delivery_id: string }>(`/admin/webhook-endpoints/${id}/test`, { method: "POST" }), onSuccess: refresh, onError: fail });
-  const redeliver = useMutation({ mutationFn: (id: string) => api<{ delivery_id: string }>(`/admin/webhook-deliveries/${id}/redeliver`, { method: "POST" }), onSuccess: refresh, onError: fail });
+  const test = useMutation({ mutationFn: (id: string) => api<{ delivery_id: string }>(`/admin/webhook-endpoints/${id}/test`, { method: "POST" }), onSuccess: (r) => { refresh(); setDetail(r.delivery_id); }, onError: fail });
+  const redeliver = useMutation({
+    mutationFn: (id: string) => api<{ delivery_id: string }>(`/admin/webhook-deliveries/${id}/redeliver`, { method: "POST" }),
+    onSuccess: (r) => { refresh(); setDetail(r.delivery_id); },
+    onError: fail,
+  });
+  const redeliverFailed = useMutation({
+    mutationFn: (id: string) => api<{ count: number; delivery_ids: string[] }>(`/admin/webhook-endpoints/${id}/redeliver-failed`, { method: "POST", body: { limit: 25 } }),
+    onSuccess: (r) => { refresh(); if (r.delivery_ids[0]) setDetail(r.delivery_ids[0]); },
+    onError: fail,
+  });
   const items = list.data?.items ?? [];
   const nameOf = (id: string) => items.find((e) => e.id === id)?.name ?? id.slice(0, 8);
+  const selected = items.find((e) => e.id === endpoint);
+  const detailEp = one.data ? items.find((e) => e.id === one.data.delivery.endpoint_id) : undefined;
 
   return (
     <div className="flex flex-col gap-6">
@@ -135,9 +149,13 @@ export function AdminWebhooksPage() {
                 <span className="text-xs text-muted-foreground">{e.events.join(", ")}</span>
                 {!e.enabled && e.disabled_reason && <span className="text-xs text-destructive">{e.disabled_reason}</span>}
                 {e.failure_streak > 0 && <span className="text-xs text-muted-foreground">{t("webhooks.failure_streak", { n: String(e.failure_streak) })}</span>}
+                {e.last_delivery_at && <span className="text-xs text-muted-foreground">{t("webhooks.last_delivery", { when: formatDateTime(e.last_delivery_at, lang) })}</span>}
               </div>
               <div className="flex flex-wrap gap-1">
                 <Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(e.id)}><PaperPlaneTiltIcon aria-hidden />{t("webhooks.test")}</Button>
+                <ConfirmAction description={t("webhooks.redeliver_failed_confirm")} onConfirm={() => redeliverFailed.mutate(e.id)}>
+                  <Button size="sm" variant="outline" disabled={redeliverFailed.isPending || !e.enabled}><ArrowClockwiseIcon aria-hidden />{t("webhooks.redeliver_failed")}</Button>
+                </ConfirmAction>
                 <Button size="sm" variant="outline" onClick={() => { setSecret(null); setDraft({ id: e.id, name: e.name, url: e.url, events: e.events, enabled: e.enabled }); }}><PencilSimpleIcon aria-hidden />{t("webhooks.edit")}</Button>
                 <ConfirmAction description={t("webhooks.rotate_confirm")} onConfirm={() => rotate.mutate(e.id)}>
                   <Button size="sm" variant="outline"><KeyIcon aria-hidden />{t("webhooks.rotate")}</Button>
@@ -174,8 +192,8 @@ export function AdminWebhooksPage() {
 
       <DataTable<WebhookDelivery>
         title={t("webhooks.deliveries")}
-        path={deliveriesQuery(endpoint, status)}
-        queryKey={["admin", "webhook-deliveries", endpoint, status]}
+        path={deliveriesQuery(endpoint, status, eventFilter)}
+        queryKey={["admin", "webhook-deliveries", endpoint, status, eventFilter]}
         emptyTitle={t("webhooks.no_deliveries")}
         toolbar={
           <div className="flex flex-wrap gap-2">
@@ -193,6 +211,20 @@ export function AdminWebhooksPage() {
                 {(["pending", "delivered", "failed"] as const).map((s) => <SelectItem key={s} value={s}>{t(`plugins.webhook.status.${s}`)}</SelectItem>)}
               </SelectContent>
             </Select>
+            <Input
+              aria-label={t("webhooks.event_filter")}
+              placeholder={t("webhooks.event_filter")}
+              value={eventFilter}
+              onChange={(e) => setEventFilter(e.target.value)}
+              className="h-11 w-44 font-mono text-xs md:h-8"
+            />
+            {selected && status === "failed" && (
+              <ConfirmAction description={t("webhooks.redeliver_failed_confirm")} onConfirm={() => redeliverFailed.mutate(selected.id)}>
+                <Button size="sm" variant="outline" disabled={redeliverFailed.isPending || !selected.enabled}>
+                  <ArrowClockwiseIcon aria-hidden />{t("webhooks.redeliver_failed")}
+                </Button>
+              </ConfirmAction>
+            )}
           </div>
         }
         columns={[
@@ -203,9 +235,11 @@ export function AdminWebhooksPage() {
           { header: t("plugins.webhook.response"), cell: (d) => d.response_status ?? (d.last_error ? <span className="text-muted-foreground">{d.last_error}</span> : "-") },
           { header: t("plugins.webhook.created"), cell: (d) => formatDateTime(d.created_at, lang) },
           { header: "", cell: (d) => (
-            <Button size="sm" variant="ghost" disabled={redeliver.isPending || d.status === "pending"} onClick={() => redeliver.mutate(d.id)}>
-              <ArrowClockwiseIcon aria-hidden />{t("plugins.webhook.redeliver")}
-            </Button>
+            <ConfirmAction description={t("webhooks.redeliver_confirm")} onConfirm={() => redeliver.mutate(d.id)}>
+              <Button size="sm" variant="ghost" disabled={redeliver.isPending || d.status === "pending"}>
+                <ArrowClockwiseIcon aria-hidden />{t("plugins.webhook.redeliver")}
+              </Button>
+            </ConfirmAction>
           ) },
         ]}
       />
@@ -217,10 +251,28 @@ export function AdminWebhooksPage() {
             <div className="flex flex-col gap-2 text-sm">
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                 <dt className="text-muted-foreground">ID</dt><dd className="font-mono text-xs">{one.data.delivery.id}</dd>
+                <dt className="text-muted-foreground">{t("webhooks.endpoint")}</dt><dd>{nameOf(one.data.delivery.endpoint_id)}</dd>
                 <dt className="text-muted-foreground">{t("billing.status")}</dt><dd><StatusBadge status={one.data.delivery.status} /></dd>
+                <dt className="text-muted-foreground">{t("plugins.webhook.attempts")}</dt><dd className="tabular-nums">{one.data.delivery.attempts}</dd>
+                <dt className="text-muted-foreground">{t("plugins.webhook.response")}</dt>
+                <dd>{one.data.delivery.response_status ?? one.data.delivery.last_error ?? "-"}</dd>
                 <dt className="text-muted-foreground">{t("webhooks.duration")}</dt><dd>{one.data.delivery.duration_ms ?? "-"} ms</dd>
+                {one.data.next_retry_at && <><dt className="text-muted-foreground">{t("webhooks.next_retry")}</dt><dd>{formatDateTime(one.data.next_retry_at, lang)}</dd></>}
                 {one.data.delivery.redelivery_of && <><dt className="text-muted-foreground">{t("webhooks.redelivery_of")}</dt><dd className="font-mono text-xs">{one.data.delivery.redelivery_of}</dd></>}
+                {one.data.delivery.delivered_at && <><dt className="text-muted-foreground">{t("webhooks.delivered_at")}</dt><dd>{formatDateTime(one.data.delivery.delivered_at, lang)}</dd></>}
               </dl>
+              {detailEp && !detailEp.enabled && (
+                <p className="text-xs text-destructive">{t("webhooks.redeliver_disabled_hint")}</p>
+              )}
+              {one.data.delivery.status !== "pending" && (
+                <div>
+                  <ConfirmAction description={t("webhooks.redeliver_confirm")} onConfirm={() => redeliver.mutate(one.data.delivery.id)}>
+                    <Button size="sm" variant="outline" disabled={redeliver.isPending}>
+                      <ArrowClockwiseIcon aria-hidden />{t("plugins.webhook.redeliver")}
+                    </Button>
+                  </ConfirmAction>
+                </div>
+              )}
               <Label>{t("webhooks.payload")}</Label>
               <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(one.data.delivery.payload, null, 2)}</pre>
             </div>

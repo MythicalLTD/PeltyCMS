@@ -230,6 +230,15 @@ pub async fn guest_checkout(
     if maybe_customer(&s, &headers).await.is_some() {
         return Err(AppError::Conflict("error.guest_signed_in").into());
     }
+    // Guest checkout creates an unverified shadow account; refuse when orders
+    // require a confirmed email (WHMCS-style gate).
+    if pelty_database::general_settings::load(&s.pool)
+        .await?
+        .ordering
+        .require_email_verification
+    {
+        return Err(AppError::Conflict("error.email_verification_required").into());
+    }
     let email = b.email.trim().to_string();
     if !email_ok(&email) {
         return Err(AppError::Validation("error.invalid_email").into());

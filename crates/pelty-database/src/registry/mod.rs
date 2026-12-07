@@ -6,5 +6,6 @@ pub mod domain_defaults;
 pub mod domain_pricing;
 pub mod domains;
 pub mod domains_service;
+pub mod epp_messages;
 pub mod registrant_verify;
 pub use domains_service::DomainService;

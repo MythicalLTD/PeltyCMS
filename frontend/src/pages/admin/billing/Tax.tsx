@@ -18,7 +18,22 @@ import { formatNumber } from "@/lib/format";
 import { CountryRegionFields, CountrySelect } from "@/components/geo/CountryRegionFields";
 import { useI18n } from "@/lib/i18n";
 
-export interface TaxSettings { enabled: boolean; inclusive: boolean; home_country: string; reverse_charge: boolean }
+export interface TaxSettings {
+  enabled: boolean;
+  inclusive: boolean;
+  home_country: string;
+  reverse_charge: boolean;
+  /** Reverse charge only after a successful VIES check. */
+  require_vies: boolean;
+}
+
+export const DEFAULT_TAX_SETTINGS: TaxSettings = {
+  enabled: false,
+  inclusive: false,
+  home_country: "",
+  reverse_charge: false,
+  require_vies: false,
+};
 export interface TaxRule { id: string; name: string; country: string; region: string; rate: string; compound: boolean; is_vat: boolean; priority: number; enabled: boolean }
 type RuleForm = Omit<TaxRule, "id">;
 const EMPTY_RULE: RuleForm = { name: "", country: "", region: "", rate: "", compound: false, is_vat: true, priority: 0, enabled: true };
@@ -38,16 +53,16 @@ function SwitchRow({ id, label, hint, checked, onChange }: { id: string; label: 
 function SettingsCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "tax"], queryFn: () => api<TaxSettings>("/admin/settings/tax") });
-  const [form, setForm] = useState<TaxSettings>(data ?? { enabled: false, inclusive: false, home_country: "", reverse_charge: false });
+  const [form, setForm] = useState<TaxSettings>(data ?? DEFAULT_TAX_SETTINGS);
   const [seen, setSeen] = useState(data);
   if (data !== seen) {
     setSeen(data);
-    if (data !== undefined) setForm(data);
+    if (data !== undefined) setForm({ ...DEFAULT_TAX_SETTINGS, ...data });
   }
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: (b: TaxSettings) => api<TaxSettings>("/admin/settings/tax", { method: "PUT", body: b }),
-    onSuccess: (b) => { setForm(b); setError(null); toast.success(t("common.saved")); },
+    onSuccess: (b) => { setForm({ ...DEFAULT_TAX_SETTINGS, ...b }); setError(null); toast.success(t("common.saved")); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
@@ -59,6 +74,13 @@ function SettingsCard() {
           <SwitchRow id="tax-enabled" label={t("admin.tax.enabled")} checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} />
           <SwitchRow id="tax-inclusive" label={t("admin.tax.inclusive")} hint={t("admin.tax.inclusive_hint")} checked={form.inclusive} onChange={(v) => setForm({ ...form, inclusive: v })} />
           <SwitchRow id="tax-rc" label={t("admin.tax.reverse_charge")} hint={t("admin.tax.reverse_charge_hint")} checked={form.reverse_charge} onChange={(v) => setForm({ ...form, reverse_charge: v })} />
+          <SwitchRow
+            id="tax-vies"
+            label={t("admin.tax.require_vies")}
+            hint={t("admin.tax.require_vies_hint")}
+            checked={form.require_vies}
+            onChange={(v) => setForm({ ...form, require_vies: v })}
+          />
           <div className="max-w-sm grid gap-1.5">
             <Label htmlFor="tax-home">{t("admin.tax.home_country")}</Label>
             <CountrySelect id="tax-home" value={form.home_country} onChange={(home_country) => setForm({ ...form, home_country })} />
