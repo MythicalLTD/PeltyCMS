@@ -202,6 +202,14 @@ pub struct Recommendations {
     pub cross_sell: Vec<Uuid>,
 }
 
+/// Per-product recommendation tallies for the admin catalog list.
+#[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
+pub struct RecommendationCounts {
+    pub product_id: Uuid,
+    pub upsell: i64,
+    pub cross_sell: i64,
+}
+
 /// Recommendations for a product; `public` hides non-active targets.
 pub async fn recommendations(
     pool: &PgPool,
@@ -276,6 +284,21 @@ pub fn truncate_recs(mut recs: Recommendations, max_cross: usize) -> Recommendat
         recs.upsell.truncate(max_up);
     }
     recs
+}
+
+/// How many upsell / cross-sell links each product has (admin list badges).
+pub async fn recommendation_counts(pool: &PgPool) -> AppResult<Vec<RecommendationCounts>> {
+    sqlx::query_as(
+        "SELECT product_id,
+                COUNT(*) FILTER (WHERE kind = 'upsell')::bigint AS upsell,
+                COUNT(*) FILTER (WHERE kind = 'cross_sell')::bigint AS cross_sell
+         FROM product_recommendations
+         GROUP BY product_id
+         ORDER BY product_id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 pub async fn set_recommendations(

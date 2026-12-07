@@ -118,6 +118,35 @@ async fn bundles_and_recommendations() {
     .await;
     assert_eq!(r.body["upsell"], json!([b]));
     assert_eq!(r.body["cross_sell"], json!([c, b]));
+    // Admin list badges: tallies per source product.
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/admin/catalog/recommendation-counts",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let counts = r.body["items"].as_array().unwrap();
+    let row = counts
+        .iter()
+        .find(|x| x["product_id"] == a)
+        .expect("counts for a");
+    assert_eq!(row["upsell"], 1);
+    assert_eq!(row["cross_sell"], 2);
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/catalog/recommendation-counts",
+            None,
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     // Cart resolver merges cross-sells across products; upsells stay on the first id.
     let mut g = pelty_database::general_settings::load(&state.pool)
         .await
@@ -154,7 +183,6 @@ async fn bundles_and_recommendations() {
     assert_eq!(r.body["upsell"], json!([b]), "{:?}", r.body);
     // Sources in the cart are not re-offered; only `c` remains.
     assert_eq!(r.body["cross_sell"], json!([c]), "{:?}", r.body);
-
     // Hidden products drop out of the public list.
     sqlx::query("UPDATE products SET status = 'hidden' WHERE id = $1::uuid")
         .bind(&c)
