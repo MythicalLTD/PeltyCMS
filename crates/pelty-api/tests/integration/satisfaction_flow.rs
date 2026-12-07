@@ -58,6 +58,14 @@ async fn satisfaction_report() {
             &admin.h(),
         )
         .await;
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/tickets/{tid}"),
+            Some(json!({"status": "closed"})),
+            &admin.h(),
+        )
+        .await;
         if stars > 0 {
             let r = call(
                 &app,
@@ -67,7 +75,7 @@ async fn satisfaction_report() {
                 &cust.h(),
             )
             .await;
-            assert_eq!(r.status, StatusCode::OK);
+            assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
         }
     }
     let r = call(

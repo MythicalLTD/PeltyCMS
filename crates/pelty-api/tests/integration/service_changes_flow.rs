@@ -9,6 +9,12 @@ use serde_json::{json, Value};
 use std::str::FromStr;
 use time::OffsetDateTime;
 
+const DEFAULT_CANCEL_REASON: &str = "a1000000-0000-4000-8000-000000000001";
+
+fn cancel_body(kind: &str, note: &str) -> Value {
+    json!({ "kind": kind, "reason_id": DEFAULT_CANCEL_REASON, "reason": note })
+}
+
 fn dec(v: &Value) -> Decimal {
     Decimal::from_str(
         v.as_str()
@@ -134,6 +140,74 @@ async fn upgrade_downgrade_and_cancellation() {
     assert_eq!(dec(&up["due_now"]), expect.net);
     assert_eq!(dec(&up["proration"]["credit"]), expect.credit);
 
+    // Quote preview before confirm: same prorated numbers + invoice lines.
+    let q = call(
+        &app,
+        "POST",
+        &format!("{base}/change/quote"),
+        Some(json!({"product_id": big})),
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::OK, "{:?}", q.body);
+    assert_eq!(q.body["kind"], "upgrade");
+    assert_eq!(q.body["to_product_id"], big.as_str());
+    assert_eq!(q.body["from_product_id"], pid.as_str());
+    assert!(!q.body["from_product_name"]
+        .as_str()
+        .unwrap_or("")
+        .is_empty());
+    assert_eq!(q.body["to_product_name"], "VPS L");
+    assert_eq!(dec(&q.body["due_now"]), expect.net);
+    assert_eq!(dec(&q.body["proration"]["credit"]), expect.credit);
+    assert_eq!(dec(&q.body["proration"]["charge"]), expect.charge);
+    assert_eq!(dec(&q.body["old_amount"]), Decimal::from(10));
+    assert_eq!(dec(&q.body["new_amount"]), Decimal::from(20));
+    let lines = q.body["lines"].as_array().expect("quote lines");
+    assert!(lines.len() >= 2, "{lines:?}");
+    let line_sum: Decimal = lines.iter().map(|l| dec(&l["amount"])).sum();
+    assert_eq!(line_sum, expect.net);
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("{base}/change/quote"),
+            Some(json!({"product_id": big})),
+            &bob.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let bad = call(
+        &app,
+        "POST",
+        &format!("{base}/change/quote"),
+        Some(json!({"product_id": uuid::Uuid::new_v4().to_string()})),
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(
+        bad.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        bad.body
+    );
+
+    let dq = call(
+        &app,
+        "POST",
+        &format!("{base}/change/quote"),
+        Some(json!({"product_id": small})),
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(dq.status, StatusCode::OK, "{:?}", dq.body);
+    assert_eq!(dq.body["kind"], "downgrade");
+    assert_eq!(dec(&dq.body["due_now"]), Decimal::ZERO);
+    assert!(dq.body["lines"].as_array().unwrap().is_empty());
+    assert_eq!(dq.body["effective_date"], next.to_string());
+
     // Upgrade → unpaid invoice for exactly the net amount; not applied yet.
     let c = call(
         &app,
@@ -239,7 +313,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{base}/cancellation"),
-        Some(json!({"kind": "end_of_period", "reason": "moving"})),
+        Some(cancel_body("end_of_period", "moving")),
         &alice.h(),
     )
     .await;
@@ -249,7 +323,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{base}/cancellation"),
-        Some(json!({"kind": "immediate"})),
+        Some(cancel_body("immediate", "")),
         &alice.h(),
     )
     .await;
@@ -324,7 +398,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{b2}/cancellation"),
-        Some(json!({"kind": "immediate"})),
+        Some(cancel_body("immediate", "")),
         &alice.h(),
     )
     .await;
@@ -354,7 +428,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{b2}/cancellation"),
-        Some(json!({"kind": "immediate"})),
+        Some(cancel_body("immediate", "")),
         &alice.h(),
     )
     .await;
