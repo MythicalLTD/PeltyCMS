@@ -45,8 +45,11 @@ fn basic(server: &ServerConn) -> ProvisionResult<String> {
             "missing SpamExperts API password".into(),
         ));
     }
-    let token = base64::engine::general_purpose::STANDARD
-        .encode(format!("{}:{}", username(server), server.api_key));
+    let token = base64::engine::general_purpose::STANDARD.encode(format!(
+        "{}:{}",
+        username(server),
+        server.api_key
+    ));
     Ok(format!("Basic {token}"))
 }
 
@@ -316,10 +319,7 @@ impl ProvisioningModule for SpamExperts {
                 "status" => {
                     let r = api(
                         server,
-                        &format!(
-                            "/api/domain/getroute/domain/{}/format/json/",
-                            enc(&d)
-                        ),
+                        &format!("/api/domain/getroute/domain/{}/format/json/", enc(&d)),
                     )
                     .await?;
                     Ok(json!({
@@ -358,10 +358,7 @@ impl ProvisioningModule for SpamExperts {
                 "login" => {
                     let r = api(
                         server,
-                        &format!(
-                            "/api/authticket/create/username/{}/format/json/",
-                            enc(&d)
-                        ),
+                        &format!("/api/authticket/create/username/{}/format/json/", enc(&d)),
                     )
                     .await?;
                     let ticket = r
@@ -389,10 +386,7 @@ impl ProvisioningModule for SpamExperts {
             let d = domain_id(svc)?;
             let r = api(
                 server,
-                &format!(
-                    "/api/authticket/create/username/{}/format/json/",
-                    enc(&d)
-                ),
+                &format!("/api/authticket/create/username/{}/format/json/", enc(&d)),
             )
             .await?;
             let ticket = r

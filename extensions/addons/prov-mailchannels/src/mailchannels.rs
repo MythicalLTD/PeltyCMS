@@ -26,7 +26,9 @@ pub struct MailChannels;
 fn api_key(server: &ServerConn) -> ProvisionResult<&str> {
     let k = server.api_key.trim();
     if k.is_empty() {
-        Err(ProvisionError::Config("missing MailChannels API key".into()))
+        Err(ProvisionError::Config(
+            "missing MailChannels API key".into(),
+        ))
     } else {
         Ok(k)
     }
@@ -182,7 +184,13 @@ impl ProvisioningModule for MailChannels {
                 }],
                 "settings": { "abusePolicy": policy },
             });
-            let r = api(server, Method::POST, "/domains?associate-key=true", Some(&body)).await?;
+            let r = api(
+                server,
+                Method::POST,
+                "/domains?associate-key=true",
+                Some(&body),
+            )
+            .await?;
             Ok(Created {
                 remote_id: d.clone(),
                 module_data: json!({
@@ -322,12 +330,9 @@ impl ProvisioningModule for MailChannels {
                         None,
                     )
                     .await?;
-                    let url = r
-                        .get("loginLink")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| {
-                            ProvisionError::Transient("login link missing in response".into())
-                        })?;
+                    let url = r.get("loginLink").and_then(Value::as_str).ok_or_else(|| {
+                        ProvisionError::Transient("login link missing in response".into())
+                    })?;
                     Ok(json!({ "url": url }))
                 }
                 _ => Err(ProvisionError::Config(format!("unknown action {action}"))),

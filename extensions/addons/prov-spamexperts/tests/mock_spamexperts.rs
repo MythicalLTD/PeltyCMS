@@ -94,7 +94,9 @@ async fn handler(
     if path.contains("/api/authticket/create/") {
         return (
             StatusCode::OK,
-            axum::Json(json!({"result":"ticket40charsabcdefghijklmnopqrstuvwx","messages":{"success":[]}})),
+            axum::Json(
+                json!({"result":"ticket40charsabcdefghijklmnopqrstuvwx","messages":{"success":[]}}),
+            ),
         )
             .into_response();
     }
@@ -193,12 +195,16 @@ async fn spamexperts_lifecycle_against_mock() {
     run(&m, "suspend", &c, &s).await.unwrap();
     {
         let h = hits(&log);
-        assert!(find_path(&h, "/filtering/disable/").path.contains("alice.example"));
+        assert!(find_path(&h, "/filtering/disable/")
+            .path
+            .contains("alice.example"));
     }
     run(&m, "unsuspend", &c, &s).await.unwrap();
     {
         let h = hits(&log);
-        assert!(find_path(&h, "/filtering/enable/").path.contains("alice.example"));
+        assert!(find_path(&h, "/filtering/enable/")
+            .path
+            .contains("alice.example"));
     }
 
     let st = run_custom(&m, "status", &c, &s, &json!({})).await.unwrap();
@@ -245,8 +251,5 @@ fn module_info_and_actions() {
     let info = m.info();
     assert_eq!(info.id, "spamexperts");
     assert!(info.server_fields.iter().any(|f| f.key == "username"));
-    assert_eq!(
-        m.custom_actions(),
-        &["status", "set_destinations", "login"]
-    );
+    assert_eq!(m.custom_actions(), &["status", "set_destinations", "login"]);
 }

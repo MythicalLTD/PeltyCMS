@@ -76,9 +76,7 @@ async fn handler(
             axum::Json(json!({"loginLink": "https://console.mailchannels.net/login?t=abc"})),
         )
             .into_response(),
-        ("DELETE", p) if p == "/domains/alice.example" => {
-            StatusCode::NO_CONTENT.into_response()
-        }
+        ("DELETE", p) if p == "/domains/alice.example" => StatusCode::NO_CONTENT.into_response(),
         _ => (
             StatusCode::NOT_FOUND,
             axum::Json(json!({"errors": ["no route"]})),
@@ -174,9 +172,7 @@ async fn mailchannels_lifecycle_against_mock() {
     assert_eq!(sus["records"], json!([]));
 
     run(&m, "unsuspend", &c, &s).await.unwrap();
-    let st = run_custom(&m, "status", &c, &s, &json!({}))
-        .await
-        .unwrap();
+    let st = run_custom(&m, "status", &c, &s, &json!({})).await.unwrap();
     assert_eq!(st["domain"], "alice.example");
 
     let link = run_custom(&m, "login_link", &c, &s, &json!({}))
