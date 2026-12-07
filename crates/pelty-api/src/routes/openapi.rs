@@ -370,6 +370,7 @@ use utoipa::OpenApi;
         super::admin_ops::staff_online,
         super::admin_ops::calendar,
         super::admin_ops::customer_emails,
+        super::admin_ops::customer_email_templates,
         super::admin_ops::send_customer_email,
         super::admin_ops::resend,
         super::admin_ops::get_housekeeping,
