@@ -342,6 +342,28 @@ pub async fn period_usage(pool: &PgPool, period_id: Uuid) -> AppResult<Vec<Metri
     .map_err(db_err)
 }
 
+/// Merge active product metrics into a period's usage so open/closed periods show
+/// included allowances even before any records arrive (WHMCS-style reporting).
+pub fn with_catalog(usage: Vec<MetricUsage>, catalog: &[Metric]) -> Vec<MetricUsage> {
+    let mut out = usage;
+    for m in catalog.iter().filter(|m| m.active) {
+        if out.iter().any(|u| u.metric_id == m.id) {
+            continue;
+        }
+        out.push(MetricUsage {
+            metric_id: m.id,
+            key: m.key.clone(),
+            name: m.name.clone(),
+            unit: m.unit.clone(),
+            unit_price: m.unit_price,
+            included_quantity: m.included_quantity,
+            quantity: Decimal::ZERO,
+        });
+    }
+    out.sort_by(|a, b| a.key.cmp(&b.key));
+    out
+}
+
 pub async fn periods(pool: &PgPool, service_id: Uuid) -> AppResult<Vec<Period>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {PCOLS} FROM usage_periods WHERE service_id = $1 ORDER BY period_start DESC LIMIT 24")))
         .bind(service_id)
@@ -467,6 +489,43 @@ mod tests {
         };
         assert_eq!(none.charge(), Decimal::ZERO);
     }
+
+    #[test]
+    fn catalog_fills_missing_metrics() {
+        let id = Uuid::from_u128(1);
+        let catalog = [Metric {
+            id,
+            product_id: Uuid::nil(),
+            key: "bw".into(),
+            name: "Bandwidth".into(),
+            unit: "GB".into(),
+            unit_price: Decimal::ONE,
+            included_quantity: Decimal::TEN,
+            active: true,
+            source_key: String::new(),
+            source_divisor: Decimal::ONE,
+            aggregate: "sum".into(),
+        }];
+        let filled = with_catalog(vec![], &catalog);
+        assert_eq!(filled.len(), 1);
+        assert_eq!(filled[0].quantity, Decimal::ZERO);
+        assert_eq!(filled[0].included_quantity, Decimal::TEN);
+        assert_eq!(filled[0].charge(), Decimal::ZERO);
+        let kept = with_catalog(
+            vec![MetricUsage {
+                metric_id: id,
+                key: "bw".into(),
+                name: "Bandwidth".into(),
+                unit: "GB".into(),
+                unit_price: Decimal::ONE,
+                included_quantity: Decimal::TEN,
+                quantity: Decimal::from(3),
+            }],
+            &catalog,
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].quantity, Decimal::from(3));
+    }
 }
 
 /// Number at dotted `path` in a module usage object (numbers or numeric
@@ -518,6 +577,80 @@ pub async fn services_with_module_metrics(pool: &PgPool, limit: i64) -> AppResul
     .fetch_all(pool)
     .await
     .map_err(db_err)
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+struct SeriesBucket {
+    bucket: OffsetDateTime,
+    key: String,
+    name: String,
+    unit: String,
+    aggregate: String,
+    quantity: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SeriesMetric {
+    pub key: String,
+    pub name: String,
+    pub unit: String,
+    pub aggregate: String,
+}
+
+/// Time-bucketed raw usage samples for bandwidth/disk/CPU charts.
+pub async fn usage_series(
+    pool: &PgPool,
+    service_id: Uuid,
+    days: i32,
+    step: &str,
+) -> AppResult<(i32, String, Vec<SeriesMetric>, Vec<serde_json::Map<String, serde_json::Value>>)> {
+    let days = days.clamp(1, 90);
+    let trunc = if step == "day" { "day" } else { "hour" };
+    let since = OffsetDateTime::now_utc() - Duration::days(days as i64);
+    let rows: Vec<SeriesBucket> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT date_trunc('{trunc}', r.recorded_at) AS bucket, m.key, m.name, m.unit, m.aggregate,
+         CASE WHEN m.aggregate = 'max' THEN max(r.quantity) ELSE sum(r.quantity) END AS quantity
+         FROM usage_records r JOIN usage_metrics m ON m.id = r.metric_id
+         WHERE r.service_id = $1 AND r.recorded_at >= $2
+         GROUP BY 1, m.key, m.name, m.unit, m.aggregate ORDER BY 1, m.key"
+    )))
+    .bind(service_id)
+    .bind(since)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+
+    let mut metrics: Vec<SeriesMetric> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for r in &rows {
+        if seen.insert(r.key.clone()) {
+            metrics.push(SeriesMetric {
+                key: r.key.clone(),
+                name: r.name.clone(),
+                unit: r.unit.clone(),
+                aggregate: r.aggregate.clone(),
+            });
+        }
+    }
+
+    let mut by_bucket: std::collections::BTreeMap<OffsetDateTime, serde_json::Map<String, serde_json::Value>> =
+        std::collections::BTreeMap::new();
+    for r in rows {
+        let at = r
+            .bucket
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default();
+        let entry = by_bucket.entry(r.bucket).or_default();
+        if !entry.contains_key("at") {
+            entry.insert("at".into(), serde_json::Value::String(at));
+        }
+        entry.insert(
+            r.key,
+            serde_json::Value::String(r.quantity.normalize().to_string()),
+        );
+    }
+    let series: Vec<_> = by_bucket.into_values().collect();
+    Ok((days, trunc.into(), metrics, series))
 }
 
 /// Record one sample per module metric from a usage object. Idempotent per
