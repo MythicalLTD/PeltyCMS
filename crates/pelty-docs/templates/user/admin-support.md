@@ -6,6 +6,8 @@
 
 Clients open tickets from the client area (or by email, see below). Staff work them in Admin → Support → **Tickets**: reply, add internal notes that clients never see, change status, assign and close. Ticket statuses and departments are configured in **Support settings**. Clients can rate a closed ticket.
 
+**Transfer** moves a ticket to another department (WHMCS Transfer Ticket). Optionally escalate it (sets `escalated_at` and the `escalated` tag), change priority, clear the assignee (default), and post a client-visible message. An internal note always records the from/to departments. Mass actions can change department for many tickets at once (`set_department`).
+
 The `tickets.escalate` task (every 5 minutes) applies the escalation rules. Tickets that wait for a client reply can be closed automatically after the configured time.
 
 ## Optional AI suggested replies
@@ -51,7 +53,7 @@ API: `GET/POST /api/v1/admin/ticket-sla/policies`, `PUT/DELETE /api/v1/admin/tic
 
 Support settings → **Macros** bundles the steps you repeat. A macro can post a reply or an internal note and then set the status, priority, assignee (whoever runs it, a fixed staff member, or nobody) and department, and add tags. Limit a macro to one department or offer it everywhere; inactive macros are hidden.
 
-On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders: `{customer_name}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`. Each run is audited and counted.
+On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders: `{customer_name}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`. WHMCS-compatible forms also work in macros and staff replies: `{$client_name}`, `{$client_first_name}`, `{$client_last_name}`, `{$client_email}`, `{$ticket_id}`, `{$ticket_subject}`, `{$ticket_department}`, `{$ticket_priority}`, `{$ticket_status}`, plus `[NAME]`, `[FIRSTNAME]` and `[EMAIL]`. Each run is audited and counted.
 
 API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-macros/{id}`, `GET /api/v1/admin/tickets/{id}/macros` (offered macros with the rendered reply) and `POST /api/v1/admin/tickets/{id}/macros/{macro_id}` (optional `{"body": "..."}` to send edited text).
 
@@ -61,7 +63,7 @@ The `support.pipe` task (every 5 minutes) imports mail from the configured mailb
 
 ## Knowledge base, announcements and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area. Issues may optionally link a provisioning server and/or catalog product; signed-in clients with matching services see an “affects your services” highlight.
 
 ## Live chat
 

@@ -67,7 +67,8 @@ async fn locked_balance(tx: &mut Tx<'_>, customer: Uuid, currency: &str) -> AppR
         .map_err(db_err)
 }
 
-/// Staff adjustment (+ adds credit, − removes it). Returns the new balance.
+/// Staff adjustment (+ adds credit, − removes it). `note` is the required
+/// reason (WHMCS `description`). Returns the new balance.
 pub async fn adjust(
     pool: &PgPool,
     customer: Uuid,
@@ -76,6 +77,10 @@ pub async fn adjust(
     note: &str,
     actor: Option<Uuid>,
 ) -> AppResult<Decimal> {
+    let note = note.trim();
+    if note.is_empty() {
+        return Err(AppError::Validation("error.field_required"));
+    }
     if note.chars().count() > 500 {
         return Err(AppError::Validation("error.field_too_long"));
     }
@@ -97,7 +102,7 @@ pub async fn adjust(
         .bind(customer)
         .bind(&currency)
         .bind(amount)
-        .bind(note.trim())
+        .bind(note)
         .bind(actor)
         .execute(&mut *tx)
         .await
@@ -113,8 +118,10 @@ pub struct CreditApplied {
     pub balance: Decimal,
 }
 
-/// Apply up to `amount` (default: as much as possible) of the customer's
-/// credit to their unpaid invoice.
+/// Apply up to `amount` of the customer's credit to their unpaid invoice.
+/// When `amount` is omitted, as much as the credit balance and invoice due
+/// allow is applied. An explicit amount is clamped down to the due balance
+/// (WHMCS-style) and rejected when it exceeds available credit.
 pub async fn apply_to_invoice(
     pool: &PgPool,
     customer: Uuid,

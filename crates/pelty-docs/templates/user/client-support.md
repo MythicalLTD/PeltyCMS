@@ -4,7 +4,7 @@
 
 ## Tickets
 
-**Tickets** (`/tickets`) lists your support requests. **Open a ticket** (`/tickets/new`), choose the department and, where it applies, the service it is about, and attach files if needed. You get an email when staff reply, and you can reply from the client area (or by email, if your provider set up email piping). Close the ticket when you are done and rate the answer.
+**Tickets** (`/tickets`) lists your support requests. **Open a ticket** (`/tickets/new`), choose the department and, where it applies, the service it is about, and attach files if needed. You get an email when staff reply, and you can reply from the client area (or by email, if your provider set up email piping). Close the ticket when you are done and rate the answer. If your provider requires email confirmation before support, confirm the link from your inbox (or resend it from the notice on the tickets page) before **Open a ticket** unlocks.
 
 ## Help yourself
 

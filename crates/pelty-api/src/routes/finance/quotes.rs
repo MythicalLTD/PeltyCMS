@@ -22,6 +22,8 @@ pub fn router() -> Router<AppState> {
             get(admin_get).put(admin_update).delete(admin_delete),
         )
         .route("/admin/quotes/{id}/send", post(admin_send))
+        .route("/admin/quotes/{id}/duplicate", post(admin_duplicate))
+        .route("/admin/quotes/{id}/accept", post(admin_accept))
         .route("/client/quotes", get(client_list))
         .route("/client/quotes/{id}", get(client_get))
         .route("/client/quotes/{id}/accept", post(client_accept))
@@ -176,6 +178,47 @@ pub async fn admin_send(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[utoipa::path(post, path = "/api/v1/admin/quotes/{id}/duplicate", responses((status = 200), (status = 404)))]
+pub async fn admin_duplicate(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::QuotesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let nid = quotes::duplicate(&s.pool, id).await?;
+    log(&s, &u, "quote.duplicated", nid).await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "quote.duplicated",
+        json!({ "quote_id": nid, "from": id, "by": u.user_id }),
+    ));
+    Ok(Json(json!(quotes::get(&s.pool, nid, None).await?)))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/quotes/{id}/accept", responses((status = 200), (status = 404), (status = 409)))]
+pub async fn admin_accept(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::QuotesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let q = quotes::get(&s.pool, id, None)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    crate::addon_ext::pre_event(
+        &s,
+        "quote.before_accept",
+        json!({ "quote_id": id, "customer_id": q.customer_id }),
+    )
+    .await?;
+    let inv = quotes::decide(&s.pool, id, q.customer_id, true, true)
+        .await?
+        .ok_or(AppError::Conflict("error.quote.decided"))?;
+    log(&s, &u, "quote.accepted", id).await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "quote.accepted",
+        json!({ "quote_id": id, "customer_id": q.customer_id, "invoice_id": inv, "by_staff": true, "by": u.user_id }),
+    ));
+    Ok(Json(json!({ "invoice_id": inv })))
+}
+
 #[utoipa::path(get, path = "/api/v1/client/quotes", responses((status = 200), (status = 401)))]
 pub async fn client_list(
     State(s): State<AppState>,
@@ -214,7 +257,7 @@ pub async fn client_accept(
         json!({ "quote_id": id, "customer_id": cid }),
     )
     .await?;
-    let inv = quotes::decide(&s.pool, id, cid, true).await?;
+    let inv = quotes::decide(&s.pool, id, cid, true, false).await?;
     log(&s, &u, "quote.accepted", id).await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "quote.accepted",
@@ -230,7 +273,7 @@ pub async fn client_decline(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_of(&s, &u).await?;
-    quotes::decide(&s.pool, id, cid, false).await?;
+    quotes::decide(&s.pool, id, cid, false, false).await?;
     log(&s, &u, "quote.declined", id).await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "quote.declined",
@@ -238,3 +281,23 @@ pub async fn client_decline(
     ));
     Ok(Json(json!({ "ok": true })))
 }
+        .route("/admin/quotes/conversion", get(admin_conversion))
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/quotes/conversion",
+    responses((status = 200, body = pelty_database::quotes::ConversionStats), (status = 403))
+)]
+pub async fn admin_conversion(
+    Ok(Json(json!(quotes::conversion_stats(&s.pool).await?)))
+    let acc = quotes::decide(&s.pool, id, cid, true).await?;
+    let acc = acc.expect("accept returns invoice+order");
+        json!({
+            "quote_id": id,
+            "customer_id": cid,
+            "invoice_id": acc.invoice_id,
+            "order_id": acc.order_id,
+        }),
+    Ok(Json(
+        json!({ "invoice_id": acc.invoice_id, "order_id": acc.order_id }),
+    ))
+    quotes::decide(&s.pool, id, cid, false).await?;
