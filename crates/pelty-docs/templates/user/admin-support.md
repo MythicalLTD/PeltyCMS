@@ -53,7 +53,7 @@ API: `GET/POST /api/v1/admin/ticket-sla/policies`, `PUT/DELETE /api/v1/admin/tic
 
 Support settings → **Macros** bundles the steps you repeat. A macro can post a reply or an internal note and then set the status, priority, assignee (whoever runs it, a fixed staff member, or nobody) and department, and add tags. Limit a macro to one department or offer it everywhere; inactive macros are hidden.
 
-On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders: `{customer_name}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`. Each run is audited and counted.
+On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders: `{customer_name}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`. WHMCS-compatible forms also work in macros and staff replies: `{$client_name}`, `{$client_first_name}`, `{$client_last_name}`, `{$client_email}`, `{$ticket_id}`, `{$ticket_subject}`, `{$ticket_department}`, `{$ticket_priority}`, `{$ticket_status}`, plus `[NAME]`, `[FIRSTNAME]` and `[EMAIL]`. Each run is audited and counted.
 
 API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-macros/{id}`, `GET /api/v1/admin/tickets/{id}/macros` (offered macros with the rendered reply) and `POST /api/v1/admin/tickets/{id}/macros/{macro_id}` (optional `{"body": "..."}` to send edited text).
 

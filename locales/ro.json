@@ -561,7 +561,7 @@
   "automation.running": "Rulează acum",
   "automation.task.billing.overdue": "Remindere și suspendări restanțe",
   "automation.task.billing.recurring": "Facturi recurente",
-  "automation.task.domains.daily": "Reînnoiri domenii, expirare și sincronizare registrar",
+  "automation.task.domains.daily": "Reînnoiri și expirări domenii",
   "automation.task.domains.process": "Înregistrări domenii",
   "automation.task.tickets.escalate": "Escaladări tichete",
   "automation.task.uploads.purge_orphans": "Curățare fișiere orfane",
@@ -7255,5 +7255,6 @@
   "domains.registrar_sync_never_run": "Nicio rulare domains.daily înregistrată încă.",
   "domains.sync_freshness.never": "Niciodată",
   "domains.sync_freshness.due": "Scadent",
-  "domains.sync_freshness.ok": "Sincronizat"
+  "domains.sync_freshness.ok": "Sincronizat",
+  "macros.merge_aliases": "Aliasuri WHMCS:"
 }

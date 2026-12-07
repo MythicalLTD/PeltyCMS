@@ -561,7 +561,7 @@
   "automation.running": "Running now",
   "automation.task.billing.overdue": "Overdue reminders & suspensions",
   "automation.task.billing.recurring": "Recurring invoices",
-  "automation.task.domains.daily": "Domain renewals, expiry & registrar sync",
+  "automation.task.domains.daily": "Domain renewals & expiry",
   "automation.task.domains.process": "Domain registrations",
   "automation.task.tickets.escalate": "Ticket escalations",
   "automation.task.uploads.purge_orphans": "Orphan upload cleanup",
@@ -7262,5 +7262,6 @@
   "domains.registrar_sync_never_run": "No domains.daily run recorded yet.",
   "domains.sync_freshness.never": "Never",
   "domains.sync_freshness.due": "Due",
-  "domains.sync_freshness.ok": "Synced"
+  "domains.sync_freshness.ok": "Synced",
+  "macros.merge_aliases": "WHMCS aliases:"
 }

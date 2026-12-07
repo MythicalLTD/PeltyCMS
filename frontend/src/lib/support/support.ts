@@ -191,7 +191,24 @@ export const blankMacro: MacroDraft = {
   assign_mode: "keep", assign_to: null, set_department: null, add_tags: [], is_active: true, sort_order: 0,
 };
 
+/** Canonical Pelty brace placeholders (without surrounding `{…}`). */
 export const MACRO_PLACEHOLDERS = ["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"] as const;
+
+/** WHMCS-compatible forms also expanded when inserting macros / sending staff replies. */
+export const MACRO_MERGE_ALIASES = [
+  "{$client_name}",
+  "{$client_first_name}",
+  "{$client_last_name}",
+  "{$client_email}",
+  "{$ticket_id}",
+  "{$ticket_subject}",
+  "{$ticket_department}",
+  "{$ticket_priority}",
+  "{$ticket_status}",
+  "[NAME]",
+  "[FIRSTNAME]",
+  "[EMAIL]",
+] as const;
 
 /** Mirrors the server: a name, and at least one action. */
 export function macroValid(d: MacroDraft): boolean {
