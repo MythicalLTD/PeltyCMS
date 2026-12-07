@@ -3166,7 +3166,7 @@
   "sso.linked_at": "linked {date}",
   "sso.unlink": "Unlink",
   "sso.unlinked": "Account unlinked.",
-  "impersonation.banner": "You are signed in as {email} (staff: {admin}). Actions are audited.",
+  "impersonation.banner": "You are signed in as {email} (staff: {admin}).",
   "impersonation.stop": "Return to admin",
   "nav.security": "Security",
   "security.title": "Security",
@@ -7381,5 +7381,12 @@
   "error.addon_parent": "This addon is not available without its parent product.",
   "store.addon_qty": "Quantity",
   "client_actions.login_as_hint": "Opens the client area as this client. Your staff session is kept so you can return from the banner.",
-  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner."
+  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner.",
+  "billable.welcome_email": "Correo de bienvenida",
+  "billable.welcome_email_hint": "Se envía una vez cuando el servicio pasa a activo. Hereda el grupo, elige una plantilla o Ninguno.",
+  "billable.welcome_inherit": "Heredar del grupo",
+  "billable.welcome_none": "Ninguno",
+  "billable.welcome_default": "Predeterminado (new_service_info)",
+  "billable.group_welcome_title": "Correos de bienvenida del grupo",
+  "billable.group_welcome_hint": "Plantilla predeterminada para productos que heredan del grupo."
 }

@@ -487,3 +487,39 @@ export function AdminBillableItemsPage() {
     </ListPage>
   );
 }
+const WELCOME_INHERIT = "__inherit";
+const WELCOME_NONE = "__none";
+export interface WelcomeEmailSettings {
+  welcome_email: string | null;
+  group_welcome_email?: string | null;
+  effective: string | null;
+  default: string;
+/** Select value for product welcome: inherit / none / template name. */
+export function welcomeSelectValue(welcome: string | null | undefined): string {
+  if (welcome == null) return WELCOME_INHERIT;
+  if (welcome === "") return WELCOME_NONE;
+  return welcome;
+/** Body field from the welcome select. */
+export function welcomeSelectBody(value: string): string | null {
+  if (value === WELCOME_INHERIT) return null;
+  if (value === WELCOME_NONE) return "";
+  return value;
+  const [welcome, setWelcome] = useState<string | null>(null);
+  const we = useQuery({ queryKey: ["admin", "product-welcome", productId], enabled: open, queryFn: () => api<WelcomeEmailSettings>(`/admin/catalog/products/${productId}/welcome-email`) });
+  const templates = useQuery({ queryKey: ["admin", "email-templates"], enabled: open, queryFn: () => api<{ items: { name: string; category: string }[] }>("/admin/email-templates") });
+  const curWelcome = welcome ?? welcomeSelectValue(we.data?.welcome_email);
+  const productTemplates = (templates.data?.items ?? []).filter((i) => i.category === "product");
+    && (curTerm.trim() === "" || (/^\d+$/.test(curTerm.trim()) && Number(curTerm) >= 1 && Number(curTerm) <= 3650));
+      await api(`/admin/catalog/products/${productId}/welcome-email`, { method: "PUT", body: { welcome_email: welcomeSelectBody(curWelcome) } });
+    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); setWelcome(null); },
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); setWelcome(null); m.reset(); }}>
+          <Label htmlFor={`we-${productId}`}>{t("billable.welcome_email")}</Label>
+          <Select value={curWelcome} onValueChange={setWelcome}>
+            <SelectTrigger id={`we-${productId}`} className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={WELCOME_INHERIT}>{t("billable.welcome_inherit")}</SelectItem>
+              <SelectItem value={WELCOME_NONE}>{t("billable.welcome_none")}</SelectItem>
+              {productTemplates.map((tpl) => <SelectItem key={tpl.name} value={tpl.name}>{tpl.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">{t("billable.welcome_email_hint")}</p>

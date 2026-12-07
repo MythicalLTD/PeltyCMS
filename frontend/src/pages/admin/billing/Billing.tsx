@@ -441,3 +441,37 @@ import { TaxExemptToggle } from "@/components/billing/TaxExemptToggle";
         { header: "", cell: (c) => <div className="flex flex-wrap justify-end gap-2"><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /></div> },
         actions={<InvoiceActions inv={inv} items={data.items} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
         actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />
+import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog, welcomeSelectBody, welcomeSelectValue } from "@/pages/admin/billing/BillableItems";
+import { FormError } from "@/components/Field";
+import { InvoiceActions, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
+function GroupWelcomeRow({ group }: { group: { id: string; name: string } }) {
+  const q = useQuery({ queryKey: ["admin", "group-welcome", group.id], queryFn: () => api<{ welcome_email: string | null }>(`/admin/catalog/groups/${group.id}/welcome-email`) });
+  const templates = useQuery({ queryKey: ["admin", "email-templates"], queryFn: () => api<{ items: { name: string; category: string }[] }>("/admin/email-templates") });
+  const [value, setValue] = useState<string | null>(null);
+  const cur = value ?? welcomeSelectValue(q.data?.welcome_email);
+  const productTemplates = (templates.data?.items ?? []).filter((i) => i.category === "product");
+    mutationFn: () => api(`/admin/catalog/groups/${group.id}/welcome-email`, { method: "PUT", body: { welcome_email: welcomeSelectBody(cur) } }),
+    onSuccess: () => toast.success(t("common.saved")),
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div className="grid min-w-0 flex-1 gap-1.5">
+        <Label htmlFor={`gw-${group.id}`}>{group.name}</Label>
+        <Select value={cur} onValueChange={setValue} disabled={!q.data}>
+          <SelectTrigger id={`gw-${group.id}`} className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__inherit">{t("billable.welcome_default")}</SelectItem>
+            <SelectItem value="__none">{t("billable.welcome_none")}</SelectItem>
+            {productTemplates.map((tpl) => <SelectItem key={tpl.name} value={tpl.name}>{tpl.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button size="sm" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>{t("common.save")}</Button>
+/** Per-group default welcome email (products may inherit). */
+export function GroupWelcomeCard() {
+  const groups = useQuery({ queryKey: ["admin", "catalog", "groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/groups") });
+        <CardTitle>{t("billable.group_welcome_title")}</CardTitle>
+        <CardDescription>{t("billable.group_welcome_hint")}</CardDescription>
+      <CardContent className="grid max-w-xl gap-4">
+        {(groups.data?.items ?? []).map((g) => <GroupWelcomeRow key={g.id} group={g} />)}
+        {groups.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t("products.empty")}</p>}
+      <GroupWelcomeCard />
+        <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>

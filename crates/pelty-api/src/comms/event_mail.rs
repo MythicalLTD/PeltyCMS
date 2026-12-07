@@ -332,3 +332,38 @@ async fn order_items_summary(s: &AppState, order_id: Uuid, currency: &str) -> St
         assert!(s.contains("VPS S (monthly): 10.00 EUR + 5.00 EUR setup"));
         assert!(s.contains("- Backup (monthly): 2.00 EUR"));
         assert_eq!(s.lines().count(), 2);
+        // Product welcome emails are resolved per product/group (see `maybe_welcome`).
+    if maybe_welcome(s, e).await {
+/// WHMCS product welcome email: once per service, when it first becomes active
+/// (or after a successful module `create`). Returns true when the event was
+/// handled here (caller must not fall through to a second template).
+async fn maybe_welcome(s: &AppState, e: &DomainEvent) -> bool {
+    let sid = match e.name {
+        "service.activated" => id(&e.payload, "service_id"),
+        "service.created" => id(&e.payload, "service_id"),
+        "service.provisioned" if e.payload["action"].as_str() == Some("create") => {
+            id(&e.payload, "service_id")
+        _ => return false,
+    let Some(sid) = sid else {
+        return true;
+    if let Err(err) = send_welcome(s, e.name, sid).await {
+        tracing::warn!(event = e.name, error = %err, "welcome mail failed");
+    true
+async fn send_welcome(s: &AppState, event: &str, sid: Uuid) -> pelty_core::AppResult<()> {
+    let Some((tpl, module)) = pelty_database::catalog::service_welcome(&s.pool, sid).await? else {
+    // Module products wait for a successful `create` so credentials are in the mail.
+    if event == "service.created" {
+        if let Some(m) = module.as_deref() {
+            if s.provisioning.get(m).is_some()
+                && crate::addons::provisioning_enabled(s, m)
+                    .await
+                    .unwrap_or(false)
+            {
+    let Some(tpl) = tpl else {
+    if pelty_notifications::template::def(&tpl).is_none() {
+        tracing::warn!(%sid, template = %tpl, "unknown welcome email template");
+    if !pelty_database::catalog::claim_welcome_sent(&s.pool, sid).await? {
+    send(s, &tpl, &serde_json::json!({ "service_id": sid })).await
+            r.map(|(c, n, t)| {
+        assert_eq!(template_for("service.provisioned"), None);
+        assert_eq!(template_for("service.activated"), None);

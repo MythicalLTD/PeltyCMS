@@ -3166,7 +3166,7 @@
   "sso.linked_at": "linked {date}",
   "sso.unlink": "Unlink",
   "sso.unlinked": "Account unlinked.",
-  "impersonation.banner": "You are signed in as {email} (staff: {admin}). Actions are audited.",
+  "impersonation.banner": "You are signed in as {email} (staff: {admin}).",
   "impersonation.stop": "Return to admin",
   "nav.security": "Security",
   "security.title": "Security",
@@ -7381,5 +7381,12 @@
   "error.addon_parent": "This addon is not available without its parent product.",
   "store.addon_qty": "Quantity",
   "client_actions.login_as_hint": "Opens the client area as this client. Your staff session is kept so you can return from the banner.",
-  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner."
+  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner.",
+  "billable.welcome_email": "E-mail de bienvenue",
+  "billable.welcome_email_hint": "Envoyé une fois lorsque le service devient actif. Hériter du groupe, choisir un modèle, ou Aucun.",
+  "billable.welcome_inherit": "Hériter du groupe",
+  "billable.welcome_none": "Aucun",
+  "billable.welcome_default": "Par défaut (new_service_info)",
+  "billable.group_welcome_title": "E-mails de bienvenue du groupe",
+  "billable.group_welcome_hint": "Modèle par défaut pour les produits qui héritent du groupe."
 }

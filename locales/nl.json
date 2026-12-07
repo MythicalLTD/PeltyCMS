@@ -3166,7 +3166,7 @@
   "sso.linked_at": "linked {date}",
   "sso.unlink": "Unlink",
   "sso.unlinked": "Account unlinked.",
-  "impersonation.banner": "You are signed in as {email} (staff: {admin}). Actions are audited.",
+  "impersonation.banner": "You are signed in as {email} (staff: {admin}).",
   "impersonation.stop": "Return to admin",
   "nav.security": "Security",
   "security.title": "Security",
@@ -7381,5 +7381,12 @@
   "error.addon_parent": "This addon is not available without its parent product.",
   "store.addon_qty": "Quantity",
   "client_actions.login_as_hint": "Opens the client area as this client. Your staff session is kept so you can return from the banner.",
-  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner."
+  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner.",
+  "billable.welcome_email": "Welkomst-e-mail",
+  "billable.welcome_email_hint": "Eenmaal verzonden wanneer de dienst actief wordt. Neem de groep over, kies een sjabloon of Geen.",
+  "billable.welcome_inherit": "Overnemen van groep",
+  "billable.welcome_none": "Geen",
+  "billable.welcome_default": "Standaard (new_service_info)",
+  "billable.group_welcome_title": "Groepswelkomst-e-mails",
+  "billable.group_welcome_hint": "Standaardsjabloon voor producten die de groep overnemen."
 }

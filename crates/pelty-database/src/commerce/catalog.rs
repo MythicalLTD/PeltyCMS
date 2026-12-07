@@ -1122,3 +1122,83 @@ mod config_tests {
         assert!(serde_json::from_value::<ConfigValue>(serde_json::json!(-1)).is_err());
     }
 }
+/// Built-in default when neither the product nor its group picks a template.
+pub const DEFAULT_WELCOME_EMAIL: &str = "new_service_info";
+/// Resolve WHMCS-style welcome template: product override → group → default.
+/// Empty string means "None" (do not send). `None` inherits the next level.
+pub fn resolve_welcome(product: Option<&str>, group: Option<&str>) -> Option<String> {
+    match product {
+        Some("") => None,
+        Some(p) => Some(p.to_string()),
+        None => match group {
+            Some("") => None,
+            Some(g) => Some(g.to_string()),
+            None => Some(DEFAULT_WELCOME_EMAIL.to_string()),
+        },
+/// Product + group welcome settings for one product (`None` welcome = inherit).
+pub async fn product_welcome_settings(
+) -> AppResult<(Option<String>, Option<String>)> {
+    let r: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT p.welcome_email, g.welcome_email
+         FROM products p JOIN product_groups g ON g.id = p.group_id WHERE p.id = $1",
+    r.ok_or(AppError::NotFound)
+/// Product welcome email setting (`None` = inherit group).
+pub async fn product_welcome(pool: &PgPool, product: Uuid) -> AppResult<Option<String>> {
+    Ok(product_welcome_settings(pool, product).await?.0)
+pub async fn set_product_welcome(
+    welcome: Option<&str>,
+    let r = sqlx::query("UPDATE products SET welcome_email = $2 WHERE id = $1")
+        .bind(welcome)
+/// Group welcome email setting (`None` / empty = use default template).
+pub async fn group_welcome(pool: &PgPool, group: Uuid) -> AppResult<Option<String>> {
+    let r: Option<Option<String>> =
+        sqlx::query_scalar("SELECT welcome_email FROM product_groups WHERE id = $1")
+            .bind(group)
+            .fetch_optional(pool)
+    r.ok_or(AppError::NotFound)
+pub async fn set_group_welcome(pool: &PgPool, group: Uuid, welcome: Option<&str>) -> AppResult<()> {
+    let r = sqlx::query("UPDATE product_groups SET welcome_email = $2 WHERE id = $1")
+        .bind(group)
+        .bind(welcome)
+/// Effective welcome template + product module id for a service.
+pub async fn service_welcome(
+    service: Uuid,
+) -> AppResult<Option<(Option<String>, Option<String>)>> {
+    let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT p.welcome_email, g.welcome_email, p.module
+         FROM services s
+         JOIN products p ON p.id = s.product_id
+         WHERE s.id = $1",
+    .bind(service)
+    Ok(row.map(|(p, g, module)| (resolve_welcome(p.as_deref(), g.as_deref()), module)))
+/// Claim the one-shot welcome send for a service. Returns false if already sent.
+pub async fn claim_welcome_sent(pool: &PgPool, service: Uuid) -> AppResult<bool> {
+    let n = sqlx::query(
+        "UPDATE services SET welcome_sent_at = now()
+         WHERE id = $1 AND welcome_sent_at IS NULL",
+    .bind(service)
+    .map_err(db_err)?
+    .rows_affected();
+    Ok(n > 0)
+mod welcome_tests {
+    use super::resolve_welcome;
+    fn resolve_order() {
+        assert_eq!(
+            resolve_welcome(None, None).as_deref(),
+            Some("new_service_info")
+        assert_eq!(resolve_welcome(Some(""), None), None);
+        assert_eq!(
+            resolve_welcome(Some("upgrade_order_confirmation"), Some("")).as_deref(),
+            Some("upgrade_order_confirmation")
+        assert_eq!(resolve_welcome(None, Some("")).as_deref(), None);
+        assert_eq!(
+            resolve_welcome(None, Some("service_unsuspended")).as_deref(),
+            Some("service_unsuspended")
+    use super::stock_allows;
+        sqlx::query("INSERT INTO product_config_choices (id, option_id, label, sort_order) VALUES ($1,$2,$3,$4)")
+            .bind(oid)
+            sqlx::query("INSERT INTO product_config_prices (choice_id, currency, cycle, amount) VALUES ($1,$2,$3,$4)")
+                .bind(cid)
+                .bind(p.currency.to_ascii_uppercase())
+                .bind(&p.cycle)
+                .bind(p.amount)

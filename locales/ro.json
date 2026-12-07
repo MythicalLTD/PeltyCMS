@@ -3166,7 +3166,7 @@
   "sso.linked_at": "legat {date}",
   "sso.unlink": "Deconectează",
   "sso.unlinked": "Cont deconectat.",
-  "impersonation.banner": "You are signed in as {email} (staff: {admin}). Actions are audited.",
+  "impersonation.banner": "Ești autentificat ca {email} (staff: {admin}).",
   "impersonation.stop": "Înapoi în admin",
   "nav.security": "Securitate",
   "security.title": "Securitate",
@@ -7381,5 +7381,12 @@
   "error.addon_parent": "This addon is not available without its parent product.",
   "store.addon_qty": "Quantity",
   "client_actions.login_as_hint": "Opens the client area as this client. Your staff session is kept so you can return from the banner.",
-  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner."
+  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner.",
+  "billable.welcome_email": "Email de bun venit",
+  "billable.welcome_email_hint": "Trimis o singură dată când serviciul devine activ. Moștenește grupul, alege un șablon de produs sau Niciunul.",
+  "billable.welcome_inherit": "Moștenește din grup",
+  "billable.welcome_none": "Niciunul",
+  "billable.welcome_default": "Implicit (new_service_info)",
+  "billable.group_welcome_title": "Emailuri de bun venit pe grup",
+  "billable.group_welcome_hint": "Șablonul implicit pentru produsele care moștenesc din grup."
 }
