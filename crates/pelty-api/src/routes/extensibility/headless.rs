@@ -40,8 +40,15 @@ fn key_only(u: &CurrentUser) -> ApiResult<()> {
 #[utoipa::path(get, path = "/api/v1/headless/catalog", tag = "headless", security(("api_key" = [])), responses((status = 200), (status = 401), (status = 403)))]
 pub async fn catalog(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     key_only(&u)?;
-    let Json(cat) = crate::routes::catalog::public_catalog(State(s.clone())).await?;
-    let Json(cur) = crate::routes::catalog::list_currencies(State(s.clone())).await?;
+    let Json(cat) = crate::routes::catalog::public_catalog(
+        State(s.clone()),
+        axum::http::HeaderMap::new(),
+        axum::extract::Query(crate::routes::catalog::CatalogQuery { currency: None }),
+    )
+    .await?;
+    let Json(cur) =
+        crate::routes::catalog::list_currencies(State(s.clone()), axum::http::HeaderMap::new())
+            .await?;
     let Json(gw) = crate::routes::store::store_gateways(State(s)).await?;
     Ok(Json(
         json!({ "groups": cat["groups"], "products": cat["products"], "currencies": cur["items"], "gateways": gw }),

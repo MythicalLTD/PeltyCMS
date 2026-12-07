@@ -9,6 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
+use pelty_database::ticket_macros;
 use pelty_database::tickets::{self, NewTicket, PRIORITIES};
 use pelty_database::{audit, users};
 use serde::Deserialize;
@@ -289,6 +290,19 @@ async fn notify_customer(s: &AppState, t: &tickets::Ticket) -> ApiResult<()> {
     notify_customer_with(s, t, "ticket_reply").await
 }
 
+/// Ask the customer to rate a closed ticket (once). Best-effort: failures are logged.
+pub async fn request_feedback(s: &AppState, t: &tickets::Ticket) {
+    match pelty_database::support::claim_feedback_request(&s.pool, t.id).await {
+        Ok(true) => {
+            if let Err(e) = notify_customer_with(s, t, "ticket_feedback_request").await {
+                tracing::warn!(error = ?e.0, ticket = %t.id, "ticket feedback mail failed");
+            }
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!(error = ?e, ticket = %t.id, "ticket feedback claim failed"),
+    }
+}
+
 /// Mail the ticket's customer with a ticket template (`name`, `ticket_number`, `subject`, `link`).
 pub async fn notify_customer_with(
     s: &AppState,
@@ -360,9 +374,25 @@ pub async fn client_departments(
     State(s): State<AppState>,
     _u: CurrentUser,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": s.tickets().departments(true).await? }),
-    ))
+    let deps = s.tickets().departments(true).await?;
+    let hours_map = pelty_database::department_hours::map_all(&s.pool).await?;
+    let now = time::OffsetDateTime::now_utc();
+    let items: Vec<Value> = deps
+        .into_iter()
+        .map(|d| {
+            let hours = hours_map.get(&d.id).cloned().unwrap_or_default();
+            json!({
+                "id": d.id,
+                "name": d.name,
+                "description": d.description,
+                "is_active": d.is_active,
+                "sort_order": d.sort_order,
+                "is_open": pelty_database::department_hours::is_open(&hours, now),
+                "has_hours": !hours.is_empty(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/tickets", params(ListQuery), responses((status = 200)))]
@@ -434,6 +464,7 @@ async fn client_open_core(
     cid: Uuid,
     b: OpenBody,
 ) -> ApiResult<Json<Value>> {
+    users::ensure_verified_when_required(&s.pool, cid).await?;
     let subject = text(&b.subject, 200, "error.invalid_subject")?;
     let body = text(&b.body, 20000, "error.invalid_message")?;
     let (subject, body, pr, department_id) = pre_open(s, cid, &b, subject, body, false).await?;
@@ -545,6 +576,7 @@ pub async fn client_close(
         .get(id, Some(cid))
         .await?
         .ok_or(AppError::NotFound)?;
+    request_feedback(&s, &t).await;
     detail(&s, t, false).await
 }
 
@@ -631,6 +663,26 @@ pub async fn admin_list(
         .tickets()
         .list(None, q.status(), q.q(), limit, offset)
         .await?;
+    let highlight = pelty_database::ticket_sla::get_priority_sla(&s.pool)
+        .await?
+        .highlight_overdue;
+    if !highlight {
+        return Ok(Json(paged(items, page, per, total)));
+    }
+    let ids: Vec<_> = items.iter().map(|t| t.id).collect();
+    let states = pelty_database::ticket_sla::states_for_tickets(&s.pool, &ids).await?;
+    let items: Vec<Value> = items
+        .into_iter()
+        .map(|t| {
+            let mut v = serde_json::to_value(&t).unwrap_or_else(|_| json!({}));
+            if let Some(st) = states.get(&t.id) {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("sla_state".into(), json!(st));
+                }
+            }
+            v
+        })
+        .collect();
     Ok(Json(paged(items, page, per, total)))
 }
 
@@ -752,6 +804,9 @@ pub async fn admin_update(
         ));
     }
     let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    if b.status.as_deref() == Some("closed") {
+        request_feedback(&s, &t).await;
+    }
     detail(&s, t, true).await
 }
 
@@ -762,8 +817,33 @@ pub async fn admin_reply(
     Path(id): Path<Uuid>,
     Json(b): Json<ReplyBody>,
 ) -> ApiResult<Json<Value>> {
-    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
     let body = text(&b.body, 20000, "error.invalid_message")?;
+    // Expand WHMCS / Pelty merge fields before the before_reply hook sees the text.
+    let me = users::find(&s.pool, u.user_id).await?;
+    let staff_name = me
+        .as_ref()
+        .map(|x| {
+            if x.display_name.trim().is_empty() {
+                x.email.as_str()
+            } else {
+                x.display_name.as_str()
+            }
+        })
+        .unwrap_or("");
+    let body = ticket_macros::render(
+        &body,
+        &ticket_macros::Vars {
+            customer_name: &t.customer_name,
+            customer_email: &t.customer_email,
+            ticket_number: t.number,
+            ticket_subject: &t.subject,
+            department: &t.department_name,
+            staff_name,
+            priority: &t.priority,
+            status: &t.status,
+        },
+    );
     let body = pre_reply(&s, id, body, true, b.internal).await?;
     tickets::reply(
         &s.pool,
