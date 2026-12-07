@@ -329,6 +329,11 @@ async fn credit_apply_amount_over_due_clamps_to_balance() {
             r.body["invoice"]["status"].as_str(),
             n(&r.body["invoice"]["amount_paid"])
         ),
-        ("12.25".into(), "47.75".into(), Some("unpaid"), "12.25".into())
+        (
+            "12.25".into(),
+            "47.75".into(),
+            Some("unpaid"),
+            "12.25".into()
+        )
     );
 }
