@@ -782,6 +782,7 @@ use utoipa::OpenApi;
         super::ticket_followups::delete_followup,
         super::api_keys::admin_revoke,
         super::api_keys::admin_revoke_all,
+        super::api_keys::admin_owner_scopes,
         super::api_keys::create,
         super::api_keys::revoke,
         super::api_keys::update,
