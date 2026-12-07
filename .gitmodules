@@ -2,10 +2,6 @@
 	path = extensions/addons/stripe
 	url = https://github.com/PeltyCMS/addon-gateway-stripe.git
 	branch = main
-[submodule "extensions/addons/adyen"]
-	path = extensions/addons/adyen
-	url = https://github.com/PeltyCMS/addon-gateway-adyen.git
-	branch = main
 [submodule "extensions/addons/captcha-hcaptcha"]
 	path = extensions/addons/captcha-hcaptcha
 	url = https://github.com/PeltyCMS/addon-captcha-hcaptcha.git
@@ -41,10 +37,6 @@
 [submodule "extensions/addons/paddle"]
 	path = extensions/addons/paddle
 	url = https://github.com/PeltyCMS/addon-gateway-paddle.git
-	branch = main
-[submodule "extensions/addons/paypal"]
-	path = extensions/addons/paypal
-	url = https://github.com/PeltyCMS/addon-gateway-paypal.git
 	branch = main
 [submodule "extensions/addons/prov-amp"]
 	path = extensions/addons/prov-amp
@@ -105,10 +97,6 @@
 [submodule "extensions/addons/prov-linode"]
 	path = extensions/addons/prov-linode
 	url = https://github.com/PeltyCMS/addon-provisioning-linode.git
-	branch = main
-[submodule "extensions/addons/prov-openstack"]
-	path = extensions/addons/prov-openstack
-	url = https://github.com/PeltyCMS/addon-provisioning-openstack.git
 	branch = main
 [submodule "extensions/addons/prov-pelican"]
 	path = extensions/addons/prov-pelican

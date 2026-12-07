@@ -74,10 +74,23 @@ fn secret_status(d: &GatewayDescriptor, row: Option<&GatewayRow>) -> Value {
         .into()
 }
 
+/// Honest verification level for the admin UI.
+///
+/// Gateways talk to providers only through an injected `HttpTransport`. Until a
+/// gateway has been exercised against the provider's sandbox (or live), operators
+/// should treat it as mock-tested. Manual bank transfer never leaves the panel.
+fn maturity(kind: &str) -> &'static str {
+    match kind {
+        "manual" => "local",
+        _ => "mock",
+    }
+}
+
 fn item(d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
     let settings: Vec<_> = COMMON_SETTINGS.iter().chain(d.settings.iter()).collect();
     json!({
         "id": id, "kind": d.id, "name": d.name, "capabilities": d.capabilities,
+        "maturity": maturity(d.id),
         "custom": id.starts_with(CUSTOM_PREFIX),
         "enabled": row.is_some_and(|r| r.enabled),
         "config": row.map(|r| r.config.clone()).unwrap_or(json!({})),

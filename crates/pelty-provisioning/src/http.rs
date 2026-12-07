@@ -53,8 +53,9 @@ pub struct RawRequest {
 }
 
 /// Backend that performs requests inside a WASM addon (set once by the addon SDK).
+/// Returns `(status, body, response_headers)` — header names are lower-cased.
 #[cfg(target_family = "wasm")]
-pub type Backend = fn(RawRequest) -> Result<(u16, String), String>;
+pub type Backend = fn(RawRequest) -> Result<(u16, String, Vec<(String, String)>), String>;
 #[cfg(target_family = "wasm")]
 static BACKEND: std::sync::OnceLock<Backend> = std::sync::OnceLock::new();
 /// Install the request backend (WASM addons only).
@@ -235,7 +236,7 @@ pub async fn call_raw(
         hs.push(("content-type".into(), ct.to_string()));
         b = body;
     }
-    let (status, text) = send(RawRequest {
+    let (status, text, _) = send(RawRequest {
         method: method.as_str().to_string(),
         url: url.to_string(),
         headers: hs,
@@ -245,9 +246,49 @@ pub async fn call_raw(
     classify(status, &text)
 }
 
+/// Like [`call_raw`], but also returns lower-cased response headers.
+pub async fn call_raw_headers(
+    server: &ServerConn,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<(&str, String)>,
+) -> ProvisionResult<(Value, Vec<(String, String)>)> {
+    let base = server.base_url.trim_end_matches('/');
+    if !(base.starts_with("https://") || base.starts_with("http://")) {
+        return Err(ProvisionError::Config(
+            "base_url must start with http:// or https://".into(),
+        ));
+    }
+    let url = url::Url::parse(&format!("{base}{path}"))
+        .map_err(|_| ProvisionError::Config("invalid base_url".into()))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(ProvisionError::Config(
+            "base_url must not contain credentials".into(),
+        ));
+    }
+    let mut hs: Vec<(String, String)> = headers
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let mut b = String::new();
+    if let Some((ct, body)) = body {
+        hs.push(("content-type".into(), ct.to_string()));
+        b = body;
+    }
+    let (status, text, rh) = send(RawRequest {
+        method: method.as_str().to_string(),
+        url: url.to_string(),
+        headers: hs,
+        body: b,
+    })
+    .await?;
+    Ok((classify(status, &text)?, rh))
+}
+
 /// Send a vetted request natively (SSRF-guarded reqwest).
 #[cfg(not(target_family = "wasm"))]
-async fn send(r: RawRequest) -> ProvisionResult<(u16, String)> {
+async fn send(r: RawRequest) -> ProvisionResult<(u16, String, Vec<(String, String)>)> {
     let url = reqwest::Url::parse(&r.url)
         .map_err(|_| ProvisionError::Config("invalid base_url".into()))?;
     let m = reqwest::Method::from_bytes(r.method.as_bytes())
@@ -264,22 +305,32 @@ async fn send(r: RawRequest) -> ProvisionResult<(u16, String)> {
         .await
         .map_err(|e| ProvisionError::Transient(e.without_url().to_string()))?;
     let status = res.status().as_u16();
+    let rh: Vec<(String, String)> = res
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| {
+            Some((
+                k.as_str().to_ascii_lowercase(),
+                v.to_str().ok()?.to_string(),
+            ))
+        })
+        .collect();
     let text = res
         .text()
         .await
         .map_err(|e| ProvisionError::Transient(e.without_url().to_string()))?;
-    Ok((status, text))
+    Ok((status, text, rh))
 }
 
 /// Inside a WASM addon every request goes through the host (`http-fetch`).
 #[cfg(target_family = "wasm")]
-async fn send(r: RawRequest) -> ProvisionResult<(u16, String)> {
+async fn send(r: RawRequest) -> ProvisionResult<(u16, String, Vec<(String, String)>)> {
     host_send(r).map_err(ProvisionError::Transient)
 }
 
 /// Raw send through the installed host backend (WASM addons only).
 #[cfg(target_family = "wasm")]
-pub fn host_send(r: RawRequest) -> Result<(u16, String), String> {
+pub fn host_send(r: RawRequest) -> Result<(u16, String, Vec<(String, String)>), String> {
     let b = BACKEND
         .get()
         .ok_or_else(|| "http backend not installed".to_string())?;
@@ -306,8 +357,9 @@ pub fn classify(status: u16, text: &str) -> ProvisionResult<Value> {
 
 /// Generic SSRF-guarded fetch used by the WASM addon host: any method, any
 /// http(s) URL without credentials, link-local/metadata refused, body capped.
+/// Returns `(status, body, lower-cased response headers)`.
 #[cfg(not(target_family = "wasm"))]
-pub async fn fetch(r: RawRequest, max: usize) -> Result<(u16, String), String> {
+pub async fn fetch(r: RawRequest, max: usize) -> Result<(u16, String, Vec<(String, String)>), String> {
     if !(r.url.starts_with("https://") || r.url.starts_with("http://")) {
         return Err("url must be http(s)".into());
     }
@@ -329,6 +381,16 @@ pub async fn fetch(r: RawRequest, max: usize) -> Result<(u16, String), String> {
     }
     let mut res = req.send().await.map_err(|e| e.without_url().to_string())?;
     let status = res.status().as_u16();
+    let rh: Vec<(String, String)> = res
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| {
+            Some((
+                k.as_str().to_ascii_lowercase(),
+                v.to_str().ok()?.to_string(),
+            ))
+        })
+        .collect();
     let mut out = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
         if out.len() + chunk.len() > max {
@@ -336,7 +398,11 @@ pub async fn fetch(r: RawRequest, max: usize) -> Result<(u16, String), String> {
         }
         out.extend_from_slice(&chunk);
     }
-    Ok((status, String::from_utf8_lossy(&out).into_owned()))
+    Ok((
+        status,
+        String::from_utf8_lossy(&out).into_owned(),
+        rh,
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]

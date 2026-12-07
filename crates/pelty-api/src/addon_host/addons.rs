@@ -97,7 +97,14 @@ pub struct Manifest {
     /// most the admin maxima (`pelty_wasm::limit_maxima`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Value>,
+    /// Honest verification level for the admin UI: `local`, `mock`,
+    /// `sandbox`, or `live`. Omitted gateways default to `mock` (or `local`
+    /// for manual bank transfer) until authors declare otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maturity: Option<String>,
 }
+
+const MATURITIES: &[&str] = &["local", "mock", "sandbox", "live"];
 
 impl Manifest {
     pub fn is_wasm(&self) -> bool {
@@ -110,6 +117,20 @@ impl Manifest {
         } else {
             &self.engine
         }
+    }
+    /// Resolved maturity for API/UI (manifest value, else honest gateway default).
+    pub fn effective_maturity(&self) -> Option<&'static str> {
+        if let Some(m) = self.maturity.as_deref() {
+            return MATURITIES.iter().copied().find(|&x| x == m);
+        }
+        if self.kind == "gateway" {
+            return Some(if self.engine_id() == "manual" {
+                "local"
+            } else {
+                "mock"
+            });
+        }
+        None
     }
 }
 
@@ -200,6 +221,12 @@ pub fn validate_manifest(s: &AppState, m: &Manifest) -> AppResult<()> {
         .any(|p| !PERMISSIONS.contains(&p.as_str()))
     {
         return Err(AppError::Validation("error.addon_permission"));
+    }
+    if m.maturity
+        .as_deref()
+        .is_some_and(|v| !MATURITIES.contains(&v))
+    {
+        return Err(bad);
     }
     if m.is_wasm() {
         let provides = m.provides.as_deref().unwrap_or_default();
@@ -1390,7 +1417,9 @@ fn entry_json(e: &CatalogEntry, row: Option<&reg::InstalledAddon>) -> Value {
         Some(r) if r.enabled => "enabled",
         Some(_) => "disabled",
     };
-    json!({
+    // Build then attach `maturity` — nesting it in the outer `json!` with the
+    // WASM capabilities object exceeds the default macro recursion limit.
+    let mut out = json!({
         "id": e.manifest.id, "name": e.manifest.name, "version": e.manifest.version,
         "kind": e.manifest.kind, "engine": e.manifest.engine, "description": e.manifest.description,
         "author": e.manifest.author, "permissions": e.manifest.permissions, "settings_schema": e.manifest.settings,
@@ -1410,7 +1439,9 @@ fn entry_json(e: &CatalogEntry, row: Option<&reg::InstalledAddon>) -> Value {
             v["filters"] = json!(c.filters);
             v
         }),
-    })
+    });
+    out["maturity"] = json!(e.manifest.effective_maturity());
+    out
 }
 
 pub(crate) fn find(s: &AppState, id: &str) -> AppResult<CatalogEntry> {
@@ -1851,6 +1882,29 @@ async fn put_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_maturity_defaults_to_mock() {
+        let mut m = Manifest {
+            id: "gateway-stripe".into(),
+            name: "Stripe".into(),
+            version: "1".into(),
+            kind: "gateway".into(),
+            engine: "wasm".into(),
+            provides: Some("stripe".into()),
+            ..Default::default()
+        };
+        assert_eq!(m.effective_maturity(), Some("mock"));
+        m.provides = Some("manual".into());
+        assert_eq!(m.effective_maturity(), Some("local"));
+        m.maturity = Some("sandbox".into());
+        assert_eq!(m.effective_maturity(), Some("sandbox"));
+        m.maturity = Some("nope".into());
+        assert_eq!(m.effective_maturity(), None);
+        m.kind = "provisioning".into();
+        m.maturity = None;
+        assert_eq!(m.effective_maturity(), None);
+    }
 
     #[test]
     fn migrations_limited_to_prefix() {

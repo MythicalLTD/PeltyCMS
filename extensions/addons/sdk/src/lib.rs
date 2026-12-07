@@ -83,20 +83,20 @@ pub fn block_on<F: std::future::Future>(f: F) -> Result<F::Output, String> {
     Err("future did not complete".into())
 }
 
-/// Raw HTTP through the host.
+/// Raw HTTP through the host. Returns `(status, body, lower-cased headers)`.
 pub fn fetch(
     method: &str,
     url: &str,
     headers: Vec<(String, String)>,
     body: String,
-) -> Result<(u16, String), String> {
+) -> Result<(u16, String, Vec<(String, String)>), String> {
     let r = host::http_fetch(&host::HttpRequest {
         method: method.into(),
         url: url.into(),
         headers,
         body,
     })?;
-    Ok((r.status, r.body))
+    Ok((r.status, r.body, r.headers))
 }
 
 /// Result of emitting an addon event.
@@ -435,7 +435,10 @@ pub mod gateway {
     pub struct HostTransport;
     impl HttpTransport for HostTransport {
         fn send(&self, req: HttpRequestSpec) -> BoxFuture<'_, Result<(u16, String), String>> {
-            Box::pin(async move { crate::fetch(req.method, &req.url, req.headers, req.body) })
+            Box::pin(async move {
+                let (status, body, _) = crate::fetch(req.method, &req.url, req.headers, req.body)?;
+                Ok((status, body))
+            })
         }
     }
 
@@ -473,7 +476,9 @@ pub mod provisioning {
     use pelty_provisioning::ProvisioningModule;
 
     #[cfg(target_family = "wasm")]
-    fn backend(r: pelty_provisioning::http::RawRequest) -> Result<(u16, String), String> {
+    fn backend(
+        r: pelty_provisioning::http::RawRequest,
+    ) -> Result<(u16, String, Vec<(String, String)>), String> {
         crate::fetch(&r.method, &r.url, r.headers, r.body)
     }
 

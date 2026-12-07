@@ -82,6 +82,9 @@ export function AdminAddonsPage({ embedded = false }: { embedded?: boolean } = {
                   <Badge variant="outline">{t(`addons.kind.${a.kind}`)}</Badge>
                   <Badge variant="muted">{t(`addons.source.${a.source}`)}</Badge>
                   {a.wasm && <Badge variant="outline" className="gap-1"><CubeIcon className="size-3" />WASM</Badge>}
+                  {a.maturity && a.maturity !== "live" && (
+                    <Badge variant={a.maturity === "local" ? "muted" : "outline"}>{tCode(`addons.maturity.${a.maturity}`)}</Badge>
+                  )}
                   {a.permissions.map((p) => <Badge key={p} variant="outline" className="font-mono text-[11px]">{p}</Badge>)}
                 </div>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
