@@ -560,3 +560,15 @@ mod related_tests {
         assert_eq!(super::clean_related_ids(self_id, &many).len(), 20);
     }
 }
+    pub is_featured: bool,
+    pub is_featured: bool,
+const ART: &str = "id, category_id, slug, title, body, locale, is_published, is_featured, views, helpful_yes, helpful_no, updated_at";
+        "INSERT INTO kb_articles (category_id, slug, title, body, locale, is_published, is_featured) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING {ART}"
+    .bind(a.is_featured)
+        "UPDATE kb_articles SET category_id=$2, slug=$3, title=$4, body=$5, locale=$6, is_published=$7, is_featured=$8, updated_at=now()
+    .bind(a.is_featured)
+/// Published staff-pinned articles for the client KB home / empty-search strip.
+pub async fn featured_articles(
+         WHERE is_published AND is_featured
+           AND ($1::text IS NULL OR locale IS NULL OR locale = $1)
+         LIMIT $2"

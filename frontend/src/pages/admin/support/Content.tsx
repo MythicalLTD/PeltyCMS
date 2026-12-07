@@ -320,3 +320,30 @@ type Draft = Record<string, string | boolean | string[]>;
                     ))}
                   </div>
                 )}
+import { articlePayload, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
+  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false, is_featured: a?.is_featured ?? false } }); };
+            { header: t("content.title"), cell: (a) => (
+              <span className="inline-flex flex-wrap items-center gap-2 font-medium">
+                {a.title}
+                {a.is_featured && <Badge variant="secondary">{t("content.featured")}</Badge>}
+              </span>
+            ), primary: true },
+            <form className="flex flex-col gap-4" onSubmit={(e) => {
+              e.preventDefault();
+              saveArt.run(
+                art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles",
+                art.id ? "PUT" : "POST",
+                articlePayload({
+                  category_id: String(art.d.category_id),
+                  slug: String(art.d.slug),
+                  title: String(art.d.title),
+                  body: String(art.d.body),
+                  locale: art.d.locale ?? "",
+                  is_published: Boolean(art.d.is_published),
+                  is_featured: Boolean(art.d.is_featured),
+                }),
+              );
+            }}>
+              <div className="flex items-center gap-3">
+                <Switch id="content-featured" checked={Boolean(art.d.is_featured)} onCheckedChange={(v) => setA("is_featured", v)} />
+                <Label htmlFor="content-featured">{t("content.featured")}</Label>

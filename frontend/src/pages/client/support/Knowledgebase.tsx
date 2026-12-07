@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { BookOpenTextIcon, MagnifyingGlassIcon, ThumbsDownIcon, ThumbsUpIcon, ArrowLeftIcon, MegaphoneIcon } from "@phosphor-icons/react";
+import { BookOpenTextIcon, MagnifyingGlassIcon, ThumbsDownIcon, ThumbsUpIcon, ArrowLeftIcon, MegaphoneIcon, StarIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { MarkdownSafe } from "@/components/MarkdownSafe";
@@ -13,7 +13,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { Announcement, KbArticle, KbCategory, KbListItem } from "@/lib/support/content";
+import { articlesForGrid, emptySearchSuggestions, showFeaturedHome, type Announcement, type KbArticle, type KbCategory, type KbListItem } from "@/lib/support/content";
+
+function ArticleCard({ a }: { a: KbListItem }) {
+  const { t, lang } = useI18n();
+  return (
+    <Link to={`/kb/${a.slug}`} className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <Card className="h-full transition-colors hover:bg-muted/40">
+        <CardHeader>
+          <CardTitle className="text-base">{a.title}</CardTitle>
+          <CardDescription className="line-clamp-2">{a.excerpt}</CardDescription>
+        </CardHeader>
+        <CardContent className="text-xs text-muted-foreground">{t("content.updated_on", { date: formatDate(a.updated_at, lang) })}</CardContent>
+      </Card>
+    </Link>
+  );
+}
 
 export function KnowledgebasePage() {
   const { t, lang } = useI18n();
@@ -23,7 +38,14 @@ export function KnowledgebasePage() {
   const params = new URLSearchParams({ locale: lang });
   if (q.trim()) params.set("q", q.trim());
   if (cat) params.set("category", cat);
-  const { data, isLoading } = useQuery({ queryKey: ["kb", lang, q.trim(), cat], queryFn: () => api<{ categories: KbCategory[]; articles: KbListItem[] }>(`/public/kb?${params}`) });
+  const { data, isLoading } = useQuery({
+    queryKey: ["kb", lang, q.trim(), cat],
+    queryFn: () => api<{ categories: KbCategory[]; articles: KbListItem[]; featured: KbListItem[] }>(`/public/kb?${params}`),
+  });
+  const featured = data?.featured ?? [];
+  const showFeatured = showFeaturedHome(q, cat, featured);
+  const gridArticles = articlesForGrid(data?.articles, featured, showFeatured);
+  const suggestions = emptySearchSuggestions(q, data?.articles, featured);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("content.kb")} description={t("content.kb_subtitle")} />
@@ -41,23 +63,34 @@ export function KnowledgebasePage() {
           ))}
         </div>
       )}
+      {showFeatured && (
+        <section className="flex flex-col gap-3" aria-labelledby="kb-featured-heading">
+          <div className="flex items-center gap-2">
+            <StarIcon aria-hidden className="size-4 text-muted-foreground" weight="fill" />
+            <h2 id="kb-featured-heading" className="text-lg font-semibold tracking-tight">{t("content.featured_articles")}</h2>
+          </div>
+          <div className="grid gap-4 *:min-w-0 md:grid-cols-2">
+            {featured.map((a) => <ArticleCard key={a.id} a={a} />)}
+          </div>
+        </section>
+      )}
       {isLoading ? (
         <div className="grid gap-4 *:min-w-0 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}</div>
       ) : !data?.articles.length ? (
-        <Card><EmptyState icon={BookOpenTextIcon} title={t("content.no_articles")} description={q ? t("content.no_results") : undefined} /></Card>
-      ) : (
+        <div className="flex flex-col gap-4">
+          <Card><EmptyState icon={BookOpenTextIcon} title={t("content.no_articles")} description={q ? t("content.no_results") : undefined} /></Card>
+          {suggestions.length > 0 && (
+            <section className="flex flex-col gap-3" aria-labelledby="kb-suggest-heading">
+              <h2 id="kb-suggest-heading" className="text-base font-semibold tracking-tight">{t("content.suggested_articles")}</h2>
+              <div className="grid gap-4 *:min-w-0 md:grid-cols-2">
+                {suggestions.map((a) => <ArticleCard key={a.id} a={a} />)}
+              </div>
+            </section>
+          )}
+        </div>
+      ) : gridArticles.length === 0 ? null : (
         <div className="grid gap-4 *:min-w-0 md:grid-cols-2">
-          {data.articles.map((a) => (
-            <Link key={a.id} to={`/kb/${a.slug}`} className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-              <Card className="h-full transition-colors hover:bg-muted/40">
-                <CardHeader>
-                  <CardTitle className="text-base">{a.title}</CardTitle>
-                  <CardDescription className="line-clamp-2">{a.excerpt}</CardDescription>
-                </CardHeader>
-                <CardContent className="text-xs text-muted-foreground">{t("content.updated_on", { date: formatDate(a.updated_at, lang) })}</CardContent>
-              </Card>
-            </Link>
-          ))}
+          {gridArticles.map((a) => <ArticleCard key={a.id} a={a} />)}
         </div>
       )}
     </div>
@@ -77,7 +110,10 @@ export function KbArticlePage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl">{data.article.title}</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-2xl">{data.article.title}</CardTitle>
+              {data.article.is_featured && <Badge variant="secondary">{t("content.featured")}</Badge>}
+            </div>
             <CardDescription>{t("content.updated_on", { date: formatDate(data.article.updated_at, lang) })}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-6">

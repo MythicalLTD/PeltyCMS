@@ -7447,5 +7447,8 @@
   "client_actions.send_reset": "Send password reset",
   "client_actions.send_reset_hint": "Email the client a link to choose a new password. Existing sessions stay active until they reset.",
   "client_actions.send_reset_done": "Password reset email sent.",
-  "error.password_reset_blocked": "Password reset was blocked."
+  "error.password_reset_blocked": "Password reset was blocked.",
+  "content.featured": "Empfohlen",
+  "content.featured_articles": "Empfohlene Artikel",
+  "content.suggested_articles": "Vorgeschlagene Artikel"
 }

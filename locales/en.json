@@ -535,7 +535,7 @@
   "auth.reset.new_password": "New password",
   "auth.reset.request_new": "Request a new link",
   "auth.reset.submit": "Set new password",
-  "auth.reset.subtitle": "Choose a strong password. You'll be signed out everywhere.",
+  "auth.reset.subtitle": "At least 12 characters. You'll be signed out everywhere.",
   "auth.reset.title": "Choose a new password",
   "auth.verify.banner": "Please confirm your email address. We sent you a link.",
   "auth.verify.continue": "Continue",
@@ -7454,5 +7454,8 @@
   "client_actions.send_reset": "Send password reset",
   "client_actions.send_reset_hint": "Email the client a link to choose a new password. Existing sessions stay active until they reset.",
   "client_actions.send_reset_done": "Password reset email sent.",
-  "error.password_reset_blocked": "Password reset was blocked."
+  "error.password_reset_blocked": "Password reset was blocked.",
+  "content.featured": "Featured",
+  "content.featured_articles": "Featured articles",
+  "content.suggested_articles": "Suggested articles"
 }

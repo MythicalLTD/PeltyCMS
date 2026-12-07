@@ -636,3 +636,19 @@ async fn announcements_publish_schedule_and_locale() {
         StatusCode::NO_CONTENT
     );
 }
+    let r = call(&app, "POST", "/api/v1/admin/kb/articles", Some(json!({"category_id": cat, "slug": slug, "title": format!("Reset password {tag}"), "body": "Click forgot zebrafish<script>"})), &admin.h()).await;
+    let r = call(&app, "PUT", &format!("/api/v1/admin/kb/articles/{aid}"), Some(json!({"category_id": cat, "slug": slug, "title": format!("Reset password {tag}"), "body": "Click forgot zebrafish<script>", "is_published": true})), &admin.h()).await;
+    assert_eq!(r.body["article"]["is_featured"], false);
+    // Featured articles appear in the public KB `featured` strip once published+pinned.
+            "is_featured": true
+    assert_eq!(r.body["article"]["is_featured"], true);
+    let home = call(&app, "GET", "/api/v1/public/kb", None, &[]).await;
+    assert_eq!(home.status, StatusCode::OK);
+        home.body["featured"]
+            .any(|a| a["slug"] == slug.as_str() && a["is_featured"] == true),
+        home.body["featured"]
+    // Empty search still returns featured for client-side suggestions.
+    let miss = call(&app, "GET", "/api/v1/public/kb?q=zzznomatchxyz", None, &[]).await;
+    assert_eq!(miss.body["articles"].as_array().unwrap().len(), 0);
+        miss.body["featured"]
+        miss.body["featured"]
