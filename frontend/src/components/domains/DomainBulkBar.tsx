@@ -14,7 +14,7 @@ import { parseNameservers, type Domain } from "@/lib/store/domains";
 import { useI18n } from "@/lib/i18n";
 import { toggle } from "@/pages/admin/billing/BillingTools";
 
-type BulkAction = "auto_renew" | "lock" | "nameservers" | "renew";
+type BulkAction = "auto_renew" | "lock" | "nameservers" | "renew" | "sync_contacts";
 
 interface BulkResult { id: string; name?: string; ok: boolean; error?: string; result?: { invoice_id?: string } }
 
@@ -23,6 +23,7 @@ const TITLE: Record<BulkAction, TranslationKey> = {
   lock: "domains.bulk_lock",
   nameservers: "domains.bulk_nameservers",
   renew: "domains.bulk_renew",
+  sync_contacts: "domains.bulk_sync_contacts",
 };
 
 /** Multi-select bulk actions for the client's domain list. */
@@ -65,6 +66,7 @@ export function DomainBulkBar({ domains }: { domains: Domain[] }) {
           <Button type="button" size="sm" variant="outline" disabled={!sel.length} onClick={() => { setOn(true); setOpen("lock"); setError(null); }}>{t("domains.registrar_lock")}</Button>
           <Button type="button" size="sm" variant="outline" disabled={!sel.length} onClick={() => { setNs(""); setOpen("nameservers"); setError(null); }}>{t("domains.nameservers")}</Button>
           <Button type="button" size="sm" variant="outline" disabled={!sel.length} onClick={() => { setOpen("renew"); setError(null); }}>{t("domains.renew")}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={!sel.length} onClick={() => { setOpen("sync_contacts"); setError(null); }}>{t("domains.refresh_whois")}</Button>
         </div>
       </div>
       {sel.length > 0 && (
@@ -95,6 +97,7 @@ export function DomainBulkBar({ domains }: { domains: Domain[] }) {
             </div>
           )}
           {open === "renew" && <p className="text-sm text-muted-foreground">{t("domains.bulk_renew_hint")}</p>}
+          {open === "sync_contacts" && <p className="text-sm text-muted-foreground">{t("domains.bulk_sync_contacts_hint")}</p>}
           <DialogFooter>
             <Button
               disabled={run.isPending || (open === "nameservers" && parseNameservers(ns).length < 2)}
