@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 pub const MAX_ADDONS_PER_ITEM: usize = 20;
 pub const MAX_FIELD_LEN: usize = 2000;
+pub const MAX_ADDON_QTY: i32 = 1000;
 
 #[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
 pub struct Addon {
@@ -21,6 +22,10 @@ pub struct Addon {
     pub description: String,
     pub status: String,
     pub sort_order: i32,
+    /// Minimum quantity on a parent product line (0 = optional).
+    pub qty_min: i32,
+    /// Maximum quantity (1 = checkbox / WHMCS single).
+    pub qty_max: i32,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize, utoipa::ToSchema)]
@@ -52,14 +57,25 @@ pub struct AddonInput {
     pub status: String,
     #[serde(default)]
     pub sort_order: i32,
+    /// Minimum quantity required with the parent product (0 = optional).
+    #[serde(default)]
+    pub qty_min: i32,
+    /// Maximum quantity (default 1 = single selection).
+    #[serde(default = "one_qty")]
+    pub qty_max: i32,
     #[serde(default)]
     pub prices: Vec<AddonPrice>,
+    /// Parent products this addon may be ordered with (WHMCS "Applies to").
     #[serde(default)]
     pub product_ids: Vec<Uuid>,
 }
 
 fn active() -> String {
     "active".into()
+}
+
+fn one_qty() -> i32 {
+    1
 }
 
 fn validate(i: &AddonInput) -> AppResult<()> {
@@ -72,6 +88,12 @@ fn validate(i: &AddonInput) -> AppResult<()> {
     }
     if i.prices.len() > 100 || i.product_ids.len() > 500 {
         return Err(AppError::Validation("error.validation"));
+    }
+    if !(0..=MAX_ADDON_QTY).contains(&i.qty_min)
+        || !(1..=MAX_ADDON_QTY).contains(&i.qty_max)
+        || i.qty_min > i.qty_max
+    {
+        return Err(AppError::Validation("error.addon_qty"));
     }
     for p in &i.prices {
         if !pelty_billing::cycle::is_valid(&p.cycle)
@@ -99,13 +121,15 @@ pub async fn upsert(pool: &PgPool, id: Option<Uuid>, i: &AddonInput) -> AppResul
     let id = match id {
         Some(id) => {
             let n = sqlx::query(
-                "UPDATE addons SET name=$2, description=$3, status=$4, sort_order=$5 WHERE id=$1",
+                "UPDATE addons SET name=$2, description=$3, status=$4, sort_order=$5, qty_min=$6, qty_max=$7 WHERE id=$1",
             )
             .bind(id)
             .bind(i.name.trim())
             .bind(&i.description)
             .bind(&i.status)
             .bind(i.sort_order)
+            .bind(i.qty_min)
+            .bind(i.qty_max)
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
@@ -116,9 +140,19 @@ pub async fn upsert(pool: &PgPool, id: Option<Uuid>, i: &AddonInput) -> AppResul
         }
         None => {
             let id = Uuid::new_v4();
-            sqlx::query("INSERT INTO addons (id, name, description, status, sort_order) VALUES ($1,$2,$3,$4,$5)")
-                .bind(id).bind(i.name.trim()).bind(&i.description).bind(&i.status).bind(i.sort_order)
-                .execute(&mut *tx).await.map_err(db_err)?;
+            sqlx::query(
+                "INSERT INTO addons (id, name, description, status, sort_order, qty_min, qty_max) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            )
+            .bind(id)
+            .bind(i.name.trim())
+            .bind(&i.description)
+            .bind(&i.status)
+            .bind(i.sort_order)
+            .bind(i.qty_min)
+            .bind(i.qty_max)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
             id
         }
     };
@@ -151,7 +185,7 @@ pub async fn upsert(pool: &PgPool, id: Option<Uuid>, i: &AddonInput) -> AppResul
 /// All addons (admin) or the active addons offered for one product (public).
 pub async fn list(pool: &PgPool, product: Option<Uuid>, public: bool) -> AppResult<Vec<AddonFull>> {
     let addons: Vec<Addon> = sqlx::query_as(
-        "SELECT a.id, a.name, a.description, a.status, a.sort_order FROM addons a
+        "SELECT a.id, a.name, a.description, a.status, a.sort_order, a.qty_min, a.qty_max FROM addons a
          WHERE ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM addon_products ap WHERE ap.addon_id = a.id AND ap.product_id = $1))
            AND (NOT $2 OR a.status = 'active')
          ORDER BY a.sort_order, a.name, a.id",
@@ -375,7 +409,7 @@ pub async fn delete_field(pool: &PgPool, product_id: Uuid, id: Uuid) -> AppResul
 
 // ordering
 
-/// One priced addon on an order line.
+/// One priced addon on an order line (unit prices; multiply by [`Self::quantity`]).
 #[derive(Debug, Clone)]
 pub struct AddonQuote {
     pub addon_id: Uuid,
@@ -383,18 +417,34 @@ pub struct AddonQuote {
     pub cycle: String,
     pub amount: Decimal,
     pub setup_fee: Decimal,
+    pub quantity: i32,
 }
 
-/// Price the selected addons for a product line. Prefers the line's cycle,
-/// falls back to a one-time price; an addon not linked to the product or with
-/// no usable price is rejected.
-pub async fn quote(
-    tx: &mut Transaction<'_, Postgres>,
-    product_id: Uuid,
-    cycle: &str,
-    currency: &str,
-    ids: &[Uuid],
-) -> AppResult<Vec<AddonQuote>> {
+impl AddonQuote {
+    pub fn line_amount(&self) -> Decimal {
+        self.amount * Decimal::from(self.quantity)
+    }
+
+    pub fn line_setup(&self) -> Decimal {
+        self.setup_fee * Decimal::from(self.quantity)
+    }
+}
+
+/// Normalize cart addon selections into unique id → quantity pairs.
+/// Bare UUID lists mean quantity 1; duplicates are rejected.
+pub fn normalize_selection(ids: &[Uuid], qtys: &[(Uuid, i32)]) -> AppResult<Vec<(Uuid, i32)>> {
+    if !qtys.is_empty() {
+        if qtys.len() > MAX_ADDONS_PER_ITEM {
+            return Err(AppError::Validation("error.invalid_addon"));
+        }
+        let mut seen = HashMap::new();
+        for &(id, q) in qtys {
+            if !(0..=MAX_ADDON_QTY).contains(&q) || seen.insert(id, q).is_some() {
+                return Err(AppError::Validation("error.invalid_addon"));
+            }
+        }
+        return Ok(seen.into_iter().filter(|(_, q)| *q > 0).collect());
+    }
     if ids.len() > MAX_ADDONS_PER_ITEM {
         return Err(AppError::Validation("error.invalid_addon"));
     }
@@ -404,30 +454,105 @@ pub async fn quote(
     if uniq.len() != ids.len() {
         return Err(AppError::Validation("error.invalid_addon"));
     }
-    let rows: Vec<(Uuid, String, String, Decimal, Decimal)> = sqlx::query_as(
-        "SELECT DISTINCT ON (a.id) a.id, a.name, ap.cycle, ap.amount, ap.setup_fee
+    Ok(uniq.into_iter().map(|id| (id, 1)).collect())
+}
+
+/// Price the selected addons for a product line. Prefers the line's cycle,
+/// falls back to a one-time price; an addon not linked to the parent product
+/// (or with no usable price / out-of-range quantity) is rejected. Required
+/// addons (`qty_min > 0`) for the product must be present.
+pub async fn quote(
+    tx: &mut Transaction<'_, Postgres>,
+    product_id: Uuid,
+    cycle: &str,
+    currency: &str,
+    ids: &[Uuid],
+) -> AppResult<Vec<AddonQuote>> {
+    quote_qty(
+        tx,
+        product_id,
+        cycle,
+        currency,
+        &normalize_selection(ids, &[])?,
+    )
+    .await
+}
+
+/// Like [`quote`], but with explicit quantities (WHMCS Allow Multiple Quantities).
+pub async fn quote_qty(
+    tx: &mut Transaction<'_, Postgres>,
+    product_id: Uuid,
+    cycle: &str,
+    currency: &str,
+    selected: &[(Uuid, i32)],
+) -> AppResult<Vec<AddonQuote>> {
+    if selected.len() > MAX_ADDONS_PER_ITEM {
+        return Err(AppError::Validation("error.invalid_addon"));
+    }
+    let mut qty_by_id: HashMap<Uuid, i32> = HashMap::new();
+    for &(id, q) in selected {
+        if !(1..=MAX_ADDON_QTY).contains(&q) || qty_by_id.insert(id, q).is_some() {
+            return Err(AppError::Validation("error.invalid_addon"));
+        }
+    }
+    let ids: Vec<Uuid> = qty_by_id.keys().copied().collect();
+
+    // Required addons for this parent product (qty_min > 0).
+    let required: Vec<(Uuid, i32, i32)> = sqlx::query_as(
+        "SELECT a.id, a.qty_min, a.qty_max FROM addons a
+         JOIN addon_products l ON l.addon_id = a.id AND l.product_id = $1
+         WHERE a.status = 'active' AND a.qty_min > 0",
+    )
+    .bind(product_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    for (rid, min, max) in &required {
+        let q = qty_by_id.get(rid).copied().unwrap_or(0);
+        if q < *min || q > *max {
+            return Err(AppError::Validation("error.addon_required"));
+        }
+    }
+
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let rows: Vec<(Uuid, String, String, Decimal, Decimal, i32, i32)> = sqlx::query_as(
+        "SELECT DISTINCT ON (a.id) a.id, a.name, ap.cycle, ap.amount, ap.setup_fee, a.qty_min, a.qty_max
          FROM addons a
          JOIN addon_products l ON l.addon_id = a.id AND l.product_id = $1
          JOIN addon_prices ap ON ap.addon_id = a.id AND ap.currency = $3 AND ap.cycle IN ($2, 'one_time')
          WHERE a.id = ANY($4) AND a.status = 'active'
          ORDER BY a.id, (ap.cycle = $2) DESC",
     )
-    .bind(product_id).bind(cycle).bind(currency).bind(&uniq)
-    .fetch_all(&mut **tx).await.map_err(db_err)?;
-    if rows.len() != uniq.len() {
+    .bind(product_id)
+    .bind(cycle)
+    .bind(currency)
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    if rows.len() != ids.len() {
+        // Missing parent link, inactive, or no price → parent dependency failure.
         return Err(AppError::Validation("error.invalid_addon"));
     }
-    let mut out: Vec<AddonQuote> = rows
-        .into_iter()
-        .map(|(addon_id, name, cycle, amount, setup_fee)| AddonQuote {
+    let mut out: Vec<AddonQuote> = Vec::with_capacity(rows.len());
+    for (addon_id, name, cycle, amount, setup_fee, qty_min, qty_max) in rows {
+        let quantity = qty_by_id[&addon_id];
+        if quantity < qty_min || quantity > qty_max {
+            return Err(AppError::Validation("error.addon_qty"));
+        }
+        out.push(AddonQuote {
             addon_id,
             name,
             cycle,
             amount,
             setup_fee,
-        })
-        .collect();
-    out.sort_by_key(|q| ids.iter().position(|i| *i == q.addon_id));
+            quantity,
+        });
+    }
+    out.sort_by_key(|q| selected.iter().position(|(i, _)| *i == q.addon_id));
     Ok(out)
 }
 
@@ -510,12 +635,56 @@ pub struct ServiceAddon {
     pub cycle: String,
     #[schema(value_type = String)]
     pub recurring_amount: Decimal,
+    pub quantity: i32,
 }
 
 pub async fn for_service(pool: &PgPool, service_id: Uuid) -> AppResult<Vec<ServiceAddon>> {
     sqlx::query_as(
-        "SELECT sa.id, sa.addon_id, a.name, sa.status, sa.cycle, sa.recurring_amount
+        "SELECT sa.id, sa.addon_id, a.name, sa.status, sa.cycle, sa.recurring_amount, sa.quantity
          FROM service_addons sa JOIN addons a ON a.id = sa.addon_id WHERE sa.service_id = $1 ORDER BY a.sort_order, a.name",
     )
     .bind(service_id).fetch_all(pool).await.map_err(db_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_bare_ids_are_qty_one() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let got = normalize_selection(&[a, b], &[]).unwrap();
+        assert_eq!(got.len(), 2);
+        assert!(got.contains(&(a, 1)) && got.contains(&(b, 1)));
+    }
+
+    #[test]
+    fn normalize_rejects_duplicate_ids() {
+        let a = Uuid::new_v4();
+        assert!(normalize_selection(&[a, a], &[]).is_err());
+        assert!(normalize_selection(&[], &[(a, 1), (a, 2)]).is_err());
+    }
+
+    #[test]
+    fn normalize_qty_pairs_drop_zero() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let got = normalize_selection(&[], &[(a, 0), (b, 3)]).unwrap();
+        assert_eq!(got, vec![(b, 3)]);
+    }
+
+    #[test]
+    fn quote_line_scales_by_quantity() {
+        let q = AddonQuote {
+            addon_id: Uuid::nil(),
+            name: "x".into(),
+            cycle: "monthly".into(),
+            amount: Decimal::new(250, 2),
+            setup_fee: Decimal::new(100, 2),
+            quantity: 4,
+        };
+        assert_eq!(q.line_amount(), Decimal::new(1000, 2));
+        assert_eq!(q.line_setup(), Decimal::new(400, 2));
+    }
 }

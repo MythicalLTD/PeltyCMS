@@ -1,9 +1,11 @@
 import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ListCard } from "@/components/ListPage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ConsentCard } from "@/components/account/ConsentCard";
 import { PrivacyCard } from "@/components/account/PrivacyCard";
 import { SecurityQuestionCard } from "@/components/account/SecurityQuestions";
@@ -13,11 +15,13 @@ import { PasswordChangeCard } from "@/components/account/PasswordChangeCard";
 import { LinkedAccountsCard } from "@/components/account/LinkedAccountsCard";
 import { ProfilePictureCard } from "@/components/account/ProfilePictureCard";
 import { api } from "@/lib/api";
+import { isStaff, useMe } from "@/lib/auth";
 import { formatDateTime, parseUserAgent } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
 interface Session { id: string; ip: string | null; user_agent: string | null; last_seen_at: string; current: boolean }
 interface SessionGroup extends Session { ids: string[] }
+interface LoginEvent { id: string; ip: string | null; user_agent: string | null; created_at: string }
 
 /** Collapse sessions from the same browser + IP into one row (newest first);
  *  the current session always stays in its own row. */
@@ -34,6 +38,7 @@ export function groupSessions(items: Session[]): SessionGroup[] {
 
 export function SessionsPage() {
   const { t, lang } = useI18n();
+  const { data: me } = useMe();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["sessions"], queryFn: () => api<{ items: Session[] }>("/auth/sessions") });
   const revoke = useMutation({
@@ -58,6 +63,7 @@ export function SessionsPage() {
     <TwoFactorCard />
     <PasskeysCard />
     <SecurityQuestionCard />
+    {!isStaff(me) && <LoginAlertsCard />}
     <LinkedAccountsCard />
     <ConsentCard />
     <PrivacyCard />
@@ -78,6 +84,66 @@ export function SessionsPage() {
         ]}
       />
     </div>
+    <LoginHistoryCard />
     </div>
+  );
+}
+
+function LoginHistoryCard() {
+  const { t, lang } = useI18n();
+  const { data, isLoading } = useQuery({ queryKey: ["client", "login-history"], queryFn: () => api<{ items: LoginEvent[] }>("/client/login-history") });
+  const device = (ua: string | null) => {
+    const { browser, os } = parseUserAgent(ua);
+    if (browser && os) return t("sessions.browser_on_os", { browser, os });
+    return browser ?? os ?? t("sessions.unknown_device");
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("account.login_history")}</CardTitle>
+          <CardDescription>{t("account.login_history_hint")}</CardDescription>
+        </CardHeader>
+      </Card>
+      <ListCard<LoginEvent>
+        rows={data?.items} rowKey={(e) => e.id} loading={isLoading}
+        columns={[
+          { header: t("account.when"), primary: true, cell: (e) => formatDateTime(e.created_at, lang) },
+          { header: t("sessions.ip"), cell: (e) => <span className="font-mono text-xs">{e.ip ?? "-"}</span> },
+          { header: t("sessions.device"), cell: (e) => <span title={e.user_agent ?? undefined} className="line-clamp-1 text-xs text-muted-foreground">{device(e.user_agent)}</span> },
+        ]}
+      />
+    </div>
+  );
+}
+
+function LoginAlertsCard() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["account", "login-alerts"],
+    queryFn: () => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts"),
+  });
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts", { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => qc.setQueryData(["account", "login-alerts"], r),
+  });
+  const on = !!data && (data.forced || data.enabled);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("sessions.login_alerts")}</CardTitle>
+        <CardDescription>{data?.forced ? t("sessions.login_alerts_forced") : t("sessions.login_alerts_hint")}</CardDescription>
+      </CardHeader>
+      <div className="flex min-h-11 items-center justify-between gap-3 px-6 pb-6">
+        <Label htmlFor="login-alerts">{t("sessions.login_alerts")}</Label>
+        <Switch
+          id="login-alerts"
+          disabled={!data || save.isPending || data.forced}
+          checked={on}
+          onCheckedChange={(v) => save.mutate(v)}
+        />
+      </div>
+    </Card>
   );
 }

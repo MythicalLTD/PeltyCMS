@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowsClockwiseIcon, PulseIcon, WarningIcon, ListBulletsIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { FormError } from "@/components/Field";
 import { PageHeader } from "@/components/PageHeader";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/billing/billing";
+import { usageRows, usageTone, type UsageRow } from "@/lib/admin/moduleUsage";
 import { useI18n } from "@/lib/i18n";
 
 interface Health { server: { id: string; name: string; module: string; enabled: boolean; max_services: number | null; active: number; suspended: number; failed: number; last_check_ok: boolean | null; last_check_error: string; last_checked_at: string | null }; usage_percent: number | null }
@@ -142,16 +143,99 @@ export function ServiceCustomActions({ serviceId }: { serviceId: string }) {
       <div className="flex flex-wrap gap-1">
         {data.actions.map((a) => <Button key={a} size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate(a)}>{tCode(`modx.action.${a}`)}</Button>)}
       </div>
-      {data.usage && <UsageList usage={data.usage} />}
+      {data.usage && (
+        <div className="grid gap-2">
+          <p className="text-sm font-medium">{t("modx.usage")}</p>
+          <UsageList usage={data.usage} />
+        </div>
+      )}
     </CardContent>
   );
 }
 
-export function UsageList({ usage }: { usage: Record<string, unknown> }) {
+function usageLabel(tCode: (code: string) => string, key: string): string {
+  const code = `modx.usage.${key}`;
+  const v = tCode(code);
+  return v === code ? key.replace(/[_.]/g, " ") : v;
+}
+
+const BAR =
+  "h-2 w-full overflow-hidden rounded-full accent-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:rounded-full";
+const BAR_TONE: Record<ReturnType<typeof usageTone>, string> = {
+  ok: "[&::-webkit-progress-value]:bg-primary [&::-moz-progress-bar]:bg-primary",
+  warn: "[&::-webkit-progress-value]:bg-amber-500 [&::-moz-progress-bar]:bg-amber-500",
+  critical: "[&::-webkit-progress-value]:bg-destructive [&::-moz-progress-bar]:bg-destructive",
+};
+
+function UsageGaugeRow({
+  row,
+  label,
+  ofLabel,
+}: {
+  row: Extract<UsageRow, { kind: "gauge" }>;
+  label: string;
+  ofLabel: string;
+}) {
+  const tone = usageTone(row.percent);
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-      {Object.entries(usage).filter(([, v]) => typeof v !== "object").map(([k, v]) => <Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="tabular-nums">{String(v)}</dd></Fragment>)}
-    </dl>
+    <div className="grid gap-1">
+      <div className="flex min-w-0 items-baseline justify-between gap-2 text-sm">
+        <span className="truncate text-muted-foreground">{label}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">
+          {ofLabel}
+          <span className="ml-1 text-foreground">{row.percent}%</span>
+        </span>
+      </div>
+      <progress
+        className={`${BAR} ${BAR_TONE[tone]}`}
+        value={row.percent}
+        max={100}
+        aria-label={label}
+        aria-valuenow={row.percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      />
+    </div>
+  );
+}
+
+/** Live module usage: progress gauges for used/limit pairs, scalars for the rest. */
+export function UsageList({ usage }: { usage: Record<string, unknown> }) {
+  const { t, tCode } = useI18n();
+  const rows = useMemo(() => usageRows(usage), [usage]);
+  if (rows.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t("modx.no_usage")}</p>;
+  }
+  return (
+    <div className="grid gap-3" data-testid="module-usage">
+      {rows.map((row) => {
+        const label = usageLabel(tCode, row.key);
+        if (row.kind === "status") {
+          return (
+            <div key={row.key} className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-muted-foreground">{label}</span>
+              <Badge variant="outline" className="font-mono text-xs">{row.value}</Badge>
+            </div>
+          );
+        }
+        if (row.kind === "gauge") {
+          return (
+            <UsageGaugeRow
+              key={row.key}
+              row={row}
+              label={label}
+              ofLabel={t("modx.usage_of", { used: row.displayUsed, limit: row.displayLimit })}
+            />
+          );
+        }
+        return (
+          <div key={row.key} className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
+            <span className="truncate text-muted-foreground">{label}</span>
+            <span className="shrink-0 tabular-nums">{row.display}</span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
