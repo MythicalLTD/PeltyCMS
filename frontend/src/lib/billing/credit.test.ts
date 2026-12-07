@@ -13,6 +13,10 @@ import {
   pdfUrl,
 } from "./credit";
 
+function labelT(k: string): string {
+  return k === "credit.kind.applied" ? "Applied to invoice" : k;
+}
+
 describe("credit helpers", () => {
   it("compares decimals exactly", () => {
     expect(cmpDec("10.00", "10")).toBe(0);
@@ -67,10 +71,9 @@ describe("credit helpers", () => {
     expect(isApplyAmount("-1", "20")).toBe(false);
   });
   it("labels ledger rows from reason or kind", () => {
-    const tCode = (k: string) => (k === "credit.kind.applied" ? "Applied to invoice" : k);
-    expect(creditKindLabel("applied", "goodwill", tCode)).toBe("goodwill");
-    expect(creditKindLabel("applied", "  ", tCode)).toBe("Applied to invoice");
-    expect(creditKindLabel("mystery", "", tCode)).toBe("mystery");
+    expect(creditKindLabel("applied", "goodwill", labelT)).toBe("goodwill");
+    expect(creditKindLabel("applied", "  ", labelT)).toBe("Applied to invoice");
+    expect(creditKindLabel("mystery", "", labelT)).toBe("mystery");
   });
   it("builds pdf urls", () => {
     expect(pdfUrl("client", "abc")).toBe("/api/v1/client/invoices/abc/pdf");
