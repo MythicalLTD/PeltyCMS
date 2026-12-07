@@ -65,9 +65,9 @@ async fn copy_lines(
     only: Option<&[Uuid]>,
 ) -> AppResult<u64> {
     let r = sqlx::query(
-        "INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount,
+        "INSERT INTO invoice_items (id, invoice_id, description, admin_notes, quantity, unit_price, tax_rate, amount, tax_amount,
             service_id, period_start, period_end, tax_auto, sort_order, copied_from)
-         SELECT gen_random_uuid(), $2, description, quantity, unit_price, tax_rate, amount, tax_amount,
+         SELECT gen_random_uuid(), $2, description, admin_notes, quantity, unit_price, tax_rate, amount, tax_amount,
             service_id, period_start, period_end, FALSE,
             (SELECT COALESCE(max(sort_order), -1) FROM invoice_items WHERE invoice_id = $2) + row_number() OVER (ORDER BY sort_order, id),
             COALESCE(copied_from, id)
@@ -218,6 +218,37 @@ pub async fn set_notes(pool: &PgPool, id: Uuid, admin: &str, client: &str) -> Ap
         .execute(pool)
         .await
         .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Update a line's client-facing description and/or staff-only note.
+/// Allowed after issue: amounts and linked service periods stay locked by the DB guard.
+pub async fn set_item_text(
+    pool: &PgPool,
+    invoice_id: Uuid,
+    item_id: Uuid,
+    description: &str,
+    admin_notes: &str,
+) -> AppResult<()> {
+    let desc = description.trim();
+    let notes = admin_notes.trim();
+    if desc.is_empty() || desc.len() > 500 || notes.chars().count() > 5_000 {
+        return Err(AppError::Validation("error.validation"));
+    }
+    let r = sqlx::query(
+        "UPDATE invoice_items SET description = $3, admin_notes = $4
+         WHERE id = $2 AND invoice_id = $1",
+    )
+    .bind(invoice_id)
+    .bind(item_id)
+    .bind(desc)
+    .bind(notes)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }

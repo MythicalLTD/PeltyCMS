@@ -92,8 +92,20 @@ fn status_filter<'a>(q: &'a ListQuery, allowed: &[&str]) -> ApiResult<Option<&'a
 const INVOICE_STATUSES: &[&str] = &["draft", "unpaid", "paid", "void", "refunded"];
 const ORDER_STATUSES: &[&str] = &["pending", "active", "cancelled", "fraud"];
 
-async fn invoice_detail(s: &AppState, inv: invoices::Invoice) -> ApiResult<Value> {
+async fn invoice_detail(s: &AppState, inv: invoices::Invoice, staff: bool) -> ApiResult<Value> {
     let items = s.invoices().items(inv.id).await?;
+    let items: Vec<Value> = items
+        .into_iter()
+        .map(|it| {
+            let mut v = serde_json::to_value(&it).unwrap_or(Value::Null);
+            if !staff {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.remove("admin_notes");
+                }
+            }
+            v
+        })
+        .collect();
     let payments = s.invoices().payments(inv.id).await?;
     let debit_notes = if inv.kind == "invoice" {
         s.invoices().debit_notes_for(inv.id).await?
@@ -459,7 +471,7 @@ pub async fn client_invoice(
         .get_owned(id, cid)
         .await?
         .ok_or(AppError::NotFound)?;
-    let detail = invoice_detail(&s, inv).await?;
+    let detail = invoice_detail(&s, inv, false).await?;
     if !crate::addon_filters::has(&s, "invoice.view") {
         return Ok(Json(detail));
     }
@@ -1022,7 +1034,7 @@ pub async fn admin_invoice(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(invoice_detail(&s, inv).await?))
+    Ok(Json(invoice_detail(&s, inv, true).await?))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -1153,7 +1165,7 @@ pub async fn admin_create_invoice(
         ));
     }
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(invoice_detail(&s, inv).await?))
+    Ok(Json(invoice_detail(&s, inv, true).await?))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/finalize", responses((status = 200), (status = 409)))]

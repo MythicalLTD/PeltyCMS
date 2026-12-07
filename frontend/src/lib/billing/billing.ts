@@ -7,7 +7,17 @@ export interface Invoice {
   tax_inclusive?: boolean; reverse_charge?: boolean; tax_breakdown?: TaxPart[]; customer_snapshot?: Record<string, unknown> | null;
 }
 export interface TaxPart { name: string; rate: string; compound: boolean; amount: string }
-export interface InvoiceItem { id: string; description: string; quantity: string; unit_price: string; tax_rate: string; amount: string; tax_amount: string }
+export interface InvoiceItem {
+  id: string;
+  description: string;
+  /** Staff-only; omitted on client invoice reads. */
+  admin_notes?: string;
+  quantity: string;
+  unit_price: string;
+  tax_rate: string;
+  amount: string;
+  tax_amount: string;
+}
 export interface Payment { id: string; gateway: string; amount: string; currency: string; status: string; applied_at: string | null; created_at: string }
 export interface InvoiceDetail {
   invoice: Invoice;

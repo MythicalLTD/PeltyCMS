@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mergeValid, splitValid } from "./InvoiceOps";
 import { giftPayload, normalizeCode } from "@/pages/admin/billing/GiftCards";
 import { currencyPayload, markupValid } from "@/pages/admin/billing/Currencies";
+import { itemNotesPayload } from "./invoiceItemNotes";
 
 const c = (id: string, currency: string) => ({ id, number: id, currency, total: "1", due_at: null });
 
@@ -16,6 +17,15 @@ describe("invoice ops", () => {
     expect(mergeValid(["a"], rows)).toBe(false);
     expect(mergeValid(["a", "b"], rows)).toBe(true);
     expect(mergeValid(["a", "x"], rows)).toBe(false);
+  });
+  it("validates per-line description and staff notes", () => {
+    expect(itemNotesPayload("  Hosting  ", "  vip  ")).toEqual({
+      description: "Hosting",
+      admin_notes: "vip",
+    });
+    expect(itemNotesPayload(" ", "")).toBeNull();
+    expect(itemNotesPayload("x".repeat(501), "")).toBeNull();
+    expect(itemNotesPayload("ok", "n".repeat(5001))).toBeNull();
   });
 });
 
