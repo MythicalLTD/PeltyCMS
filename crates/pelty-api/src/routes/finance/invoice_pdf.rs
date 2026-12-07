@@ -116,8 +116,11 @@ pub(crate) fn bill_to(c: &Value) -> Vec<String> {
     .into_iter()
     .filter(|s| !s.is_empty())
     .collect();
+    let email = opt(c, "email");
     if out.is_empty() {
-        out.push(opt(c, "email"));
+        out.push(email.clone());
+    } else if !email.is_empty() && !out.iter().any(|l| l.eq_ignore_ascii_case(&email)) {
+        out.push(email);
     }
     for (k, label) in [("vat_number", "VAT"), ("tax_id", "Tax ID")] {
         let v = opt(c, k);
@@ -282,7 +285,10 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
     totals.push((t("pdf.total"), money(inv.total, exp, cur), true));
     if inv.amount_paid > Decimal::ZERO {
         totals.push((t("pdf.paid"), money(inv.amount_paid, exp, cur), false));
-        totals.push((t("pdf.balance_due"), money(inv.balance(), exp, cur), true));
+    }
+    let balance = inv.balance();
+    if balance > Decimal::ZERO {
+        totals.push((t("pdf.balance_due"), money(balance, exp, cur), true));
     }
     let mut notes = Vec::new();
     if inv.reverse_charge {
@@ -431,8 +437,32 @@ pub async fn put_branding(
 
 #[cfg(test)]
 mod pdf_filter_tests {
-    use super::clamp_lines;
+    use super::{bill_to, clamp_lines};
     use serde_json::json;
+
+    #[test]
+    fn bill_to_address_and_email() {
+        let c = json!({
+            "first_name": "Alice",
+            "last_name": "Host",
+            "email": "alice@example.com",
+            "address_line1": "Main St 1",
+            "city": "Berlin",
+            "postal_code": "10115",
+            "country": "DE",
+            "vat_number": "DE999",
+        });
+        let lines = bill_to(&c);
+        assert!(lines.contains(&"Alice Host".to_string()));
+        assert!(lines.contains(&"alice@example.com".to_string()));
+        assert!(lines.iter().any(|l| l.starts_with("VAT: DE999")));
+    }
+
+    #[test]
+    fn bill_to_email_only_when_empty_address() {
+        let c = json!({"email": "solo@example.com"});
+        assert_eq!(bill_to(&c), vec!["solo@example.com".to_string()]);
+    }
 
     #[test]
     fn clamps_addon_lines() {

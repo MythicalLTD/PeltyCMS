@@ -92,6 +92,15 @@ async fn invoice_pdf_branding_and_ownership() {
     let raw = String::from_utf8_lossy(&pdf);
     assert!(raw.contains("/FontFile2") && raw.contains("/ToUnicode"));
     let text = pdf_text(&pdf);
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/client/profile",
+        None,
+        &alice.h(),
+    )
+    .await;
+    let email = r.body["email"].as_str().unwrap_or_default();
     for needle in [
         "Pelty Test SRL",
         "Ștefan cel Mare",
@@ -100,6 +109,9 @@ async fn invoice_pdf_branding_and_ownership() {
         "Alice",
         &number,
         "Thank you!",
+        "Balance due",
+        "29.75 EUR",
+        email,
     ] {
         assert!(text.contains(needle), "missing {needle} in {text}");
     }
