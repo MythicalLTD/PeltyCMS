@@ -15,10 +15,12 @@ pub async fn user(
         .map_err(db_err)
 }
 
-/// (customer, number, "total currency")
-pub async fn order(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, String)>> {
+/// (customer, number, "total currency", customer label)
+pub async fn order(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, String, String)>> {
     sqlx::query_as(
-        "SELECT customer_id, number, total::text || ' ' || currency FROM orders WHERE id = $1",
+        "SELECT o.customer_id, o.number, o.total::text || ' ' || o.currency,
+                COALESCE(NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), ''), NULLIF(c.organization, ''), c.email::text)
+         FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -42,6 +44,20 @@ pub async fn ticket(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, Str
         .fetch_optional(pool)
         .await
         .map_err(db_err)
+}
+
+/// Mark a closed, unrated ticket as feedback-requested; returns true if this call won the race.
+pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bool> {
+    let r = sqlx::query(
+        "UPDATE tickets SET feedback_requested_at = now()
+         WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
+           AND feedback_requested_at IS NULL",
+    )
+    .bind(ticket)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(r.rows_affected() == 1)
 }
 
 /// (customer, product name, remote id, cancel/next due date)
