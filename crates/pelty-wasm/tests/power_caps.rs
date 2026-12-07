@@ -54,6 +54,9 @@ impl PowerHost for RecPower {
 
 struct Ok200;
 impl HttpTransport for Ok200 {
+    fn offline(&self) -> bool {
+        true
+    }
     fn send(&self, _r: HttpRequestSpec) -> BoxFuture<'_, Result<(u16, String), String>> {
         Box::pin(async { Ok((200, String::new())) })
     }

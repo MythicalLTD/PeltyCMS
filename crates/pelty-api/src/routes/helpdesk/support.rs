@@ -1,16 +1,21 @@
 //! Support desk extras (`tickets.manage`): canned replies, tags, merge/split,
-//! escalation rules, SLA metrics, staff list; client ratings.
+//! department transfer/escalation, escalation rules, SLA metrics, staff list;
+//! client ratings.
+use std::marker::PhantomData;
+
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
+use crate::routes::tickets::{admin_get, notify_customer_with, notify_staff};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::support::{self, EscalationRule};
-use pelty_database::tickets::PRIORITIES;
+use pelty_database::tickets::{self, PRIORITIES};
 use pelty_database::{audit, jobs};
+use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -34,6 +39,10 @@ pub fn router() -> Router<AppState> {
             "/admin/ticket-departments/{id}/sla",
             put(set_department_sla),
         )
+        .route(
+            "/admin/ticket-departments/{id}/hours",
+            get(department_hours_get).put(department_hours_put),
+        )
         .route("/admin/ticket-escalations", get(rules).post(rule_create))
         .route("/admin/ticket-escalations/run", post(rules_run))
         .route(
@@ -47,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/tickets/{id}/tags", put(set_tags))
         .route("/admin/tickets/{id}/merge", post(merge))
         .route("/admin/tickets/{id}/split", post(split))
+        .route("/admin/tickets/{id}/transfer", post(transfer))
 }
 
 fn text(v: &str, max: usize, code: &'static str) -> ApiResult<String> {
@@ -273,6 +283,49 @@ pub async fn set_department_sla(
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct DepartmentHoursBody {
+    pub hours: Vec<pelty_database::live_chat::OpeningHours>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/ticket-departments/{id}/hours", responses((status = 200), (status = 404)))]
+pub async fn department_hours_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let hours = pelty_database::department_hours::get(&s.pool, id).await?;
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(json!({
+        "hours": hours,
+        "is_open": pelty_database::department_hours::is_open(&hours, now),
+    })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/ticket-departments/{id}/hours", request_body = DepartmentHoursBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn department_hours_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartmentHoursBody>,
+) -> ApiResult<Json<Value>> {
+    let hours = pelty_database::department_hours::set(&s.pool, id, &b.hours).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.department_hours_set",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "windows": hours.len() }),
+    )
+    .await?;
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(json!({
+        "hours": hours,
+        "is_open": pelty_database::department_hours::is_open(&hours, now),
+    })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RuleBody {
     pub name: String,
     pub department_id: Option<Uuid>,
@@ -484,7 +537,7 @@ pub async fn merge(
     Path(id): Path<Uuid>,
     Json(b): Json<MergeBody>,
 ) -> ApiResult<Json<Value>> {
-    support::merge(&s.pool, id, b.target_id).await?;
+    support::merge(&s.pool, id, b.target_id, Some(u.user_id)).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -525,6 +578,124 @@ pub async fn split(
     )
     .await?;
     Ok(Json(json!({ "ticket_id": new })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TransferBody {
+    /// Active department to move the ticket into.
+    pub department_id: Uuid,
+    /// Mark the ticket escalated (sets `escalated_at`, tags `escalated`).
+    #[serde(default)]
+    pub escalate: bool,
+    /// Optional priority change applied with the transfer.
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// Client-visible reply posted with the transfer (WHMCS Message).
+    #[serde(default)]
+    pub message: String,
+    /// When true (default), clear the assignee so the new department can claim it.
+    #[serde(default = "transfer_unassign_default")]
+    pub unassign: bool,
+    /// Skip mailing the client about a public transfer message.
+    #[serde(default)]
+    pub suppress_email: bool,
+}
+
+fn transfer_unassign_default() -> bool {
+    true
+}
+
+/// Transfer a ticket to another department (WHMCS Transfer / Escalate).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{id}/transfer",
+    request_body = TransferBody,
+    responses((status = 200), (status = 404), (status = 422))
+)]
+pub async fn transfer(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TransferBody>,
+) -> ApiResult<Json<Value>> {
+    let priority = match b
+        .priority
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        Some(p) if PRIORITIES.contains(&p) => Some(p.to_string()),
+        Some(_) => return Err(AppError::Validation("error.invalid_priority").into()),
+        None => None,
+    };
+    let message = b.message.trim();
+    if message.chars().count() > 20000 {
+        return Err(AppError::Validation("error.invalid_message").into());
+    }
+    let moved = support::transfer(
+        &s.pool,
+        id,
+        b.department_id,
+        priority.as_deref(),
+        b.escalate,
+        b.unassign,
+    )
+    .await?;
+    let mut note = format!(
+        "Transferred from {} to {}.",
+        moved.from_department_name, moved.to_department_name
+    );
+    if b.escalate {
+        note.push_str(" Escalated.");
+    }
+    tickets::reply(&s.pool, id, u.user_id, true, true, &note, &[]).await?;
+    if !message.is_empty() {
+        tickets::reply(&s.pool, id, u.user_id, true, false, message, &[]).await?;
+    }
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.transferred",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({
+            "from_department_id": moved.from_department_id,
+            "to_department_id": b.department_id,
+            "from": moved.from_department_name,
+            "to": moved.to_department_name,
+            "escalate": b.escalate,
+            "priority": priority,
+            "unassign": b.unassign,
+            "message": !message.is_empty(),
+        }),
+    )
+    .await?;
+    s.emit(DomainEvent::new(
+        "ticket.transferred",
+        json!({
+            "ticket_id": id,
+            "from_department_id": moved.from_department_id,
+            "to_department_id": b.department_id,
+            "escalate": b.escalate,
+            "by": u.user_id,
+        }),
+    ));
+    let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    notify_staff(&s, &t, &note).await?;
+    if !message.is_empty() && !b.suppress_email {
+        notify_customer_with(&s, &t, "ticket_reply").await?;
+        s.emit(DomainEvent::new(
+            "ticket.replied",
+            json!({ "ticket_id": id, "by_staff": true }),
+        ));
+    }
+    admin_get(
+        State(s),
+        RequirePermission::<perms::TicketsManage>(u, PhantomData),
+        Path(id),
+    )
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/settings/ticket-auto-close", responses((status = 200), (status = 403)))]
@@ -577,3 +748,101 @@ pub async fn run_auto_close(s: &AppState) -> pelty_core::AppResult<usize> {
     }
     Ok(ids.len())
 }
+//! escalation rules, SLA metrics, staff list; client ratings.
+use pelty_database::ticket_macros;
+use pelty_database::tickets::PRIORITIES;
+use pelty_database::{audit, jobs, users};
+            "/admin/tickets/{ticket_id}/canned/{id}/insert",
+            post(canned_insert),
+    /// Lower sorts first in the ticket reply picker.
+    pub sort_order: i32,
+    if !(-1_000_000..=1_000_000).contains(&b.sort_order) {
+        return Err(AppError::Validation("error.validation").into());
+    let r = support::upsert_canned(
+        &title,
+        &body,
+        &b.category,
+        b.sort_order,
+/// Expand placeholders for a ticket and bump the canned reply's use counter.
+    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/insert",
+pub async fn canned_insert(
+    Path((ticket_id, id)): Path<(Uuid, Uuid)>,
+    let t = s
+        .tickets()
+        .get(ticket_id, None)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let canned = support::canned_by_id(&s.pool, id).await?;
+    if canned.department_id.is_some_and(|d| d != t.department_id) {
+        return Err(AppError::Validation("error.validation").into());
+    let me = users::find(&s.pool, u.user_id).await?;
+    let staff_name = me
+        .as_ref()
+        .map(|x| {
+            if x.display_name.trim().is_empty() {
+                x.email.as_str()
+            } else {
+                x.display_name.as_str()
+        })
+        .unwrap_or("");
+    let body = ticket_macros::render(
+        &canned.body,
+        &ticket_macros::Vars {
+            customer_name: &t.customer_name,
+            customer_email: &t.customer_email,
+            ticket_number: t.number,
+            ticket_subject: &t.subject,
+            department: &t.department_name,
+            staff_name,
+        },
+    let updated = support::bump_canned_uses(&s.pool, id).await?;
+        "ticket.canned_inserted",
+        Some(&ticket_id.to_string()),
+        json!({ "canned_id": id }),
+    Ok(Json(json!({
+        "body": body,
+        "canned": updated,
+    })))
+    support::merge(&s.pool, id, b.target_id).await?;
+            "/admin/settings/ticket-feedback-request",
+            get(feedback_request_get).put(feedback_request_put),
+#[utoipa::path(get, path = "/api/v1/admin/settings/ticket-feedback-request", responses((status = 200), (status = 403)))]
+pub async fn feedback_request_get(
+        pelty_database::support::get_feedback_request(&s.pool).await?
+#[utoipa::path(put, path = "/api/v1/admin/settings/ticket-feedback-request", request_body = pelty_database::support::FeedbackRequestSettings, responses((status = 200), (status = 403)))]
+pub async fn feedback_request_put(
+    Json(b): Json<pelty_database::support::FeedbackRequestSettings>,
+    pelty_database::support::put_feedback_request(&s.pool, &b).await?;
+        "settings.ticket_feedback_request",
+        json!({ "enabled": b.enabled }),
+/// Close idle tickets and mail each customer (`ticket_auto_closed` + optional feedback).
+            "/admin/ticket-departments/{id}/escalation",
+            put(set_department_escalation),
+        "items": support::staff(&s.pool).await?,
+        "roles": support::staff_roles(&s.pool).await?,
+pub struct DepartmentEscalationBody {
+    /// Minutes without a reply before auto-escalation; null disables.
+    pub escalate_after_minutes: Option<i32>,
+    pub escalate_to_department: Option<Uuid>,
+    /// Staff role (group) to assign from.
+    pub escalate_to_role: Option<Uuid>,
+#[utoipa::path(put, path = "/api/v1/admin/ticket-departments/{id}/escalation", request_body = DepartmentEscalationBody, responses((status = 200), (status = 422)))]
+pub async fn set_department_escalation(
+    Json(b): Json<DepartmentEscalationBody>,
+    support::set_department_escalation(
+        b.escalate_after_minutes,
+        b.escalate_to_department,
+        b.escalate_to_role,
+        "ticket.department_escalation_set",
+            "after_minutes": b.escalate_after_minutes,
+            "to_department": b.escalate_to_department,
+            "to_role": b.escalate_to_role,
+    pub assign_role: Option<Uuid>,
+    if let Some(role) = b.assign_role {
+        match pelty_database::staff::role(&s.pool, role).await {
+            Ok(_) => {}
+            Err(AppError::NotFound) => {
+                return Err(AppError::Validation("error.unknown_role").into());
+            Err(e) => return Err(e.into()),
+        assign_role: b.assign_role,
+/// Close idle tickets and mail each customer (`ticket_auto_closed`).

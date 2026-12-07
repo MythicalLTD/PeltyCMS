@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expiry, isExpired, tokenError } from "./autopay";
+import { captureSchedule, expiry, isExpired, tokenError } from "./autopay";
 
 describe("autopay", () => {
   it("detects expiry by month", () => {
@@ -16,5 +16,10 @@ describe("autopay", () => {
     expect(tokenError("stripe", "pm_../x")).toBe("error.invalid_token");
     expect(tokenError("other", " ")).toBe("error.invalid_token");
     expect(tokenError("other", "abc")).toBeNull();
+  });
+  it("builds WHMCS capture schedules", () => {
+    expect(captureSchedule({ process_days_before_due: 2, attempt_only_once: true, retry_every_week_for: 5, retry_days: [] })).toEqual([-2]);
+    expect(captureSchedule({ process_days_before_due: 1, attempt_only_once: false, retry_every_week_for: 2, retry_days: [] })).toEqual([-1, 6, 13]);
+    expect(captureSchedule({ process_days_before_due: 0, attempt_only_once: false, retry_every_week_for: 0, retry_days: [5, 0, 5] })).toEqual([0, 5]);
   });
 });

@@ -9,6 +9,7 @@ pub mod affiliate_extras;
 pub mod affiliates;
 pub mod avatars;
 pub mod banned_emails;
+pub mod client_documents;
 pub mod client_extras;
 pub mod client_group_rules;
 pub mod client_groups;

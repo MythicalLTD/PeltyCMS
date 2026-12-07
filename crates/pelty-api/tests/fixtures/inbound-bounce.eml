@@ -1,0 +1,31 @@
+From: Mailer-Daemon <mailer-daemon@mx.example.test>
+To: help@example.test
+Message-ID: <fixture-bounce@example.test>
+Subject: Delivery Status Notification (Failure)
+Auto-Submitted: auto-replied
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="dsn"
+
+--dsn
+Content-Type: text/plain; charset=utf-8
+
+The message could not be delivered.
+
+--dsn
+Content-Type: message/delivery-status
+
+Final-Recipient: rfc822; lost@example.test
+Action: failed
+Status: 5.1.1
+Diagnostic-Code: smtp; 550 5.1.1 User unknown
+
+--dsn
+Content-Type: message/rfc822
+
+From: help@example.test
+To: lost@example.test
+Subject: Re: [1001] Server down
+
+Hello
+
+--dsn--
