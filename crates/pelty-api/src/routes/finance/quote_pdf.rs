@@ -1,8 +1,9 @@
 //! Quote PDF download (client: own sent/decided quotes; staff: any), rendered
-//! with the same branded layout as invoices.
+//! with the same branded letterhead as invoices, plus subject, line items and
+//! a clickable accept link while the quote is still awaiting an answer.
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
-use crate::pdf::{self, InvoiceDoc, Line};
+use crate::pdf::{self, Cta, InvoiceDoc, Line};
 use crate::routes::customers::customer_of;
 use crate::AppState;
 use axum::extract::{Path, State};
@@ -46,6 +47,16 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
         .await?
         .map(|c| serde_json::to_value(c).unwrap_or_default())
         .unwrap_or_default();
+    let subject = (!q.subject.trim().is_empty()).then(|| q.subject.clone());
+    let notes = [q.notes.clone()]
+        .into_iter()
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    // Only open quotes get the client portal accept link in the PDF.
+    let cta = (q.status == "sent").then(|| Cta {
+        label: t("quotes.accept"),
+        url: format!("{}/quotes/{}", s.cfg.public_url.trim_end_matches('/'), q.id),
+    });
     let doc = InvoiceDoc {
         title: t("pdf.quote"),
         number: q.number.clone(),
@@ -57,6 +68,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
         seller,
         bill_to_label: t("pdf.bill_to"),
         bill_to: crate::routes::invoice_pdf::bill_to(&cust),
+        subject,
         headers: [
             t("pdf.description"),
             t("pdf.qty"),
@@ -81,10 +93,8 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
             (t("pdf.tax"), money(q.tax_total), false),
             (t("pdf.total"), money(q.total), true),
         ],
-        notes: [q.subject.clone(), q.notes.clone()]
-            .into_iter()
-            .filter(|n| !n.trim().is_empty())
-            .collect(),
+        notes,
+        cta,
         footer: b.footer.lines().map(str::to_string).collect(),
         accent: b.rgb(),
         page_label: t("pdf.page"),
