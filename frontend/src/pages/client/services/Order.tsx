@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowCircleUpIcon, CheckCircleIcon, PackageIcon, PercentIcon, PlusIcon, ShoppingCartIcon, TagIcon, XIcon } from "@phosphor-icons/react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
 import { bundleDiscount, crossSells, matchBundle, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
+import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
 
 interface Choice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface CatalogProduct {
@@ -125,12 +126,24 @@ export function OptionField({ o, value, onChange, currency, cycle }: { o: Config
 export function ClientOrderPage() {
   const { t, tCode, lang } = useI18n();
   const nav = useNavigate();
-  const { data: catalog } = useQuery({ queryKey: ["catalog"], queryFn: () => api<{ products: CatalogProduct[] }>("/catalog") });
   const { data: bundles } = useQuery({ queryKey: ["catalog", "bundles"], queryFn: () => api<{ items: Bundle[] }>("/catalog/bundles") });
   const { data: profile } = useQuery({ queryKey: ["client", "profile"], queryFn: () => api<{ currency: string }>("/client/profile") });
-  const { data: currencies } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
-  const [picked, setPicked] = useState<string | null>(null);
-  const currency = picked ?? profile?.currency ?? "EUR";
+  const { data: currencies } = useCurrencies();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<string | null>(() => readStoredCurrency());
+  const currency = picked ?? currencies?.preferred ?? profile?.currency ?? currencies?.items.find((c) => c.is_default)?.code ?? "EUR";
+  const { data: catalog } = useQuery({
+    queryKey: ["catalog", currency],
+    queryFn: () => api<{ products: CatalogProduct[] }>(`/catalog?currency=${encodeURIComponent(currency)}`),
+  });
+  const pickCurrency = (c: string) => {
+    setPicked(c);
+    setPid(null);
+    setCoupon(null);
+    setCart([]);
+    setBundleId(null);
+    void persistCurrency(c).then(() => { void qc.invalidateQueries({ queryKey: ["catalog"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); });
+  };
   const [pid, setPid] = useState<string | null>(null);
   const [params] = useSearchParams();
   const slug = params.get("form");
@@ -225,7 +238,7 @@ export function ClientOrderPage() {
             <CardTitle>{t("order.choose_product")}</CardTitle>
             {(currencies?.items.length ?? 0) > 1 && (
               <CardAction>
-                <Select value={currency} onValueChange={(c) => { setPicked(c); setPid(null); setCoupon(null); setCart([]); setBundleId(null); }}>
+                <Select value={currency} onValueChange={pickCurrency}>
                   <SelectTrigger className="w-28" aria-label={t("billing.currency")}><SelectValue /></SelectTrigger>
                   <SelectContent>{currencies!.items.map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}</SelectContent>
                 </Select>
