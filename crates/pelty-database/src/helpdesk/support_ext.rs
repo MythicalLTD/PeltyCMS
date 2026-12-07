@@ -268,12 +268,14 @@ pub async fn delete_time(pool: &PgPool, ticket: Uuid, id: Uuid) -> AppResult<()>
         Some(true) => return Err(AppError::Conflict("error.time_entry_locked")),
         Some(false) => {}
     }
-    let r = sqlx::query("DELETE FROM ticket_time_entries WHERE id = $1 AND ticket_id = $2 AND invoice_id IS NULL")
-        .bind(id)
-        .bind(ticket)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    let r = sqlx::query(
+        "DELETE FROM ticket_time_entries WHERE id = $1 AND ticket_id = $2 AND invoice_id IS NULL",
+    )
+    .bind(id)
+    .bind(ticket)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     if r.rows_affected() == 0 {
         return Err(AppError::Conflict("error.time_entry_locked"));
     }
@@ -290,13 +292,12 @@ pub async fn invoice_time(
 ) -> AppResult<Uuid> {
     check_rate(fallback_rate)?;
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let row: Option<(Option<Uuid>, i64, String)> = sqlx::query_as(
-        "SELECT customer_id, number, subject FROM tickets WHERE id = $1 FOR UPDATE",
-    )
-    .bind(ticket)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db_err)?;
+    let row: Option<(Option<Uuid>, i64, String)> =
+        sqlx::query_as("SELECT customer_id, number, subject FROM tickets WHERE id = $1 FOR UPDATE")
+            .bind(ticket)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
     let (cust, number, subject) = row.ok_or(AppError::NotFound)?;
     let cust = cust.ok_or(AppError::Conflict("error.ticket_no_client"))?;
     let entries: Vec<(Uuid, i32, String, Decimal, Date)> = sqlx::query_as(

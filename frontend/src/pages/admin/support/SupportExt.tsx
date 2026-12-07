@@ -228,19 +228,28 @@ export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; cus
   const [billable, setBillable] = useState(true);
   const { error, setError, onError } = useErr();
   const add = useMutation({
-    mutationFn: () => api(`/admin/tickets/${ticketId}/time`, {
-      method: "POST",
-      body: { minutes: Number(minutes), note, billable, ...(rate.trim() ? { hourly_rate: rate.trim() } : {}) },
-    }),
+    mutationFn: () => {
+      const body: Record<string, string | number | boolean> = {
+        minutes: Number(minutes),
+        note,
+        billable,
+      };
+      if (rate.trim()) body.hourly_rate = rate.trim();
+      return api(`/admin/tickets/${ticketId}/time`, { method: "POST", body });
+    },
     onSuccess: () => { setMinutes(""); setNote(""); setError(null); refresh(); },
     onError,
   });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/tickets/${ticketId}/time/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
   const bill = useMutation({
-    mutationFn: () => api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
-      method: "POST",
-      body: { ...(rate.trim() ? { hourly_rate: rate.trim() } : {}) },
-    }),
+    mutationFn: () => {
+      const body: Record<string, string> = {};
+      if (rate.trim()) body.hourly_rate = rate.trim();
+      return api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
+        method: "POST",
+        body,
+      });
+    },
     onSuccess: () => {
       refresh();
       toast.success(t("support_ext.invoiced"));
