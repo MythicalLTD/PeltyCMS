@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use pelty_core::AppError;
-use pelty_database::currencies::{self as cur, convert, format_currency};
+use pelty_database::currencies::{self as cur, convert};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -89,12 +89,9 @@ pub async fn product_feed(
             let amount: Option<Decimal> = sqlx::query_scalar("SELECT amount FROM product_prices WHERE product_id = $1 AND currency = $2 AND cycle = $3")
                 .bind(id).bind(&code).bind(cycle).fetch_optional(&s.pool).await.map_err(pelty_database::db_err)?;
             if let Some(a) = amount {
-                let rates = cur::list(&s.pool).await?;
-                if let Some(c) = rates.iter().find(|c| c.code == code) {
-                    format_currency(a, c)
-                } else {
-                    format!("{} {code}", money(a))
-                }
+                // Match TLD feeds / WHMCS productsinfo: amount + ISO code (not
+                // locale prefix/suffix — embeds need a stable machine string).
+                format!("{} {code}", money(a))
             } else if let Some(text) = converted_product_price(&s, id, &code, cycle).await? {
                 text
             } else {
@@ -161,7 +158,7 @@ async fn converted_product_price(
         return Ok(None);
     };
     let converted = convert(a, default.rate, target.rate, target.exponent.max(0) as u32);
-    Ok(Some(format_currency(converted, target)))
+    Ok(Some(format!("{} {code}", money(converted))))
 }
 
 /// Two decimals at least, trailing zeros beyond that trimmed (exact Decimal).
