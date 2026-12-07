@@ -6581,5 +6581,16 @@
   "discord_roles.product_group": "Product group",
   "discord_roles.group_rules": "Group defaults",
   "discord_roles.group_rules_hint": "Roles for every product in a group that does not have its own rule. Product rules override these.",
-  "discord_roles.no_group_rules": "No group defaults yet."
+  "discord_roles.no_group_rules": "No group defaults yet.",
+  "sales.filter_all": "Toate",
+  "sales.filter_running": "Active",
+  "sales.filter_scheduled": "Programate",
+  "sales.filter_ended": "Terminate",
+  "sales.filter_off": "Oprite",
+  "sales.search_products": "Caută produse…",
+  "sales.countdown": "Timp rămas",
+  "sales.duplicate": "Duplică promoția",
+  "sales.empty_cta": "Programează un procent; se aplică automat cât timp rulează.",
+  "sales.empty_filter": "Nicio promoție în acest filtru.",
+  "sales.no_products": "Niciun produs potrivit."
 }

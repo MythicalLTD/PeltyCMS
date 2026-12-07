@@ -6581,5 +6581,16 @@
   "discord_roles.product_group": "Product group",
   "discord_roles.group_rules": "Group defaults",
   "discord_roles.group_rules_hint": "Roles for every product in a group that does not have its own rule. Product rules override these.",
-  "discord_roles.no_group_rules": "No group defaults yet."
+  "discord_roles.no_group_rules": "No group defaults yet.",
+  "sales.filter_all": "Toutes",
+  "sales.filter_running": "En cours",
+  "sales.filter_scheduled": "Planifiées",
+  "sales.filter_ended": "Terminées",
+  "sales.filter_off": "Désactivées",
+  "sales.search_products": "Rechercher des produits…",
+  "sales.countdown": "Temps restant",
+  "sales.duplicate": "Dupliquer la promo",
+  "sales.empty_cta": "Planifiez un pourcentage ; il s’applique automatiquement pendant la fenêtre.",
+  "sales.empty_filter": "Aucune promo dans ce filtre.",
+  "sales.no_products": "Aucun produit correspondant."
 }
