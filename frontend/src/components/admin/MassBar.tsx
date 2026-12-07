@@ -9,7 +9,7 @@ import type { Column } from "@/components/ResponsiveTable";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-export interface MassResult { ok: number; failed: number; results: { id: string; ok: boolean; error?: string }[] }
+export interface MassResult { ok: number; failed: number; results: { id: string; ok: boolean; error?: string; result?: { invoice_id?: string } }[] }
 
 /** Selected row ids (kept across pages so a filter + page walk can build a set). */
 export function useSelection() {
@@ -72,6 +72,9 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
       const msg = t("mass.done").replace("{ok}", String(r.ok)).replace("{failed}", String(r.failed));
       if (r.failed > 0) toast.warning(msg, { description: [...new Set(r.results.filter((x) => !x.ok).map((x) => tCode(x.error ?? "error.internal")))].join(", ") });
       else toast.success(msg);
+      if (r.results.some((x) => x.ok && x.result?.invoice_id)) {
+        toast.message(t("domains.bulk_renew_invoice"));
+      }
       sel.clear(); setKey(""); setValue(null);
       void qc.invalidateQueries({ queryKey: invalidate });
     },
@@ -97,3 +100,18 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
     </section>
   );
 }
+import { Input } from "@/components/ui/input";
+  /** Optional free-text reason (sent as `value` when non-empty). */
+  optionalReason?: boolean;
+  body?: (ids: string[], value: string | null, reason?: string) => unknown;
+export function massBody(a: MassAction, ids: string[], value: string | null, reason = ""): unknown {
+  if (a.body) return a.body(ids, value, reason);
+  const base = { ids, action: a.action ?? a.key, ...(a.options ? { value: v } : {}) };
+  if (a.optionalReason && reason.trim()) return { ...base, value: reason.trim() };
+  return base;
+  const [reason, setReason] = useState("");
+    mutationFn: () => api<MassResult>(endpoint, { method: "POST", body: massBody(act!, sel.ids, value, reason) }),
+      sel.clear(); setKey(""); setValue(null); setReason("");
+      <Select value={key} onValueChange={(v) => { setKey(v); setValue(null); setReason(""); }}>
+      {act?.optionalReason && (
+        <Input className="h-8 w-full sm:w-56" placeholder={t("mass.reason")} aria-label={t("mass.reason")} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />

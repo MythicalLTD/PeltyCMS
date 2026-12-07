@@ -8,7 +8,7 @@ use pelty_database::autopay::{self, Claim};
 use pelty_database::invoices;
 use pelty_extensions::events::DomainEvent;
 use pelty_payments::{ChargeOutcome, PaymentGateway, PaymentRequest};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use time::Date;
 
 pub const JOB_KIND: &str = "billing.autopay";
@@ -49,6 +49,7 @@ pub async fn recurring_gateway(s: &AppState, id: &str) -> AppResult<Box<dyn Paym
 
 pub async fn run(s: &AppState, today: Date) -> AppResult<Value> {
     let cfg = autopay::get_settings(&s.pool).await?;
+    let reclaimed_stuck = autopay::reclaim_stuck(&s.pool, cfg.processing_timeout_minutes).await?;
     let claims = autopay::claim_due(&s.pool, &cfg, today).await?;
     let (mut paid, mut pending, mut failed) = (0, 0, 0);
     for c in &claims {
@@ -65,13 +66,24 @@ pub async fn run(s: &AppState, today: Date) -> AppResult<Value> {
         }
     }
     let notices = card_expiry_notices(s, today).await?;
-    Ok(
-        json!({ "attempts": claims.len(), "succeeded": paid, "pending": pending, "failed": failed, "card_expiry_notices": notices }),
-    )
+    Ok(json!({
+        "attempts": claims.len(),
+        "succeeded": paid,
+        "pending": pending,
+        "failed": failed,
+        "card_expiry_notices": notices,
+        "reclaimed_stuck": reclaimed_stuck,
+    }))
 }
 
 /// Mail each customer whose saved card expires this month or next, once per card.
+/// Honours WHMCS "CC Expiry Notices Date" (`cc_expiry_notice_day`): when set
+/// to 1..=28, notices are only claimed on that day of the month.
 pub async fn card_expiry_notices(s: &AppState, today: Date) -> AppResult<usize> {
+    let cfg = autopay::get_settings(&s.pool).await?;
+    if cfg.cc_expiry_notice_day > 0 && i32::from(today.day()) != cfg.cc_expiry_notice_day {
+        return Ok(0);
+    }
     let cards = pelty_database::card_expiry::claim(&s.pool, today).await?;
     for c in &cards {
         let Some((to, name, locale)) =
@@ -79,9 +91,7 @@ pub async fn card_expiry_notices(s: &AppState, today: Date) -> AppResult<usize> 
         else {
             continue;
         };
-        let locale = locale
-            .filter(|l| s.i18n.has(l))
-            .unwrap_or_else(|| s.cfg.default_locale.clone());
+        let locale = crate::mail::resolve_locale(s, locale);
         let card = format!("{} •••• {}", c.brand, c.last4);
         let expires = format!("{:02}/{}", c.exp_month, c.exp_year);
         let link = format!("{}/billing", s.cfg.public_url);
@@ -219,9 +229,7 @@ async fn dunning(s: &AppState, c: &Claim, number: &str, reason: &str, link: &str
     else {
         return Ok(());
     };
-    let locale = locale
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::resolve_locale(s, locale);
     let next = match c.next_retry {
         Some(d) => d.to_string(),
         None => s.i18n.t(&locale, "autopay.no_more_retries").to_string(),
