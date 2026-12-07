@@ -133,6 +133,16 @@ impl FromRequestParts<AppState> for CurrentUser {
         }
         let mut permissions = ctx.permissions;
         expand_implied(&mut permissions);
+        let path = parts
+            .extensions
+            .get::<axum::extract::OriginalUri>()
+            .map(|u| u.path().to_string())
+            .unwrap_or_else(|| parts.uri.path().to_string());
+        if !force_password_change_allowed(&path)
+            && pelty_database::users::force_password_change(&state.pool, ctx.user_id).await?
+        {
+            return Err(AppError::Denied("error.password_change_required").into());
+        }
         let cu = CurrentUser {
             user_id: ctx.user_id,
             session_id: ctx.session_id,
@@ -146,6 +156,15 @@ impl FromRequestParts<AppState> for CurrentUser {
         parts.extensions.insert(cu.clone());
         Ok(cu)
     }
+}
+
+/// Paths a user with `force_password_change` may still call (WHMCS parity).
+pub fn force_password_change_allowed(path: &str) -> bool {
+    let p = path.strip_prefix("/api/v1").unwrap_or(path);
+    p.starts_with("/auth/")
+        || p.starts_with("/i18n")
+        || p == "/client/access"
+        || p.starts_with("/public/")
 }
 
 pub const API_KEY_PREFIX: &str = "pelty_";
@@ -344,6 +363,13 @@ mod step_up_tests {
             now
         ));
         assert!(!password_expired(None, 90, now));
+        assert!(force_password_change_allowed("/api/v1/auth/me"));
+        assert!(force_password_change_allowed(
+            "/api/v1/auth/password/change"
+        ));
+        assert!(force_password_change_allowed("/api/v1/client/access"));
+        assert!(!force_password_change_allowed("/api/v1/client/invoices"));
+        assert!(!force_password_change_allowed("/api/v1/admin/users"));
     }
 
     fn user(perms: &[&str]) -> CurrentUser {

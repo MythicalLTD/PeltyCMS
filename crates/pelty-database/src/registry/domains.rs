@@ -45,6 +45,10 @@ pub struct Tld {
     pub tld_group: String,
     #[serde(default)]
     pub sort_order: i32,
+    /// When false, premium registry names for this TLD are refused even if
+    /// global premium settings are enabled (WHMCS per-extension flag).
+    #[serde(default = "yes")]
+    pub allow_premium: bool,
 }
 
 fn d30() -> i32 {
@@ -55,7 +59,7 @@ fn yes() -> bool {
 }
 
 const TLD_COLS: &str = "tld, currency::text AS currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active, \
-    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order";
+    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order, allow_premium";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Domain {
@@ -79,6 +83,9 @@ pub struct Domain {
     pub created_at: OffsetDateTime,
     pub dns_management: bool,
     pub registrar_lock: bool,
+    /// DNSSEC enabled at the registrar / DNS host.
+    #[serde(default)]
+    pub dnssec: bool,
     pub admin_notes: String,
     #[serde(with = "time::serde::rfc3339::option")]
     pub synced_at: Option<OffsetDateTime>,
@@ -90,7 +97,7 @@ pub struct Domain {
 }
 
 const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, auto_renew, \
-    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
+    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, dnssec, admin_notes, synced_at, \
     premium, premium_renew_price, extra_fields";
 
 pub const STATUSES: &[&str] = &[
@@ -218,14 +225,14 @@ pub async fn upsert_tld(pool: &PgPool, t: &Tld) -> AppResult<Tld> {
     }
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO tld_pricing (tld, currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active,
-           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
-         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order, allow_premium)
+         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
          ON CONFLICT (tld, currency) DO UPDATE SET register_price = EXCLUDED.register_price, renew_price = EXCLUDED.renew_price,
            transfer_price = EXCLUDED.transfer_price, min_years = EXCLUDED.min_years, max_years = EXCLUDED.max_years,
            registrar = EXCLUDED.registrar, active = EXCLUDED.active, grace_days = EXCLUDED.grace_days, grace_fee = EXCLUDED.grace_fee,
            redemption_days = EXCLUDED.redemption_days, redemption_fee = EXCLUDED.redemption_fee, id_protection_price = EXCLUDED.id_protection_price,
            dns_management_price = EXCLUDED.dns_management_price, epp_required = EXCLUDED.epp_required, tld_group = EXCLUDED.tld_group,
-           sort_order = EXCLUDED.sort_order
+           sort_order = EXCLUDED.sort_order, allow_premium = EXCLUDED.allow_premium
          RETURNING {TLD_COLS}"
     )))
     .bind(&tl)
@@ -246,6 +253,7 @@ pub async fn upsert_tld(pool: &PgPool, t: &Tld) -> AppResult<Tld> {
     .bind(t.epp_required)
     .bind(&t.tld_group)
     .bind(t.sort_order)
+    .bind(t.allow_premium)
     .fetch_one(pool)
     .await
     .map_err(|e| match &e {
@@ -1020,6 +1028,123 @@ pub async fn set_flags(
     Ok(())
 }
 
+pub async fn set_dnssec(pool: &PgPool, id: Uuid, enabled: bool) -> AppResult<()> {
+    sqlx::query("UPDATE domains SET dnssec = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(enabled)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+// ---- DNSSEC DS records ----
+
+/// Common DNSSEC algorithms offered in the DS editor (IANA registry).
+pub const DS_ALGORITHMS: &[(u8, &str)] = &[
+    (8, "RSA/SHA-256"),
+    (13, "ECDSA P-256 SHA-256"),
+    (14, "ECDSA P-384 SHA-384"),
+    (15, "Ed25519"),
+    (16, "Ed448"),
+];
+
+/// Common DS digest types (IANA registry).
+pub const DS_DIGEST_TYPES: &[(u8, &str)] = &[(1, "SHA-1"), (2, "SHA-256"), (4, "SHA-384")];
+
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize, PartialEq)]
+pub struct DsRecord {
+    #[serde(default = "Uuid::nil")]
+    pub id: Uuid,
+    pub key_tag: i32,
+    pub algorithm: i32,
+    pub digest_type: i32,
+    pub digest: String,
+}
+
+/// Validate one DS record (key tag, algorithm, digest type, hex digest).
+pub fn validate_ds(r: &DsRecord) -> AppResult<DsRecord> {
+    let bad = || AppError::Validation("error.invalid_ds_record");
+    if !(0..=65_535).contains(&r.key_tag) {
+        return Err(bad());
+    }
+    if !(1..=255).contains(&r.algorithm) || !(1..=255).contains(&r.digest_type) {
+        return Err(bad());
+    }
+    let digest = r.digest.trim().to_ascii_uppercase().replace(' ', "");
+    if digest.len() < 8 || digest.len() > 256 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    // Digest length hints for common types (SHA-1 / SHA-256 / SHA-384 hex).
+    let len_ok = match r.digest_type {
+        1 => digest.len() == 40,
+        2 => digest.len() == 64,
+        4 => digest.len() == 96,
+        _ => true,
+    };
+    if !len_ok {
+        return Err(bad());
+    }
+    Ok(DsRecord {
+        id: r.id,
+        key_tag: r.key_tag,
+        algorithm: r.algorithm,
+        digest_type: r.digest_type,
+        digest,
+    })
+}
+
+pub async fn ds_records(pool: &PgPool, domain_id: Uuid) -> AppResult<Vec<DsRecord>> {
+    sqlx::query_as(
+        "SELECT id, key_tag, algorithm, digest_type, digest FROM domain_ds_records \
+         WHERE domain_id = $1 ORDER BY key_tag, algorithm, digest_type, created_at",
+    )
+    .bind(domain_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Replace all DS records atomically (max 20).
+pub async fn replace_ds(
+    pool: &PgPool,
+    domain_id: Uuid,
+    records: &[DsRecord],
+) -> AppResult<Vec<DsRecord>> {
+    if records.len() > 20 {
+        return Err(AppError::Validation("error.too_many_records"));
+    }
+    let clean: Vec<DsRecord> = records.iter().map(validate_ds).collect::<AppResult<_>>()?;
+    let mut seen = std::collections::BTreeSet::new();
+    for r in &clean {
+        if !seen.insert((r.key_tag, r.algorithm, r.digest_type, r.digest.clone())) {
+            return Err(AppError::Validation("error.invalid_ds_record"));
+        }
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM domain_ds_records WHERE domain_id = $1")
+        .bind(domain_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    for r in &clean {
+        sqlx::query(
+            "INSERT INTO domain_ds_records (domain_id, key_tag, algorithm, digest_type, digest) \
+             VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(domain_id)
+        .bind(r.key_tag)
+        .bind(r.algorithm)
+        .bind(r.digest_type)
+        .bind(&r.digest)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    ds_records(pool, domain_id).await
+}
+
 pub async fn set_admin_notes(pool: &PgPool, id: Uuid, notes: &str) -> AppResult<()> {
     sqlx::query(
         "UPDATE domains SET admin_notes = left($2, 5000), updated_at = now() WHERE id = $1",
@@ -1127,14 +1252,15 @@ pub async fn copy_currency(
     }
     let r = sqlx::query(
         "INSERT INTO tld_pricing (tld, currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active,
-           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order, allow_premium)
          SELECT tld, upper($2), round(register_price*$3,2), round(renew_price*$3,2), round(transfer_price*$3,2), min_years, max_years, registrar, active,
            grace_days, round(grace_fee*$3,2), redemption_days, round(redemption_fee*$3,2), round(id_protection_price*$3,2), round(dns_management_price*$3,2),
-           epp_required, tld_group, sort_order
+           epp_required, tld_group, sort_order, allow_premium
          FROM tld_pricing WHERE currency = upper($1)
          ON CONFLICT (tld, currency) DO UPDATE SET register_price = EXCLUDED.register_price, renew_price = EXCLUDED.renew_price,
            transfer_price = EXCLUDED.transfer_price, grace_fee = EXCLUDED.grace_fee, redemption_fee = EXCLUDED.redemption_fee,
-           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price
+           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price,
+           allow_premium = EXCLUDED.allow_premium
          WHERE $4",
     )
     .bind(from)
@@ -1145,6 +1271,131 @@ pub async fn copy_currency(
     .await
     .map_err(db_err)?;
     Ok(r.rows_affected())
+}
+
+/// One TLD price-list key (`tld` + `currency`) for bulk field edits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TldKey {
+    pub tld: String,
+    pub currency: String,
+}
+
+/// Optional field patch applied to every matching TLD price row (WHMCS
+/// "with selected…" on Domain Pricing). At least one field must be set.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TldBulkPatch {
+    pub active: Option<bool>,
+    pub allow_premium: Option<bool>,
+    pub epp_required: Option<bool>,
+    pub registrar: Option<String>,
+    pub tld_group: Option<String>,
+    pub grace_days: Option<i32>,
+    pub redemption_days: Option<i32>,
+}
+
+impl TldBulkPatch {
+    pub fn validate(&self) -> AppResult<()> {
+        let any = self.active.is_some()
+            || self.allow_premium.is_some()
+            || self.epp_required.is_some()
+            || self.registrar.is_some()
+            || self.tld_group.is_some()
+            || self.grace_days.is_some()
+            || self.redemption_days.is_some();
+        if !any {
+            return Err(AppError::Validation("error.validation"));
+        }
+        if let Some(g) = self.tld_group.as_deref() {
+            if !matches!(g, "" | "hot" | "new" | "sale") {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        if let Some(d) = self.grace_days {
+            if !(0..=90).contains(&d) {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        if let Some(d) = self.redemption_days {
+            if !(0..=90).contains(&d) {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        if let Some(r) = self.registrar.as_deref() {
+            let ok = !r.is_empty()
+                && r.len() <= 64
+                && r.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+            if !ok {
+                return Err(AppError::Validation("error.validation"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Per-key outcome of [`bulk_edit_tlds`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TldBulkResult {
+    pub tld: String,
+    pub currency: String,
+    pub ok: bool,
+}
+
+/// Apply [`TldBulkPatch`] to every `(tld, currency)` in `keys`. Missing rows
+/// are reported as `ok: false`; returns `(updated_count, per_key)`.
+pub async fn bulk_edit_tlds(
+    pool: &PgPool,
+    keys: &[TldKey],
+    patch: &TldBulkPatch,
+) -> AppResult<(u64, Vec<TldBulkResult>)> {
+    patch.validate()?;
+    if keys.is_empty() || keys.len() > 500 {
+        return Err(AppError::Validation("error.validation"));
+    }
+    let mut n = 0u64;
+    let mut results = Vec::with_capacity(keys.len());
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    for k in keys {
+        let tld = k.tld.trim().trim_start_matches('.').to_ascii_lowercase();
+        let cur = k.currency.trim().to_ascii_uppercase();
+        if tld.is_empty() || cur.len() != 3 {
+            return Err(AppError::Validation("error.validation"));
+        }
+        let r = sqlx::query(
+            "UPDATE tld_pricing SET
+               active = COALESCE($3, active),
+               allow_premium = COALESCE($4, allow_premium),
+               epp_required = COALESCE($5, epp_required),
+               registrar = COALESCE($6, registrar),
+               tld_group = COALESCE($7, tld_group),
+               grace_days = COALESCE($8, grace_days),
+               redemption_days = COALESCE($9, redemption_days)
+             WHERE tld = $1 AND currency = $2",
+        )
+        .bind(&tld)
+        .bind(&cur)
+        .bind(patch.active)
+        .bind(patch.allow_premium)
+        .bind(patch.epp_required)
+        .bind(patch.registrar.as_deref())
+        .bind(patch.tld_group.as_deref())
+        .bind(patch.grace_days)
+        .bind(patch.redemption_days)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let ok = r.rows_affected() > 0;
+        if ok {
+            n += 1;
+        }
+        results.push(TldBulkResult {
+            tld,
+            currency: cur,
+            ok,
+        });
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok((n, results))
 }
 
 /// Smallest reminder threshold covering `days_left` (thresholds ascending
@@ -1184,6 +1435,36 @@ pub async fn expiring(pool: &PgPool, today: Date, within: i64) -> AppResult<Vec<
 mod tests {
     use super::*;
     use time::macros::date;
+    #[test]
+    fn bulk_patch_validation() {
+        assert!(TldBulkPatch::default().validate().is_err());
+        assert!(TldBulkPatch {
+            active: Some(true),
+            ..Default::default()
+        }
+        .validate()
+        .is_ok());
+        assert!(TldBulkPatch {
+            tld_group: Some("weird".into()),
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(TldBulkPatch {
+            grace_days: Some(91),
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(TldBulkPatch {
+            allow_premium: Some(false),
+            tld_group: Some("hot".into()),
+            grace_days: Some(30),
+            ..Default::default()
+        }
+        .validate()
+        .is_ok());
+    }
     #[test]
     fn names() {
         assert_eq!(
@@ -1232,6 +1513,28 @@ mod tests {
         assert!(validate_dns(&r("BOGUS", "@", "x")).is_err());
         assert!(validate_dns(&r("A", "bad host", "1.1.1.1")).is_err());
         assert!(validate_dns(&r("TXT", "@", "a\nb")).is_err());
+        let ds = |tag, alg, dt, dig: &str| DsRecord {
+            id: Uuid::nil(),
+            key_tag: tag,
+            algorithm: alg,
+            digest_type: dt,
+            digest: dig.into(),
+        };
+        assert_eq!(
+            validate_ds(&ds(
+                2371,
+                13,
+                2,
+                "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+            ))
+            .unwrap()
+            .digest
+            .len(),
+            64
+        );
+        assert!(validate_ds(&ds(2371, 13, 2, "not-hex")).is_err());
+        assert!(validate_ds(&ds(2371, 13, 2, "abcd")).is_err());
+        assert!(validate_ds(&ds(-1, 13, 2, &"aa".repeat(32))).is_err());
     }
     #[test]
     fn dates_and_thresholds() {
@@ -1243,3 +1546,105 @@ mod tests {
         assert_eq!(threshold(-1, &[30, 7, 1]), None);
     }
 }
+    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order";
+    /// Last day of the post-expiry grace window (WHMCS-style); set while lapsed.
+    pub grace_period_ends: Option<Date>,
+    /// Last day of the redemption window; set while lapsed.
+    pub redemption_period_ends: Option<Date>,
+const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, \
+    grace_period_ends, redemption_period_ends, auto_renew, \
+    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+           sort_order = EXCLUDED.sort_order
+    // Keep grace/redemption end dates in sync with status + expiry (clear when active).
+        "UPDATE domains d SET status = COALESCE($2, d.status), expires_on = COALESCE($3, d.expires_on), auto_renew = COALESCE($4, d.auto_renew),
+           grace_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on) + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on)
+                 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           updated_at = now() WHERE d.id = $1 RETURNING {COLS}"
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3,
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, auth_code_sealed = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE domains SET expires_on = $2, status = 'active',
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, updated_at = now() WHERE id = $1",
+    .bind(r.domain_id)
+    .bind(new_expiry)
+/// Last inclusive calendar day of the grace and redemption windows after
+/// `expires_on` (WHMCS-style: grace ends at expiry + grace_days).
+pub fn period_ends(expires_on: Date, grace_days: i32, redemption_days: i32) -> (Date, Date) {
+    let g = time::Duration::days(grace_days.max(0) as i64);
+    let r = time::Duration::days(redemption_days.max(0) as i64);
+    let grace_end = expires_on + g;
+    (grace_end, grace_end + r)
+/// periods (defaults 30/30 when the TLD is no longer priced). Also stamps
+/// `grace_period_ends` / `redemption_period_ends`. Returns how many rows
+/// changed status or period dates.
+           SELECT d.id, ($1::date - d.expires_on) AS past, d.expires_on,
+                grace_period_ends = p.expires_on + p.g,
+                redemption_period_ends = p.expires_on + p.g + p.r,
+           AND (d.status IS DISTINCT FROM (CASE WHEN p.past <= p.g THEN 'grace' WHEN p.past <= p.g + p.r THEN 'redemption' ELSE 'expired' END)
+                OR d.grace_period_ends IS DISTINCT FROM (p.expires_on + p.g)
+                OR d.redemption_period_ends IS DISTINCT FROM (p.expires_on + p.g + p.r))",
+    // Active (or unspecified keeping active) clears lapse windows; other
+    // statuses recompute ends from the synced expiry + TLD days.
+        "UPDATE domains d SET expires_on = $2, status = COALESCE($3, d.status), last_error = $4, synced_at = now(), updated_at = now(),
+           grace_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END
+         WHERE d.id = $1",
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+           epp_required, tld_group, sort_order
+           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price
+        let exp = date!(2026 - 01 - 01);
+            period_ends(exp, 10, 20),
+            (date!(2026 - 01 - 11), date!(2026 - 01 - 31))
+            period_ends(exp, 0, 30),
+            (date!(2026 - 01 - 01), date!(2026 - 01 - 31))
+    /// Inbound transfer poll: `pending` | `completed` | `failed` (null when N/A).
+    pub transfer_status: Option<String>,
+    pub transfer_status_detail: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option", default)]
+    pub transfer_status_checked_at: Option<OffsetDateTime>,
+    premium, premium_renew_price, extra_fields, transfer_status, transfer_status_detail, transfer_status_checked_at";
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = COALESCE(transfer_status, 'completed'), transfer_status_checked_at = COALESCE(transfer_status_checked_at, now()), \
+         updated_at = now() WHERE id = $1",
+/// Mark an inbound transfer as accepted by the registrar and awaiting completion.
+pub async fn mark_transferring(pool: &PgPool, id: Uuid, expires_on: Date) -> AppResult<()> {
+        "UPDATE domains SET status = 'transferring', expires_on = $2, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = 'pending', transfer_status_detail = NULL, transfer_status_checked_at = now(), updated_at = now() WHERE id = $1",
+/// Persist the latest registrar transfer poll (and optional domain status).
+pub async fn set_transfer_status(
+    status: &str,
+    detail: Option<&str>,
+    domain_status: Option<&str>,
+        "UPDATE domains SET transfer_status = $2, transfer_status_detail = left($3, 500), transfer_status_checked_at = now(), \
+         status = COALESCE($4, status), last_error = CASE WHEN $2 = 'failed' THEN left(COALESCE($3, last_error), 500) ELSE last_error END, \
+         updated_at = now() WHERE id = $1",
+    .bind(detail)
+    .bind(domain_status)
+/// Domains stuck in `transferring`, oldest poll first.
+pub async fn transferring_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+        "SELECT {COLS} FROM domains WHERE status = 'transferring' \
+         ORDER BY transfer_status_checked_at NULLS FIRST, created_at LIMIT $1"
+        "UPDATE domains SET last_error = left($2, 500), status = CASE WHEN $3 THEN 'failed' ELSE status END, \
+         transfer_status = CASE WHEN $3 AND kind = 'transfer' THEN 'failed' ELSE transfer_status END, \
+         transfer_status_detail = CASE WHEN $3 AND kind = 'transfer' THEN left($2, 500) ELSE transfer_status_detail END, \
+         transfer_status_checked_at = CASE WHEN $3 AND kind = 'transfer' THEN now() ELSE transfer_status_checked_at END, \
+         updated_at = now() WHERE id = $1",
+    .bind(fatal)
