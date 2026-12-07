@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+import { appendCannedBody, canRate, cannedByCategory, filterCannedItems, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
 
 const statusTr = (c: string) => `T(${c})`;
 
@@ -56,8 +56,8 @@ describe("distribution", () => {
   });
 });
 
-const canned = (id: string, title: string, category = ""): Canned => ({
-  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,
+const canned = (id: string, title: string, category = "", body = "x"): Canned => ({
+  id, title, body, department_id: null, category, sort_order: 0, uses: 0, is_active: true,
 });
 
 describe("canned replies", () => {
@@ -70,5 +70,10 @@ describe("canned replies", () => {
     expect(appendCannedBody("Hi", "Thanks")).toBe("Hi\n\nThanks");
     expect(appendCannedBody("", "Thanks")).toBe("Thanks");
     expect(appendCannedBody("Hi", "  ")).toBe("Hi");
+  });
+  it("filters by title, category, or body", () => {
+    const items = [canned("1", "Reset password", "Billing"), canned("2", "Hello", "", "disk quota")];
+    expect(filterCannedItems(items, "disk")).toHaveLength(1);
+    expect(filterCannedItems(items, "bill")[0]?.id).toBe("1");
   });
 });

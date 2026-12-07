@@ -7,7 +7,8 @@ use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-const CANNED_COLS: &str = "id, title, body, department_id, category, sort_order, uses, updated_at";
+const CANNED_COLS: &str =
+    "id, title, body, department_id, category, sort_order, uses, updated_at, is_active";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct CannedReply {
@@ -20,15 +21,23 @@ pub struct CannedReply {
     pub uses: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    pub is_active: bool,
 }
 
-pub async fn canned(pool: &PgPool, department: Option<Uuid>) -> AppResult<Vec<CannedReply>> {
+/// List canned replies. With `active_only`, inactive rows are omitted (ticket picker).
+pub async fn canned(
+    pool: &PgPool,
+    department: Option<Uuid>,
+    active_only: bool,
+) -> AppResult<Vec<CannedReply>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {CANNED_COLS} FROM ticket_canned_replies
          WHERE ($1::uuid IS NULL OR department_id IS NULL OR department_id = $1)
+           AND (NOT $2 OR is_active)
          ORDER BY sort_order, category, title"
     )))
     .bind(department)
+    .bind(active_only)
     .fetch_all(pool)
     .await
     .map_err(db_err)
@@ -53,15 +62,16 @@ pub async fn upsert_canned(
     department: Option<Uuid>,
     category: &str,
     sort_order: i32,
+    is_active: bool,
 ) -> AppResult<CannedReply> {
     let q = match id {
         Some(_) => format!(
             "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5,
-                sort_order=$6, updated_at=now() WHERE id=$1 RETURNING {CANNED_COLS}"
+                sort_order=$6, is_active=$7, updated_at=now() WHERE id=$1 RETURNING {CANNED_COLS}"
         ),
         None => format!(
-            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category, sort_order)
-             VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6)
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category, sort_order, is_active)
+             VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7)
              RETURNING {CANNED_COLS}"
         ),
     };
@@ -72,6 +82,7 @@ pub async fn upsert_canned(
         .bind(department)
         .bind(category.trim())
         .bind(sort_order)
+        .bind(is_active)
         .fetch_optional(pool)
         .await
         .map_err(db_err)?

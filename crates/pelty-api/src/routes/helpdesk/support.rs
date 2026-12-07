@@ -29,6 +29,10 @@ pub fn router() -> Router<AppState> {
             put(canned_update).delete(canned_delete),
         )
         .route(
+            "/admin/tickets/{ticket_id}/canned/{id}/preview",
+            post(canned_preview),
+        )
+        .route(
             "/admin/tickets/{ticket_id}/canned/{id}/insert",
             post(canned_insert),
         )
@@ -87,6 +91,9 @@ pub async fn client_rate(
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct DepQuery {
     pub department_id: Option<Uuid>,
+    /// When true, only active canned replies (ticket reply composer).
+    #[serde(default)]
+    pub for_reply: bool,
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/ticket-canned", params(DepQuery), responses((status = 200)))]
@@ -96,7 +103,7 @@ pub async fn canned_list(
     Query(q): Query<DepQuery>,
 ) -> ApiResult<Json<Value>> {
     Ok(Json(
-        json!({ "items": support::canned(&s.pool, q.department_id).await? }),
+        json!({ "items": support::canned(&s.pool, q.department_id, q.for_reply).await? }),
     ))
 }
 
@@ -112,6 +119,12 @@ pub struct CannedBody {
     /// Lower sorts first in the ticket reply picker.
     #[serde(default)]
     pub sort_order: i32,
+    #[serde(default = "yes")]
+    pub is_active: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 async fn save_canned(s: &AppState, id: Option<Uuid>, b: CannedBody) -> ApiResult<Json<Value>> {
@@ -131,6 +144,7 @@ async fn save_canned(s: &AppState, id: Option<Uuid>, b: CannedBody) -> ApiResult
         b.department_id,
         &b.category,
         b.sort_order,
+        b.is_active,
     )
     .await?;
     Ok(Json(json!(r)))
@@ -194,27 +208,23 @@ pub async fn canned_delete(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// Expand placeholders for a ticket and bump the canned reply's use counter.
-#[utoipa::path(
-    post,
-    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/insert",
-    responses((status = 200), (status = 404), (status = 422))
-)]
-pub async fn canned_insert(
-    State(s): State<AppState>,
-    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
-    Path((ticket_id, id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<Value>> {
-    let t = s
-        .tickets()
-        .get(ticket_id, None)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let canned = support::canned_by_id(&s.pool, id).await?;
-    if canned.department_id.is_some_and(|d| d != t.department_id) {
-        return Err(AppError::Validation("error.validation").into());
+fn canned_available(canned: &support::CannedReply, department_id: Uuid) -> Result<(), AppError> {
+    if !canned.is_active {
+        return Err(AppError::Validation("error.canned_unavailable"));
     }
-    let me = users::find(&s.pool, u.user_id).await?;
+    if canned.department_id.is_some_and(|d| d != department_id) {
+        return Err(AppError::Validation("error.validation"));
+    }
+    Ok(())
+}
+
+async fn expand_canned_for_ticket(
+    pool: &sqlx::PgPool,
+    staff_id: Uuid,
+    t: &pelty_database::tickets::Ticket,
+    canned: &support::CannedReply,
+) -> ApiResult<String> {
+    let me = users::find(pool, staff_id).await?;
     let staff_name = me
         .as_ref()
         .map(|x| {
@@ -225,7 +235,7 @@ pub async fn canned_insert(
             }
         })
         .unwrap_or("");
-    let body = ticket_macros::render(
+    Ok(ticket_macros::render(
         &canned.body,
         &ticket_macros::Vars {
             customer_name: &t.customer_name,
@@ -235,7 +245,71 @@ pub async fn canned_insert(
             department: &t.department_name,
             staff_name,
         },
-    );
+    ))
+}
+
+/// Expand placeholders without recording usage (review before insert).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/preview",
+    responses((status = 200), (status = 404), (status = 422))
+)]
+pub async fn canned_preview(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path((ticket_id, id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let t = s
+        .tickets()
+        .get(ticket_id, None)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let canned = support::canned_by_id(&s.pool, id).await?;
+    canned_available(&canned, t.department_id)?;
+    let body = expand_canned_for_ticket(&s.pool, u.user_id, &t, &canned).await?;
+    Ok(Json(json!({
+        "title": canned.title,
+        "body": body,
+        "canned_id": id,
+    })))
+}
+
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CannedInsertBody {
+    /// Text after staff edits in the preview dialog.
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+/// Expand placeholders for a ticket and bump the canned reply's use counter.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/insert",
+    request_body = CannedInsertBody,
+    responses((status = 200), (status = 404), (status = 422))
+)]
+pub async fn canned_insert(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path((ticket_id, id)): Path<(Uuid, Uuid)>,
+    body: Option<Json<CannedInsertBody>>,
+) -> ApiResult<Json<Value>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    let t = s
+        .tickets()
+        .get(ticket_id, None)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let canned = support::canned_by_id(&s.pool, id).await?;
+    canned_available(&canned, t.department_id)?;
+    let body = match b.body {
+        Some(x) => x,
+        None => expand_canned_for_ticket(&s.pool, u.user_id, &t, &canned).await?,
+    };
+    if body.trim().is_empty() {
+        return Err(AppError::Validation("error.invalid_message").into());
+    }
     let updated = support::bump_canned_uses(&s.pool, id).await?;
     audit::record(
         &s.pool,

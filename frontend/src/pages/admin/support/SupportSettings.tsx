@@ -25,7 +25,7 @@ import { ContactTab, MailboxesTab, SpamTab } from "@/pages/admin/support/Support
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
 import { MacrosTab } from "@/pages/admin/support/TicketMacros";
-import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+import { CANNED_PLACEHOLDERS, minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
 
 const NONE = "none";
 const opt = (v: string | null) => v ?? NONE;
@@ -54,7 +54,7 @@ function DeptSelect({ value, onChange, anyLabel }: { value: string | null; onCha
 function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: () => void; trigger: React.ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0 };
+  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0, is_active: true };
   const [d, setD] = useState(blank);
   const { error, setError, onError } = useErr();
   const save = useMutation({
@@ -62,7 +62,7 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
     onSuccess: () => { setOpen(false); setError(null); onDone(); }, onError,
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0 } : blank); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0, is_active: initial.is_active ?? true } : blank); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{initial ? t("support.canned_edit") : t("support.canned_new")}</DialogTitle></DialogHeader>
@@ -75,8 +75,9 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
             <div className="grid gap-2"><Label htmlFor="cn-o">{t("support.canned_sort")}</Label><Input id="cn-o" type="number" value={d.sort_order} onChange={(e) => setD({ ...d, sort_order: Number(e.target.value) || 0 })} /></div>
           </div>
           <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
-            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"].map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
+            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {CANNED_PLACEHOLDERS.map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
           </div>
+          <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="cn-act">{t("coupons.active")}</Label><Switch id="cn-act" checked={d.is_active} onCheckedChange={(v) => setD({ ...d, is_active: v })} /></div>
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -100,7 +101,7 @@ function CannedTab() {
         <CardContent><FormError message={error} /></CardContent>
       </Card>
       <ListCard<Canned> rows={data?.items} rowKey={(c) => c.id} loading={isLoading} columns={[
-        { header: t("support.title_field"), primary: true, cell: (c) => <span className="font-medium">{c.title}</span> },
+        { header: t("support.title_field"), primary: true, cell: (c) => <span className="font-medium">{c.title}{c.is_active === false && <Badge variant="outline" className="ml-2">{t("macros.inactive")}</Badge>}</span> },
         { header: t("support.canned_category"), cell: (c) => c.category?.trim() ? c.category : t("tickets.canned_general") },
         { header: t("tickets.department"), cell: (c) => deps.find((d) => d.id === c.department_id)?.name ?? t("support.all_departments") },
         { header: t("macros.uses"), cell: (c) => <span className="tabular-nums">{c.uses ?? 0}</span> },

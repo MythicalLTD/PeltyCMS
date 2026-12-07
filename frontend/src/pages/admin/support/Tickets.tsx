@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
@@ -28,8 +28,10 @@ import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/SupportExt";
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
+import { TicketCannedPicker } from "@/pages/admin/support/TicketCannedPicker";
+import { appendCannedBody } from "@/lib/support/support";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
-import { appendCannedBody, cannedByCategory, parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
 
 export function AdminTicketsPage() {
   const statuses = useTicketStatuses();
@@ -100,17 +102,16 @@ export function AdminTicketPage() {
   const { data: deps } = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") });
   const { data: staff } = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: Staff[] }>("/admin/ticket-staff") });
   const dep = data?.ticket.department_id;
-  const { data: canned } = useQuery({ queryKey: ["admin", "ticket-canned", dep], queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}`), enabled: !!dep });
+  const { data: canned } = useQuery({
+    queryKey: ["admin", "ticket-canned", dep, "reply"],
+    queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}&for_reply=true`),
+    enabled: !!dep,
+  });
   const onErr = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const done = (r?: TicketDetail) => { setError(null); if (r?.ticket) qc.setQueryData(key, r); else void qc.invalidateQueries({ queryKey: key }); };
   const reply = useMutation({
     mutationFn: () => api<TicketDetail>(`/admin/tickets/${id}/reply`, { method: "POST", body: { body, internal, attachment_ids: files.map((f) => f.id) } }),
     onSuccess: (r) => { setBody(""); setFiles([]); done(r); }, onError: onErr,
-  });
-  const insertCanned = useMutation({
-    mutationFn: (cannedId: string) => api<{ body: string }>(`/admin/tickets/${id}/canned/${cannedId}/insert`, { method: "POST" }),
-    onSuccess: (r) => { setBody((b) => appendCannedBody(b, r.body)); setError(null); void qc.invalidateQueries({ queryKey: ["admin", "ticket-canned"] }); },
-    onError: onErr,
   });
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api<TicketDetail>(`/admin/tickets/${id}`, { method: "PATCH", body: b }), onSuccess: done, onError: onErr });
   const saveTags = useMutation({ mutationFn: () => api(`/admin/tickets/${id}/tags`, { method: "PUT", body: { tags: parseTags(tags ?? "") } }), onSuccess: () => { setTags(null); done(); }, onError: onErr });
@@ -158,19 +159,12 @@ export function AdminTicketPage() {
               <CardHeader><CardTitle>{internal ? t("tickets.add_note") : t("tickets.reply")}</CardTitle></CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  {(canned?.items.length ?? 0) > 0 && (
-                    <Select value="" onValueChange={(v) => insertCanned.mutate(v)} disabled={insertCanned.isPending}>
-                      <SelectTrigger className="w-full sm:w-64"><SelectValue placeholder={t("tickets.insert_canned")} /></SelectTrigger>
-                      <SelectContent>
-                        {cannedByCategory(canned!.items).map((g) => (
-                          <SelectGroup key={g.key || "__general"}>
-                            <SelectLabel>{g.key ? g.key : t("tickets.canned_general")}</SelectLabel>
-                            {g.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}
-                          </SelectGroup>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
+                  <TicketCannedPicker
+                    ticketId={id}
+                    items={canned?.items ?? []}
+                    onInsert={(text) => { setBody((b) => appendCannedBody(b, text)); setError(null); }}
+                    onError={onErr}
+                  />
                   <TicketMacroButton ticketId={tk.id} departmentId={tk.department_id} onApplied={done} />
                 </div>
                 {!internal && <TicketAiSuggestion key={tk.id} ticketId={tk.id} onInsert={(draft) => setBody((current) => current ? `${current}\n\n${draft}` : draft)} />}

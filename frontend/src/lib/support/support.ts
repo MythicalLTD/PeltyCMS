@@ -13,7 +13,7 @@ export interface TicketDetail { ticket: Ticket; messages: Message[]; tags: strin
 export interface Department { id: string; name: string; description: string; is_active: boolean; sort_order: number }
 export interface Canned {
   id: string; title: string; body: string; department_id: string | null; category: string;
-  sort_order: number; uses: number; updated_at?: string;
+  sort_order: number; uses: number; updated_at?: string; is_active: boolean;
 }
 export interface Staff { id: string; email: string; display_name: string }
 export interface Rule {
@@ -184,6 +184,16 @@ export function appendCannedBody(current: string, body: string): string {
   if (!text) return current;
   const base = current.trimEnd();
   return base ? `${base}\n\n${text}` : text;
+}
+
+/** Client-side filter for the searchable canned picker (title, category, body). */
+export function filterCannedItems(items: Canned[], query: string): Canned[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((c) => {
+    const cat = (c.category ?? "").toLowerCase();
+    return c.title.toLowerCase().includes(q) || cat.includes(q) || c.body.toLowerCase().includes(q);
+  });
 }
 
 /** Mirrors the server: a name, and at least one action. */
