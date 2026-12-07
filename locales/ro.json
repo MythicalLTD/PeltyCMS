@@ -2956,7 +2956,7 @@
   "email.name.upgrade_order_confirmation": "Confirmare comandă upgrade",
   "email.new_service_info.body": "Salut {{name}},\n\nServiciul tău {{service}} este acum activ.\nUtilizator: {{username}}\nServer: {{server}}\n\nÎl administrezi aici: {{link}}",
   "email.new_service_info.subject": "Serviciul {{service}} este gata",
-  "email.order_confirmation.body": "Salut {{name}},\n\nAm primit comanda ta #{{order_number}} în valoare de {{total}}. Te anunțăm când este activă.\n\n{{items}}\n\nDetalii: {{link}}",
+  "email.order_confirmation.body": "Salut {{name}},\n\nAm primit comanda ta #{{order_number}} în valoare de {{total}}. Te anunțăm când este activă.\n\nDetalii: {{link}}",
   "email.order_confirmation.subject": "Confirmare comandă #{{order_number}}",
   "email.password_changed.body": "Salut {{name}},\n\nParola contului tău a fost schimbată de la IP-ul {{ip}}. Dacă nu ai fost tu, reseteaz-o acum: {{link}}",
   "email.password_changed.subject": "Parola ta a fost schimbată",
@@ -7681,5 +7681,8 @@
   "email.status_subscribe_confirm.subject": "Confirmă abonarea la status {{company}}",
   "email.status_subscribe_confirm.body": "Bună,\n\nConfirmă emailurile de status pentru {{email}}:\n{{link}}\n\nDacă nu ai cerut asta, ignoră mesajul.\n\n— {{company}}",
   "email.status_issue_update.subject": "[Status] {{title}} ({{status}})",
-  "email.status_issue_update.body": "{{title}}\nComponentă: {{component}}\nTip: {{kind}}\nStare: {{status}}\n\n{{message}}\n\nVezi statusul: {{link}}\nDezabonare: {{unsubscribe_url}}\n\n— {{company}}"
+  "email.status_issue_update.body": "{{title}}\nComponentă: {{component}}\nTip: {{kind}}\nStare: {{status}}\n\n{{message}}\n\nVezi statusul: {{link}}\nDezabonare: {{unsubscribe_url}}\n\n— {{company}}",
+  "gateways.setting.merchant_entity": "Worldpay merchant entity (Access portal)",
+  "gateways.setting.merchant_code": "2Checkout merchant code",
+  "gateways.setting.billing_country": "Default billing country (ISO 3166-1 alpha-2)"
 }

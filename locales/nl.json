@@ -2956,7 +2956,7 @@
   "email.name.upgrade_order_confirmation": "Upgrade order confirmation",
   "email.new_service_info.body": "Hi {{name}},\n\nYour service {{service}} is now active.\nUsername: {{username}}\nServer: {{server}}\n\nManage it here: {{link}}",
   "email.new_service_info.subject": "Your {{service}} is ready",
-  "email.order_confirmation.body": "Hi {{name}},\n\nWe received your order #{{order_number}} for {{total}}. We will notify you when it is active.\n\n{{items}}\n\nDetails: {{link}}",
+  "email.order_confirmation.body": "Hi {{name}},\n\nWe received your order #{{order_number}} for {{total}}. We will notify you when it is active.\n\nDetails: {{link}}",
   "email.order_confirmation.subject": "Order confirmation #{{order_number}}",
   "email.password_changed.body": "Hi {{name}},\n\nThe password for your account was changed from IP {{ip}}. If this was not you, reset it now: {{link}}",
   "email.password_changed.subject": "Your password was changed",
@@ -7681,5 +7681,8 @@
   "email.status_subscribe_confirm.subject": "Bevestig je statusabonnement bij {{company}}",
   "email.status_subscribe_confirm.body": "Hallo,\n\nBevestig statusmails voor {{email}}:\n{{link}}\n\nAls je dit niet hebt gevraagd, negeer dit bericht.\n\n— {{company}}",
   "email.status_issue_update.subject": "[Status] {{title}} ({{status}})",
-  "email.status_issue_update.body": "{{title}}\nComponent: {{component}}\nSoort: {{kind}}\nStatus: {{status}}\n\n{{message}}\n\nStatus bekijken: {{link}}\nAfmelden: {{unsubscribe_url}}\n\n— {{company}}"
+  "email.status_issue_update.body": "{{title}}\nComponent: {{component}}\nSoort: {{kind}}\nStatus: {{status}}\n\n{{message}}\n\nStatus bekijken: {{link}}\nAfmelden: {{unsubscribe_url}}\n\n— {{company}}",
+  "gateways.setting.merchant_entity": "Worldpay merchant entity (Access portal)",
+  "gateways.setting.merchant_code": "2Checkout merchant code",
+  "gateways.setting.billing_country": "Default billing country (ISO 3166-1 alpha-2)"
 }

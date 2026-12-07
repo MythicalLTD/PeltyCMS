@@ -1273,3 +1273,9 @@ mod nuvei {
             (WebhookKind::PaymentSucceeded, Some("tx_9"), Some("pay_1"))
             r#"{"status":"SUCCESS","transactionStatus":"APPROVED","transactionId":"rf_1"}"#,
             gw.refund("tx_9", money("5.00", "USD"), "rk")
+                e.kind,
+                e.payment_id.as_deref()
+                Some("pay_wp_1"),
+                e.kind,
+                e.payment_id.as_deref()
+                Some("1000037"),
