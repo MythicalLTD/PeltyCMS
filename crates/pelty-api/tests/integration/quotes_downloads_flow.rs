@@ -688,3 +688,50 @@ async fn quote_expiry_reminders_schedule_preview_and_once() {
             "second_notice_days": 3,
             "third_notice_days": 1,
             "days_before": [1, 3, 7]
+async fn quote_expiry_reminders_fires_each_threshold_on_separate_days() {
+    let cid = cust_id(&app, &sess(&app, &st, "customer").await).await;
+    let until = today + time::Duration::days(10);
+            "subject": "Three-step",
+    let mine = |run: time::Date| async {
+        pelty_database::quotes::run_expiry_reminders(&st.pool, run)
+            .into_iter()
+            .filter(|x| x.quote_id.to_string() == qid)
+    let d7 = mine(today + time::Duration::days(3)).await;
+    assert_eq!(d7.len(), 1);
+    assert_eq!(d7[0].days_left, 7);
+        mine(today + time::Duration::days(3)).await.is_empty(),
+        "7d claim is once"
+    let d3 = mine(today + time::Duration::days(7)).await;
+    assert_eq!(d3.len(), 1);
+    assert_eq!(d3[0].days_left, 3);
+    let d1 = mine(today + time::Duration::days(9)).await;
+    assert_eq!(d1.len(), 1);
+    assert_eq!(d1[0].days_left, 1);
+    let marks: Vec<i32> = sqlx::query_scalar(
+        "SELECT days FROM quote_expiry_reminders WHERE quote_id = $1::uuid ORDER BY days",
+    .bind(&qid)
+    .fetch_all(&st.pool)
+    assert_eq!(marks, vec![1, 3, 7]);
+        Some(json!({"enabled": false, "first_notice_days": 7, "second_notice_days": 3, "third_notice_days": 1, "days_before": [1, 3, 7]})),
+async fn quote_expiry_reminders_skip_draft_and_already_expired() {
+    let cid = cust_id(&app, &sess(&app, &st, "customer").await).await;
+            "second_notice_days": 0,
+            "third_notice_days": 0,
+            "days_before": [7]
+    let draft = call(
+            "subject": "Draft only",
+            "valid_until": (today + time::Duration::days(2)).to_string(),
+    let draft_id = draft.body["id"].as_str().unwrap();
+    let expired = call(
+            "subject": "Expired sent",
+            "valid_until": (today - time::Duration::days(1)).to_string(),
+    let expired_id = expired.body["id"].as_str().unwrap();
+            &format!("/api/v1/admin/quotes/{expired_id}/send"),
+        "/api/v1/admin/quotes/expiry-reminder-preview?days=14",
+    let ids: Vec<_> = preview.body["items"]
+        .map(|i| i["quote_id"].as_str().unwrap())
+    assert!(!ids.contains(&draft_id));
+    assert!(!ids.contains(&expired_id));
+            .iter()
+            .all(|r| r.quote_id.to_string() != draft_id && r.quote_id.to_string() != expired_id)
+        Some(json!({"enabled": false, "first_notice_days": 7, "second_notice_days": 0, "third_notice_days": 0, "days_before": [7]})),
