@@ -375,10 +375,20 @@ mod tests {
 
     fn signed(body: &[u8], key: &str) -> Headers {
         let dig = format!("{:x}", md5::compute([body, key.as_bytes()].concat()));
+        signed_algo(body, key, "MD5", &dig)
+    }
+
+    fn signed_sha256(body: &[u8], key: &str) -> Headers {
+        let dig = hex::encode(Sha256::digest([body, key.as_bytes()].concat()));
+        signed_algo(body, key, "SHA-256", &dig)
+    }
+
+    fn signed_algo(body: &[u8], key: &str, algo: &str, dig: &str) -> Headers {
+        let _ = (body, key);
         let mut h = Headers::new();
         h.insert(
             "openpayu-signature".into(),
-            format!("sender=checkout;signature={dig};algorithm=MD5;content=DOCUMENT"),
+            format!("sender=checkout;signature={dig};algorithm={algo};content=DOCUMENT"),
         );
         h
     }
@@ -472,6 +482,79 @@ mod tests {
         assert_eq!(e.kind, WebhookKind::Refunded);
         assert_eq!(e.provider_ref.as_deref(), Some("ORD1"));
         assert_eq!(e.payment_id.as_deref(), Some("pay_1"));
+    }
+
+    #[test]
+    fn sha256_notification_signature() {
+        let t = MockTransport::new();
+        let gw = g(&t);
+        let body =
+            br#"{"order":{"orderId":"ORD2","extOrderId":"pay_2","status":"COMPLETED","totalAmount":"500"}}"#;
+        let e = gw
+            .parse_webhook(&signed_sha256(body, "second_test"), body, 0)
+            .unwrap();
+        assert_eq!(e.kind, WebhookKind::PaymentSucceeded);
+        assert_eq!(e.provider_ref.as_deref(), Some("ORD2"));
+    }
+
+    #[test]
+    fn canceled_order_notify_is_failed() {
+        let t = MockTransport::new();
+        let gw = g(&t);
+        let body =
+            br#"{"order":{"orderId":"ORDX","extOrderId":"pay_x","status":"CANCELED","totalAmount":"100"}}"#;
+        let e = gw
+            .parse_webhook(&signed(body, "second_test"), body, 0)
+            .unwrap();
+        assert_eq!(e.kind, WebhookKind::PaymentFailed);
+    }
+
+    #[tokio::test]
+    async fn complete_payment_pending_then_succeeded() {
+        let t = MockTransport::new();
+        let gw = g(&t);
+        t.push(200, r#"{"access_token":"tok","token_type":"bearer","expires_in":3600}"#)
+            .push(200, r#"{"orders":[{"orderId":"ORD1","status":"PENDING"}]}"#);
+        assert_eq!(
+            gw.complete_payment("ORD1", &HashMap::new()).await.unwrap(),
+            CompleteStatus::Pending
+        );
+        t.push(200, r#"{"access_token":"tok2","token_type":"bearer","expires_in":3600}"#)
+            .push(
+                200,
+                r#"{"orders":[{"orderId":"ORD1","status":"COMPLETED","extOrderId":"pay_1"}]}"#,
+            );
+        assert_eq!(
+            gw.complete_payment("ORD1", &HashMap::new()).await.unwrap(),
+            CompleteStatus::Succeeded
+        );
+    }
+
+    #[tokio::test]
+    async fn live_mode_hits_production_api_host() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "payu",
+            serde_json::json!({"live": true}),
+            &[
+                ("client_id", "1"),
+                ("client_secret", "2"),
+                ("second_key", "3"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(200, r#"{"access_token":"tok","token_type":"bearer","expires_in":3600}"#)
+            .push(
+                201,
+                r#"{"redirectUri":"https://secure.payu.com/pay","orderId":"L1"}"#,
+            );
+        gw.create_payment(&req("1.00", "EUR")).await.unwrap();
+        assert!(
+            t.requests()[0].url.starts_with(LIVE_BASE),
+            "live config: {}",
+            t.requests()[0].url
+        );
     }
 
     #[test]

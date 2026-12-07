@@ -99,6 +99,22 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .unwrap()
         .iter()
         .any(|s| s["key"] == "min_amount"));
+    let payu = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "payu")
+        .expect("payu gateway listed");
+    assert_eq!(
+        payu["maturity"].as_str(),
+        Some("sandbox"),
+        "PayU addon.json declares sandbox maturity for admin honesty badges"
+    );
+    assert!(payu["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["key"] == "customer_ip"));
 
     // ---- Validation.
     let ah = admin.h();
