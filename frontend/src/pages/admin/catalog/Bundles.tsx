@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowsLeftRightIcon, PackageIcon, PencilSimpleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowUpIcon, ArrowsLeftRightIcon, MagnifyingGlassIcon, PackageIcon, PencilSimpleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { ListPage, ListCard } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
@@ -16,13 +16,14 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/billing/billing";
-import type { Bundle, Recommendations } from "@/lib/store/cart";
+import { moveRec, type Bundle, type Recommendations } from "@/lib/store/cart";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
 import { OWNERSHIP_MODES, parseOwnership, validMinPercent, type OwnershipSettings } from "@/lib/bundleOwnership";
 
 interface Draft { name: string; description: string; active: boolean; discount_percent: string; items: { product_id: string; cycle: string }[] }
 const EMPTY: Draft = { name: "", description: "", active: true, discount_percent: "10", items: [{ product_id: "", cycle: "" }, { product_id: "", cycle: "" }] };
+interface RecCounts { product_id: string; upsell: number; cross_sell: number }
 
 function useErr() {
   const { t, tCode } = useI18n();
@@ -86,20 +87,38 @@ function BundleDialog({ products, bundle }: { products: Product[]; bundle?: Bund
 }
 
 function Picker({ label, value, onChange, options }: { label: string; value: string[]; onChange: (v: string[]) => void; options: Product[] }) {
-  const { t } = useI18n();
-  const left = options.filter((p) => !value.includes(p.id));
+  const { t, tCode } = useI18n();
+  const [q, setQ] = useState("");
+  const left = options.filter((p) => !value.includes(p.id) && (!q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase())));
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2" data-testid="recs-picker">
       <Label>{label}</Label>
-      <div className="flex flex-wrap gap-1">
-        {value.map((id) => <Badge key={id} variant="secondary" className="gap-1">{options.find((p) => p.id === id)?.name ?? "-"}<button type="button" aria-label={t("cart.remove")} onClick={() => onChange(value.filter((x) => x !== id))}><XIcon aria-hidden /></button></Badge>)}
+      <div className="grid gap-2">
+        {value.map((id, i) => {
+          const p = options.find((x) => x.id === id);
+          return (
+            <div key={id} className="flex items-center gap-1 rounded-md border px-2 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-sm">{p?.name ?? "-"}</span>
+              {p && p.status !== "active" && <Badge variant="outline">{tCode(`status.${p.status}`)}</Badge>}
+              <Button type="button" size="icon" variant="ghost" className="size-8" aria-label={t("recs.move_up")} disabled={i === 0} onClick={() => onChange(moveRec(value, i, -1))}><ArrowUpIcon aria-hidden /></Button>
+              <Button type="button" size="icon" variant="ghost" className="size-8" aria-label={t("recs.move_down")} disabled={i >= value.length - 1} onClick={() => onChange(moveRec(value, i, 1))}><ArrowDownIcon aria-hidden /></Button>
+              <Button type="button" size="icon" variant="ghost" className="size-8" aria-label={t("cart.remove")} onClick={() => onChange(value.filter((x) => x !== id))}><XIcon aria-hidden /></Button>
+            </div>
+          );
+        })}
         {value.length === 0 && <span className="text-sm text-muted-foreground">{t("recs.none")}</span>}
       </div>
-      {value.length < 6 && left.length > 0 && (
-        <Select value="" onValueChange={(v) => onChange([...value, v])}>
-          <SelectTrigger className="w-full" aria-label={label}><SelectValue placeholder={t("recs.add")} /></SelectTrigger>
-          <SelectContent>{left.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
-        </Select>
+      {value.length < 6 && options.some((p) => !value.includes(p.id)) && (
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <div className="relative">
+            <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("recs.search")} className="pl-8" aria-label={t("recs.search")} />
+          </div>
+          <Select value="" onValueChange={(v) => { onChange([...value, v]); setQ(""); }}>
+            <SelectTrigger className="w-full" aria-label={label}><SelectValue placeholder={t("recs.add")} /></SelectTrigger>
+            <SelectContent>{left.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}{p.status !== "active" ? ` · ${tCode(`status.${p.status}`)}` : ""}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
       )}
     </div>
   );
@@ -107,16 +126,25 @@ function Picker({ label, value, onChange, options }: { label: string; value: str
 
 function RecsDialog({ product, products }: { product: Product; products: Product[] }) {
   const { t } = useI18n();
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<Recommendations>({ upsell: [], cross_sell: [] });
   const e = useErr();
   const load = useMutation({ mutationFn: () => api<Recommendations>(`/admin/catalog/products/${product.id}/recommendations`), onSuccess: setD, onError: e.fail });
-  const save = useMutation({ mutationFn: () => api(`/admin/catalog/products/${product.id}/recommendations`, { method: "PUT", body: d }), onSuccess: () => setOpen(false), onError: e.fail });
+  const save = useMutation({
+    mutationFn: () => api(`/admin/catalog/products/${product.id}/recommendations`, { method: "PUT", body: d }),
+    onSuccess: () => {
+      setOpen(false);
+      toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: ["admin", "recommendation-counts"] });
+    },
+    onError: e.fail,
+  });
   const others = products.filter((p) => p.id !== product.id);
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { e.setError(null); load.mutate(); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><ArrowsLeftRightIcon aria-hidden />{t("recs.edit")}</Button></DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{t("recs.title", { name: product.name })}</DialogTitle><DialogDescription>{t("recs.hint")}</DialogDescription></DialogHeader>
         <FormError message={e.error} />
         <Picker label={t("recs.upsell")} value={d.upsell} options={others} onChange={(upsell) => setD({ ...d, upsell })} />
@@ -168,14 +196,35 @@ function OwnershipCard() {
   );
 }
 
+function RecCountBadges({ counts }: { counts?: RecCounts }) {
+  const { t } = useI18n();
+  if (!counts || (counts.upsell === 0 && counts.cross_sell === 0)) {
+    return <span className="text-sm text-muted-foreground">{t("recs.none")}</span>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {counts.upsell > 0 && <Badge variant="secondary">{t("recs.count_upsell", { n: counts.upsell })}</Badge>}
+      {counts.cross_sell > 0 && <Badge variant="outline">{t("recs.count_cross", { n: counts.cross_sell })}</Badge>}
+    </div>
+  );
+}
+
 export function AdminBundlesPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const e = useErr();
   const modules = useModules();
+  const [filter, setFilter] = useState("");
   const { data, isLoading } = useQuery({ queryKey: ["admin", "bundles"], queryFn: () => api<{ items: Bundle[] }>("/admin/bundles") });
   const { data: prods, isLoading: pl } = useQuery({ queryKey: ["admin", "products", "all"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products") });
+  const { data: counts } = useQuery({ queryKey: ["admin", "recommendation-counts"], queryFn: () => api<{ items: RecCounts[] }>("/admin/catalog/recommendation-counts") });
   const products = prods?.items ?? [];
+  const byId = useMemo(() => new Map((counts?.items ?? []).map((c) => [c.product_id, c])), [counts]);
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((p) => p.name.toLowerCase().includes(q));
+  }, [products, filter]);
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/bundles/${id}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "bundles"] }), onError: e.fail });
   return (
     <ListPage<Bundle>
@@ -196,10 +245,22 @@ export function AdminBundlesPage() {
     >
       <FormError message={e.error} />
       {modules.enabled.has("bundle_ownership") && <OwnershipCard />}
-      <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-sm"><CardHeader><CardTitle>{t("recs.section")}</CardTitle></CardHeader></Card>
-      <ListCard<Product> rows={prods?.items} loading={pl} rowKey={(p) => p.id} emptyIcon={PackageIcon} emptyTitle={t("bundles.none")}
+      <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-sm">
+        <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle>{t("recs.section")}</CardTitle>
+            <CardDescription>{t("recs.section_hint")}</CardDescription>
+          </div>
+          <div className="relative w-full sm:max-w-xs">
+            <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={filter} onChange={(ev) => setFilter(ev.target.value)} placeholder={t("recs.search")} className="pl-8" aria-label={t("recs.search")} />
+          </div>
+        </CardHeader>
+      </Card>
+      <ListCard<Product> rows={filtered} loading={pl} rowKey={(p) => p.id} emptyIcon={PackageIcon} emptyTitle={t("bundles.none")}
         columns={[
           { header: t("billing.product"), cell: (p) => p.name, primary: true },
+          { header: t("recs.links"), cell: (p) => <RecCountBadges counts={byId.get(p.id)} /> },
           { header: "", cell: (p) => <RecsDialog product={p} products={products} /> },
         ]} />
     </ListPage>

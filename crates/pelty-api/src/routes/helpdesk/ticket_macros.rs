@@ -157,6 +157,8 @@ async fn rendered(s: &AppState, t: &tickets::Ticket, staff: Uuid, body: &str) ->
             ticket_subject: &t.subject,
             department: &t.department_name,
             staff_name,
+            priority: &t.priority,
+            status: &t.status,
         },
     ))
 }
