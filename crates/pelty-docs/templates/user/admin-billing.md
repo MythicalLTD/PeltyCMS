@@ -38,6 +38,10 @@ Invoices are created for new orders and, by the daily `billing.recurring` task, 
 
 The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges due invoices to the client's default saved payment method, retries on the configured schedule and mails a dunning notice after each failed attempt.
 
+## Quote expiry reminders
+
+Admin → Billing → **Billing tools** → **Quote expiry reminders** configures WHMCS-style first, second and third notices (days before `valid_until`; 0 turns a step off). Defaults are 7 / 3 / 1. The daily `billing.quote_expiry_reminders` job mails `quote_expiry_soon` once per quote and threshold for sent quotes still within their validity window. A dry-run preview and **Run now** are on the same tab.
+
 ## Payment gateways
 
 Gateways are addons of kind `gateway`. Install one in Admin → Addons & integrations → **Addons**, then enable it and fill its settings in Admin → Billing → **Payment gateways**. The settings form is generated from the gateway's own schema; secrets are stored encrypted and never shown again. The page also has a test-webhook tool and a delivery log.

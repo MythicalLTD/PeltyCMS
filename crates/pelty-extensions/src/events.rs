@@ -255,6 +255,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("quote.deleted", "Staff deleted a quote.", &[f("quote_id", "uuid", "Quote"), f("by", "uuid", "Staff user")]),
     domain("quote.accepted", "The customer accepted a quote (an invoice is issued).", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), o("invoice_id", "uuid", "Invoice issued for it")]),
     domain("quote.declined", "The customer declined a quote.", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer")]),
+    domain("quote.expiring_soon", "Daily reminder: a sent quote expires in a few days.", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), f("days_left", "int", "Days until valid_until")]),
     domain("affiliate.payout_requested", "An affiliate asked for a payout.", &[f("affiliate_id", "uuid", "Affiliate"), f("payout_id", "uuid", "Payout"), f("amount", "decimal", "Amount"), f("currency", "string", "ISO 4217 code")]),
     // ---- pre-events (addon hooks) ----
     pre("login.before", "Before a password sign-in is checked. Cancel to refuse the login (the client gets 409 `error.addon_hook_cancelled`). The payload is read-only: changes are ignored.", &[f("email", "string", "Submitted email"), o("ip", "string", "Client IP"), o("user_agent", "string", "Browser user agent")], &[]),

@@ -24,11 +24,58 @@ export interface QueueItem { id: string; number: number; customer_id: string; cu
 export interface BulkResult { id: string; ok: boolean; error?: string; result?: unknown }
 export interface BulkResponse { ok: number; failed: number; results: BulkResult[] }
 export interface DueReminders { enabled: boolean; days_before: number[] }
+export interface QuoteExpiryReminders {
+  enabled: boolean;
+  days_before: number[];
+  first_notice_days: number;
+  second_notice_days: number;
+  third_notice_days: number;
+}
+export interface QuoteExpiryPreviewItem {
+  quote_id: string;
+  customer_id: string;
+  customer_email: string;
+  number: string;
+  subject: string;
+  currency: string;
+  valid_until: string;
+  days_left: number;
+  notice: number;
+  threshold_days: number;
+  run_date: string;
+}
+export interface QuoteExpiryPreview {
+  enabled: boolean;
+  as_of: string;
+  horizon_days: number;
+  days_before: number[];
+  items: QuoteExpiryPreviewItem[];
+}
 
 /** Parse "7, 3,3" into sorted unique positive days (invalid parts dropped). */
 export function parseDays(s: string): number[] {
   const v = s.split(/[\s,;]+/).map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 60);
   return [...new Set(v)].toSorted((a, b) => a - b);
+}
+
+/** WHMCS-style quote expiry notice schedule for preview badges (0 = off). */
+export function quoteExpiryNoticeSchedule(s: Pick<QuoteExpiryReminders, "first_notice_days" | "second_notice_days" | "third_notice_days">): { notice: 1 | 2 | 3; days: number }[] {
+  return ([
+    { notice: 1 as const, days: s.first_notice_days },
+    { notice: 2 as const, days: s.second_notice_days },
+    { notice: 3 as const, days: s.third_notice_days },
+  ]).filter((x) => Number.isFinite(x.days) && x.days > 0);
+}
+
+/** Group quote expiry preview rows by run_date. */
+export function groupQuotePreviewByRunDate(items: QuoteExpiryPreviewItem[]): { run_date: string; rows: QuoteExpiryPreviewItem[] }[] {
+  const map = new Map<string, QuoteExpiryPreviewItem[]>();
+  for (const item of items) {
+    const list = map.get(item.run_date) ?? [];
+    list.push(item);
+    map.set(item.run_date, list);
+  }
+  return [...map.entries()].map(([run_date, rows]) => ({ run_date, rows }));
 }
 
 /** Toggle one id in a selection. */
@@ -243,6 +290,149 @@ function RemindersTab() {
   );
 }
 
+function QuoteExpiryRemindersTab() {
+  const { t, tCode, lang } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin", "quote-expiry-reminders"],
+    queryFn: () => api<QuoteExpiryReminders>("/admin/settings/quote-expiry-reminders"),
+  });
+  const preview = useQuery({
+    queryKey: ["admin", "quote-expiry-preview"],
+    queryFn: () => api<QuoteExpiryPreview>("/admin/quotes/expiry-reminder-preview?days=14"),
+  });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? false);
+  const [first, setFirst] = useState(String(q.data?.first_notice_days ?? 7));
+  const [second, setSecond] = useState(String(q.data?.second_notice_days ?? 3));
+  const [third, setThird] = useState(String(q.data?.third_notice_days ?? 1));
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setFirst(String(q.data.first_notice_days));
+      setSecond(String(q.data.second_notice_days));
+      setThird(String(q.data.third_notice_days));
+    }
+  }
+  const schedule = quoteExpiryNoticeSchedule({
+    first_notice_days: Number(first) || 0,
+    second_notice_days: Number(second) || 0,
+    third_notice_days: Number(third) || 0,
+  });
+  const noticeLabel = (n: 1 | 2 | 3) =>
+    n === 1 ? t("quote_reminders.first_notice_short") : n === 2 ? t("quote_reminders.second_notice_short") : t("quote_reminders.third_notice_short");
+  const save = useMutation({
+    mutationFn: () =>
+      api<QuoteExpiryReminders>("/admin/settings/quote-expiry-reminders", {
+        method: "PUT",
+        body: {
+          enabled,
+          first_notice_days: Number(first) || 0,
+          second_notice_days: Number(second) || 0,
+          third_notice_days: Number(third) || 0,
+          days_before: schedule.map((s) => s.days),
+        },
+      }),
+    onSuccess: (v) => {
+      setEnabled(v.enabled);
+      setFirst(String(v.first_notice_days));
+      setSecond(String(v.second_notice_days));
+      setThird(String(v.third_notice_days));
+      qc.setQueryData(["admin", "quote-expiry-reminders"], v);
+      qc.invalidateQueries({ queryKey: ["admin", "quote-expiry-preview"] });
+    },
+  });
+  const run = useMutation({
+    mutationFn: () => api<{ sent: number }>("/admin/quotes/expiry-reminders/run", { method: "POST", body: {} }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["admin", "quote-expiry-preview"] });
+      // toast via inline message — keep dependency-light like other tools tabs
+      void r;
+    },
+  });
+  const grouped = groupQuotePreviewByRunDate(preview.data?.items ?? []);
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("quote_reminders.title")}</CardTitle>
+          <CardDescription>{t("quote_reminders.hint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="max-w-xl space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="q-on">{t("quote_reminders.enabled")}</Label>
+            <Switch id="q-on" checked={enabled} onCheckedChange={setEnabled} />
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">{t("quote_reminders.schedule_heading")}</p>
+            <p className="text-sm text-muted-foreground">{t("quote_reminders.schedule_hint")}</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="q-first">{t("quote_reminders.first_notice_days")}</Label>
+                <Input id="q-first" type="number" min={0} max={60} value={first} onChange={(e) => setFirst(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="q-second">{t("quote_reminders.second_notice_days")}</Label>
+                <Input id="q-second" type="number" min={0} max={60} value={second} onChange={(e) => setSecond(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="q-third">{t("quote_reminders.third_notice_days")}</Label>
+                <Input id="q-third" type="number" min={0} max={60} value={third} onChange={(e) => setThird(e.target.value)} />
+              </div>
+            </div>
+            {schedule.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-1" data-testid="quote-expiry-reminder-schedule">
+                {schedule.map((s) => (
+                  <Badge key={s.notice} variant="secondary">{noticeLabel(s.notice)}: {t("quote_reminders.schedule_day", { days: s.days })}</Badge>
+                ))}
+              </div>
+            )}
+          </div>
+          <FormError message={errMsg(save.error, tCode) ?? errMsg(run.error, tCode)} />
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+            <Button variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
+              <BellRingingIcon /> {t("quote_reminders.run_now")}
+            </Button>
+          </div>
+          {run.data && <p className="text-sm text-muted-foreground">{t("quote_reminders.ran", { sent: run.data.sent })}</p>}
+        </CardContent>
+      </Card>
+      <Card data-testid="quote-expiry-reminder-preview">
+        <CardHeader>
+          <CardTitle>{t("quote_reminders.preview_title")}</CardTitle>
+          <CardDescription>{t("quote_reminders.preview_hint", { days: preview.data?.horizon_days ?? 14 })}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-sm">
+          {preview.isLoading && <p className="text-muted-foreground">…</p>}
+          {!preview.isLoading && preview.data && !preview.data.enabled && (
+            <p className="text-muted-foreground">{t("quote_reminders.preview_disabled")}</p>
+          )}
+          {!preview.isLoading && preview.data?.enabled && grouped.length === 0 && (
+            <p className="text-muted-foreground">{t("quote_reminders.preview_empty")}</p>
+          )}
+          {grouped.map((g) => (
+            <div key={g.run_date} className="grid gap-2 rounded-md border p-3">
+              <p className="font-medium">{t("quote_reminders.preview_run_date")}: <span className="tabular-nums">{g.run_date}</span></p>
+              <ul className="grid gap-2">
+                {g.rows.map((r) => (
+                  <li key={`${r.quote_id}-${r.threshold_days}`} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs">{r.number}</span>
+                    <span className="text-muted-foreground">{r.customer_email}</span>
+                    <Badge variant="outline">{noticeLabel((r.notice === 2 || r.notice === 3 ? r.notice : 1) as 1 | 2 | 3)} · {t("quote_reminders.schedule_day", { days: r.threshold_days })}</Badge>
+                    <span className="tabular-nums text-muted-foreground">{formatDate(r.valid_until, lang)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 export function AdminBillingToolsPage() {
   const { t } = useI18n();
   return (
@@ -254,11 +444,13 @@ export function AdminBillingToolsPage() {
           <TabsTrigger value="rules">{t("approval.rules")}</TabsTrigger>
           <TabsTrigger value="invoices">{t("bulk.invoices")}</TabsTrigger>
           <TabsTrigger value="reminders">{t("reminders.title")}</TabsTrigger>
+          <TabsTrigger value="quote-reminders">{t("quote_reminders.title")}</TabsTrigger>
         </TabsList>
         <TabsContent value="queue"><QueueTab /></TabsContent>
         <TabsContent value="rules"><RulesTab /></TabsContent>
         <TabsContent value="invoices"><InvoicesTab /></TabsContent>
         <TabsContent value="reminders"><RemindersTab /></TabsContent>
+        <TabsContent value="quote-reminders"><QuoteExpiryRemindersTab /></TabsContent>
       </Tabs>
     </div>
   );
