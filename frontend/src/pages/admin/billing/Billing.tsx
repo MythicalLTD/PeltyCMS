@@ -30,7 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { formatDate, formatMoney, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { formatDate, formatMoney, isInvoiceOverdue, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { newUuid } from "@/lib/ids";
 import { useI18n } from "@/lib/i18n";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -225,6 +226,22 @@ export function AdminInvoicePage() {
         badge={<StatusBadge status={inv.status} />} back={{ to: "/admin/invoices", label: t("nav.invoices") }}
         actions={<InvoiceActions inv={inv} items={data.items} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
       <FormError message={a.error} />
+      {isInvoiceOverdue(inv) && (
+        <Alert variant="destructive" data-testid="invoice-overdue">
+          <AlertTitle>{t("billing.overdue_title")}</AlertTitle>
+          <AlertDescription>{t("billing.overdue_hint")}</AlertDescription>
+        </Alert>
+      )}
+      {data.late_fee && (
+        <Alert data-testid="invoice-late-fee">
+          <AlertTitle>{t("billing.late_fee_applied")}</AlertTitle>
+          <AlertDescription>
+            <Link className="underline underline-offset-2" to={`/admin/invoices/${data.late_fee.id}`}>
+              {t("billing.late_fee_open", { number: data.late_fee.number ?? data.late_fee.id.slice(0, 8) })}
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
       <PluginSlot slot="admin.invoice.detail" ctx={{ invoice_id: inv.id }} />
       <Card className="gap-0 overflow-hidden py-0">
         <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>

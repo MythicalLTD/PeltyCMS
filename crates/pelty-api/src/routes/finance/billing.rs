@@ -115,10 +115,32 @@ async fn invoice_detail(s: &AppState, inv: invoices::Invoice) -> ApiResult<Value
     };
     let (_, client_notes, merged_into, split_from) =
         pelty_database::invoice_ops::notes(&s.pool, inv.id).await?;
+    // Late fee debit note (or legacy fee invoice) linked via overdue_actions.
+    let late_fee = pelty_database::overdue::late_fee_document(&s.pool, inv.id)
+        .await?
+        .map(|f| {
+            json!({
+                "id": f.id,
+                "number": f.number,
+                "kind": f.kind,
+                "status": f.status,
+                "total": f.total,
+                "currency": f.currency,
+                "balance": f.balance(),
+            })
+        });
+    let late_fee_for = if late_fee.is_none() {
+        pelty_database::overdue::late_fee_source(&s.pool, inv.id)
+            .await?
+            .map(|o| json!({ "id": o.id, "number": o.number, "kind": o.kind }))
+    } else {
+        None
+    };
     Ok(
         json!({ "invoice": inv, "items": items, "payments": payments, "balance": inv.balance(),
         "debit_notes": debit_notes, "related": related, "note_reason": reason,
-        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from }),
+        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from,
+        "late_fee": late_fee, "late_fee_for": late_fee_for }),
     )
 }
 
