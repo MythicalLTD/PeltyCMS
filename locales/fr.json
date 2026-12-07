@@ -2178,7 +2178,7 @@
   "todos.status.in_progress": "In progress",
   "todos.status.open": "Open",
   "todos.status.pending": "Pending",
-  "todos.subtitle": "Staff tasks and client/ticket follow-ups.",
+  "todos.subtitle": "Tasks for the staff team.",
   "todos.title": "To-do list",
   "upsell.switch": "Switch",
   "upsell.upgrade": "Consider {name}",
@@ -6714,5 +6714,10 @@
   "todos.followups": "Follow-ups",
   "todos.followups_hint": "Staff tasks linked to this ticket or client.",
   "todos.client": "Client",
-  "todos.ticket": "Ticket #{number}"
+  "todos.ticket": "Ticket #{number}",
+  "addons.desc.registrar.realtimeregister": "API REST Realtime Register : enregistrement, renouvellement, transfert, NS, zone DNS.",
+  "addons.desc.registrar.hexonet": "HEXONET ISPAPI : enregistrement, renouvellement, transfert, NS, zone DNS.",
+  "addons.registrar.setting.customer": "Handle client",
+  "addons.registrar.setting.registrant": "Handle du contact titulaire",
+  "addons.registrar.setting.entity": "Entité ISPAPI (1234 OT&E / 54cd live)"
 }

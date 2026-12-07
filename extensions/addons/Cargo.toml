@@ -82,6 +82,8 @@ members = [
     "reg-centralnic",
     "reg-generic",
     "reg-cloudflare",
+    "reg-realtimeregister",
+    "reg-hexonet",
     "reg-mock",
     "../examples/addon-guide",
 ]

@@ -2178,7 +2178,7 @@
   "todos.status.in_progress": "În lucru",
   "todos.status.open": "Deschise",
   "todos.status.pending": "În așteptare",
-  "todos.subtitle": "Staff tasks and client/ticket follow-ups.",
+  "todos.subtitle": "Sarcini pentru echipă.",
   "todos.title": "Listă de sarcini",
   "upsell.switch": "Schimbă",
   "upsell.upgrade": "Ia în calcul {name}",
@@ -6714,5 +6714,10 @@
   "todos.followups": "Follow-ups",
   "todos.followups_hint": "Staff tasks linked to this ticket or client.",
   "todos.client": "Client",
-  "todos.ticket": "Ticket #{number}"
+  "todos.ticket": "Ticket #{number}",
+  "addons.desc.registrar.realtimeregister": "API REST Realtime Register: înregistrare, reînnoire, transfer, NS, zonă DNS.",
+  "addons.desc.registrar.hexonet": "HEXONET ISPAPI: înregistrare, reînnoire, transfer, NS, zonă DNS.",
+  "addons.registrar.setting.customer": "Handle client",
+  "addons.registrar.setting.registrant": "Handle contact registrant",
+  "addons.registrar.setting.entity": "Entitate ISPAPI (1234 OT&E / 54cd live)"
 }
