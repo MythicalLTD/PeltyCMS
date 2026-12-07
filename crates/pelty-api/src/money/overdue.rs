@@ -1,5 +1,6 @@
 //! Glue for the daily `billing.overdue` job: runs the DB automation, then
-//! mails reminders / suspension notices, queues panel actions and emits events.
+//! mails reminders, queues panel actions and emits lifecycle events (suspend
+//! notices go out via `event_mail` on `service.suspended`).
 use crate::AppState;
 use pelty_database::overdue;
 use pelty_extensions::events::DomainEvent;
@@ -62,10 +63,11 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
         let link = format!("{}/invoices/{}", s.cfg.public_url, m.invoice_id);
         let total = format!("{} {}", m.balance.normalize(), m.currency);
         let (due, days) = (m.due_date.to_string(), m.days_overdue.to_string());
+        let template = overdue::OverdueSettings::notice_template(m.notice);
         mail(
             s,
             m.customer_id,
-            "invoice_reminder",
+            template,
             &[
                 ("invoice_number", &m.number),
                 ("total", &total),
@@ -75,33 +77,38 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
             ],
         )
         .await?;
-        s.emit(DomainEvent::new("invoice.overdue", json!({ "invoice_id": m.invoice_id, "customer_id": m.customer_id, "days_overdue": m.days_overdue })));
+        s.emit(DomainEvent::new(
+            "invoice.overdue",
+            json!({
+                "invoice_id": m.invoice_id,
+                "customer_id": m.customer_id,
+                "days_overdue": m.days_overdue,
+                "notice": m.notice,
+                "threshold_days": m.threshold_days,
+            }),
+        ));
     }
     for f in &r.late_fees {
-        s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": f.fee_invoice_id, "customer_id": f.customer_id, "late_fee_for": f.invoice_id })));
+        // `invoice.created` → invoice_created mail via event_mail; clients also
+        // see the debit note on the original invoice detail (`late_fee` / related).
+        s.emit(DomainEvent::new(
+            "invoice.created",
+            json!({
+                "invoice_id": f.fee_invoice_id,
+                "customer_id": f.customer_id,
+                "late_fee_for": f.invoice_id,
+                "amount": f.amount,
+            }),
+        ));
     }
     for x in &r.suspended {
         crate::provision::on_transition(s, x.service_id, "active", "suspended").await;
+        // Client mail goes through event_mail (service_suspended), same as
+        // manual suspend / mass actions / payment reversals.
         s.emit(DomainEvent::new(
             "service.suspended",
             json!({ "service_id": x.service_id, "from": "active", "reason": overdue::REASON }),
         ));
-        let svc = pelty_database::services::get(&s.pool, x.service_id)
-            .await?
-            .map(|v| v.product_name)
-            .unwrap_or_default();
-        let link = format!("{}/invoices/{}", s.cfg.public_url, x.invoice_id);
-        let reason = s
-            .i18n
-            .t(&s.cfg.default_locale, "overdue.reason")
-            .to_string();
-        mail(
-            s,
-            x.customer_id,
-            "service_suspended",
-            &[("service", &svc), ("reason", &reason), ("link", &link)],
-        )
-        .await?;
     }
     for x in &r.terminated {
         crate::provision::on_transition(s, x.service_id, "suspended", "terminated").await;
