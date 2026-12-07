@@ -2,11 +2,13 @@
 //! client area "Email History" (own mail only).
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
+use crate::routes::admin::parse_bound;
 use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use pelty_core::AppError;
+use pelty_database::email_log::EmailLogFilter;
 use pelty_database::{audit, email_log};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,10 +23,23 @@ pub fn router() -> Router<AppState> {
         .route("/client/emails/{id}", get(client_get))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct ListQuery {
     pub user_id: Option<Uuid>,
+    /// Free-text over recipient or subject.
     pub q: Option<String>,
+    /// Recipient ("To") substring — WHMCS Email Message Log filter.
+    #[serde(alias = "recipient")]
+    pub to: Option<String>,
+    /// Subject substring.
+    pub subject: Option<String>,
+    /// Exact status: `sent` or `failed`.
+    pub status: Option<String>,
+    /// From (inclusive): `YYYY-MM-DD` or RFC 3339.
+    pub from: Option<String>,
+    /// Until: `YYYY-MM-DD` (whole day, inclusive) or RFC 3339 (exclusive).
+    #[serde(alias = "to_date")]
+    pub until: Option<String>,
     #[serde(default = "default_limit")]
     pub limit: i64,
     #[serde(default)]
@@ -35,17 +50,58 @@ fn default_limit() -> i64 {
     50
 }
 
-fn q(s: &Option<String>) -> Option<&str> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty())
+fn trim(s: &Option<String>) -> Option<String> {
+    s.as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .map(|v| v.chars().take(200).collect())
 }
 
-#[utoipa::path(get, path = "/api/v1/admin/email-log", responses((status = 200), (status = 403)))]
+fn list_filter(f: &ListQuery, force_user: Option<Uuid>) -> ApiResult<EmailLogFilter> {
+    let bound = |v: &Option<String>, end| -> ApiResult<Option<time::OffsetDateTime>> {
+        match trim(v) {
+            None => Ok(None),
+            Some(v) => parse_bound(&v, end)
+                .map(Some)
+                .ok_or_else(|| AppError::Validation("error.invalid_range").into()),
+        }
+    };
+    let (from, until) = (bound(&f.from, false)?, bound(&f.until, true)?);
+    if let (Some(a), Some(b)) = (from, until) {
+        if a >= b {
+            return Err(AppError::Validation("error.invalid_range").into());
+        }
+    }
+    let status = trim(&f.status);
+    if let Some(ref s) = status {
+        if s != "sent" && s != "failed" {
+            return Err(AppError::Validation("error.invalid_status").into());
+        }
+    }
+    Ok(EmailLogFilter {
+        user_id: force_user.or(f.user_id),
+        q: trim(&f.q),
+        to: trim(&f.to),
+        subject: trim(&f.subject),
+        status,
+        from,
+        until,
+    })
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/email-log",
+    params(ListQuery),
+    responses((status = 200), (status = 403), (status = 422))
+)]
 pub async fn admin_list(
     State(s): State<AppState>,
     _p: RequirePermission<perms::CustomersManage>,
     Query(f): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
-    let (items, total) = email_log::list(&s.pool, f.user_id, q(&f.q), f.limit, f.offset).await?;
+    let filter = list_filter(&f, None)?;
+    let (items, total) = email_log::list(&s.pool, &filter, f.limit, f.offset).await?;
     Ok(Json(json!({ "items": items, "total": total })))
 }
 
@@ -86,14 +142,14 @@ pub async fn admin_resend(
     Ok(Json(json!({ "ok": true })))
 }
 
-#[utoipa::path(get, path = "/api/v1/client/emails", responses((status = 200), (status = 401)))]
+#[utoipa::path(get, path = "/api/v1/client/emails", params(ListQuery), responses((status = 200), (status = 401)))]
 pub async fn client_list(
     State(s): State<AppState>,
     u: CurrentUser,
     Query(f): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
-    let (items, total) =
-        email_log::list(&s.pool, Some(u.user_id), q(&f.q), f.limit, f.offset).await?;
+    let filter = list_filter(&f, Some(u.user_id))?;
+    let (items, total) = email_log::list(&s.pool, &filter, f.limit, f.offset).await?;
     Ok(Json(json!({ "items": items, "total": total })))
 }
 
