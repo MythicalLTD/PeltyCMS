@@ -110,10 +110,6 @@
 	path = extensions/addons/prov-pelican
 	url = https://github.com/PeltyCMS/addon-provisioning-pelican.git
 	branch = main
-[submodule "extensions/addons/prov-plesk"]
-	path = extensions/addons/prov-plesk
-	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
-	branch = main
 [submodule "extensions/addons/prov-proxmox"]
 	path = extensions/addons/prov-proxmox
 	url = https://github.com/PeltyCMS/addon-provisioning-proxmox.git
