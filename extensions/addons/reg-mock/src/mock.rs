@@ -72,6 +72,15 @@ impl MockRegistrar {
             Ok(())
         });
     }
+    /// Test hook: make the remote report a different WHOIS contact.
+    pub fn set_remote_contact(&self, domain: &str, contact: Contact) {
+        let _ = self.with(|m| {
+            if let Some(e) = m.get_mut(domain) {
+                e.contact = contact;
+            }
+            Ok(())
+        });
+    }
 }
 
 impl RegistrarModule for MockRegistrar {
@@ -217,6 +226,15 @@ impl RegistrarModule for MockRegistrar {
         });
         Box::pin(async move { r })
     }
+    fn get_contact<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<Contact>> {
+        let r = self.with(|m| {
+            Ok(m.get(domain)
+                .ok_or(RegistrarError::UnknownDomain)?
+                .contact
+                .clone())
+        });
+        Box::pin(async move { r })
+    }
     fn epp_code<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<Option<String>>> {
         Box::pin(async move {
             self.log(format!("epp {domain}"));
@@ -356,6 +374,17 @@ mod tests {
             m.info("example.com").await.unwrap().expires_on,
             "2029-01-01"
         );
+        assert_eq!(m.get_contact("example.com").await.unwrap().email, "a@x.io");
+        m.set_remote_contact(
+            "example.com",
+            Contact {
+                name: "B".into(),
+                email: "b@x.io".into(),
+                city: "Cluj".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(m.get_contact("example.com").await.unwrap().city, "Cluj");
         assert!(matches!(
             m.transfer("other.com", "BAD", "2027-01-01").await,
             Err(RegistrarError::BadAuthCode)
@@ -388,3 +417,13 @@ mod tests {
             .is_empty());
     }
 }
+    /// Test hook: make the remote report a different transfer lock.
+    pub fn set_remote_lock(&self, domain: &str, locked: bool) {
+                e.locked = locked;
+    fn get_lock<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        let r = self.with(|m| Ok(m.get(domain).ok_or(RegistrarError::UnknownDomain)?.locked));
+        assert!(m.get_lock("example.com").await.unwrap());
+        m.set_lock("example.com", false).await.unwrap();
+        assert!(!m.get_lock("example.com").await.unwrap());
+        m.set_remote_lock("example.com", true);
+        assert!(m.get_lock("example.com").await.unwrap());

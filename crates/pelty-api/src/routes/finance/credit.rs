@@ -190,11 +190,35 @@ pub async fn admin_credit(
 #[serde(deny_unknown_fields)]
 pub struct AdjustBody {
     pub currency: String,
-    /// Positive adds credit, negative removes it.
+    /// Signed amount, or a positive amount when `action` is set.
     #[schema(value_type = String)]
     pub amount: Decimal,
+    /// WHMCS-style `add` / `remove`. When set, `amount` must be positive.
     #[serde(default)]
+    pub action: Option<String>,
+    /// Required reason (WHMCS description). `reason` is accepted as an alias.
+    #[serde(default, alias = "reason")]
     pub note: String,
+}
+
+/// Resolve a signed ledger amount from either a signed `amount` or WHMCS `action`.
+fn signed_adjust(amount: Decimal, action: Option<&str>) -> Result<Decimal, pelty_core::AppError> {
+    match action.map(str::trim).filter(|a| !a.is_empty()) {
+        None => Ok(amount),
+        Some(a) if a.eq_ignore_ascii_case("add") => {
+            if amount <= Decimal::ZERO {
+                return Err(pelty_core::AppError::Validation("error.invalid_amount"));
+            }
+            Ok(amount)
+        }
+        Some(a) if a.eq_ignore_ascii_case("remove") => {
+            if amount <= Decimal::ZERO {
+                return Err(pelty_core::AppError::Validation("error.invalid_amount"));
+            }
+            Ok(-amount)
+        }
+        _ => Err(pelty_core::AppError::Validation("error.invalid_action")),
+    }
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/customers/{id}/credit", request_body = AdjustBody, responses((status = 200), (status = 409), (status = 422)))]
@@ -204,26 +228,26 @@ pub async fn admin_adjust(
     Path(id): Path<Uuid>,
     Json(b): Json<AdjustBody>,
 ) -> ApiResult<Json<Value>> {
+    let amount = signed_adjust(b.amount, b.action.as_deref())?;
     // Pre-event: addons may veto the adjustment or rewrite the note.
-    let pre = crate::addon_ext::pre_event(&s, "credit.before_adjust", json!({ "customer_id": id, "amount": b.amount, "currency": b.currency, "note": b.note, "by": u.user_id })).await?;
+    let pre = crate::addon_ext::pre_event(&s, "credit.before_adjust", json!({ "customer_id": id, "amount": amount, "currency": b.currency, "note": b.note, "by": u.user_id })).await?;
     let note = pre
         .get("note")
         .and_then(Value::as_str)
         .filter(|n| n.len() <= 500)
         .map(str::to_string)
         .unwrap_or_else(|| b.note.clone());
-    let b = AdjustBody { note, ..b };
-    let bal = credit::adjust(&s.pool, id, &b.currency, b.amount, &b.note, Some(u.user_id)).await?;
+    let bal = credit::adjust(&s.pool, id, &b.currency, amount, &note, Some(u.user_id)).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "credit.adjusted",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "amount": b.amount, "currency": b.currency, "note": b.note }),
+        json!({ "amount": amount, "currency": b.currency, "note": note }),
     )
     .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new("credit.adjusted", json!({ "customer_id": id, "amount": b.amount, "currency": b.currency, "balance": bal, "by": u.user_id })));
+    s.emit(pelty_extensions::events::DomainEvent::new("credit.adjusted", json!({ "customer_id": id, "amount": amount, "currency": b.currency, "balance": bal, "by": u.user_id })));
     Ok(Json(json!({ "balance": bal })))
 }
 
