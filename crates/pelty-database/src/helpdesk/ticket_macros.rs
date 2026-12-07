@@ -444,3 +444,209 @@ mod tests {
         );
     }
 }
+// ---- Department-scoped macro variables ------------------------------------
+/// Keys reserved for built-in ticket/macro placeholders (cannot be redefined).
+pub const BUILTIN_KEYS: &[&str] = &[
+    "client_name",
+    "client_first_name",
+    "client_email",
+    "service_domain",
+    "service_product",
+/// Canonical double-brace placeholders staff see in the macro editor.
+pub const DOUBLE_BRACE_PLACEHOLDERS: &[&str] = &[
+    "client_name",
+    "service_domain",
+const VAR_COLS: &str = "id, department_id, key, label, value, is_active, sort_order, updated_at";
+pub struct MacroVariable {
+    pub key: String,
+    pub label: String,
+    pub value: String,
+pub struct MacroVariableInput {
+    pub key: String,
+    pub label: String,
+    pub value: String,
+impl MacroVariableInput {
+        self.key = self.key.trim().to_ascii_lowercase();
+        self.label = self.label.trim().to_string();
+        if self.key.is_empty()
+            || self.key.len() > 64
+            || !self
+                .key
+                .chars()
+                .enumerate()
+                .all(|(i, c)| matches!(c, 'a'..='z') || (i > 0 && matches!(c, '0'..='9' | '_')))
+            return Err("error.invalid_macro_variable");
+        if BUILTIN_KEYS.contains(&self.key.as_str()) {
+            return Err("error.macro_variable_reserved");
+        if self.label.chars().count() > 100 || self.value.chars().count() > 2000 {
+        if !(-1_000_000..=1_000_000).contains(&self.sort_order) {
+/// All variables (admin list), or active ones offered for a department.
+pub async fn list_variables(
+    pool: &PgPool,
+    department: Option<Uuid>,
+) -> AppResult<Vec<MacroVariable>> {
+        "SELECT {VAR_COLS} FROM ticket_macro_variables
+         WHERE $1::uuid IS NULL
+            OR (is_active AND (department_id IS NULL OR department_id = $1))
+         ORDER BY sort_order, key"
+/// Active variables for a department: department-specific keys override globals.
+pub async fn variables_for_department(
+    pool: &PgPool,
+    department: Uuid,
+) -> AppResult<Vec<(String, String)>> {
+    let rows: Vec<MacroVariable> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT ON (key) {VAR_COLS} FROM ticket_macro_variables
+         WHERE is_active AND (department_id IS NULL OR department_id = $1)
+         ORDER BY key, (department_id IS NULL), sort_order"
+    .map_err(db_err)?;
+    Ok(rows.into_iter().map(|r| (r.key, r.value)).collect())
+pub async fn create_variable(pool: &PgPool, v: &MacroVariableInput) -> AppResult<MacroVariable> {
+        "INSERT INTO ticket_macro_variables (department_id, key, label, value, is_active, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING {VAR_COLS}"
+    .bind(v.department_id)
+    .bind(&v.key)
+    .bind(&v.label)
+    .bind(&v.value)
+    .bind(v.is_active)
+    .bind(v.sort_order)
+    .fetch_one(pool)
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            AppError::Conflict("error.macro_variable_exists")
+        _ => db_err(e),
+    })
+pub async fn update_variable(
+    pool: &PgPool,
+    id: Uuid,
+    v: &MacroVariableInput,
+) -> AppResult<MacroVariable> {
+        "UPDATE ticket_macro_variables SET department_id=$2, key=$3, label=$4, value=$5,
+            is_active=$6, sort_order=$7, updated_at=now()
+         WHERE id = $1 RETURNING {VAR_COLS}"
+    .bind(v.department_id)
+    .bind(&v.key)
+    .bind(&v.label)
+    .bind(&v.value)
+    .bind(v.is_active)
+    .bind(v.sort_order)
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            AppError::Conflict("error.macro_variable_exists")
+        _ => db_err(e),
+    })?
+pub async fn delete_variable(pool: &PgPool, id: Uuid) -> AppResult<()> {
+    let n = sqlx::query("DELETE FROM ticket_macro_variables WHERE id = $1")
+/// Domain / hostname for the ticket's linked service (WHMCS `$service_domain`).
+/// Prefers `module_data.domain` / `hostname` / `bound_domain`, then a domain
+/// record tied via `free_with_service`, then a custom field whose key looks
+/// like a domain.
+pub async fn service_domain(pool: &PgPool, service_id: Option<Uuid>) -> AppResult<String> {
+    let Some(sid) = service_id else {
+        return Ok(String::new());
+    #[derive(FromRow)]
+    struct Row {
+        module_data: serde_json::Value,
+        custom_fields: serde_json::Value,
+        domain_name: Option<String>,
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT s.module_data, s.custom_fields,
+            (SELECT d.name FROM domains d
+              WHERE d.free_with_service = s.id AND d.status NOT IN ('cancelled','failed')
+              ORDER BY d.created_at LIMIT 1) AS domain_name
+         FROM services s WHERE s.id = $1",
+    )
+    .bind(sid)
+    .map_err(db_err)?;
+    let Some(r) = row else {
+        return Ok(String::new());
+    for key in ["domain", "hostname", "bound_domain"] {
+        if let Some(v) = r.module_data.get(key).and_then(|x| x.as_str()) {
+            let v = v.trim();
+            if !v.is_empty() {
+                return Ok(v.to_string());
+    if let Some(d) = r
+        .domain_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(d.to_string());
+    if let Some(obj) = r.custom_fields.as_object() {
+        for (k, v) in obj {
+            let kl = k.to_ascii_lowercase();
+            if !(kl.contains("domain") || kl.contains("hostname")) {
+                continue;
+            if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                return Ok(s.to_string());
+    Ok(String::new())
+/// Values a macro's reply can reference.
+    /// Domain/hostname of the ticket's linked service; empty when none.
+    pub service_domain: &'a str,
+/// Fill built-in single-brace and double-brace placeholders.
+/// Unknown placeholders are left as they are.
+    render_with(body, v, &[])
+/// Like [`render`], then expands department-scoped `{{key}}` / `{key}` extras.
+/// Custom values are themselves run through built-in expansion first.
+pub fn render_with(body: &str, v: &Vars, extras: &[(String, String)]) -> String {
+    let builtins: [(&str, &str); 9] = [
+        ("customer_name", name),
+        ("customer_first_name", first),
+        ("customer_email", v.customer_email),
+        ("client_name", name),
+        ("client_first_name", first),
+        ("client_email", v.customer_email),
+        ("ticket_number", &number),
+        ("ticket_subject", v.ticket_subject),
+        ("department", v.department),
+    let more: [(&str, &str); 2] = [
+        ("staff_name", v.staff_name),
+        ("service_domain", v.service_domain),
+    for (key, value) in builtins.iter().chain(more.iter()) {
+        let single = format!("{{{key}}}");
+        let double = format!("{{{{{key}}}}}");
+        if out.contains(&double) {
+            out = out.replace(&double, value);
+        if out.contains(&single) {
+            out = out.replace(&single, value);
+    for (key, raw) in extras {
+        // Expand built-ins inside the custom value, then substitute.
+        let value = render(raw, v);
+        let single = format!("{{{key}}}");
+        let double = format!("{{{{{key}}}}}");
+        if out.contains(&double) {
+            out = out.replace(&double, &value);
+        if out.contains(&single) {
+            out = out.replace(&single, &value);
+            service_domain: "shop.example.test",
+    fn render_double_brace_and_service_domain() {
+                "Hello {{client_name}}, domain {{service_domain}} / {service_domain}",
+            "Hello Ana Pop, domain shop.example.test / shop.example.test"
+        assert_eq!(render("{{unknown}} stays", &v), "{{unknown}} stays");
+        let extras = vec![
+            ("hours".into(), "9-17 for {{client_name}}".into()),
+            ("sig".into(), "— {{department}}".into()),
+        ];
+            render_with("Hours: {{hours}}. {{sig}}", &v, &extras),
+            "Hours: 9-17 for Ana Pop. — Billing"
+    fn variable_input_rejects_reserved_and_bad_keys() {
+        let ok = MacroVariableInput {
+            department_id: None,
+            key: " Support_Hours ".into(),
+            label: " Hours ".into(),
+            value: "9-17".into(),
+            is_active: true,
+            sort_order: 0,
+        assert_eq!(ok.key, "support_hours");
+        assert_eq!(ok.label, "Hours");
+            MacroVariableInput {
+                key: "client_name".into(),
+                ..ok.clone()
+            "error.macro_variable_reserved"
+            MacroVariableInput {
+                key: "1bad".into(),
+                ..ok.clone()
+            "error.invalid_macro_variable"
+            MacroVariableInput {
+                key: "Bad-Key".into(),
+                ..ok
+            "error.invalid_macro_variable"
