@@ -1,8 +1,8 @@
 # Email and notifications
 
-## SMTP
+## SMTP and HTTP providers
 
-Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients, with its content, and can resend it.
+Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. The same page can switch to **Mailgun** or **Brevo** HTTP API sending (`mail.http`); when an HTTP provider is selected it overrides SMTP for delivery. Those providers ship as mock-maturity addons under `extensions/addons/mail-*` until verified against provider sandboxes. Bounce webhooks are accepted at `/api/v1/webhooks/mail/mailgun` and `/api/v1/webhooks/mail/brevo` (and on each addon's `/bounce` route). Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients, with its content, and can resend it.
 
 ## Email templates
 

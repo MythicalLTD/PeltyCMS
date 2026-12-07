@@ -1,0 +1,30 @@
+{
+  "id": "mail-mailgun",
+  "name": "Mailgun",
+  "version": "0.1.0",
+  "kind": "integration",
+  "engine": "wasm",
+  "provides": "mailgun",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.integration.mailgun",
+  "author": "MythicalSystems",
+  "permissions": ["network.outbound"],
+  "capabilities": {
+    "http": ["api.mailgun.net", "api.eu.mailgun.net", "$setting:api_base"],
+    "secrets": ["api_key", "webhook_signing_key"],
+    "routes": [
+      { "method": "POST", "path": "/bounce", "access": "public" }
+    ]
+  },
+  "settings": [
+    { "key": "domain", "label": "Mailgun sending domain", "kind": "text", "required": true },
+    { "key": "from", "label": "From header (Name <email@domain>)", "kind": "text", "required": true },
+    { "key": "api_key", "label": "Private API key", "kind": "secret", "required": true },
+    { "key": "webhook_signing_key", "label": "HTTP webhook signing key", "kind": "secret", "required": false },
+    { "key": "eu", "label": "Use EU region (api.eu.mailgun.net)", "kind": "bool", "default": false },
+    { "key": "api_base", "label": "API base override (tests)", "kind": "text", "required": false },
+    { "key": "sandbox", "label": "Sandbox / mock credentials", "kind": "bool", "default": true }
+  ],
+  "maturity": "mock"
+}
