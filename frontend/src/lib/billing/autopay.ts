@@ -37,6 +37,10 @@ export interface AutopaySettings {
   retry_every_week_for: number;
   /** WHMCS "CC Expiry Notices Date" (0 = any day). */
   cc_expiry_notice_day: number;
+  /** Max invoices charged per daily run. */
+  max_per_run: number;
+  /** Minutes before a stuck `processing` attempt is reclaimed. */
+  processing_timeout_minutes: number;
 }
 
 /** Preview attempt offsets from WHMCS Payment Capture fields. */

@@ -41,6 +41,21 @@ pub struct AutopaySettings {
     /// (1..=28). 0 = any scheduler day (current behaviour).
     #[serde(default = "missing_i32")]
     pub cc_expiry_notice_day: i32,
+    /// Maximum invoices attempted per daily run (1..=500).
+    #[serde(default = "default_max_per_run")]
+    pub max_per_run: i32,
+    /// Drop `processing` attempts older than this many minutes so a crashed
+    /// worker does not block retries indefinitely.
+    #[serde(default = "default_processing_timeout")]
+    pub processing_timeout_minutes: i32,
+}
+
+fn default_max_per_run() -> i32 {
+    500
+}
+
+fn default_processing_timeout() -> i32 {
+    30
 }
 
 impl Default for AutopaySettings {
@@ -52,6 +67,8 @@ impl Default for AutopaySettings {
             attempt_only_once: false,
             retry_every_week_for: 0,
             cc_expiry_notice_day: 0,
+            max_per_run: default_max_per_run(),
+            processing_timeout_minutes: default_processing_timeout(),
         }
     }
 }
@@ -138,6 +155,8 @@ impl AutopaySettings {
         if !(0..=30).contains(&self.process_days_before_due)
             || !(0..=12).contains(&self.retry_every_week_for)
             || !(0..=28).contains(&self.cc_expiry_notice_day)
+            || !(1..=500).contains(&self.max_per_run)
+            || !(5..=240).contains(&self.processing_timeout_minutes)
         {
             return Err("error.invalid_days");
         }
@@ -404,6 +423,7 @@ pub async fn claim_due(pool: &PgPool, cfg: &AutopaySettings, today: Date) -> App
     let first = schedule.first().copied().unwrap_or(0);
     // Include invoices whose first capture day has arrived (may be before due).
     let due_ceiling = today - Duration::days(first.into());
+    let limit = i64::from(cfg.max_per_run.max(1));
     let rows: Vec<DueRow> = sqlx::query_as(
         "SELECT i.id, i.customer_id, COALESCE(i.number, 'PF-' || upper(left(i.id::text, 8))), i.total - i.amount_paid, i.currency::text, i.due_at::date,
                 (SELECT count(*) FROM autopay_attempts a WHERE a.invoice_id = i.id)
@@ -411,9 +431,17 @@ pub async fn claim_due(pool: &PgPool, cfg: &AutopaySettings, today: Date) -> App
          WHERE c.auto_pay AND i.kind IN ('invoice', 'debit_note') AND i.status = 'unpaid' AND i.finalized_at IS NOT NULL
            AND i.due_at IS NOT NULL AND i.due_at::date <= $1 AND i.total > i.amount_paid
            AND NOT EXISTS (SELECT 1 FROM autopay_attempts a WHERE a.invoice_id = i.id AND a.status IN ('processing','pending','succeeded'))
-         ORDER BY i.due_at, i.id LIMIT 500",
+           AND EXISTS (
+                SELECT 1 FROM payment_methods pm
+                WHERE pm.customer_id = c.id AND pm.deleted_at IS NULL
+                  AND (pm.exp_year > EXTRACT(YEAR FROM CURRENT_DATE)::int
+                       OR (pm.exp_year = EXTRACT(YEAR FROM CURRENT_DATE)::int
+                           AND pm.exp_month >= EXTRACT(MONTH FROM CURRENT_DATE)::int))
+           )
+         ORDER BY i.due_at, i.id LIMIT $2",
     )
     .bind(due_ceiling)
+    .bind(limit)
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
@@ -424,7 +452,11 @@ pub async fn claim_due(pool: &PgPool, cfg: &AutopaySettings, today: Date) -> App
             continue;
         };
         let Some(method) = sqlx::query_as::<_, PaymentMethod>(sqlx::AssertSqlSafe(format!(
-            "SELECT {PM} FROM payment_methods WHERE customer_id = $1 AND is_default AND deleted_at IS NULL"
+            "SELECT {PM} FROM payment_methods WHERE customer_id = $1 AND deleted_at IS NULL
+             AND (exp_year > EXTRACT(YEAR FROM CURRENT_DATE)::int
+                  OR (exp_year = EXTRACT(YEAR FROM CURRENT_DATE)::int
+                      AND exp_month >= EXTRACT(MONTH FROM CURRENT_DATE)::int))
+             ORDER BY is_default DESC, created_at LIMIT 1"
         )))
         .bind(customer_id)
         .fetch_optional(pool)
@@ -480,7 +512,55 @@ pub async fn finish(
         .execute(pool)
         .await
         .map_err(db_err)?;
+    if status != "processing" {
+        sqlx::query(
+            "UPDATE invoices SET last_capture_attempt_at = now()
+             WHERE id = (SELECT invoice_id FROM autopay_attempts WHERE id = $1)",
+        )
+        .bind(attempt_id)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    }
     Ok(())
+}
+
+/// Remove stale `processing` rows (and fail any linked pending payments) so the
+/// next run can claim the same attempt slot after a worker crash.
+pub async fn reclaim_stuck(pool: &PgPool, timeout_mins: i32) -> AppResult<u64> {
+    let mins = timeout_mins.max(5);
+    let stuck: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, payment_id FROM autopay_attempts
+         WHERE status = 'processing' AND updated_at < now() - make_interval(mins => $1)",
+    )
+    .bind(mins)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    if stuck.is_empty() {
+        return Ok(0);
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut n = 0u64;
+    for (attempt_id, payment_id) in stuck {
+        if let Some(pid) = payment_id {
+            sqlx::query(
+                "UPDATE payments SET status = 'failed', updated_at = now() WHERE id = $1 AND applied_at IS NULL",
+            )
+            .bind(pid)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        }
+        let r = sqlx::query("DELETE FROM autopay_attempts WHERE id = $1")
+            .bind(attempt_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        n += r.rows_affected();
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(n)
 }
 
 pub async fn fail_payment(pool: &PgPool, payment_id: Uuid) -> AppResult<()> {
@@ -607,6 +687,12 @@ mod tests {
         .is_err());
         assert!(AutopaySettings {
             cc_expiry_notice_day: 31,
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(AutopaySettings {
+            max_per_run: 0,
             ..Default::default()
         }
         .normalized()

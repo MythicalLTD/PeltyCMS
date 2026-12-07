@@ -33,6 +33,8 @@ interface AutopayForm {
   retry_every_week_for: string;
   retry_days: string;
   cc_expiry_notice_day: string;
+  max_per_run: string;
+  processing_timeout_minutes: string;
 }
 
 /** "1, 7,14" -> [1, 7, 14]; invalid entries are kept as NaN so the server rejects them. */
@@ -58,6 +60,8 @@ const toAutopayForm = (s: AutopaySettings): AutopayForm => ({
   retry_every_week_for: String(s.retry_every_week_for ?? 0),
   retry_days: (s.retry_days ?? []).join(", "),
   cc_expiry_notice_day: String(s.cc_expiry_notice_day ?? 0),
+  max_per_run: String(s.max_per_run ?? 500),
+  processing_timeout_minutes: String(s.processing_timeout_minutes ?? 30),
 });
 
 function AutopayCard() {
@@ -85,6 +89,8 @@ function AutopayCard() {
           retry_every_week_for: weeks,
           retry_days: custom,
           cc_expiry_notice_day: Number(f.cc_expiry_notice_day) || 0,
+          max_per_run: Number(f.max_per_run) || 500,
+          processing_timeout_minutes: Number(f.processing_timeout_minutes) || 30,
         },
       });
     },
@@ -128,6 +134,8 @@ function AutopayCard() {
               <Field id="ap-before" label={t("admin.autopay.process_days_before_due")} hint={t("admin.autopay.process_days_before_due_hint")} type="number" min={0} max={30} value={form.process_days_before_due} onChange={(e) => setForm({ ...form, process_days_before_due: e.target.value })} />
               <Field id="ap-weeks" label={t("admin.autopay.retry_every_week_for")} hint={t("admin.autopay.retry_every_week_for_hint")} type="number" min={0} max={12} value={form.retry_every_week_for} onChange={(e) => setForm({ ...form, retry_every_week_for: e.target.value })} disabled={form.attempt_only_once} />
               <Field id="ap-cc-day" label={t("admin.autopay.cc_expiry_notice_day")} hint={t("admin.autopay.cc_expiry_notice_day_hint")} type="number" min={0} max={28} value={form.cc_expiry_notice_day} onChange={(e) => setForm({ ...form, cc_expiry_notice_day: e.target.value })} />
+              <Field id="ap-max" label={t("admin.autopay.max_per_run")} hint={t("admin.autopay.max_per_run_hint")} type="number" min={1} max={500} value={form.max_per_run} onChange={(e) => setForm({ ...form, max_per_run: e.target.value })} />
+              <Field id="ap-timeout" label={t("admin.autopay.processing_timeout_minutes")} hint={t("admin.autopay.processing_timeout_minutes_hint")} type="number" min={5} max={240} value={form.processing_timeout_minutes} onChange={(e) => setForm({ ...form, processing_timeout_minutes: e.target.value })} />
             </div>
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-col gap-1">

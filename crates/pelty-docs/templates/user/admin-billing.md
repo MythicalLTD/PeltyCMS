@@ -36,7 +36,7 @@ Invoices are created for new orders and, by the daily `billing.recurring` task, 
 
 ## Overdue invoices and dunning
 
-The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges the client's default saved (tokenized) payment method for unpaid invoices — optionally a few days before the due date (WHMCS **Process Days Before Due**), with attempt-only-once or weekly retries (**Retry Every Week For**), or a custom day list. Each failed attempt mails a dunning notice. Card-expiry notices honour the configured day of month.
+The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges the client's default saved (tokenized) payment method for unpaid invoices — optionally a few days before the due date (WHMCS **Process Days Before Due**), with attempt-only-once or weekly retries (**Retry Every Week For**), or a custom day list. Each failed attempt mails a dunning notice. Card-expiry notices honour the configured day of month. Non-expired stored cards are used (default first, then the oldest backup). Stale `processing` attempts are reclaimed after the configured timeout; each attempt updates the invoice's last capture time (WHMCS parity). **Max per run** caps batch size.
 
 ## Payment gateways
 
