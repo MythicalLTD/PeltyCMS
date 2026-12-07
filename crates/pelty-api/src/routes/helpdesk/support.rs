@@ -557,7 +557,7 @@ pub async fn auto_close_put(
     Ok(Json(json!(b)))
 }
 
-/// Close idle tickets and mail each customer (`ticket_auto_closed`).
+/// Close idle tickets and mail each customer (`ticket_auto_closed` + feedback request).
 pub async fn run_auto_close(s: &AppState) -> pelty_core::AppResult<usize> {
     let cfg = pelty_database::support::get_auto_close(&s.pool).await?;
     let ids = pelty_database::support::close_inactive(&s.pool, cfg.hours, &cfg.statuses).await?;
@@ -568,6 +568,7 @@ pub async fn run_auto_close(s: &AppState) -> pelty_core::AppResult<usize> {
             {
                 tracing::warn!(error = ?e.0, ticket = %id, "auto-close mail failed");
             }
+            crate::routes::tickets::request_feedback(s, &t).await;
             s.emit(pelty_extensions::events::DomainEvent::new(
                 "ticket.closed",
                 json!({ "ticket_id": id, "reason": "inactive" }),
