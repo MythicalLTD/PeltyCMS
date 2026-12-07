@@ -978,13 +978,12 @@ truncated",
         assert_eq!(got[0].body, "Hello și\nline2 continued");
         assert_eq!(got[0].remote_uid, Some(2));
         assert_eq!(got[0].remote_uid_validity, Some(9));
-        assert!(
-            !c.seen
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|cmd| cmd.contains("STORE"))
-        );
+        assert!(!c
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cmd| cmd.contains("STORE")));
         c.set(
             "* OK IMAP ready\r\n",
             vec![
@@ -1008,12 +1007,11 @@ truncated",
                 ),
             ],
         );
-        assert!(
-            src.acknowledge(&got[0])
-                .await
-                .unwrap_err()
-                .contains("UIDVALIDITY changed")
-        );
+        assert!(src
+            .acknowledge(&got[0])
+            .await
+            .unwrap_err()
+            .contains("UIDVALIDITY changed"));
         for select in [
             "a2 OK\r\n",
             "* OK [UIDVALIDITY 0] invalid\r\na2 OK\r\n",
@@ -1027,25 +1025,21 @@ truncated",
                     ("a2 SELECT INBOX", select.into()),
                 ],
             );
-            assert!(
-                src.acknowledge(&got[0])
-                    .await
-                    .unwrap_err()
-                    .contains("SELECT UIDVALIDITY")
-            );
-            assert!(
-                !c.seen.lock().unwrap()[before..]
-                    .iter()
-                    .any(|cmd| cmd.contains("STORE"))
-            );
+            assert!(src
+                .acknowledge(&got[0])
+                .await
+                .unwrap_err()
+                .contains("SELECT UIDVALIDITY"));
+            assert!(!c.seen.lock().unwrap()[before..]
+                .iter()
+                .any(|cmd| cmd.contains("STORE")));
         }
         let mut missing_original = got[0].clone();
         missing_original.remote_uid_validity = None;
-        assert!(
-            src.acknowledge(&missing_original)
-                .await
-                .unwrap_err()
-                .contains("missing original UIDVALIDITY")
-        );
+        assert!(src
+            .acknowledge(&missing_original)
+            .await
+            .unwrap_err()
+            .contains("missing original UIDVALIDITY"));
     }
 }
