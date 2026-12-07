@@ -1,6 +1,6 @@
 -- Rematerialize billing.overdue settings with WHMCS first/second/third
 -- overdue notice days derived from sorted legacy reminder_days
--- Polish branch migration 0488 (parallel-safe numbering).
+-- Polish branch migration 0491 (parallel-safe numbering).
 WITH expanded AS (
     SELECT
         key,
