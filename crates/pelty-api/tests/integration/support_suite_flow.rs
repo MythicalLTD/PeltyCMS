@@ -520,7 +520,8 @@ async fn support_suite_end_to_end() {
             replied: 1,
             rejected: 2,
             duplicate: 1,
-            spam: 0
+            spam: 0,
+            bounced: 0,
         }
     );
     let r = call(

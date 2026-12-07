@@ -127,7 +127,9 @@ async fn support_ext_end_to_end() {
         .unwrap()
         .clone();
     assert_eq!(d["has_password"], true);
+    assert_eq!(d["has_inbound_token"], false);
     assert!(d.get("pipe_password").is_none());
+    assert!(d.get("pipe_webhook_secret").is_none());
     let sealed: String =
         sqlx::query_scalar("SELECT pipe_password FROM ticket_departments WHERE id = $1::uuid")
             .bind(&dep)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultPort, formatMinutes, validEmail } from "./supportExt";
+import { defaultPort, formatMinutes, inboundPipeCommand, inboundWebhookPath, validEmail } from "./supportExt";
 
 describe("supportExt", () => {
   it("ports", () => {
@@ -15,5 +15,10 @@ describe("supportExt", () => {
     expect(validEmail("a@b.co")).toBe(true);
     expect(validEmail("a@b")).toBe(false);
     expect(validEmail("a b@c.d")).toBe(false);
+  });
+  it("inbound routing helpers", () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    expect(inboundWebhookPath(id)).toBe(`/api/v1/public/support/inbound/${id}`);
+    expect(inboundPipeCommand(id)).toBe(`pelty-server mail pipe --department ${id}`);
   });
 });

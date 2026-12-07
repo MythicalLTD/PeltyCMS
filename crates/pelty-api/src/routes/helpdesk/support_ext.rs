@@ -65,9 +65,9 @@ pub async fn departments(
     let out: Vec<Value> = rows
         .into_iter()
         .map(|d| {
-            let has = !d.pipe_password.is_empty();
             let mut v = json!(d);
-            v["has_password"] = json!(has);
+            v["has_password"] = json!(!d.pipe_password.is_empty());
+            v["has_inbound_token"] = json!(!d.pipe_webhook_secret.is_empty());
             v
         })
         .collect();
@@ -781,7 +781,7 @@ pub async fn inbound_email(
     .await
     .map_err(AppError::Internal)?;
     Ok(Json(
-        json!({"opened": stats.opened, "replied": stats.replied, "rejected": stats.rejected, "duplicate": stats.duplicate, "spam": stats.spam}),
+        json!({"opened": stats.opened, "replied": stats.replied, "rejected": stats.rejected, "duplicate": stats.duplicate, "spam": stats.spam, "bounced": stats.bounced}),
     ))
 }
 
