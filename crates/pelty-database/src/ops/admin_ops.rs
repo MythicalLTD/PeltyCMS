@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub const WIDGETS: [&str; 8] = [
+pub const WIDGETS: [&str; 12] = [
     "stats",
     "revenue",
     "activity",
@@ -16,6 +16,10 @@ pub const WIDGETS: [&str; 8] = [
     "todos",
     "calendar",
     "health",
+    "orders_today",
+    "overdue_invoices",
+    "open_tickets",
+    "expiring_domains",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
@@ -37,6 +41,10 @@ impl Default for Prefs {
                 "stats",
                 "revenue",
                 "activity",
+                "orders_today",
+                "overdue_invoices",
+                "open_tickets",
+                "expiring_domains",
                 "staff_online",
                 "quick_links",
             ]
