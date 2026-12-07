@@ -320,3 +320,77 @@ export interface OptionQuote { kind: "upgrade" | "downgrade"; old_amount: string
                       </Select>
                     </div>
                     <Button size="sm" disabled={!optQuote || changeOpts.isPending} onClick={() => changeOpts.mutate()}>{optQuote?.kind === "downgrade" ? t("lifecycle.schedule_downgrade") : t("lifecycle.upgrade_now")}</Button>
+export interface CancelRequest { id: string; service_id: string; kind: "immediate" | "end_of_period"; status: string; reason: string; effective_date: string | null; decision_note: string; created_at: string; product_name: string; customer_email: string }
+export interface PlanQuoteLine { description: string; amount: string }
+export interface PlanQuote {
+  kind: "upgrade" | "downgrade";
+  from_product_id: string;
+  from_product_name: string;
+  to_product_id: string;
+  to_product_name: string;
+  old_amount: string;
+  new_amount: string;
+  due_now: string;
+  proration: ChangeOption["proration"];
+  lines: PlanQuoteLine[];
+export function applyPlanLabel(kind: PlanQuote["kind"] | OptionQuote["kind"] | undefined, t: (k: TranslationKey) => string) {
+  return kind === "downgrade" ? t("lifecycle.schedule_downgrade") : t("lifecycle.upgrade_now");
+/** Shared prorated plan/option quote summary (WHMCS-style preview). */
+export function QuoteSummary({
+  quote,
+  money,
+  lang,
+  t,
+}: {
+  quote: Pick<PlanQuote, "kind" | "old_amount" | "new_amount" | "due_now" | "effective_date" | "proration"> & { lines?: PlanQuoteLine[]; from_product_name?: string; to_product_name?: string };
+  money: (v: string) => string;
+  lang: string;
+  t: (k: TranslationKey) => string;
+}) {
+    <div className="flex flex-col gap-2 text-sm">
+      {(quote.from_product_name || quote.to_product_name) && (
+        <p>
+          {quote.from_product_name}
+          {" → "}
+          {quote.to_product_name}
+          {" · "}
+          {money(quote.old_amount)} → {money(quote.new_amount)}
+        </p>
+      )}
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+        {quote.proration && <>
+          <dt className="text-muted-foreground">{t("lifecycle.days_left")}</dt><dd>{quote.proration.days_remaining} / {quote.proration.days_total}</dd>
+          <dt className="text-muted-foreground">{t("lifecycle.credit")}</dt><dd className="tabular-nums">−{money(quote.proration.credit)}</dd>
+          <dt className="text-muted-foreground">{t("lifecycle.charge")}</dt><dd className="tabular-nums">{money(quote.proration.charge)}</dd>
+        </>}
+        <dt className="text-muted-foreground">{t("lifecycle.recurring")}</dt><dd className="tabular-nums">{money(quote.new_amount)}</dd>
+        <dt className="text-muted-foreground">{t("lifecycle.due_now")}</dt><dd className="font-medium tabular-nums">{money(quote.due_now)}</dd>
+        {quote.effective_date && <><dt className="text-muted-foreground">{t("lifecycle.effective")}</dt><dd>{formatDate(quote.effective_date, lang)}</dd></>}
+      </dl>
+      {(quote.lines?.length ?? 0) > 0 && (
+        <ul className="flex flex-col gap-1 border-t pt-2 text-muted-foreground">
+          {quote.lines!.map((line, i) => (
+            <li key={`${line.description}-${i}`} className="flex justify-between gap-3">
+              <span>{line.description}</span>
+              <span className="shrink-0 tabular-nums text-foreground">{money(line.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  const [planQuote, setPlanQuote] = useState<PlanQuote | null>(null);
+  const done = () => { setError(null); void qc.invalidateQueries({ queryKey: ["client"] }); setOptQuote(null); setPlanQuote(null); };
+  const quotePlan = useMutation({
+    mutationFn: () => api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }),
+    onSuccess: (q) => setPlanQuote(q),
+  const cancel = useMutation({ mutationFn: () => api(`${base}/cancellation`, { method: "POST", body: { kind, reason } }), onSuccess: () => { setReason(""); done(); }, onError: fail });
+  const quotedForTarget = planQuote && planQuote.to_product_id === target ? planQuote : null;
+              <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); }}>
+              {quotedForTarget && <QuoteSummary quote={quotedForTarget} money={money} lang={lang} t={t} />}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>{t("lifecycle.quote_plan")}</Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending} onClick={() => change.mutate()}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
+                  {optQuote && <QuoteSummary quote={optQuote} money={money} lang={lang} t={t} />}
+                    <Button size="sm" disabled={!optQuote || changeOpts.isPending} onClick={() => changeOpts.mutate()}>{applyPlanLabel(optQuote?.kind, t)}</Button>
+                <Label htmlFor="cancel-reason">{t("lifecycle.reason")}</Label>
+                  <Button size="sm" variant="destructive" disabled={cancel.isPending}><XCircleIcon aria-hidden />{t("lifecycle.request_cancel")}</Button>

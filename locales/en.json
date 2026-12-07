@@ -7609,5 +7609,7 @@
   "security.pw_expiry_days_before": "Days before expiry",
   "security.pw_expiry_at_expiry": "Also remind on the expiry day",
   "security.pw_expiry_include_staff": "Remind staff",
-  "security.pw_expiry_include_clients": "Remind clients"
+  "security.pw_expiry_include_clients": "Remind clients",
+  "lifecycle.recurring": "New recurring amount",
+  "lifecycle.quote_plan": "Preview quote"
 }
