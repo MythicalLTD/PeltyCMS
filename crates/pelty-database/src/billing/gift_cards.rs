@@ -451,7 +451,11 @@ pub(crate) fn public_balance(
     Balance {
         status,
         currency,
-        balance: if status == "active" { bal } else { Decimal::ZERO },
+        balance: if status == "active" {
+            bal
+        } else {
+            Decimal::ZERO
+        },
         expires_at,
     }
 }
@@ -470,9 +474,8 @@ pub async fn balance(pool: &PgPool, code: &str) -> AppResult<Option<Balance>> {
     .await
     .map_err(db_err)?;
     let now = OffsetDateTime::now_utc();
-    Ok(row.map(|(st, currency, bal, expires_at)| {
-        public_balance(&st, currency, bal, expires_at, now)
-    }))
+    Ok(row
+        .map(|(st, currency, bal, expires_at)| public_balance(&st, currency, bal, expires_at, now)))
 }
 
 /// Redeem the full balance into the customer's credit. Unknown, used,
