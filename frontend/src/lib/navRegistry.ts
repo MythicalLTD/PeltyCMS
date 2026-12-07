@@ -89,6 +89,7 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/network-status", label: "nav.network_status", desc: "navdesc.admin_network_status", icon: PulseIcon },
     { to: "/admin/support-settings", label: "nav.support_settings", desc: "navdesc.admin_support_settings", icon: GearSixIcon },
     { to: "/admin/calendar", label: "nav.calendar", desc: "navdesc.admin_calendar", icon: CalendarDotsIcon },
+    { to: "/admin/appointments", label: "nav.appointments", desc: "navdesc.admin_appointments", icon: CalendarDotsIcon },
     { to: "/admin/todos", label: "nav.todos", desc: "navdesc.admin_todos", icon: CheckSquareIcon },
     { to: "/admin/projects", label: "nav.projects", desc: "navdesc.admin_projects", icon: KanbanIcon },
     { to: "/admin/kyc", label: "nav.kyc", desc: "navdesc.admin_kyc", icon: IdentificationCardIcon },

@@ -38,7 +38,7 @@ describe("configurable option types", () => {
 
 describe("coupon helpers", () => {
   it("drops currency for percent coupons and formats values", () => {
-    const d = { code: "A", description: "", kind: "percent" as const, value: "10", currency: "EUR", recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
+    const d = { code: "A", description: "", kind: "percent" as const, value: "10", currency: "EUR", recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, auto_apply: false, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
     expect(toPayload(d).currency).toBeNull();
     expect(couponValue({ kind: "percent", value: "15.0000", currency: null }, "en")).toBe("15%");
   });
