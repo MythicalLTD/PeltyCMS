@@ -44,12 +44,11 @@ pub async fn create(pool: &PgPool, label: &str, requires_note: bool) -> AppResul
         return Err(AppError::Validation("error.validation"));
     }
     let id = Uuid::new_v4();
-    let ord: i32 = sqlx::query_scalar(
-        "SELECT COALESCE(max(sort_order), 0) + 10 FROM cancellation_reasons",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(db_err)?;
+    let ord: i32 =
+        sqlx::query_scalar("SELECT COALESCE(max(sort_order), 0) + 10 FROM cancellation_reasons")
+            .fetch_one(pool)
+            .await
+            .map_err(db_err)?;
     sqlx::query(
         "INSERT INTO cancellation_reasons (id, label, requires_note, sort_order) VALUES ($1, $2, $3, $4)",
     )

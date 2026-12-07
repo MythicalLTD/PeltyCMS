@@ -81,14 +81,7 @@ pub async fn admin_patch(
     if b.label.is_none() && b.requires_note.is_none() && b.enabled.is_none() {
         return Ok(Json(json!({ "ok": true })));
     }
-    cr::patch(
-        &s.pool,
-        id,
-        b.label.as_deref(),
-        b.requires_note,
-        b.enabled,
-    )
-    .await?;
+    cr::patch(&s.pool, id, b.label.as_deref(), b.requires_note, b.enabled).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),

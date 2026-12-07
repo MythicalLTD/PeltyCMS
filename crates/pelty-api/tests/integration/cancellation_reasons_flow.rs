@@ -22,23 +22,11 @@ async fn cancellation_reasons_required_and_stored() {
     )
     .await;
     assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        empty.body["error"]["code"],
-        "error.cancel_reason_required"
-    );
+    assert_eq!(empty.body["error"]["code"], "error.cancel_reason_required");
 
-    let reasons = call(
-        &app,
-        "GET",
-        &format!("{base}/lifecycle"),
-        None,
-        &client.h(),
-    )
-    .await;
+    let reasons = call(&app, "GET", &format!("{base}/lifecycle"), None, &client.h()).await;
     assert_eq!(reasons.status, StatusCode::OK);
-    let items = reasons.body["cancellation_reasons"]
-        .as_array()
-        .unwrap();
+    let items = reasons.body["cancellation_reasons"].as_array().unwrap();
     assert!(!items.is_empty());
     let rid = items[0]["id"].as_str().unwrap();
 
@@ -77,7 +65,10 @@ async fn cancellation_reasons_required_and_stored() {
         .await;
     } else {
         assert_eq!(no_note.status, StatusCode::OK);
-        assert_eq!(no_note.body["cancellation"]["reason_id"].as_str().unwrap(), rid);
+        assert_eq!(
+            no_note.body["cancellation"]["reason_id"].as_str().unwrap(),
+            rid
+        );
         let _ = call(
             &app,
             "DELETE",
@@ -88,7 +79,10 @@ async fn cancellation_reasons_required_and_stored() {
         .await;
     }
 
-    sqlx::query("DELETE FROM cancellation_reasons").execute(&st.pool).await.unwrap();
+    sqlx::query("DELETE FROM cancellation_reasons")
+        .execute(&st.pool)
+        .await
+        .unwrap();
     let legacy = call(
         &app,
         "POST",
