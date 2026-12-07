@@ -14,7 +14,7 @@ import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
 import { ProductOptionsDialog } from "@/pages/admin/catalog/ConfigOptions";
 import { ProductCheckoutFieldsDialog } from "@/pages/admin/catalog/CheckoutFields";
 import { ProductModuleDialog, ServiceProvisioningDialog } from "@/pages/admin/infra/Servers";
-import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
+import { AdminCancellationDialog, AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/account/UserAvatar";
@@ -304,6 +304,7 @@ export function AdminServicesPage() {
                 <Button key={act} size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/services/${s.id}/action`, { action: act })}>{tCode(`action.${act}`)}</Button>
               ))}
               <AdminPlanChangeDialog service={s} />
+              <AdminCancellationDialog service={s} />
               <ServiceProvisioningDialog serviceId={s.id} />
               <ServiceUsageDialog service={s} admin />
               <RenewNowButton service={s} admin />
