@@ -345,3 +345,5 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
   fraud: { score: number; verdict: string; reasons: unknown[]; ip: string | null; created_at: string } | null;
                 <div className="flex items-center gap-2"><Badge variant={data.fraud.verdict === "accept" ? "secondary" : "destructive"}>{tCode(`admin_orders.verdict_${data.fraud.verdict}`)}</Badge><span className="tabular-nums">{t("admin_orders.score", { n: data.fraud.score })}</span></div>
+import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+                {openReview && data.fraud.id && (

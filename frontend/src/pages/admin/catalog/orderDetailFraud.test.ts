@@ -10,3 +10,5 @@ describe("order fraud helpers", () => {
     expect(isOpenFraudReview(null, "pending")).toBe(false);
   });
 });
+describe("order detail fraud helpers", () => {
+  it("detects an open fraud review on a pending order", () => {

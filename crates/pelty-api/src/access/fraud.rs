@@ -973,3 +973,95 @@ fn fraudlabs_error_code(v: &serde_json::Value) -> Option<String> {
         .unwrap()
         assert!(
             parse_http_fraud_response("fraudlabs", r#"{"fraudlabspro_error_code":"101"}"#).is_err()
+#[derive(Debug, Clone, Default)]
+pub struct HookOutcome {
+    /// Provider-specific fields merged into the stored fraud `signals`.
+    pub signals: serde_json::Value,
+    fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<HookOutcome, String>>;
+    fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<HookOutcome, String>> {
+fn fraudlabs_status(v: &serde_json::Value) -> String {
+    v.get("fraudlabspro_status")
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase()
+fn fraudlabs_provider_signals(v: &serde_json::Value) -> serde_json::Value {
+    let status = fraudlabs_status(v);
+    let mut out = serde_json::Map::new();
+    if !status.is_empty() {
+        out.insert("fraudlabspro_status".into(), json!(status));
+    if let Some(id) = v
+        .get("fraudlabspro_id")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        out.insert("fraudlabspro_id".into(), json!(id));
+    serde_json::Value::Object(out)
+pub fn parse_http_fraud_response(provider: &str, body: &str) -> Result<HookOutcome, String> {
+                return Ok(HookOutcome::default());
+            Ok(HookOutcome {
+                hits: vec![Hit {
+                    rule: "risk_score".into(),
+                    score,
+                }],
+                signals: json!({}),
+            let status = fraudlabs_status(&v);
+            let mut hits = Vec::new();
+            // Score 1 is FraudLabs' lowest risk; status still drives REVIEW/REJECT.
+            if score > 1 {
+                hits.push(Hit {
+                    rule: "fraudlabspro_score".into(),
+                    score,
+                });
+            if status == "REJECT" {
+                hits.push(Hit {
+                    rule: "fraudlabspro_status".into(),
+                    score: 100,
+                });
+            } else if status == "REVIEW" && hits.is_empty() {
+                hits.push(Hit {
+                    rule: "fraudlabspro_status".into(),
+                    score: 50,
+                });
+            Ok(HookOutcome {
+                hits,
+                signals: fraudlabs_provider_signals(&v),
+                return Ok(HookOutcome {
+                    hits: out,
+                    signals: json!({}),
+                });
+                return Ok(HookOutcome::default());
+            Ok(HookOutcome {
+                hits: vec![Hit {
+                    rule: v
+                        .collect(),
+                    score,
+                }],
+                signals: json!({}),
+    let mut hook_signals = serde_json::Map::new();
+            Ok(mut out) => {
+                for x in &mut out.hits {
+                hits.extend(out.hits);
+                if let serde_json::Value::Object(extra) = out.signals {
+                    hook_signals.extend(extra);
+        "http_hook": serde_json::Value::Object(hook_signals),
+            parse_http_fraud_response("maxmind", r#"{"risk_score":72.4}"#)
+                .unwrap()
+                .hits,
+            .hits
+        let fl_review = parse_http_fraud_response(
+            r#"{"fraudlabspro_score":74,"fraudlabspro_status":"REVIEW","fraudlabspro_id":"x-1"}"#,
+        assert_eq!(fl_review.hits, vec![hit("fraudlabspro_score", 74)]);
+        assert_eq!(fl_review.signals["fraudlabspro_status"], "REVIEW");
+        assert_eq!(fl_review.signals["fraudlabspro_id"], "x-1");
+        .hits
+        let fl_status = parse_http_fraud_response(
+            r#"{"fraudlabspro_score":1,"fraudlabspro_status":"REVIEW"}"#,
+        assert_eq!(fl_status.hits, vec![hit("fraudlabspro_status", 50)]);
+        let fl_reject = parse_http_fraud_response(
+            r#"{"fraudlabspro_score":5,"fraudlabspro_status":"REJECT"}"#,
+        assert!(fl_reject.hits.iter().any(|h| h.rule == "fraudlabspro_status" && h.score == 100));
+            .hits,
+            parse_http_fraud_response("custom", r#"{"score":40,"rule":"manual"}"#)
+                .unwrap()
+                .hits,

@@ -704,3 +704,21 @@ async fn fraud_manual_override_and_cancel_closes_review() {
         &format!("/api/v1/admin/fraud/checks/{check_id}"),
     assert_eq!(c.body["decision"], "rejected");
     let _ = call(
+    ) -> pelty_api::fraud::BoxFuture<'a, Result<pelty_api::fraud::HookOutcome, String>> {
+                Ok(pelty_api::fraud::HookOutcome {
+                    hits: vec![pelty_api::fraud::Hit {
+                        rule: "fr".into(),
+                        score: 55,
+                    }],
+                    signals: json!({}),
+                })
+                Ok(pelty_api::fraud::HookOutcome::default())
+        row["signals"]["http_hook"]["fraudlabspro_status"],
+        json!("REVIEW")
+        row["signals"]["http_hook"]["fraudlabspro_id"],
+        json!("20260101-ABC")
+        sqlx::query_scalar::<_, String>("SELECT status FROM orders WHERE id = $1::uuid")
+            .bind(&order_id)
+            .fetch_one(&st.pool)
+            .unwrap(),
+        "fraud"
