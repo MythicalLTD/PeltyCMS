@@ -27,7 +27,12 @@ async fn department_auto_escalation_timeout_target_and_note() {
         format!("From {}", uuid::Uuid::new_v4().simple()),
     )
     .await;
-    let to = mk_dep(&app, &admin, format!("To {}", uuid::Uuid::new_v4().simple())).await;
+    let to = mk_dep(
+        &app,
+        &admin,
+        format!("To {}", uuid::Uuid::new_v4().simple()),
+    )
+    .await;
 
     let roles = call(&app, "GET", "/api/v1/admin/ticket-staff", None, &admin.h()).await;
     assert_eq!(roles.status, StatusCode::OK, "{:?}", roles.body);
