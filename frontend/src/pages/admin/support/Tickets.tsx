@@ -37,6 +37,7 @@ export function AdminTicketsPage() {
   const sel = useSelection();
   const [status, setStatus] = useState("active");
   const [q, setQ] = useState("");
+  const { data: deps } = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") });
   const qs = new URLSearchParams({
     ...(status !== "all" ? { status } : {}),
     ...(q.trim() ? { q: q.trim() } : {}),
@@ -47,6 +48,7 @@ export function AdminTicketsPage() {
       <MassBar sel={sel} endpoint="/admin/mass/tickets" invalidate={["admin", "tickets"]} actions={[
         { key: "set_status", label: t("mass.set_status"), options: statuses.items.map((s) => ({ value: s.slug, label: statuses.label(s.slug) })) },
         { key: "set_priority", label: t("mass.set_priority"), options: PRIORITIES.map((p) => ({ value: p, label: tCode(`tickets.priority.${p}`) })) },
+        { key: "set_department", label: t("mass.set_department"), options: (deps?.items ?? []).filter((d) => d.is_active).map((d) => ({ value: d.id, label: d.name })) },
         { key: "unassign", action: "assign", label: t("mass.unassign"), body: (ids) => ({ ids, action: "assign", value: null }) },
       ]} />
       <DataTable<Ticket>
@@ -93,6 +95,9 @@ export function AdminTicketPage() {
   const [internal, setInternal] = useState(false);
   const [tags, setTags] = useState<string | null>(null);
   const [mergeNo, setMergeNo] = useState("");
+  const [transferDep, setTransferDep] = useState("");
+  const [transferEscalate, setTransferEscalate] = useState(false);
+  const [transferMessage, setTransferMessage] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [splitSubject, setSplitSubject] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +123,13 @@ export function AdminTicketPage() {
     },
     onSuccess: (r) => nav(`/admin/tickets/${r.ticket_id}`), onError: onErr,
   });
+  const transfer = useMutation({
+    mutationFn: () => api<TicketDetail>(`/admin/tickets/${id}/transfer`, {
+      method: "POST",
+      body: { department_id: transferDep, escalate: transferEscalate, message: transferMessage.trim() || undefined, unassign: true },
+    }),
+    onSuccess: (r) => { setTransferDep(""); setTransferEscalate(false); setTransferMessage(""); done(r); }, onError: onErr,
+  });
   const split = useMutation({
     mutationFn: () => api<{ ticket_id: string }>(`/admin/tickets/${id}/split`, { method: "POST", body: { message_ids: picked, subject: splitSubject } }),
     onSuccess: (r) => { setPicked([]); setSplitSubject(""); nav(`/admin/tickets/${r.ticket_id}`); }, onError: onErr,
@@ -125,6 +137,7 @@ export function AdminTicketPage() {
   if (!isUuid(id) || isError) return <p className="text-sm text-muted-foreground">{t("common.not_found")}</p>;
   if (!data) return <PageSkeleton />;
   const tk = data.ticket;
+  const transferDeps = (deps?.items ?? []).filter((d) => d.is_active && d.id !== tk.department_id);
   return (
     <div className="flex flex-col gap-4">
       <div><Button asChild variant="ghost" size="sm"><Link to="/admin/tickets"><ArrowLeftIcon aria-hidden />{t("tickets.title")}</Link></Button></div>
@@ -132,6 +145,7 @@ export function AdminTicketPage() {
         title={`#${tk.number} ${tk.subject}`}
         description={<span className="flex flex-wrap items-center gap-2">{tk.customer_name} · {tk.customer_email}<TicketStatus status={tk.status} /><TicketPriority priority={tk.priority} />
           <TicketSlaBadges ticketId={tk.id} version={`${tk.status}|${tk.priority}|${tk.department_id}|${tk.first_response_at}`} />
+          {tk.escalated_at && <Badge variant="destructive">{t("tickets.escalated")}</Badge>}
           {tk.rating != null && <Badge variant="outline">{t("tickets.rated", { rating: tk.rating })}</Badge>}</span>}
       />
       <FormError message={error} />
@@ -213,6 +227,23 @@ export function AdminTicketPage() {
               <div><Button size="sm" variant="outline" disabled={tags === null || saveTags.isPending} onClick={() => saveTags.mutate()}>{t("common.save")}</Button></div>
             </CardContent>
           </Card>
+          {!tk.merged_into && (
+            <Card>
+              <CardHeader><CardTitle>{t("tickets.transfer")}</CardTitle></CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <p className="text-sm text-muted-foreground">{t("tickets.transfer_hint")}</p>
+                <div className="grid gap-2"><Label>{t("tickets.department")}</Label>
+                  <Select value={transferDep} onValueChange={setTransferDep}>
+                    <SelectTrigger className="w-full"><SelectValue placeholder={t("tickets.choose_department")} /></SelectTrigger>
+                    <SelectContent>{transferDeps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <label className="flex items-center gap-2 text-sm"><Switch checked={transferEscalate} onCheckedChange={setTransferEscalate} />{t("tickets.transfer_escalate")}</label>
+                <Textarea rows={3} value={transferMessage} onChange={(e) => setTransferMessage(e.target.value)} placeholder={t("tickets.transfer_message")} aria-label={t("tickets.transfer_message")} />
+                <div><Button variant="outline" disabled={!transferDep || transfer.isPending} onClick={() => transfer.mutate()}>{t("tickets.transfer")}</Button></div>
+              </CardContent>
+            </Card>
+          )}
           {!tk.merged_into && (
             <Card>
               <CardHeader><CardTitle>{t("tickets.merge")}</CardTitle></CardHeader>

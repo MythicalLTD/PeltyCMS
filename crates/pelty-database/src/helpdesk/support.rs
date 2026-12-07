@@ -122,6 +122,89 @@ pub async fn rate(
     Ok(())
 }
 
+/// Result of transferring a ticket to another department.
+#[derive(Debug, Clone)]
+pub struct TransferResult {
+    pub from_department_id: Uuid,
+    pub from_department_name: String,
+    pub to_department_name: String,
+}
+
+/// Move a ticket to another active department (WHMCS Transfer Ticket).
+/// Optionally raise priority, clear the assignee, and mark `escalated_at`.
+pub async fn transfer(
+    pool: &PgPool,
+    ticket: Uuid,
+    department: Uuid,
+    priority: Option<&str>,
+    escalate: bool,
+    unassign: bool,
+) -> AppResult<TransferResult> {
+    if let Some(p) = priority {
+        if !crate::tickets::PRIORITIES.contains(&p) {
+            return Err(AppError::Validation("error.invalid_priority"));
+        }
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let cur: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT t.department_id, d.name, t.merged_into FROM tickets t
+         JOIN ticket_departments d ON d.id = t.department_id
+         WHERE t.id = $1 FOR UPDATE OF t",
+    )
+    .bind(ticket)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let Some((from_id, from_name, merged)) = cur else {
+        return Err(AppError::NotFound);
+    };
+    if merged.is_some() {
+        return Err(AppError::Validation("error.ticket_merged"));
+    }
+    if from_id == department {
+        return Err(AppError::Validation("error.ticket_transfer_same"));
+    }
+    let to_name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM ticket_departments WHERE id = $1 AND is_active")
+            .bind(department)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    let Some(to_name) = to_name else {
+        return Err(AppError::Validation("error.invalid_department"));
+    };
+    sqlx::query(
+        "UPDATE tickets SET department_id = $2,
+            priority = COALESCE($3, priority),
+            assigned_to = CASE WHEN $4 THEN NULL ELSE assigned_to END,
+            escalated_at = CASE WHEN $5 THEN now() ELSE escalated_at END
+         WHERE id = $1",
+    )
+    .bind(ticket)
+    .bind(department)
+    .bind(priority)
+    .bind(unassign)
+    .bind(escalate)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if escalate {
+        sqlx::query(
+            "INSERT INTO ticket_tags (ticket_id, tag) VALUES ($1, 'escalated') ON CONFLICT DO NOTHING",
+        )
+        .bind(ticket)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(TransferResult {
+        from_department_id: from_id,
+        from_department_name: from_name,
+        to_department_name: to_name,
+    })
+}
+
 /// Move every message (and attachment) of `source` into `target`, close the
 /// source and point it at the target. Both must belong to the same customer.
 pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {

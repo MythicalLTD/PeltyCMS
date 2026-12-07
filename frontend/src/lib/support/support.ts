@@ -4,6 +4,7 @@ export interface Ticket {
   department_id: string; department_name: string; service_id: string | null; assigned_to: string | null;
   subject: string; status: string; priority: string; created_at: string; last_reply_at: string; closed_at: string | null;
   first_response_at: string | null; rating: number | null; rating_comment: string; merged_into: string | null;
+  escalated_at?: string | null;
 }
 export interface Attachment { id: string; filename: string; size_bytes: number }
 export interface Message {

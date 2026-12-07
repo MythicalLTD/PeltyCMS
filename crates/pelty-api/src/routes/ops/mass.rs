@@ -29,7 +29,7 @@ pub fn router() -> Router<AppState> {
 pub struct MassBody {
     pub ids: Vec<Uuid>,
     /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel ·
-    /// tickets: set_status | set_priority | assign · domains: auto_renew_on | auto_renew_off
+    /// tickets: set_status | set_priority | assign | set_department · domains: auto_renew_on | auto_renew_off
     pub action: String,
     /// Status, priority, group id or staff id (null clears group / assignee).
     #[serde(default)]
@@ -188,6 +188,7 @@ pub async fn tickets(
         "set_status" => json!({ "status": b.value }),
         "set_priority" => json!({ "priority": b.value }),
         "assign" => json!({ "assigned_to": b.value }),
+        "set_department" => json!({ "department_id": b.value }),
         _ => return Err(AppError::Validation("error.invalid_action").into()),
     };
     let mut out = Vec::new();
