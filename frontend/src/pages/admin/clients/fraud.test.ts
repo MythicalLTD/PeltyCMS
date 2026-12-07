@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checksPath, isOpen, parseList } from "./Fraud";
+import { checksPath, fraudHttpProvider, isOpen, parseList } from "./Fraud";
 
 describe("fraud page helpers", () => {
   it("parses comma, space and newline lists", () => {
@@ -18,5 +18,14 @@ describe("fraud page helpers", () => {
     expect(isOpen({ verdict: "review", decision: "approved", order_status: "pending" })).toBe(false);
     expect(isOpen({ verdict: "review", decision: null, order_status: "cancelled" })).toBe(false);
     expect(isOpen({ verdict: "reject", decision: null, order_status: "fraud" })).toBe(false);
+  });
+
+  it("normalizes the HTTP fraud provider", () => {
+    expect(fraudHttpProvider("maxmind")).toBe("maxmind");
+    expect(fraudHttpProvider("fraudlabs")).toBe("fraudlabs");
+    expect(fraudHttpProvider("fraudlabspro")).toBe("fraudlabs");
+    expect(fraudHttpProvider("custom")).toBe("custom");
+    expect(fraudHttpProvider(undefined)).toBe("custom");
+    expect(fraudHttpProvider("other")).toBe("custom");
   });
 });

@@ -4,16 +4,26 @@
 //! is logged and ignored (fail-open) so an outage never blocks sales.
 use crate::trusted_proxy::RequestSignals;
 use crate::AppState;
+use base64::Engine;
 use ipnet::IpNet;
 use pelty_core::AppResult;
 use pelty_database::fraud::{self, Facts, FraudSettings};
+use pelty_payments::http::{form_encode, HttpRequestSpec, HttpTransport};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::json;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use uuid::Uuid;
+
+/// Public MaxMind minFraud Score API (used when provider is `maxmind` and no URL is set).
+pub const DEFAULT_MAXMIND_SCORE_URL: &str = "https://minfraud.maxmind.com/minfraud/v2.0/score";
+/// Public FraudLabs Pro Screen Order API (used when provider is `fraudlabs` and no URL is set).
+pub const DEFAULT_FRAUDLABS_SCREEN_URL: &str = "https://api.fraudlabspro.com/v2/order/screen";
+
+/// WHMCS FraudLabs module treats these API error codes as hard failures (fail-open here).
+const FRAUDLABS_FAILURE_CODES: &[&str] = &["101", "102", "103", "104", "203", "204", "210", "211"];
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -42,11 +52,15 @@ pub trait FraudHook: Send + Sync {
     fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<Vec<Hit>, String>>;
 }
 
-/// External fraud network (MaxMind / FraudLabs / custom) over HTTPS.
-/// Configure via Admin → Security → Fraud (`http_hook_url` / `http_hook_key`).
+/// External fraud network (MaxMind minFraud / FraudLabs Pro / custom) over the
+/// shared [`HttpTransport`] (same convention as VIES / exchange rates).
+/// Configure via Admin → Fraud (`http_hook_*` settings).
 pub struct HttpFraudHook {
     pub url: String,
     pub api_key: String,
+    /// `custom`, `maxmind`, or `fraudlabs`.
+    pub provider: String,
+    pub transport: Arc<RwLock<Arc<dyn HttpTransport>>>,
 }
 
 impl FraudHook for HttpFraudHook {
@@ -55,11 +69,99 @@ impl FraudHook for HttpFraudHook {
     }
     fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<Vec<Hit>, String>> {
         Box::pin(async move {
-            let client = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(8))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|e| e.to_string())?;
+            let spec = build_http_fraud_request(&self.provider, &self.url, &self.api_key, ctx)?;
+            let transport = self
+                .transport
+                .read()
+                .map_err(|_| "fraud http transport lock".to_string())?
+                .clone();
+            let (status, body) = transport.send(spec).await?;
+            if !(200..300).contains(&status) {
+                return Err(format!("HTTP {status}"));
+            }
+            parse_http_fraud_response(&self.provider, &body)
+        })
+    }
+}
+
+/// Build the outbound request for the configured HTTP fraud provider.
+pub fn build_http_fraud_request(
+    provider: &str,
+    url: &str,
+    api_key: &str,
+    ctx: &OrderContext,
+) -> Result<HttpRequestSpec, String> {
+    match provider {
+        "maxmind" => {
+            let mut headers = vec![("content-type".into(), "application/json".into())];
+            if !api_key.is_empty() {
+                let token = base64::engine::general_purpose::STANDARD.encode(api_key.as_bytes());
+                headers.push(("authorization".into(), format!("Basic {token}")));
+            }
+            let amount: f64 = ctx
+                .total
+                .to_string()
+                .parse()
+                .map_err(|_| "invalid order total".to_string())?;
+            let body = json!({
+                "device": { "ip_address": ctx.ip },
+                "email": { "address": ctx.email },
+                "billing": { "country": ctx.country },
+                "order": {
+                    "amount": amount,
+                    "currency": ctx.currency,
+                },
+                "custom_inputs": {
+                    "order_id": ctx.order_id.to_string(),
+                    "customer_id": ctx.customer_id.to_string(),
+                    "geo_country": ctx.geo_country,
+                }
+            })
+            .to_string();
+            Ok(HttpRequestSpec {
+                method: "POST",
+                url: url.to_string(),
+                headers,
+                body,
+            })
+        }
+        "fraudlabs" => {
+            let ip = ctx
+                .ip
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "missing ip".to_string())?;
+            // FraudLabs caps merchant order ids at 15 characters.
+            let user_order_id: String =
+                ctx.order_id.simple().to_string().chars().take(15).collect();
+            let mut pairs: Vec<(&str, String)> = vec![
+                ("ip", ip.to_string()),
+                ("format", "json".into()),
+                ("email", ctx.email.clone()),
+                ("bill_country", ctx.country.clone()),
+                ("amount", ctx.total.to_string()),
+                ("currency", ctx.currency.clone()),
+                ("user_order_id", user_order_id),
+            ];
+            if !api_key.is_empty() {
+                pairs.push(("key", api_key.to_string()));
+            }
+            Ok(HttpRequestSpec {
+                method: "POST",
+                url: url.to_string(),
+                headers: vec![(
+                    "content-type".into(),
+                    "application/x-www-form-urlencoded".into(),
+                )],
+                body: form_encode(&pairs),
+            })
+        }
+        _ => {
+            let mut headers = vec![("content-type".into(), "application/json".into())];
+            if !api_key.is_empty() {
+                headers.push(("authorization".into(), format!("Bearer {api_key}")));
+            }
             let body = json!({
                 "order_id": ctx.order_id,
                 "customer_id": ctx.customer_id,
@@ -71,20 +173,72 @@ impl FraudHook for HttpFraudHook {
                 "geo_country": ctx.geo_country,
             })
             .to_string();
-            let mut req = client
-                .post(&self.url)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body);
-            if !self.api_key.is_empty() {
-                req = req.bearer_auth(&self.api_key);
+            Ok(HttpRequestSpec {
+                method: "POST",
+                url: url.to_string(),
+                headers,
+                body,
+            })
+        }
+    }
+}
+
+fn json_u8_score(v: &serde_json::Value, key: &str) -> u8 {
+    v.get(key)
+        .and_then(|s| {
+            s.as_f64()
+                .or_else(|| s.as_u64().map(|n| n as f64))
+                .or_else(|| s.as_i64().map(|n| n as f64))
+                .or_else(|| s.as_str().and_then(|t| t.parse().ok()))
+        })
+        .unwrap_or(0.0)
+        .clamp(0.0, 100.0)
+        .round() as u8
+}
+
+fn fraudlabs_error_code(v: &serde_json::Value) -> Option<String> {
+    let e = v.get("fraudlabspro_error_code")?;
+    if let Some(s) = e.as_str() {
+        let t = s.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    }
+    e.as_u64()
+        .map(|n| n.to_string())
+        .or_else(|| e.as_i64().map(|n| n.to_string()))
+}
+
+/// Parse a custom JSON scorer, MaxMind minFraud Score, or FraudLabs Pro response.
+pub fn parse_http_fraud_response(provider: &str, body: &str) -> Result<Vec<Hit>, String> {
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("bad JSON: {e}"))?;
+    match provider {
+        "maxmind" => {
+            let score = json_u8_score(&v, "risk_score");
+            if score == 0 {
+                return Ok(vec![]);
             }
-            let resp = req.send().await.map_err(|e| e.to_string())?;
-            if !resp.status().is_success() {
-                return Err(format!("HTTP {}", resp.status()));
+            Ok(vec![Hit {
+                rule: "risk_score".into(),
+                score,
+            }])
+        }
+        "fraudlabs" => {
+            if let Some(code) = fraudlabs_error_code(&v) {
+                if FRAUDLABS_FAILURE_CODES.contains(&code.as_str()) {
+                    return Err(format!("fraudlabs error {code}"));
+                }
             }
-            let body = resp.text().await.map_err(|e| e.to_string())?;
-            let v: serde_json::Value =
-                serde_json::from_str(&body).map_err(|e| format!("bad JSON: {e}"))?;
+            let score = json_u8_score(&v, "fraudlabspro_score");
+            // Score 1 is FraudLabs' lowest risk; treat it as no hit so clean
+            // APPROVE results do not nudge every order toward review.
+            if score <= 1 {
+                return Ok(vec![]);
+            }
+            Ok(vec![Hit {
+                rule: "fraudlabspro_score".into(),
+                score,
+            }])
+        }
+        _ => {
             if let Some(arr) = v.get("hits").and_then(|h| h.as_array()) {
                 let mut out = Vec::new();
                 for h in arr {
@@ -124,7 +278,23 @@ impl FraudHook for HttpFraudHook {
                     .collect(),
                 score,
             }])
-        })
+        }
+    }
+}
+
+/// Resolve the effective HTTP fraud URL (provider defaults when URL is empty).
+pub fn resolved_http_hook_url(cfg: &FraudSettings) -> String {
+    let url = cfg.http_hook_url.trim();
+    if !url.is_empty() {
+        return url.to_string();
+    }
+    if cfg.http_hook_key.trim().is_empty() {
+        return String::new();
+    }
+    match cfg.http_hook_provider.as_str() {
+        "maxmind" => DEFAULT_MAXMIND_SCORE_URL.to_string(),
+        "fraudlabs" => DEFAULT_FRAUDLABS_SCREEN_URL.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -134,13 +304,20 @@ pub fn sync_http_hook(s: &AppState, cfg: &FraudSettings) {
         return;
     };
     hooks.retain(|h| h.name() != "http");
-    let url = cfg.http_hook_url.trim();
-    if !url.is_empty() {
-        hooks.push(Arc::new(HttpFraudHook {
-            url: url.to_string(),
-            api_key: cfg.http_hook_key.clone(),
-        }));
+    let url = resolved_http_hook_url(cfg);
+    if url.is_empty() {
+        return;
     }
+    hooks.push(Arc::new(HttpFraudHook {
+        url,
+        api_key: cfg.http_hook_key.clone(),
+        provider: if cfg.http_hook_provider.is_empty() {
+            "custom".into()
+        } else {
+            cfg.http_hook_provider.clone()
+        },
+        transport: s.http_transport.clone(),
+    }));
 }
 
 fn hit(rule: &str, score: u8) -> Hit {
@@ -612,9 +789,130 @@ mod tests {
             (
                 old.review_score,
                 old.disposable_email_score,
-                old.max_customers_per_ip
+                old.max_customers_per_ip,
+                old.http_hook_provider.as_str()
             ),
-            (40, 40, 3)
+            (40, 40, 3, "custom")
+        );
+        assert!(FraudSettings {
+            http_hook_provider: "nope".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(FraudSettings {
+            http_hook_provider: "maxmind".into(),
+            http_hook_key: "license-only".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        let mm = FraudSettings {
+            http_hook_provider: "MaxMind".into(),
+            http_hook_key: "123456:secret".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(mm.http_hook_provider, "maxmind");
+        assert_eq!(resolved_http_hook_url(&mm), DEFAULT_MAXMIND_SCORE_URL);
+        let fl = FraudSettings {
+            http_hook_provider: "FraudLabsPro".into(),
+            http_hook_key: "flp-key".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(fl.http_hook_provider, "fraudlabs");
+        assert_eq!(resolved_http_hook_url(&fl), DEFAULT_FRAUDLABS_SCREEN_URL);
+    }
+
+    #[test]
+    fn http_fraud_provider_shapes() {
+        let ctx = OrderContext {
+            order_id: Uuid::nil(),
+            customer_id: Uuid::nil(),
+            ip: Some("203.0.113.9".into()),
+            total: Decimal::new(1250, 2),
+            currency: "EUR".into(),
+            country: "DE".into(),
+            email: "a@example.com".into(),
+            geo_country: Some("DE".into()),
+            proxy_headers: vec![],
+        };
+        let mm = build_http_fraud_request("maxmind", DEFAULT_MAXMIND_SCORE_URL, "42:license", &ctx)
+            .unwrap();
+        assert_eq!(mm.method, "POST");
+        assert!(mm.header("authorization").unwrap().starts_with("Basic "));
+        let body: serde_json::Value = serde_json::from_str(&mm.body).unwrap();
+        assert_eq!(body["device"]["ip_address"], "203.0.113.9");
+        assert_eq!(body["order"]["amount"], 12.5);
+        assert_eq!(body["order"]["currency"], "EUR");
+        assert_eq!(
+            parse_http_fraud_response("maxmind", r#"{"risk_score":72.4}"#).unwrap(),
+            vec![hit("risk_score", 72)]
+        );
+        assert!(parse_http_fraud_response("maxmind", r#"{"risk_score":0}"#)
+            .unwrap()
+            .is_empty());
+
+        let fl = build_http_fraud_request(
+            "fraudlabs",
+            DEFAULT_FRAUDLABS_SCREEN_URL,
+            "flp-secret",
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            fl.header("content-type"),
+            Some("application/x-www-form-urlencoded")
+        );
+        assert!(fl.body.contains("key=flp-secret"));
+        assert!(fl.body.contains("ip=203.0.113.9"));
+        assert!(fl.body.contains("bill_country=DE"));
+        assert!(fl.body.contains("format=json"));
+        assert!(build_http_fraud_request(
+            "fraudlabs",
+            DEFAULT_FRAUDLABS_SCREEN_URL,
+            "k",
+            &OrderContext {
+                ip: None,
+                ..ctx.clone()
+            }
+        )
+        .is_err());
+        assert_eq!(
+            parse_http_fraud_response(
+                "fraudlabs",
+                r#"{"fraudlabspro_score":74,"fraudlabspro_status":"REVIEW"}"#
+            )
+            .unwrap(),
+            vec![hit("fraudlabspro_score", 74)]
+        );
+        assert!(parse_http_fraud_response(
+            "fraudlabs",
+            r#"{"fraudlabspro_score":1,"fraudlabspro_status":"APPROVE"}"#
+        )
+        .unwrap()
+        .is_empty());
+        assert!(
+            parse_http_fraud_response("fraudlabs", r#"{"fraudlabspro_error_code":"101"}"#).is_err()
+        );
+
+        let custom =
+            build_http_fraud_request("custom", "https://fraud.example/score", "tok", &ctx).unwrap();
+        assert_eq!(custom.header("authorization"), Some("Bearer tok"));
+        assert_eq!(
+            parse_http_fraud_response(
+                "custom",
+                r#"{"hits":[{"rule":"proxy","score":25},{"rule":"x","score":0}]}"#
+            )
+            .unwrap(),
+            vec![hit("proxy", 25)]
+        );
+        assert_eq!(
+            parse_http_fraud_response("custom", r#"{"score":40,"rule":"manual"}"#).unwrap(),
+            vec![hit("manual", 40)]
         );
     }
 }

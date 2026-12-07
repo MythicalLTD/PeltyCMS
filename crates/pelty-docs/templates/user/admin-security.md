@@ -114,7 +114,13 @@ Set any heuristic's score to 0 to switch it off. The connection country comes fr
 
 ### HTTP fraud network (optional)
 
-Set **HTTP fraud hook URL** (and optional API key) to POST each screened order as JSON to MaxMind minFraud, FraudLabs Pro, or any custom scorer. The response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Failures are ignored (fail-open) so an outage never blocks sales.
+Choose an **HTTP fraud provider** under Admin → Fraud:
+
+- **Custom JSON endpoint** — POST order context as JSON; the response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Send an optional Bearer API key.
+- **MaxMind minFraud** — posts to the Score API (public URL when the hook URL is empty) with `accountId:licenseKey` Basic auth and maps `risk_score` into the order score.
+- **FraudLabs Pro** — posts form-encoded Screen Order fields (WHMCS-compatible) to the public Screen API when the URL is empty, maps `fraudlabspro_score` into the order score, and treats the same API error codes WHMCS fails on as hook errors.
+
+Failures are ignored (fail-open) so an outage never blocks sales.
 
 ### Review queue
 
