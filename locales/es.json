@@ -6623,5 +6623,7 @@
   "client_announcements.confirm_delete_hint": "The banner disappears from the client area immediately.",
   "client_announcements.dismiss": "Dismiss announcement",
   "client_announcements.learn_more": "Learn more",
-  "error.client_announcement_invalid": "Check the title, message, tone and schedule window."
+  "error.client_announcement_invalid": "Check the title, message, tone and schedule window.",
+  "provisioning.field.ui_url": "URL de la UI del contenedor ({base_url}, {remote_id})",
+  "provisioning.field.enduser_url": "URL del panel de usuario (redirecciones SSO)"
 }
