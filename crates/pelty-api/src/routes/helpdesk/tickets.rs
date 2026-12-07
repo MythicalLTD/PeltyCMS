@@ -9,6 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
+use pelty_database::ticket_macros;
 use pelty_database::tickets::{self, NewTicket, PRIORITIES};
 use pelty_database::{audit, users};
 use serde::Deserialize;
@@ -762,8 +763,33 @@ pub async fn admin_reply(
     Path(id): Path<Uuid>,
     Json(b): Json<ReplyBody>,
 ) -> ApiResult<Json<Value>> {
-    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
     let body = text(&b.body, 20000, "error.invalid_message")?;
+    // Expand WHMCS / Pelty merge fields before the before_reply hook sees the text.
+    let me = users::find(&s.pool, u.user_id).await?;
+    let staff_name = me
+        .as_ref()
+        .map(|x| {
+            if x.display_name.trim().is_empty() {
+                x.email.as_str()
+            } else {
+                x.display_name.as_str()
+            }
+        })
+        .unwrap_or("");
+    let body = ticket_macros::render(
+        &body,
+        &ticket_macros::Vars {
+            customer_name: &t.customer_name,
+            customer_email: &t.customer_email,
+            ticket_number: t.number,
+            ticket_subject: &t.subject,
+            department: &t.department_name,
+            staff_name,
+            priority: &t.priority,
+            status: &t.status,
+        },
+    );
     let body = pre_reply(&s, id, body, true, b.internal).await?;
     tickets::reply(
         &s.pool,
