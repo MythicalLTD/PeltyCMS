@@ -12,10 +12,7 @@ use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route(
-            "/admin/client-banners",
-            get(admin_list).post(admin_create),
-        )
+        .route("/admin/client-banners", get(admin_list).post(admin_create))
         .route(
             "/admin/client-banners/{id}",
             axum::routing::put(admin_update).delete(admin_delete),
@@ -28,7 +25,9 @@ type Cm = RequirePermission<perms::ContentManage>;
 
 #[utoipa::path(get, path = "/api/v1/admin/client-banners", responses((status = 200), (status = 403)))]
 pub async fn admin_list(State(s): State<AppState>, _: Cm) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "items": banners::list_admin(&s.pool).await? })))
+    Ok(Json(
+        json!({ "items": banners::list_admin(&s.pool).await? }),
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/client-banners", request_body = BannerInput, responses((status = 200), (status = 422)))]

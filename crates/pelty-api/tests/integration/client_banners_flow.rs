@@ -44,9 +44,15 @@ async fn client_banners_crud_schedule_and_dismiss() {
     );
 
     let now = OffsetDateTime::now_utc();
-    let past = (now - Duration::hours(2)).format(&time::format_description::well_known::Rfc3339).unwrap();
-    let future = (now + Duration::hours(2)).format(&time::format_description::well_known::Rfc3339).unwrap();
-    let later = (now + Duration::days(1)).format(&time::format_description::well_known::Rfc3339).unwrap();
+    let past = (now - Duration::hours(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let future = (now + Duration::hours(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let later = (now + Duration::days(1))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
 
     let live = call(
         &app,
@@ -103,7 +109,10 @@ async fn client_banners_crud_schedule_and_dismiss() {
     )
     .await;
     assert_eq!(future_only.status, StatusCode::OK, "{:?}", future_only.body);
-    let future_id = future_only.body["banner"]["id"].as_str().unwrap().to_string();
+    let future_id = future_only.body["banner"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let off = call(
         &app,
@@ -116,7 +125,14 @@ async fn client_banners_crud_schedule_and_dismiss() {
     assert_eq!(off.status, StatusCode::OK, "{:?}", off.body);
     let off_id = off.body["banner"]["id"].as_str().unwrap().to_string();
 
-    let admin_list = call(&app, "GET", "/api/v1/admin/client-banners", None, &admin.h()).await;
+    let admin_list = call(
+        &app,
+        "GET",
+        "/api/v1/admin/client-banners",
+        None,
+        &admin.h(),
+    )
+    .await;
     assert_eq!(admin_list.status, StatusCode::OK);
     let admin_ids: Vec<_> = admin_list.body["items"]
         .as_array()
@@ -133,8 +149,14 @@ async fn client_banners_crud_schedule_and_dismiss() {
     let ids: Vec<_> = items.iter().filter_map(|b| b["id"].as_str()).collect();
     assert!(ids.contains(&live_id.as_str()), "{ids:?}");
     assert!(ids.contains(&sticky_id.as_str()), "{ids:?}");
-    assert!(!ids.contains(&future_id.as_str()), "future banner must stay hidden");
-    assert!(!ids.contains(&off_id.as_str()), "inactive banner must stay hidden");
+    assert!(
+        !ids.contains(&future_id.as_str()),
+        "future banner must stay hidden"
+    );
+    assert!(
+        !ids.contains(&off_id.as_str()),
+        "inactive banner must stay hidden"
+    );
     // Sticky sorts before live (sort_order 1 < 10).
     let pos = |id: &str| items.iter().position(|b| b["id"] == id).unwrap();
     assert!(pos(&sticky_id) < pos(&live_id));
