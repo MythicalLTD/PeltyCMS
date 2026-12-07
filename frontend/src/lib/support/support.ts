@@ -4,6 +4,7 @@ export interface Ticket {
   department_id: string; department_name: string; service_id: string | null; assigned_to: string | null;
   subject: string; status: string; priority: string; created_at: string; last_reply_at: string; closed_at: string | null;
   first_response_at: string | null; rating: number | null; rating_comment: string; merged_into: string | null;
+  escalated_at?: string | null;
 }
 export interface Attachment { id: string; filename: string; size_bytes: number }
 export interface Message {
@@ -11,7 +12,7 @@ export interface Message {
 }
 export interface TicketDetail { ticket: Ticket; messages: Message[]; tags: string[] }
 export interface Department { id: string; name: string; description: string; is_active: boolean; sort_order: number }
-export interface Canned { id: string; title: string; body: string; department_id: string | null }
+export interface Canned { id: string; title: string; body: string; department_id: string | null; category: string }
 export interface Staff { id: string; email: string; display_name: string }
 export interface Rule {
   id: string; name: string; department_id: string | null; statuses: string[]; priority: string | null; after_minutes: number;
@@ -54,9 +55,43 @@ export function priorityVariant(p: string): "destructive" | "default" | "seconda
   return p === "urgent" ? "destructive" : p === "high" ? "default" : p === "low" ? "outline" : "secondary";
 }
 
-/** Ratable by the client: answered at least once, not merged, not yet rated. */
-export function canRate(t: Pick<Ticket, "first_response_at" | "merged_into" | "rating">): boolean {
-  return t.first_response_at != null && t.merged_into == null && t.rating == null;
+/** Ratable by the client: closed, not merged, not yet rated (WHMCS post-close feedback). */
+export function canRate(t: Pick<Ticket, "status" | "merged_into" | "rating">): boolean {
+  return t.status === "closed" && t.merged_into == null && t.rating == null;
+}
+
+/** Groups canned replies for the ticket picker (empty category last). */
+export function cannedByCategory(items: Canned[]): { key: string; items: Canned[] }[] {
+  const groups = new Map<string, Canned[]>();
+  for (const c of items) {
+    const key = c.category?.trim() ?? "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(c);
+  }
+  return [...groups.entries()].toSorted((a, b) => {
+    if (a[0] === "") return 1;
+    if (b[0] === "") return -1;
+    return a[0].localeCompare(b[0]);
+  }).map(([key, grouped]) => ({ key, items: grouped }));
+}
+
+export function appendCannedBody(current: string, body: string): string {
+  const text = body.trim();
+  if (!text) return current;
+  const base = current.trimEnd();
+  return base ? `${base}\n\n${text}` : text;
+}
+
+/** Resolve merge target by public ticket number; rejects self and merged tickets. */
+export function findMergeTarget(
+  items: Pick<Ticket, "id" | "number" | "subject" | "merged_into">[],
+  ticketNumber: string,
+  currentId: string,
+): Pick<Ticket, "id" | "number" | "subject"> | null {
+  const n = ticketNumber.trim();
+  if (!n) return null;
+  const hit = items.find((x) => String(x.number) === n && x.id !== currentId && x.merged_into == null);
+  return hit ? { id: hit.id, number: hit.number, subject: hit.subject } : null;
 }
 
 export type BadgeVariant = "default" | "secondary" | "destructive" | "outline";
@@ -156,7 +191,24 @@ export const blankMacro: MacroDraft = {
   assign_mode: "keep", assign_to: null, set_department: null, add_tags: [], is_active: true, sort_order: 0,
 };
 
+/** Canonical Pelty brace placeholders (without surrounding `{…}`). */
 export const MACRO_PLACEHOLDERS = ["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"] as const;
+
+/** WHMCS-compatible forms also expanded when inserting macros / sending staff replies. */
+export const MACRO_MERGE_ALIASES = [
+  "{$client_name}",
+  "{$client_first_name}",
+  "{$client_last_name}",
+  "{$client_email}",
+  "{$ticket_id}",
+  "{$ticket_subject}",
+  "{$ticket_department}",
+  "{$ticket_priority}",
+  "{$ticket_status}",
+  "[NAME]",
+  "[FIRSTNAME]",
+  "[EMAIL]",
+] as const;
 
 /** Mirrors the server: a name, and at least one action. */
 export function macroValid(d: MacroDraft): boolean {
@@ -177,3 +229,54 @@ export function macroActions(d: Pick<MacroDraft, "reply_body" | "reply_internal"
   if (d.add_tags.length) out.push("macros.do.tags");
   return out;
 }
+export interface Canned {
+  id: string; title: string; body: string; department_id: string | null; category: string;
+  sort_order: number; uses: number; updated_at?: string;
+/** Same placeholders as macros — expanded when inserting a canned reply. */
+export const CANNED_PLACEHOLDERS = MACRO_PLACEHOLDERS;
+export interface Department {
+  id: string; name: string; description: string; is_active: boolean; sort_order: number;
+  /** Present on client department lists when the department publishes hours. */
+  is_open?: boolean; has_hours?: boolean;
+export interface DepartmentHoursWindow { day: number; start_minute: number; end_minute: number }
+export interface DepartmentHours { hours: DepartmentHoursWindow[]; is_open: boolean }
+export interface Canned { id: string; title: string; body: string; department_id: string | null }
+/** Ratable by the client: answered at least once, not merged, not yet rated. */
+export function canRate(t: Pick<Ticket, "first_response_at" | "merged_into" | "rating">): boolean {
+  return t.first_response_at != null && t.merged_into == null && t.rating == null;
+export interface TicketSlaInfo {
+  policy_id: string | null; first_response: SlaTarget | null; resolution: SlaTarget | null; paused: boolean;
+  /** Due times count only weekday open minutes when true. */
+  business_hours?: boolean;
+  /** Present on admin lists when overdue highlighting is enabled. */
+  sla_state?: SlaState | null;
+/** WHMCS-style priority SLA hours (null = unset). */
+export interface PrioritySlaTarget {
+  priority: (typeof PRIORITIES)[number] | string;
+  response_hours: number | null;
+  resolve_hours: number | null;
+export interface PrioritySlaSettings {
+  highlight_overdue: boolean;
+  targets: PrioritySlaTarget[];
+export const MAX_SLA_HOURS = 8_760;
+const okHours = (h: number | null) => h == null || (Number.isInteger(h) && h >= 1 && h <= MAX_SLA_HOURS);
+/** Mirrors the server: hours 1..8760, resolve ≥ response when both set. */
+export function prioritySlaValid(s: PrioritySlaSettings): boolean {
+  if (!Array.isArray(s.targets) || s.targets.length > PRIORITIES.length) return false;
+  const seen = new Set<string>();
+  for (const t of s.targets) {
+    if (!(PRIORITIES as readonly string[]).includes(t.priority) || seen.has(t.priority)) return false;
+    seen.add(t.priority);
+    if (!okHours(t.response_hours) || !okHours(t.resolve_hours)) return false;
+    if (t.response_hours != null && t.resolve_hours != null && t.resolve_hours < t.response_hours) return false;
+export function hoursInput(v: string): number | null {
+/** Row highlight class when overdue highlighting is on. */
+export function slaRowClass(t: Pick<Ticket, "sla_state">): string | undefined {
+  if (t.sla_state === "breached") return "bg-destructive/10";
+  if (t.sla_state === "warning") return "bg-amber-500/10";
+  return undefined;
+export function blankPrioritySla(): PrioritySlaSettings {
+  return {
+    highlight_overdue: false,
+    targets: PRIORITIES.map((priority) => ({ priority, response_hours: null, resolve_hours: null })),
+  };

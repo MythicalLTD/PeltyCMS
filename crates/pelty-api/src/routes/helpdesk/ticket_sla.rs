@@ -25,6 +25,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/admin/ticket-sla/at-risk", get(at_risk))
         .route("/admin/tickets/{id}/sla", get(ticket_sla))
+        .route(
+            "/admin/settings/ticket-priority-sla",
+            get(priority_get).put(priority_put),
+        )
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/ticket-sla/policies", responses((status = 200), (status = 403)))]
@@ -120,6 +124,33 @@ pub async fn ticket_sla(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ticket_sla::TicketSla>> {
     Ok(Json(ticket_sla::for_ticket(&s.pool, id).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/ticket-priority-sla", responses((status = 200, body = ticket_sla::PrioritySlaSettings), (status = 403)))]
+pub async fn priority_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::TicketsManage>,
+) -> ApiResult<Json<ticket_sla::PrioritySlaSettings>> {
+    Ok(Json(ticket_sla::get_priority_sla(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/ticket-priority-sla", request_body = ticket_sla::PrioritySlaSettings, responses((status = 200, body = ticket_sla::PrioritySlaSettings), (status = 422)))]
+pub async fn priority_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Json(b): Json<ticket_sla::PrioritySlaSettings>,
+) -> ApiResult<Json<ticket_sla::PrioritySlaSettings>> {
+    let saved = ticket_sla::put_priority_sla(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.ticket_priority_sla",
+        None,
+        u.ip.as_deref(),
+        json!({ "highlight_overdue": saved.highlight_overdue, "targets": saved.targets }),
+    )
+    .await?;
+    Ok(Json(saved))
 }
 
 /// Scan for SLA warnings and breaches; runs inside the ticket escalation job.
