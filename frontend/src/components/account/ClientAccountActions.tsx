@@ -279,3 +279,13 @@ import { ApiError, api, setCsrfToken } from "@/lib/api";
 			)}
 		</div>
 	);
+      <ConfirmAction
+        destructive={false}
+        description={t("client_actions.login_as_hint")}
+        confirmLabel={t("client_actions.login_as")}
+        onConfirm={() => void loginAs()}
+        disabled={closed}
+      >
+        <Button size="sm" variant="outline" data-testid="login-as-client" disabled={closed}>
+          <UserSwitchIcon />{t("client_actions.login_as")}
+      </ConfirmAction>

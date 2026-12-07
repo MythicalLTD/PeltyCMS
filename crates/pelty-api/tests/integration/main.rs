@@ -126,6 +126,7 @@ mod gift_card_products_flow;
 mod giftcard_balance_flow;
 mod guest_checkout_flow;
 mod housekeeping_flow;
+mod impersonation_flow;
 mod inactive_clients_flow;
 mod inbound_email_flow;
 mod invoice_gen_flow;

@@ -330,35 +330,65 @@ pub async fn delete_ip_rule(pool: &PgPool, id: Uuid) -> AppResult<bool> {
 
 // ----- impersonation -----
 
+/// Context for an active "Login as client" session.
+#[derive(Debug, Clone, Copy)]
+pub struct Impersonation {
+    pub admin_id: Uuid,
+    pub parent_session_id: Option<Uuid>,
+    pub customer_id: Option<Uuid>,
+}
+
 /// Mark a freshly created session as an impersonation of `target` by `admin`.
 pub async fn mark_impersonation(
     pool: &PgPool,
     session_id: Uuid,
     admin: Uuid,
     parent: Uuid,
+    customer_id: Option<Uuid>,
 ) -> AppResult<()> {
-    sqlx::query("UPDATE sessions SET impersonator_id = $2, parent_session_id = $3 WHERE id = $1")
-        .bind(session_id)
-        .bind(admin)
-        .bind(parent)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    sqlx::query(
+        "UPDATE sessions SET impersonator_id = $2, parent_session_id = $3, impersonation_customer_id = $4 WHERE id = $1",
+    )
+    .bind(session_id)
+    .bind(admin)
+    .bind(parent)
+    .bind(customer_id)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }
 
-/// (impersonator_id, parent_session_id) of a session.
-pub async fn impersonation_of(
-    pool: &PgPool,
-    session_id: Uuid,
-) -> AppResult<Option<(Uuid, Option<Uuid>)>> {
-    let r: Option<(Option<Uuid>, Option<Uuid>)> =
-        sqlx::query_as("SELECT impersonator_id, parent_session_id FROM sessions WHERE id = $1")
-            .bind(session_id)
-            .fetch_optional(pool)
-            .await
-            .map_err(db_err)?;
-    Ok(r.and_then(|(a, p)| a.map(|a| (a, p))))
+/// Impersonation context of a session, when staff is signed in as a client.
+pub async fn impersonation_of(pool: &PgPool, session_id: Uuid) -> AppResult<Option<Impersonation>> {
+    let r: Option<(Option<Uuid>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT impersonator_id, parent_session_id, impersonation_customer_id FROM sessions WHERE id = $1",
+    )
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(r.and_then(|(a, p, c)| {
+        a.map(|admin_id| Impersonation {
+            admin_id,
+            parent_session_id: p,
+            customer_id: c,
+        })
+    }))
+}
+
+/// Customer tied to a login user: owner first, else a sub-account membership.
+pub async fn customer_for_login_user(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT id FROM customers WHERE owner_user_id = $1
+         UNION ALL
+         SELECT customer_id FROM customer_subaccounts WHERE user_id = $1
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// True when the session is live (not revoked / expired).

@@ -3166,7 +3166,7 @@
   "sso.linked_at": "linked {date}",
   "sso.unlink": "Unlink",
   "sso.unlinked": "Account unlinked.",
-  "impersonation.banner": "You are signed in as {email} (staff: {admin}).",
+  "impersonation.banner": "You are signed in as {email} (staff: {admin}). Actions are audited.",
   "impersonation.stop": "Return to admin",
   "nav.security": "Security",
   "security.title": "Security",
@@ -7379,5 +7379,7 @@
   "error.addon_qty": "Addon quantity is outside the allowed range.",
   "error.addon_required": "A required addon for this product is missing or below the minimum quantity.",
   "error.addon_parent": "This addon is not available without its parent product.",
-  "store.addon_qty": "Quantity"
+  "store.addon_qty": "Quantity",
+  "client_actions.login_as_hint": "Opens the client area as this client. Your staff session is kept so you can return from the banner.",
+  "client_actions.login_as_user_hint": "Opens the client area as {email}. Your staff session is kept so you can return from the banner."
 }

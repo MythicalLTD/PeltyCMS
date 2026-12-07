@@ -314,3 +314,22 @@ import { TaxExemptBadge, TaxExemptToggle } from "@/components/billing/TaxExemptT
               )}
             { header: t("client.note"), cell: (x) => x.note || x.kind },
             <Card key={n.id}><CardContent className="pt-6 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-2 text-xs text-muted-foreground">{n.author ?? "-"} · {formatDateTime(n.created_at, lang)}</p></CardContent></Card>
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, UserSwitchIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
+import { ConfirmAction } from "@/components/ConfirmAction";
+import { api, ApiError, setCsrfToken } from "@/lib/api";
+        <PageHeader title={displayName(c)} description={<span className="flex flex-wrap items-center gap-2"><span className="break-all">{c.email}</span><StatusBadge status={c.status} />{!manage && <Badge variant="secondary">{tCode("workspace.read_only")}</Badge>}</span>} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={q.isFetching} onClick={() => void refresh()}><ArrowClockwiseIcon className={q.isFetching ? "animate-spin" : ""} />{tCode("workspace.refresh")}</Button>{manage && <><ClientAccountActions customerId={c.id} closed={c.status === "closed"} /><CustomerKycDialog customerId={c.id} label={tCode("workspace.kyc")} /></>}{access.finance && access.manage_customer && <CreditDialog customerId={c.id} currency={c.currency} />}</div>} />
+interface SubAccountRow { id: string; user_id: string; email: string; name: string; permissions: string[]; created_at: string }
+  const loginAsUser = async (userId: string) => {
+    try {
+      const r = await api<{ csrf_token: string; redirect: string }>(`/admin/users/${userId}/login-as`, { method: "POST" });
+      setCsrfToken(r.csrf_token);
+      window.location.assign(r.redirect);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+    }
+  };
+            { header: t("client_actions.login_as"), cell: (x) => (
+              <ConfirmAction destructive={false} description={t("client_actions.login_as_user_hint", { email: x.email })} confirmLabel={t("client_actions.login_as")} onConfirm={() => void loginAsUser(x.user_id)}>
+                <Button size="sm" variant="outline" data-testid={`login-as-user-${x.user_id}`}><UserSwitchIcon />{t("client_actions.login_as")}</Button>
+              </ConfirmAction>
