@@ -675,6 +675,72 @@ mod adyen {
     }
 }
 
+mod amazon_pay {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("amazon-pay", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_amazon_pay::amazon_pay::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn checkout_session_webhook_refund() {
+        let t = MockTransport::new();
+        assert!(t.offline());
+        let gw = factory(&cfg(
+            "amazon-pay",
+            serde_json::json!({"store_id": "amzn1.application-oa2-client.test"}),
+            &[
+                ("public_key_id", "PUBLICKEYID"),
+                ("private_key", "PEM_STUB"),
+                ("webhook_secret", "whs"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            201,
+            r#"{"checkoutSessionId":"cs_1","webCheckoutDetails":{"amazonPayRedirectUrl":"https://payments.amazon.com/checkout/cs_1"}}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("19.99", "USD")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://payments.amazon.com/checkout/cs_1".into(),
+                provider_ref: "cs_1".into()
+            }
+        );
+        assert!(
+            t.requests()[0].url.starts_with(SANDBOX_BASE),
+            "sandbox by default"
+        );
+        let body = r#"{"NotificationType":"STATE_CHANGE","ObjectType":"CHARGE","ObjectId":"charge_1","ChargePermissionId":"C01","NotificationId":"nid_1","ChargeState":"Captured","MerchantMetadata":{"merchantReferenceId":"p1"}}"#;
+        let sig = "2d5a50d0124ff1e445864f07067be7234471bb13e4c974657e7f52106c850e64";
+        let e = gw
+            .parse_webhook(
+                &hdrs(&[("x-amz-pay-webhook-signature", sig)]),
+                body.as_bytes(),
+                0,
+            )
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("charge_1"))
+        );
+        t.push(
+            201,
+            r#"{"refundId":"refund_1","statusDetails":{"state":"Refunded"}}"#,
+        );
+        let r = gw
+            .refund("charge_1", money("5.00", "USD"), "rk")
+            .await
+            .unwrap();
+        assert_eq!(r.status, "succeeded");
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

@@ -692,5 +692,6 @@ mod tests {
         assert_eq!(maturity("manual"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
+        assert_eq!(maturity("amazon-pay"), "mock");
     }
 }
