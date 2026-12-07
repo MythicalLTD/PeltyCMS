@@ -7803,5 +7803,6 @@
   "netstatus.subscriber_remove": "Retirer l’abonné",
   "netstatus.subscriber_remove_confirm": "Retirer {email} des e-mails d’état ?",
   "admin.branding.show_line_notes_client": "Show line notes to clients",
-  "admin.branding.show_line_notes_client_help": "When off, per-line notes still appear in admin and on staff PDF downloads, but not in the client area or client PDF."
+  "admin.branding.show_line_notes_client_help": "When off, per-line notes still appear in admin and on staff PDF downloads, but not in the client area or client PDF.",
+  "provisioning.field.installer_sso_prefer": "SSO installer preference (softaculous or installatron)"
 }
