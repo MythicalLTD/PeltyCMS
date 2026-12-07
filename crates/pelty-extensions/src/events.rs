@@ -199,6 +199,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("kyc.document_uploaded", "A client uploaded an identity document.", &[f("customer_id", "uuid", "Customer"), f("document_id", "uuid", "Document"), f("kind", "string", "Document kind")]),
     domain("kyc.document_reviewed", "Staff approved or rejected an identity document.", &[f("customer_id", "uuid", "Customer"), f("document_id", "uuid", "Document"), f("approved", "bool", "Approved"), f("status", "string", "Customer's KYC status after review"), f("by", "uuid", "Staff user")]),
     domain("kyc.status_changed", "Staff overrode a customer's KYC status.", &[f("customer_id", "uuid", "Customer"), f("status", "string", "New status"), f("by", "uuid", "Staff user")]),
+    domain("client_document.uploaded", "A file was uploaded to a customer's document store.", &[f("customer_id", "uuid", "Customer"), f("document_id", "uuid", "Document"), f("admin_only", "bool", "Hidden from the client area")]),
     domain("gdpr.erasure_requested", "A user asked for their data to be erased.", &[f("request_id", "uuid", "Request"), f("user_id", "uuid", "User")]),
     domain("gdpr.erasure_cancelled", "A user withdrew their erasure request.", &[f("user_id", "uuid", "User")]),
     domain("gdpr.erasure_rejected", "Staff rejected an erasure request.", &[f("request_id", "uuid", "Request"), f("by", "uuid", "Staff user")]),
