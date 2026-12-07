@@ -26,6 +26,7 @@ import { DnsEditor } from "@/components/domains/DnsEditor";
 import { effectivePricing, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
 import { Captcha } from "@/components/Captcha";
 import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
+import { TransferStatusAlert } from "@/components/domains/TransferStatus";
 import { DomainBulkBar } from "@/components/domains/DomainBulkBar";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 
@@ -230,6 +231,7 @@ export function ClientDomainPage() {
       <Button asChild variant="ghost" className="w-fit"><Link to="/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
       <PageHeader title={d.name} actions={<DomainStatus status={d.status} />} />
       <FormError message={error} />
+      <TransferStatusAlert domainId={id} domain={d} onDone={done} />
       <RegistrantAlert domainId={id} v={data.registrant_verification} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Replaceable section="overview" ctx={{ domain_id: d.id, status: d.status }}><Card>
@@ -237,6 +239,12 @@ export function ClientDomainPage() {
           <CardContent className="grid gap-3 text-sm">
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.expires")}</span><span>{formatDate(d.expires_on, lang)}</span></div>
+            {d.transfer_status && (
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">{t("domains.transfer_status_title")}</span>
+                <Badge variant={statusVariant(d.transfer_status)}>{tCode(`domains.transfer_status.${d.transfer_status}`)}</Badge>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="d-ar">{t("domains.auto_renew")}</Label>
               <Switch id="d-ar" checked={d.auto_renew} disabled={autoRenew.isPending} onCheckedChange={(v) => autoRenew.mutate(v)} /></div>
             {d.status === "pending" && d.invoice_id && <Button asChild variant="outline"><Link to={`/invoices/${d.invoice_id}`}>{t("domains.pay_invoice")}</Link></Button>}

@@ -79,6 +79,10 @@ pub fn router() -> Router<AppState> {
         .route("/client/domains/{id}/auto-renew", put(client_auto_renew))
         .route("/client/domains/{id}/renew", post(client_renew))
         .route("/client/domains/{id}/epp", post(client_epp))
+        .route(
+            "/client/domains/{id}/transfer-status",
+            post(client_transfer_status),
+        )
         .route("/admin/tlds", get(admin_tlds).put(admin_tld_upsert))
         .route(
             "/admin/tlds/{tld}/{currency}",
@@ -89,6 +93,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
+        .route(
+            "/admin/domains/{id}/transfer-status",
+            post(admin_transfer_status),
+        )
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
             "/client/domains/{id}/dns",
@@ -547,6 +555,80 @@ pub async fn client_auto_renew(
         json!({ "domain_id": id, "auto_renew": b.auto_renew }),
     ));
     Ok(out)
+}
+
+fn transfer_pollable(d: &Domain) -> bool {
+    d.kind == "transfer"
+        && (d.status == "transferring"
+            || d.transfer_status.as_deref() == Some("pending")
+            || d.transfer_status.as_deref() == Some("failed"))
+}
+
+/// Poll the registrar for inbound transfer progress (pending / completed / failed).
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/transfer-status", responses((status = 200), (status = 422)))]
+pub async fn client_transfer_status(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    if !transfer_pollable(&d) {
+        return Err(AppError::Validation("error.domain_not_transferring").into());
+    }
+    let outcome = crate::domains::poll_transfer(&s, &d).await?;
+    let outcome = match outcome {
+        crate::domains::TransferPoll::Pending => "pending",
+        crate::domains::TransferPoll::Completed => "completed",
+        crate::domains::TransferPoll::Failed => "failed",
+    };
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.transfer_status_polled",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "outcome": outcome }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.transfer_status_polled",
+        json!({ "domain_id": id, "outcome": outcome, "by_staff": false }),
+    ));
+    detail(&s, s.domains().get_owned(id, c).await?).await
+}
+
+/// Poll the registrar for inbound transfer progress (staff).
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/transfer-status", responses((status = 200), (status = 422)))]
+pub async fn admin_transfer_status(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    if !transfer_pollable(&d) {
+        return Err(AppError::Validation("error.domain_not_transferring").into());
+    }
+    let outcome = crate::domains::poll_transfer(&s, &d).await?;
+    let outcome = match outcome {
+        crate::domains::TransferPoll::Pending => "pending",
+        crate::domains::TransferPoll::Completed => "completed",
+        crate::domains::TransferPoll::Failed => "failed",
+    };
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.transfer_status_polled",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "outcome": outcome, "by": "admin" }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.transfer_status_polled",
+        json!({ "domain_id": id, "outcome": outcome, "by_staff": true }),
+    ));
+    detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
 
 /// Reveal the transfer-out (EPP) code. Audited; owner only, active domains.

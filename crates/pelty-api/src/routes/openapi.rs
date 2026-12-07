@@ -865,6 +865,8 @@ use utoipa::OpenApi;
         super::domains::client_auto_renew,
         super::domains::client_renew,
         super::domains::client_epp,
+        super::domains::client_transfer_status,
+        super::domains::admin_transfer_status,
         super::domains::admin_epp,
         super::domains::admin_tlds,
         super::domains::admin_tld_upsert,

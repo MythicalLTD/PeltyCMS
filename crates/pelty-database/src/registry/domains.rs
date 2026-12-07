@@ -87,11 +87,18 @@ pub struct Domain {
     pub premium_renew_price: Option<Decimal>,
     /// Per-TLD additional fields (see `domain_pricing::tld_fields`).
     pub extra_fields: Value,
+    /// Inbound transfer poll: `pending` | `completed` | `failed` (null when N/A).
+    #[serde(default)]
+    pub transfer_status: Option<String>,
+    #[serde(default)]
+    pub transfer_status_detail: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option", default)]
+    pub transfer_status_checked_at: Option<OffsetDateTime>,
 }
 
 const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, auto_renew, \
     nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
-    premium, premium_renew_price, extra_fields";
+    premium, premium_renew_price, extra_fields, transfer_status, transfer_status_detail, transfer_status_checked_at";
 
 pub const STATUSES: &[&str] = &[
     "pending",
@@ -632,7 +639,9 @@ pub async fn mark_active(
     expires_on: Date,
 ) -> AppResult<()> {
     sqlx::query(
-        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3, last_error = NULL, auth_code_sealed = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = COALESCE(transfer_status, 'completed'), transfer_status_checked_at = COALESCE(transfer_status_checked_at, now()), \
+         updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(registered_on)
@@ -643,15 +652,70 @@ pub async fn mark_active(
     Ok(())
 }
 
+/// Mark an inbound transfer as accepted by the registrar and awaiting completion.
+pub async fn mark_transferring(pool: &PgPool, id: Uuid, expires_on: Date) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE domains SET status = 'transferring', expires_on = $2, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = 'pending', transfer_status_detail = NULL, transfer_status_checked_at = now(), updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(expires_on)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Persist the latest registrar transfer poll (and optional domain status).
+pub async fn set_transfer_status(
+    pool: &PgPool,
+    id: Uuid,
+    status: &str,
+    detail: Option<&str>,
+    domain_status: Option<&str>,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE domains SET transfer_status = $2, transfer_status_detail = left($3, 500), transfer_status_checked_at = now(), \
+         status = COALESCE($4, status), last_error = CASE WHEN $2 = 'failed' THEN left(COALESCE($3, last_error), 500) ELSE last_error END, \
+         updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(detail)
+    .bind(domain_status)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Domains stuck in `transferring`, oldest poll first.
+pub async fn transferring_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLS} FROM domains WHERE status = 'transferring' \
+         ORDER BY transfer_status_checked_at NULLS FIRST, created_at LIMIT $1"
+    )))
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
 /// Record a registrar failure; `fatal` moves the order to `failed`.
 pub async fn mark_error(pool: &PgPool, id: Uuid, err: &str, fatal: bool) -> AppResult<()> {
-    sqlx::query("UPDATE domains SET last_error = left($2, 500), status = CASE WHEN $3 THEN 'failed' ELSE status END, updated_at = now() WHERE id = $1")
-        .bind(id)
-        .bind(err)
-        .bind(fatal)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    sqlx::query(
+        "UPDATE domains SET last_error = left($2, 500), status = CASE WHEN $3 THEN 'failed' ELSE status END, \
+         transfer_status = CASE WHEN $3 AND kind = 'transfer' THEN 'failed' ELSE transfer_status END, \
+         transfer_status_detail = CASE WHEN $3 AND kind = 'transfer' THEN left($2, 500) ELSE transfer_status_detail END, \
+         transfer_status_checked_at = CASE WHEN $3 AND kind = 'transfer' THEN now() ELSE transfer_status_checked_at END, \
+         updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(err)
+    .bind(fatal)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }
 

@@ -307,6 +307,9 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "get_transfer_status" => block_on(Box::pin(async move {
+            m.get_transfer_status(d).await.map(|r| json!(r)).map_err(e)
+        }))?,
         other => return Err(format!("remote:unknown op {other}")),
     };
     Ok(out.to_string())

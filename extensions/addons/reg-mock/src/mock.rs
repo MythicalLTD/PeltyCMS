@@ -1,6 +1,7 @@
 //! In-memory registrar for tests and demos.
 use pelty_provisioning::registrar::{
     Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
+    TransferStatus,
 };
 use pelty_provisioning::BoxFuture;
 use std::collections::HashMap;
@@ -20,6 +21,9 @@ struct MockEntry {
     dnssec: bool,
     #[serde(default)]
     dns: Vec<pelty_provisioning::registrar::DnsZoneRecord>,
+    /// Forced inbound-transfer poll result (`pending` / `failed` / empty = complete).
+    #[serde(default)]
+    transfer_poll: String,
 }
 
 /// In-memory registrar: names starting with `taken` are unavailable and the
@@ -65,6 +69,16 @@ impl MockRegistrar {
             if let Some(e) = m.get_mut(domain) {
                 e.expires_on = expires_on.into();
                 e.status = status.into();
+            }
+            Ok(())
+        });
+    }
+    /// Test hook: force the next `get_transfer_status` result (`pending` /
+    /// `failed`, or empty to complete the transfer).
+    pub fn set_transfer_poll(&self, domain: &str, poll: &str) {
+        let _ = self.with(|m| {
+            if let Some(e) = m.get_mut(domain) {
+                e.transfer_poll = poll.into();
             }
             Ok(())
         });
@@ -135,6 +149,7 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    transfer_poll: String::new(),
                 },
             );
             Ok(())
@@ -167,17 +182,27 @@ impl RegistrarModule for MockRegistrar {
             if auth_code == "BAD" || auth_code.is_empty() {
                 return Err(RegistrarError::BadAuthCode);
             }
+            // Label prefixes drive async poll outcomes for tests:
+            // `xfer-pending-*` stays pending; `xfer-fail-*` fails on poll.
+            let poll = if domain.starts_with("xfer-pending") {
+                "pending"
+            } else if domain.starts_with("xfer-fail") {
+                "failed"
+            } else {
+                ""
+            };
             m.insert(
                 domain.into(),
                 MockEntry {
                     expires_on: expires_on.into(),
                     nameservers: Vec::new(),
                     contact: Contact::default(),
-                    status: "active".into(),
+                    status: "transferring".into(),
                     locked: true,
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    transfer_poll: poll.into(),
                 },
             );
             Ok(())
@@ -233,6 +258,37 @@ impl RegistrarModule for MockRegistrar {
                 status: e.status.clone(),
                 nameservers: e.nameservers.clone(),
             })
+        });
+        Box::pin(async move { r })
+    }
+    fn get_transfer_status<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<TransferStatus>> {
+        self.log(format!("transfer_status {domain}"));
+        let r = self.with(|m| {
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            match e.transfer_poll.as_str() {
+                "pending" => Ok(TransferStatus {
+                    status: "pending".into(),
+                    detail: Some("awaiting losing registrar approval".into()),
+                    expires_on: None,
+                }),
+                "failed" => Ok(TransferStatus {
+                    status: "failed".into(),
+                    detail: Some("transfer rejected by losing registrar".into()),
+                    expires_on: None,
+                }),
+                _ => {
+                    e.status = "active".into();
+                    e.transfer_poll.clear();
+                    Ok(TransferStatus {
+                        status: "completed".into(),
+                        detail: None,
+                        expires_on: Some(e.expires_on.clone()),
+                    })
+                }
+            }
         });
         Box::pin(async move { r })
     }
@@ -329,6 +385,29 @@ mod tests {
             m.transfer("other.com", "BAD", "2027-01-01").await,
             Err(RegistrarError::BadAuthCode)
         ));
+        m.transfer("move.com", "GOOD", "2028-01-01").await.unwrap();
+        assert_eq!(
+            m.get_transfer_status("move.com").await.unwrap().status,
+            "completed"
+        );
+        m.transfer("xfer-pending.com", "GOOD", "2028-01-01")
+            .await
+            .unwrap();
+        assert_eq!(
+            m.get_transfer_status("xfer-pending.com")
+                .await
+                .unwrap()
+                .status,
+            "pending"
+        );
+        m.set_transfer_poll("xfer-pending.com", "");
+        assert_eq!(
+            m.get_transfer_status("xfer-pending.com")
+                .await
+                .unwrap()
+                .status,
+            "completed"
+        );
         assert!(matches!(
             m.renew("nope.com", 1, "2027-01-01").await,
             Err(RegistrarError::UnknownDomain)

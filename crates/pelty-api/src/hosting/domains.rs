@@ -5,7 +5,7 @@ use crate::{mail, AppState};
 use pelty_core::AppResult;
 use pelty_database::domains::{self as db, Domain};
 use pelty_database::{customers, jobs, users};
-use pelty_provisioning::registrar::{Contact, RegistrarError};
+use pelty_provisioning::registrar::{Contact, RegistrarError, TransferStatus};
 use serde::Serialize;
 use serde_json::json;
 use time::OffsetDateTime;
@@ -23,6 +23,7 @@ pub struct ProcessStats {
     pub registered: u32,
     pub renewed: u32,
     pub failed: u32,
+    pub transfers_pending: u32,
 }
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
@@ -34,6 +35,16 @@ pub struct DailyStats {
     pub sync_failed: u32,
     pub registrant_reminders: u32,
     pub registrant_overdue: u32,
+    pub transfers_completed: u32,
+    pub transfers_failed: u32,
+    pub transfers_pending: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferPoll {
+    Pending,
+    Completed,
+    Failed,
 }
 
 fn today() -> time::Date {
@@ -42,6 +53,95 @@ fn today() -> time::Date {
 
 fn contact_of(d: &Domain) -> Contact {
     serde_json::from_value(d.contact.clone()).unwrap_or_default()
+}
+
+fn normalize_transfer_status(raw: &str) -> &'static str {
+    let s = raw.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "completed" | "complete" | "done" | "active" | "approved" => "completed",
+        "failed" | "fail" | "rejected" | "cancelled" | "canceled" | "denied" => "failed",
+        _ => "pending",
+    }
+}
+
+/// Apply a registrar transfer poll to the local domain row.
+pub async fn apply_transfer_status(
+    s: &AppState,
+    d: &Domain,
+    ts: &TransferStatus,
+    fallback_expires: time::Date,
+) -> AppResult<TransferPoll> {
+    let status = normalize_transfer_status(&ts.status);
+    let detail = ts
+        .detail
+        .as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty());
+    match status {
+        "completed" => {
+            let exp = ts
+                .expires_on
+                .as_deref()
+                .and_then(|x| {
+                    time::Date::parse(x, &time::format_description::well_known::Iso8601::DATE).ok()
+                })
+                .unwrap_or(fallback_expires);
+            let registered = d.registered_on.unwrap_or_else(today);
+            db::set_transfer_status(&s.pool, d.id, "completed", detail, None).await?;
+            db::mark_active(&s.pool, d.id, registered, exp).await?;
+            if let Some(fresh) = db::get(&s.pool, d.id).await? {
+                crate::registrant_verify::require(s, &fresh, today(), false).await?;
+            }
+            Ok(TransferPoll::Completed)
+        }
+        "failed" => {
+            let msg = detail.unwrap_or("transfer failed");
+            db::set_transfer_status(&s.pool, d.id, "failed", Some(msg), Some("failed")).await?;
+            Ok(TransferPoll::Failed)
+        }
+        _ => {
+            db::set_transfer_status(&s.pool, d.id, "pending", detail, Some("transferring")).await?;
+            Ok(TransferPoll::Pending)
+        }
+    }
+}
+
+/// Poll the registrar for an inbound transfer and update local state.
+pub async fn poll_transfer(s: &AppState, d: &Domain) -> AppResult<TransferPoll> {
+    let fallback = d
+        .expires_on
+        .unwrap_or_else(|| db::add_years(today(), d.years.max(1)));
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(TransferPoll::Pending);
+    };
+    match reg.get_transfer_status(&d.name).await {
+        Ok(ts) => apply_transfer_status(s, d, &ts, fallback).await,
+        // Synchronous registrars: a successful transfer() already means done.
+        Err(RegistrarError::Unsupported) => {
+            apply_transfer_status(
+                s,
+                d,
+                &TransferStatus {
+                    status: "completed".into(),
+                    detail: None,
+                    expires_on: Some(fallback.to_string()),
+                },
+                fallback,
+            )
+            .await
+        }
+        Err(e) => {
+            db::set_transfer_status(
+                &s.pool,
+                d.id,
+                "pending",
+                Some(&e.to_string()),
+                Some("transferring"),
+            )
+            .await?;
+            Ok(TransferPoll::Pending)
+        }
+    }
 }
 
 /// Run registrar operations for paid orders and renewals.
@@ -96,6 +196,15 @@ pub async fn process(s: &AppState) -> AppResult<ProcessStats> {
             .await
         };
         match r {
+            Ok(()) if d.kind == "transfer" => {
+                db::mark_transferring(&s.pool, d.id, exp).await?;
+                let fresh = db::get(&s.pool, d.id).await?.unwrap_or(d);
+                match poll_transfer(s, &fresh).await? {
+                    TransferPoll::Completed => st.registered += 1,
+                    TransferPoll::Pending => st.transfers_pending += 1,
+                    TransferPoll::Failed => st.failed += 1,
+                }
+            }
             Ok(()) => {
                 db::mark_active(&s.pool, d.id, t, exp).await?;
                 st.registered += 1;
@@ -220,6 +329,25 @@ pub async fn daily(s: &AppState, today: time::Date) -> AppResult<DailyStats> {
             Err(e) => {
                 db::mark_error(&s.pool, d.id, &format!("sync: {}", e.0), false).await?;
                 st.sync_failed += 1;
+            }
+        }
+    }
+    // Poll in-flight inbound transfers.
+    for d in db::transferring_batch(&s.pool, SYNC_BATCH).await? {
+        match poll_transfer(s, &d).await {
+            Ok(TransferPoll::Completed) => st.transfers_completed += 1,
+            Ok(TransferPoll::Failed) => st.transfers_failed += 1,
+            Ok(TransferPoll::Pending) => st.transfers_pending += 1,
+            Err(e) => {
+                db::set_transfer_status(
+                    &s.pool,
+                    d.id,
+                    "pending",
+                    Some(&e.to_string()),
+                    Some("transferring"),
+                )
+                .await?;
+                st.transfers_pending += 1;
             }
         }
     }

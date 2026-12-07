@@ -3290,6 +3290,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-registrar-mock"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-registrar-namecheap"
 version = "0.1.0"
 dependencies = [
@@ -3380,6 +3390,7 @@ dependencies = [
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
  "pelty-addon-registrar-godaddy",
+ "pelty-addon-registrar-mock",
  "pelty-addon-registrar-namecheap",
  "pelty-addon-registrar-opensrs",
  "pelty-addon-registrar-resellerclub",

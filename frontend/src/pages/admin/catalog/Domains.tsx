@@ -18,6 +18,7 @@ import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
 import { FormError } from "@/components/Field";
 import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
+import { AdminTransferStatusCard } from "@/components/domains/TransferStatus";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
@@ -26,7 +27,8 @@ import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
 import { AdminSslList } from "@/components/domains/SslStatus";
 import { Textarea } from "@/components/ui/textarea";
-import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+import { Badge } from "@/components/ui/badge";
+import { DOMAIN_STATUSES, statusVariant, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
 import { DomainStatus } from "@/pages/client/services/Domains";
 import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
 
@@ -307,6 +309,7 @@ export function AdminDomainPage() {
       <PageHeader title={d.name} actions={<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button>} />
       <FormError message={error} />
       {d.last_error && <p className="text-sm text-destructive break-words">{d.last_error}</p>}
+      <AdminTransferStatusCard domainId={id} domain={d} onDone={done} />
       <AdminRegistrantCard domainId={id} v={data.registrant_verification} onDone={done} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
@@ -317,6 +320,12 @@ export function AdminDomainPage() {
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{DOMAIN_STATUSES.map((s) => <SelectItem key={s} value={s}>{tCode(`domains.status.${s}`)}</SelectItem>)}</SelectContent>
               </Select></div>
+            {d.transfer_status && (
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">{t("domains.transfer_status_title")}</span>
+                <Badge variant={statusVariant(d.transfer_status)}>{tCode(`domains.transfer_status.${d.transfer_status}`)}</Badge>
+              </div>
+            )}
             <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (exp) update.mutate({ expires_on: exp }); }}>
               <Label htmlFor="a-exp">{t("domains.expires")}</Label>
               <div className="flex gap-2"><Input id="a-exp" type="date" value={exp ?? d.expires_on ?? ""} onChange={(e) => setExp(e.target.value)} />

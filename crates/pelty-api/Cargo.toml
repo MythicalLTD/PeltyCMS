@@ -71,6 +71,7 @@ pelty-addon-registrar-opensrs = { path = "../../extensions/addons/reg-opensrs", 
 pelty-addon-registrar-godaddy = { path = "../../extensions/addons/reg-godaddy", default-features = false }
 pelty-addon-registrar-centralnic = { path = "../../extensions/addons/reg-centralnic", default-features = false }
 pelty-addon-registrar-generic = { path = "../../extensions/addons/reg-generic", default-features = false }
+pelty-addon-registrar-mock = { path = "../../extensions/addons/reg-mock", default-features = false }
 pelty-addon-gateway-stripe = { path = "../../extensions/addons/stripe", default-features = false }
 pelty-addon-gateway-paypal = { path = "../../extensions/addons/paypal", default-features = false }
 pelty-addon-gateway-mollie = { path = "../../extensions/addons/mollie", default-features = false }

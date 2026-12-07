@@ -67,6 +67,19 @@ pub struct RemoteDomain {
     pub nameservers: Vec<String>,
 }
 
+/// Inbound transfer progress as reported by a registrar.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct TransferStatus {
+    /// `pending`, `completed`, or `failed`.
+    pub status: String,
+    /// Optional registrar message (rejection reason, FOA waiting, …).
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// ISO date `YYYY-MM-DD` once the transfer has completed.
+    #[serde(default)]
+    pub expires_on: Option<String>,
+}
+
 /// One DNS record pushed to a registrar or DNS host (Cloudflare, etc.).
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct DnsZoneRecord {
@@ -252,6 +265,14 @@ pub trait RegistrarModule: Send + Sync {
         _domain: &'a str,
         _enabled: bool,
     ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Poll an inbound transfer. Default: unsupported (caller treats a
+    /// successful `transfer` as completed immediately).
+    fn get_transfer_status<'a>(
+        &'a self,
+        _domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<TransferStatus>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
     /// A copy configured with the registrar addon's settings (API keys…).

@@ -55,6 +55,10 @@ export interface Domain {
   premium?: boolean;
   premium_renew_price?: string | null;
   extra_fields?: Record<string, string | boolean>;
+  /** Inbound transfer poll: pending | completed | failed. */
+  transfer_status?: string | null;
+  transfer_status_detail?: string | null;
+  transfer_status_checked_at?: string | null;
 }
 
 export interface Renewal { id: string; years: number; for_expiry: string; invoice_id: string | null; applied: boolean }
@@ -145,10 +149,15 @@ export function daysUntil(date: string | null, today: string): number | null {
 }
 
 export function statusVariant(s: string): "default" | "secondary" | "destructive" | "outline" {
-  if (s === "active") return "default";
+  if (s === "active" || s === "completed") return "default";
   if (s === "expired" || s === "failed") return "destructive";
-  if (s === "cancelled") return "outline";
+  if (s === "cancelled" || s === "transferring") return "outline";
   return "secondary";
+}
+
+/** True when the domain page should show inbound transfer progress. */
+export function showTransferStatus(d: Pick<Domain, "kind" | "status" | "transfer_status">): boolean {
+  return d.kind === "transfer" && (d.status === "transferring" || d.transfer_status === "pending" || d.transfer_status === "failed");
 }
 
 export function yearsRange(t: Tld): number[] {

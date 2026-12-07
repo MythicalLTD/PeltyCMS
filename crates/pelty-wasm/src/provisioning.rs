@@ -615,6 +615,20 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_transfer_status<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<registrar::TransferStatus>> {
+        Box::pin(async move {
+            match optional(
+                self.op("get_transfer_status", json!({ "domain": domain }))
+                    .await,
+            )? {
+                Some(v) => Ok(v),
+                None => Err(registrar::RegistrarError::Unsupported),
+            }
+        })
+    }
 }
 
 /// Optional registrar ops: older addons answer "unknown op" (= unsupported).

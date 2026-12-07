@@ -127,6 +127,27 @@ impl DomainService {
         domains::mark_active(&self.pool, id, registered_on, expires_on).await
     }
 
+    /// Same as [`domains::mark_transferring`].
+    pub async fn mark_transferring(&self, id: Uuid, expires_on: Date) -> AppResult<()> {
+        domains::mark_transferring(&self.pool, id, expires_on).await
+    }
+
+    /// Same as [`domains::set_transfer_status`].
+    pub async fn set_transfer_status(
+        &self,
+        id: Uuid,
+        status: &str,
+        detail: Option<&str>,
+        domain_status: Option<&str>,
+    ) -> AppResult<()> {
+        domains::set_transfer_status(&self.pool, id, status, detail, domain_status).await
+    }
+
+    /// Same as [`domains::transferring_batch`].
+    pub async fn transferring_batch(&self, limit: i64) -> AppResult<Vec<Domain>> {
+        domains::transferring_batch(&self.pool, limit).await
+    }
+
     /// Same as [`domains::mark_error`].
     pub async fn mark_error(&self, id: Uuid, err: &str, fatal: bool) -> AppResult<()> {
         domains::mark_error(&self.pool, id, err, fatal).await
