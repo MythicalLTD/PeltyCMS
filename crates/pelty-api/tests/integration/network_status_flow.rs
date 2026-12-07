@@ -199,7 +199,12 @@ async fn network_issue_service_linkage_affects_client() {
         &admin.h(),
     )
     .await;
-    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", bad.body);
+    assert_eq!(
+        bad.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        bad.body
+    );
 
     let r = call(
         &app,

@@ -86,7 +86,11 @@ pub fn affects_customer(
     }
 }
 
-async fn assert_links(pool: &PgPool, server_id: Option<Uuid>, product_id: Option<Uuid>) -> AppResult<()> {
+async fn assert_links(
+    pool: &PgPool,
+    server_id: Option<Uuid>,
+    product_id: Option<Uuid>,
+) -> AppResult<()> {
     if let Some(id) = server_id {
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1)")
             .bind(id)
@@ -143,7 +147,11 @@ pub async fn list(pool: &PgPool, public: bool, limit: i64) -> AppResult<Value> {
 }
 
 /// Load the customer's active service servers/products and mark matching issues.
-pub async fn annotate_affects_me(pool: &PgPool, items: &mut Value, customer_id: Uuid) -> AppResult<()> {
+pub async fn annotate_affects_me(
+    pool: &PgPool,
+    items: &mut Value,
+    customer_id: Uuid,
+) -> AppResult<()> {
     let rows: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(
         "SELECT server_id, product_id FROM services
          WHERE customer_id = $1 AND status IN ('active', 'suspended', 'pending')",
@@ -172,12 +180,7 @@ pub async fn annotate_affects_me(pool: &PgPool, items: &mut Value, customer_id: 
             .get("product_id")
             .and_then(|v| v.as_str())
             .and_then(|s| Uuid::parse_str(s).ok());
-        item["affects_me"] = json!(affects_customer(
-            server_id,
-            product_id,
-            &servers,
-            &products
-        ));
+        item["affects_me"] = json!(affects_customer(server_id, product_id, &servers, &products));
     }
     Ok(())
 }
@@ -330,8 +333,18 @@ mod tests {
         let products = HashSet::from([prod]);
         assert!(affects_customer(Some(srv), None, &servers, &products));
         assert!(affects_customer(None, Some(prod), &servers, &products));
-        assert!(affects_customer(Some(other), Some(prod), &servers, &products));
-        assert!(!affects_customer(Some(other), Some(other), &servers, &products));
+        assert!(affects_customer(
+            Some(other),
+            Some(prod),
+            &servers,
+            &products
+        ));
+        assert!(!affects_customer(
+            Some(other),
+            Some(other),
+            &servers,
+            &products
+        ));
         assert!(!affects_customer(None, None, &servers, &products));
     }
 }
