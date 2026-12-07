@@ -101,3 +101,5 @@ pelty-addon-gateway-skrill = { path = "../../extensions/addons/skrill", default-
 pelty-addon-gateway-checkout = { path = "../../extensions/addons/checkout", default-features = false }
 pelty-addon-gateway-nuvei = { path = "../../extensions/addons/nuvei", default-features = false }
 pelty-addon-gateway-paysafecard = { path = "../../extensions/addons/paysafecard", default-features = false }
+pelty-addon-gateway-bitpay = { path = "../../extensions/addons/bitpay", default-features = false }
+pelty-addon-gateway-coinbase = { path = "../../extensions/addons/coinbase", default-features = false }

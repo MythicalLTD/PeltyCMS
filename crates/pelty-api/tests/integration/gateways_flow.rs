@@ -516,3 +516,5 @@ async fn custom_gateway_lifecycle() {
         "checkout",
         "nuvei",
         "paysafecard",
+        "bitpay",
+        "coinbase",

@@ -7811,5 +7811,7 @@
   "billing.pay_square": "Pay with Square",
   "billing.pay_braintree": "Pay with Braintree",
   "gateways.setting.location_id": "Location ID",
-  "gateways.setting.notification_url": "Webhook notification URL"
+  "gateways.setting.notification_url": "Webhook notification URL",
+  "addons.desc.gateway.bitpay": "Accept BitPay crypto invoice payments in checkout.",
+  "addons.desc.gateway.coinbase": "Accept Coinbase Commerce crypto charges in checkout."
 }

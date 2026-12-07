@@ -113,3 +113,5 @@ panic = "abort"
     "paysafecard",
     "square",
     "braintree",
+    "bitpay",
+    "coinbase",

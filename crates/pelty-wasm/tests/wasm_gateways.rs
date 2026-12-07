@@ -1343,3 +1343,22 @@ mod paysafecard {
             r#"{"id":"pay_test_EUR","status":"AUTHORIZED","customer":{"id":"p1"}}"#,
             r#"{"id":"pay_test_EUR","status":"SUCCESS","customer":{"id":"p1"}}"#,
             (WebhookKind::PaymentSucceeded, Some("p1"))
+mod bitpay {
+        crate::test_util::wasm_factory("bitpay", c)
+    use pelty_addon_gateway_bitpay::bitpay::*;
+    async fn invoice_webhook_refund() {
+            "bitpay",
+            &[("api_token", "tok"), ("webhook_secret", "whs")],
+            r#"{"data":{"id":"inv_1","url":"https://test.bitpay.com/invoice?id=inv_1","status":"new"}}"#,
+                url: "https://test.bitpay.com/invoice?id=inv_1".into(),
+                provider_ref: "inv_1".into()
+        let body = r#"{"data":{"id":"inv_1","status":"confirmed","orderId":"p1","price":25,"currency":"USD"}}"#;
+        let sig = "2c803d0ee5ee22cfa5f903eeb084cbd9e25fd611c29c02abf2f5d3ed3a877804";
+            .parse_webhook(&hdrs(&[("x-signature", sig)]), body.as_bytes(), 0)
+            (WebhookKind::PaymentSucceeded, Some("inv_1"))
+        t.push(200, r#"{"data":{"id":"rf_1","status":"success"}}"#);
+        let r = gw.refund("inv_1", money("5", "USD"), "k").await.unwrap();
+mod coinbase {
+        crate::test_util::wasm_factory("coinbase", c)
+    use pelty_addon_gateway_coinbase::coinbase::*;
+            "coinbase",

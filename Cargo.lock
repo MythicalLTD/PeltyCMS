@@ -7276,3 +7276,9 @@ dependencies = [
 name = "pelty-addon-gateway-paysafecard"
  "pelty-addon-gateway-paysafecard",
  "pelty-addon-gateway-paysafecard",
+name = "pelty-addon-gateway-bitpay"
+name = "pelty-addon-gateway-coinbase"
+ "pelty-addon-gateway-bitpay",
+ "pelty-addon-gateway-coinbase",
+ "pelty-addon-gateway-bitpay",
+ "pelty-addon-gateway-coinbase",

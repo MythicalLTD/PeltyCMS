@@ -765,3 +765,7 @@ pub async fn call_from(
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
         pelty_addon_gateway_paysafecard::paysafecard::descriptor(),
         pelty_addon_gateway_paysafecard::paysafecard::factory,
+        pelty_addon_gateway_bitpay::bitpay::descriptor(),
+        pelty_addon_gateway_bitpay::bitpay::factory,
+        pelty_addon_gateway_coinbase::coinbase::descriptor(),
+        pelty_addon_gateway_coinbase::coinbase::factory,
