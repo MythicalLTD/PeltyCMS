@@ -257,9 +257,58 @@ async fn saved_methods_autopay_retries_and_dunning() {
     )
     .await;
     assert_eq!(
-        (r.status, r.body["retry_days"].clone()),
-        (StatusCode::OK, json!([0, 2, 5]))
+        (
+            r.status,
+            r.body["retry_days"].clone(),
+            r.body["process_days_before_due"].clone(),
+            r.body["attempt_only_once"].clone(),
+            r.body["retry_every_week_for"].clone()
+        ),
+        (
+            StatusCode::OK,
+            json!([0, 2, 5]),
+            json!(0),
+            json!(false),
+            json!(0)
+        )
     );
+    // WHMCS weekly capture: process 1 day before due, then weekly for 2 weeks.
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/autopay",
+        Some(json!({
+            "enabled": true,
+            "process_days_before_due": 1,
+            "attempt_only_once": false,
+            "retry_every_week_for": 2,
+            "retry_days": [],
+            "cc_expiry_notice_day": 0
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["retry_days"].clone()),
+        (StatusCode::OK, json!([-1, 6, 13]))
+    );
+    // Restore the custom schedule used by the rest of the test.
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/autopay",
+        Some(json!({
+            "enabled": true,
+            "process_days_before_due": 0,
+            "attempt_only_once": false,
+            "retry_every_week_for": 0,
+            "retry_days": [0, 2, 5],
+            "cc_expiry_notice_day": 0
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["retry_days"], json!([0, 2, 5]));
 
     let run = |d: &'static str| {
         let app = app.clone();
@@ -400,5 +449,65 @@ async fn saved_methods_autopay_retries_and_dunning() {
     let c = invoice_due(&app, &st, &admin, &aid, "1.00").await;
     run("2026-01-10").await;
     assert!(attempts(&st, &c).await.is_empty());
+
+    // Before-due capture + attempt-only-once (WHMCS Payment Capture).
     DECLINE.store(false, Ordering::SeqCst);
+    call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/customers/{aid}/auto-pay"),
+        Some(json!({"enabled": true})),
+        &admin.h(),
+    )
+    .await;
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/autopay",
+        Some(json!({
+            "enabled": true,
+            "process_days_before_due": 2,
+            "attempt_only_once": true,
+            "retry_every_week_for": 0,
+            "retry_days": [],
+            "cc_expiry_notice_day": 1
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (
+            r.status,
+            r.body["retry_days"].clone(),
+            r.body["cc_expiry_notice_day"].clone()
+        ),
+        (StatusCode::OK, json!([-2]), json!(1))
+    );
+    let early = invoice_due(&app, &st, &admin, &aid, "9.00").await;
+    run("2026-01-07").await;
+    assert!(attempts(&st, &early).await.is_empty());
+    run("2026-01-08").await;
+    assert_eq!(
+        attempts(&st, &early).await,
+        vec![(0, "succeeded".into(), None)]
+    );
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{early}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["invoice"]["status"], "paid");
+    // No second attempt even days later.
+    run("2026-01-20").await;
+    assert_eq!(attempts(&st, &early).await.len(), 1);
+
+    let audit: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'settings.autopay'")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+    assert!(audit >= 1);
 }
