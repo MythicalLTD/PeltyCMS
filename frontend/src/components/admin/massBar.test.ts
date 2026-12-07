@@ -10,4 +10,8 @@ describe("massBody", () => {
     expect(massBody({ key: "set_group", label: "", options: [] }, ["a"], "__none")).toEqual({ ids: ["a"], action: "set_group", value: null });
     expect(massBody({ key: "x", label: "", body: (ids) => ({ ids, action: "assign", value: null }) }, ["a"], null)).toEqual({ ids: ["a"], action: "assign", value: null });
   });
+  it("attaches optional reason as value when set", () => {
+    expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "")).toEqual({ ids: ["a"], action: "suspend" });
+    expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "billing")).toEqual({ ids: ["a"], action: "suspend", value: "billing" });
+  });
 });
