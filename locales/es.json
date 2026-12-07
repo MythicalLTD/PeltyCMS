@@ -2639,7 +2639,7 @@
   "ops.widget.health": "System health",
   "ops.online_hint": "Active in the last 15 minutes.",
   "ops.calendar": "Calendar",
-  "ops.calendar_hint": "Vencimientos, dominios, renovaciones, tareas y devoluciones de llamada.",
+  "ops.calendar_hint": "Invoice due dates, domain expiries, service renewals and to-dos.",
   "ops.prev": "Previous month",
   "ops.next": "Next month",
   "ops.kind.invoice": "Invoice",
@@ -7637,5 +7637,8 @@
   "appointments.status_all": "Todos los estados",
   "appointments.overdue": "Vencida",
   "appointments.mark_done": "Marcar completada",
-  "appointments.mark_cancelled": "Marcar cancelada"
+  "appointments.mark_cancelled": "Marcar cancelada",
+  "coupons.filter_all": "All",
+  "coupons.filter_auto": "Auto-apply",
+  "coupons.filter_manual": "Code entry"
 }

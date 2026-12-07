@@ -2639,7 +2639,7 @@
   "ops.widget.health": "System health",
   "ops.online_hint": "Active in the last 15 minutes.",
   "ops.calendar": "Calendar",
-  "ops.calendar_hint": "Rechnungsfälligkeiten, Domainabläufe, Service-Verlängerungen, To-dos und Rückrufe.",
+  "ops.calendar_hint": "Invoice due dates, domain expiries, service renewals and to-dos.",
   "ops.prev": "Previous month",
   "ops.next": "Next month",
   "ops.kind.invoice": "Invoice",
@@ -7637,5 +7637,8 @@
   "appointments.status_all": "Alle Status",
   "appointments.overdue": "Überfällig",
   "appointments.mark_done": "Als erledigt markieren",
-  "appointments.mark_cancelled": "Als abgebrochen markieren"
+  "appointments.mark_cancelled": "Als abgebrochen markieren",
+  "coupons.filter_all": "All",
+  "coupons.filter_auto": "Auto-apply",
+  "coupons.filter_manual": "Code entry"
 }

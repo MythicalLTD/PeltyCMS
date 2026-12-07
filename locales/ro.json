@@ -2639,7 +2639,7 @@
   "ops.widget.health": "Starea sistemului",
   "ops.online_hint": "Activi în ultimele 15 minute.",
   "ops.calendar": "Calendar",
-  "ops.calendar_hint": "Scadențe facturi, expirări domenii, reînnoiri, to-do-uri și rechemări.",
+  "ops.calendar_hint": "Scadențe facturi, expirări domenii, reînnoiri servicii și sarcini.",
   "ops.prev": "Luna anterioară",
   "ops.next": "Luna următoare",
   "ops.kind.invoice": "Factură",
@@ -6574,8 +6574,8 @@
   "admin_orders.status_placed": "Order placed as {status}",
   "admin_orders.status_changed": "{from} → {to}",
   "admin_orders.system": "System",
-  "coupons.auto_apply": "Auto-apply",
-  "coupons.auto_apply_hint": "Applies at checkout during the schedule window—customers do not enter a code.",
+  "coupons.auto_apply": "Aplicare automată",
+  "coupons.auto_apply_hint": "Se aplică la finalizarea comenzii în fereastra programată—clienții nu introduc un cod.",
   "order.promo_auto": "Auto: {code}",
   "affiliate.landing_checkout": "Continue to checkout",
   "discord_roles.product_group": "Product group",
@@ -7637,5 +7637,8 @@
   "appointments.status_all": "Toate statusurile",
   "appointments.overdue": "Restant",
   "appointments.mark_done": "Marchează finalizat",
-  "appointments.mark_cancelled": "Marchează anulat"
+  "appointments.mark_cancelled": "Marchează anulat",
+  "coupons.filter_all": "Toate",
+  "coupons.filter_auto": "Aplicare automată",
+  "coupons.filter_manual": "Cu cod"
 }

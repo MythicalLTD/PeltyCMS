@@ -2639,7 +2639,7 @@
   "ops.widget.health": "System health",
   "ops.online_hint": "Active in the last 15 minutes.",
   "ops.calendar": "Calendar",
-  "ops.calendar_hint": "Invoice due dates, domain expiries, service renewals, to-dos and callbacks.",
+  "ops.calendar_hint": "Invoice due dates, domain expiries, service renewals and to-dos.",
   "ops.prev": "Previous month",
   "ops.next": "Next month",
   "ops.kind.invoice": "Invoice",
@@ -7644,5 +7644,8 @@
   "appointments.status_all": "All statuses",
   "appointments.overdue": "Overdue",
   "appointments.mark_done": "Mark completed",
-  "appointments.mark_cancelled": "Mark cancelled"
+  "appointments.mark_cancelled": "Mark cancelled",
+  "coupons.filter_all": "All",
+  "coupons.filter_auto": "Auto-apply",
+  "coupons.filter_manual": "Code entry"
 }

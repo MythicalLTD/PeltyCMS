@@ -458,3 +458,10 @@ import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/ac
   const emailGate = useEmailVerifyBlocksOrder();
           <EmailVerifyOrderGate />
         <CardFooter><Button className="w-full" disabled={emailGate || items.length === 0 || place.isPending || (!!form && missingAnswers(form.fields, answers).length > 0)} onClick={() => place.mutate()}><ShoppingCartIcon aria-hidden />{t("order.place")}</Button></CardFooter>
+import { autoCouponPath } from "@/pages/admin/billing/Coupons";
+  const autoProductIds = useMemo(() => {
+    if (cart.length > 0) return cart.map((l) => l.product_id);
+    return pid ? [pid] : [];
+  }, [cart, pid]);
+    queryKey: ["client", "coupons", "auto", currency, autoProductIds.join(",")],
+    queryFn: () => api<CouponInfo | null>(autoCouponPath(currency, autoProductIds)),
