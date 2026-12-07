@@ -280,3 +280,22 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
     </Card>
   );
 }
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { formatDate, formatMoney, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
+export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; showBalance?: boolean }) {
+              <TableRow key={i.id}><Td>{i.description}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
+              <span className="break-words">{i.description}</span>
+      {inv.status === "unpaid" && inv.kind === "invoice" && (
+                <ApplyCreditDialog
+                  scope="client"
+                  invoiceId={inv.id}
+                  currency={inv.currency}
+                  balance={data.balance}
+                  trigger={
+                    <Button variant="secondary" data-testid="apply-credit">
+                      <CoinsIcon aria-hidden />{t("credit.apply", { amount: m(usable) })}
+                    </Button>
+                  }
+                />

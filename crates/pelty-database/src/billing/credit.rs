@@ -118,8 +118,10 @@ pub struct CreditApplied {
     pub balance: Decimal,
 }
 
-/// Apply up to `amount` (default: as much as possible) of the customer's
-/// credit to their unpaid invoice.
+/// Apply up to `amount` of the customer's credit to their unpaid invoice.
+/// When `amount` is omitted, as much as the credit balance and invoice due
+/// allow is applied. An explicit amount is clamped down to the due balance
+/// (WHMCS-style) and rejected when it exceeds available credit.
 pub async fn apply_to_invoice(
     pool: &PgPool,
     customer: Uuid,

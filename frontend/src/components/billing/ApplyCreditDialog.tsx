@@ -109,3 +109,43 @@ export function ApplyCreditDialog({
     </Dialog>
   );
 }
+type Scope = "admin" | "client";
+/** Apply some or all available credit to an unpaid invoice (staff or client). */
+  scope,
+  scope: Scope;
+  /** Required for admin (loads that customer's credit). */
+  customerId?: string;
+  const creditKey = scope === "admin"
+    ? ["admin", "credit", customerId]
+    : ["client", "credit"];
+    queryKey: creditKey,
+    enabled: open && (scope === "client" || !!customerId),
+    queryFn: () =>
+      scope === "admin"
+        ? api<CreditState>(`/admin/customers/${customerId}/credit`)
+        : api<CreditState>("/client/credit"),
+  const title = scope === "admin" ? t("credit.apply_admin") : t("credit.apply", { amount: money(available) });
+      api<{ amount: string; balance: string }>(`/${scope}/invoices/${invoiceId}/apply-credit`, {
+      void qc.invalidateQueries({ queryKey: [scope] });
+      if (scope === "admin") void qc.invalidateQueries({ queryKey: ["admin", "credit", customerId] });
+          <Button size="sm" variant="secondary" data-testid="apply-credit">
+            <CoinsIcon aria-hidden />{title}
+          id={`apply-credit-${scope}`}
+            <span className="font-medium tabular-nums">{money(creditBal)}</span>
+          <p className="text-sm" data-testid="apply-credit-invoice-due">
+            <span className="text-muted-foreground">{t("billing.balance")}: </span>
+            <span className="font-medium tabular-nums">{money(balance)}</span>
+            id={`apply-credit-amount-${scope}`}
+          {available !== "0" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              data-testid="apply-credit-use-full"
+              onClick={() => setAmount(available)}
+            >
+              {t("credit.apply_use_full", { amount: money(available) })}
+            </Button>
+          )}
+          <Button type="submit" form={`apply-credit-${scope}`} data-testid="apply-credit-submit" disabled={save.isPending || available === "0"}>

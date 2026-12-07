@@ -79,3 +79,6 @@ describe("credit helpers", () => {
     expect(pdfUrl("client", "abc")).toBe("/api/v1/client/invoices/abc/pdf");
   });
 });
+    expect(applyCreditBody("  ")).toEqual({});
+    expect(isApplyAmount("20.00", "20")).toBe(true);
+    expect(isApplyAmount("1.001", "20")).toBe(false);

@@ -92,3 +92,5 @@ export function creditKindLabel(kind: string, note: string, tCode: (k: string) =
 }
 
 export const pdfUrl = (scope: "client" | "admin", id: string) => `/api/v1/${scope}/invoices/${id}/pdf`;
+/** Positive decimal for a partial apply amount (at most `exp` fractional digits). */
+/** Optional apply-credit body: empty means “as much as credit and the invoice allow”. */

@@ -859,7 +859,7 @@
   "credit.adjust_amount": "Adjustment",
   "credit.apply": "Pay {amount} from credit",
   "credit.apply_admin": "Apply credit",
-  "credit.invalid_amount": "Enter a non-zero amount with at most 2 decimals.",
+  "credit.invalid_amount": "Enter a positive amount with at most 2 decimals.",
   "credit.kind.adjustment": "Adjustment",
   "credit.kind.applied": "Applied to invoice",
   "credit.none": "No credit balance.",
@@ -7155,5 +7155,6 @@
   "client_actions.merge_move.contacts": "{count} contacts",
   "client_actions.merge_move.contacts#one": "1 contact",
   "client_actions.merge_move.other": "{count} other records",
-  "client_actions.merge_move.other#one": "1 other record"
+  "client_actions.merge_move.other#one": "1 other record",
+  "credit.apply_use_full": "Use full available ({amount})"
 }

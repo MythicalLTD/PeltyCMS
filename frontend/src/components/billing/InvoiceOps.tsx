@@ -451,3 +451,11 @@ export function VatVerifyButton({ customerId }: { customerId: string }) {
     </span>
   );
 }
+  const canApplyCredit = inv.status === "unpaid" && inv.kind === "invoice";
+          scope="admin"
+          trigger={<Button size="sm" variant="secondary" disabled={pending} data-testid="apply-credit"><CoinsIcon aria-hidden />{t("credit.apply_admin")}</Button>}
+              <DropdownMenuItem disabled={pending} onSelect={() => onRun(`/admin/invoices/${inv.id}/credit-note`)}>
+                {t("billing.credit_note")}
+    mutationFn: () => api<{ valid: boolean; name?: string | null }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
+    onSuccess: (r) => (r.valid ? toast.success(t("vat.valid")) : toast.error(t("vat.invalid"))),
+  return <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>{t("vat.verify")}</Button>;
