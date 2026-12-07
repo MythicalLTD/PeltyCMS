@@ -35,7 +35,7 @@ async fn credit_auto_applies_to_new_invoices() {
             &app,
             "POST",
             &format!("/api/v1/admin/customers/{cid}/credit"),
-            Some(json!({"currency": "EUR", "amount": "30"})),
+            Some(json!({"currency": "EUR", "amount": "30", "note": "seed"})),
             &admin.h()
         )
         .await
