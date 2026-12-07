@@ -155,6 +155,13 @@ export function ClientOrderPage() {
   const [bundleId, setBundleId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [coupon, setCoupon] = useState<CouponInfo | null>(null);
+  const { data: autoCoupon } = useQuery({
+    queryKey: ["client", "coupons", "auto", currency],
+    queryFn: () => api<CouponInfo | null>(`/client/coupons/auto?currency=${encodeURIComponent(currency)}`),
+    enabled: !coupon && !code.trim(),
+    staleTime: 60_000,
+  });
+  const promo = coupon ?? autoCoupon ?? null;
   const [error, setError] = useState<string | null>(null);
   const errText = (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const { data: recs } = useQuery({ queryKey: ["catalog", "recs", pid], queryFn: () => api<Recommendations>(`/catalog/products/${pid}/recommendations`), enabled: !!pid });
@@ -190,8 +197,8 @@ export function ClientOrderPage() {
     onSuccess: (c) => { setCoupon(c); setError(null); },
     onError: (e) => { setCoupon(null); setError(errText(e)); },
   });
-  const current = product && cycle ? estimate(product, cycle, currency, config, coupon) : null;
-  const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, coupon) : null }; });
+  const current = product && cycle ? estimate(product, cycle, currency, config, promo) : null;
+  const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, promo) : null }; });
   const items = cart.length > 0 ? cart : product && cycle ? [{ product_id: product.id, cycle, config }] : [];
   const activeBundle = bundle && matchBundle(bundle, cart) ? bundle : null;
   const bundleOff = activeBundle ? bundleDiscount(activeBundle, cart, lines.map((x) => (x.est ? x.est.recurring - x.est.discount : 0))) : 0;
@@ -315,7 +322,7 @@ export function ClientOrderPage() {
               <Input id="promo" className="font-mono uppercase" value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setCoupon(null); }} />
               <Button type="submit" variant="outline" disabled={check.isPending || !code.trim()}>{t("order.apply")}</Button>
             </div>
-            {coupon && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon.code} · {coupon.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
+            {promo && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon ? promo.code : t("order.promo_auto", { code: promo.code })} · {promo.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
           </form>
           <Separator />
           {cart.length > 0 ? (

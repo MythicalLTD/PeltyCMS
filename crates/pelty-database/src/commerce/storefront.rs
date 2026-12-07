@@ -32,8 +32,7 @@ pub struct Cart {
     pub updated_at: OffsetDateTime,
 }
 
-const CART_COLS: &str =
-    "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
+const CART_COLS: &str = "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
 
 #[derive(Debug, Clone)]
 pub struct CartInput {
@@ -386,7 +385,11 @@ pub async fn preview(
                 Err(e) => return Err(e),
             }
         }
-        None => None,
+        None => {
+            let products: Vec<Uuid> = items.iter().map(|i| i.product_id).collect();
+            coupons::best_auto_apply(pool, customer.unwrap_or(Uuid::nil()), &currency, &products)
+                .await?
+        }
     };
     let mut creator_error = None;
     let creator = match creator.map(str::trim).filter(|c| !c.is_empty()) {

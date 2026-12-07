@@ -6573,5 +6573,8 @@
   "admin_orders.no_status_history": "No status changes recorded yet.",
   "admin_orders.status_placed": "Order placed as {status}",
   "admin_orders.status_changed": "{from} → {to}",
-  "admin_orders.system": "System"
+  "admin_orders.system": "System",
+  "coupons.auto_apply": "Auto-apply",
+  "coupons.auto_apply_hint": "Applies at checkout during the schedule window—customers do not enter a code.",
+  "order.promo_auto": "Auto: {code}"
 }
