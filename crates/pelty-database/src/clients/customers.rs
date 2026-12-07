@@ -88,6 +88,18 @@ impl Profile {
         {
             return Err(AppError::Validation("error.field_too_long"));
         }
+        // Tax ID is free-form (company registration / local tax number). Trim and
+        // drop control characters so invoice snapshots stay printable.
+        if let Some(t) = self.tax_id.as_mut() {
+            *t = t
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .chars()
+                .take(40)
+                .collect();
+        }
         if let Some(c) = self.country.as_mut() {
             *c = c.trim().to_ascii_uppercase();
             if !(c.is_empty() || (c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))) {

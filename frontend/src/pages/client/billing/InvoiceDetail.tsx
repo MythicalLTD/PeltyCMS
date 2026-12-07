@@ -67,13 +67,18 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
     [t("billing.total"), m(d.invoice.total), true],
     ...(showBalance ? [[t("billing.balance"), m(d.balance), false] as [string, string, boolean]] : []),
   ];
+  const snap = d.invoice.customer_snapshot;
+  const snapVat = typeof snap?.vat_number === "string" ? snap.vat_number.trim() : "";
+  const snapTax = typeof snap?.tax_id === "string" ? snap.tax_id.trim() : "";
+  const showTaxNotes = !!(d.invoice.reverse_charge || d.invoice.tax_inclusive || snapVat || snapTax);
   return (
     <>
-      {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
+      {showTaxNotes && (
         <div className="flex flex-col gap-1 border-b px-4 py-3 text-sm text-muted-foreground" data-testid="tax-notes">
           {d.invoice.reverse_charge && <p>{t("billing.reverse_charge")}</p>}
           {d.invoice.tax_inclusive && <p>{t("billing.tax_inclusive")}</p>}
-          {typeof d.invoice.customer_snapshot?.vat_number === "string" && d.invoice.customer_snapshot.vat_number && <p>{t("billing.vat_number")}: <span className="font-mono">{d.invoice.customer_snapshot.vat_number}</span></p>}
+          {snapVat ? <p>{t("billing.vat_number")}: <span className="font-mono">{snapVat}</span></p> : null}
+          {snapTax ? <p>{t("profile.tax_id")}: <span className="font-mono">{snapTax}</span></p> : null}
         </div>
       )}
       <div className="hidden md:block">

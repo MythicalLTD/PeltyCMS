@@ -1,10 +1,11 @@
 import { VerifySecurityAnswerCard } from "@/components/account/SecurityQuestions";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { invoiceLabel } from "@/lib/billing/billing";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, NotePencilIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -19,11 +20,13 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { BillingContactEditButton } from "@/components/billing/BillingContactEdit";
 import { ClientAccountActions } from "@/components/account/ClientAccountActions";
+import { Field, FormError } from "@/components/Field";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
@@ -67,9 +70,11 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         {tab === "overview" && <TabsContent value="overview" className="grid gap-6 pt-2"><Replaceable section="stats" ctx={{ customer_id: c.id, status: c.status }}><WorkspaceOverview data={d} search={search} /></Replaceable><WorkspaceActivity key={JSON.stringify(access)} customerId={c.id} access={access} /></TabsContent>}
         {tab !== "overview" && <BoundedListNotice meta={d.meta[tab === "operations" ? "failures" : tab]} />}
         {tab === "summary" && <TabsContent value="summary" className="grid gap-4 pt-2 lg:grid-cols-2"><Replaceable section="tab-summary" ctx={{ customer_id: c.id, status: c.status }}>
-          <Card><CardHeader><CardTitle>{t("client.tab.profile")}</CardTitle></CardHeader>
+          <Card><CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0"><CardTitle>{t("client.tab.profile")}</CardTitle>{manage && <AdminTaxIdsEdit customerId={c.id} taxId={c.tax_id} vatNumber={c.vat_number ?? ""} country={c.country} />}</CardHeader>
             <CardContent className="grid gap-1 text-sm">
-              {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone, c.tax_id].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
+              {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
+              {c.tax_id?.trim() ? <div data-testid="profile-tax-id">{t("profile.tax_id")}: <span className="font-mono">{c.tax_id}</span></div> : null}
+              {c.vat_number?.trim() ? <div data-testid="profile-vat-number">{t("profile.vat")}: <span className="font-mono">{c.vat_number}</span></div> : null}
               <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
             </CardContent>
           </Card>
@@ -199,6 +204,51 @@ function CustomerWorkspacePage({ id }: { id: string }) {
 }
 
 interface SubAccountRow { id: string; email: string; name: string; permissions: string[]; created_at: string }
+
+/** Staff edit of tax ID / EU VAT (WHMCS client Tax ID), frozen onto invoices at finalize. */
+function AdminTaxIdsEdit({ customerId, taxId, vatNumber, country }: { customerId: string; taxId: string; vatNumber: string; country: string }) {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [tax, setTax] = useState(taxId);
+  const [vat, setVat] = useState(vatNumber);
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => api(`/admin/customers/${customerId}`, {
+      method: "PATCH",
+      body: { tax_id: tax.trim(), vat_number: vat.trim(), ...(country ? { country } : {}) },
+    }),
+    onSuccess: () => {
+      setOpen(false); setError(null); toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: workspaceKey(customerId) });
+      void qc.invalidateQueries({ queryKey: ["admin", "customers"] });
+    },
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <>
+      <Button size="sm" variant="outline" data-testid="admin-tax-ids-edit" onClick={() => { setTax(taxId); setVat(vatNumber); setError(null); setOpen(true); }}>
+        <NotePencilIcon aria-hidden />{t("profile.tax_edit")}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("profile.tax_edit")}</DialogTitle>
+            <DialogDescription>{t("profile.tax_edit_help")}</DialogDescription>
+          </DialogHeader>
+          <form id={`edit-tax-${customerId}`} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+            <FormError message={error} />
+            <Field id={`at-tax-${customerId}`} label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} value={tax} onChange={(e) => setTax(e.target.value)} />
+            <Field id={`at-vat-${customerId}`} label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} spellCheck={false} value={vat} onChange={(e) => setVat(e.target.value)} />
+          </form>
+          <DialogFooter>
+            <Button type="submit" form={`edit-tax-${customerId}`} disabled={save.isPending}>{t("common.save")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 /** WHMCS "Users": client sub-accounts with their own login and granted areas. */
 function SubAccountsCard({ customerId }: { customerId: string }) {

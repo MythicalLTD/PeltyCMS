@@ -1,5 +1,5 @@
 export interface ClientSummary {
-  customer: { id: string; email: string; first_name: string; last_name: string; organization: string; status: string; currency: string; phone: string; address_line1: string; address_line2: string; city: string; region: string; postal_code: string; country: string; tax_id: string; created_at: string };
+  customer: { id: string; email: string; first_name: string; last_name: string; organization: string; status: string; currency: string; phone: string; address_line1: string; address_line2: string; city: string; region: string; postal_code: string; country: string; tax_id: string; vat_number?: string; created_at: string };
   stats: { services_active: number; services_total: number; domains_total: number; invoices_unpaid: number; amount_due: string; amount_paid: string; tickets_open: number; credit: string };
   contacts: { id: string; name: string; email: string; phone: string; is_billing: boolean }[];
   services: { id: string; product: string; status: string; cycle: string; amount: string; currency: string; next_due_date: string | null }[];

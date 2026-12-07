@@ -19,7 +19,7 @@ Element.prototype.scrollIntoView ??= () => {};
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
 
 function workspace(id = "c1", manage = false): CustomerWorkspace {
-  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z" };
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: id === "c1" ? "US-TAX-1" : "", vat_number: id === "c1" ? "DE123456789" : "", created_at: "2026-01-01T00:00:00Z" };
   return {
     customer, access: { finance: false, services: false, support: false, operations: false, audit: false, manage_customer: manage },
     counts: { services_active: null, services_total: null, domains_total: null, tickets_open: null },
@@ -208,6 +208,31 @@ describe("unified customer workspace", () => {
     const { fetcher } = mount(data, ["customers.read"], "/admin/customers/c1?tab=emails");
     await screen.findAllByText("Welcome Ada");
     expect(fetcher.mock.calls.some(([u]) => /email-log|\/emails/.test(u))).toBe(false);
+  });
+  it("shows tax ids on the profile tab and lets staff patch them", async () => {
+    const data = workspace("c1", true);
+    const { fetcher } = mount(data, ["customers.manage"], "/admin/customers/c1?tab=summary");
+    await screen.findByTestId("profile-tax-id");
+    expect(screen.getByTestId("profile-vat-number").textContent).toContain("DE123456789");
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (url.endsWith("/admin/customers/c1") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as { tax_id?: string; vat_number?: string };
+        data.customer.tax_id = body.tax_id ?? "";
+        data.customer.vat_number = body.vat_number ?? "";
+        return Response.json({ ...data.customer });
+      }
+      return original(url, init);
+    });
+    fireEvent.click(screen.getByTestId("admin-tax-ids-edit"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Tax ID"), { target: { value: "NEW-TAX" } });
+    fireEvent.change(within(dialog).getByLabelText("VAT number"), { target: { value: "DE136695976" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("profile-tax-id").textContent).toContain("NEW-TAX"));
+    expect(screen.getByTestId("profile-vat-number").textContent).toContain("DE136695976");
+    const patch = fetcher.mock.calls.find(([u, init]) => u.endsWith("/admin/customers/c1") && init?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ tax_id: "NEW-TAX", vat_number: "DE136695976" });
   });
   it("preserves payment, credit, and refund details", async () => {
     const data = workspace(); data.access.finance = true;

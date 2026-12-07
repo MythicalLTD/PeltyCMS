@@ -49,7 +49,7 @@ fn sections(a: Access) -> Vec<Section> {
 }
 
 async fn customer(conn: &mut PgConnection, id: Uuid) -> AppResult<Value> {
-    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'created_at',created_at) FROM customers WHERE id=$1")
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'vat_number',vat_number,'created_at',created_at) FROM customers WHERE id=$1")
         .bind(id).fetch_optional(conn).await.map_err(db_err)?.ok_or(AppError::NotFound)
 }
 
