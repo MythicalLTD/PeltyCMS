@@ -18,9 +18,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const HINT = "Provider calls are covered by offline mock HTTP tests only. Do not treat this gateway as production-ready until it has been verified against the provider sandbox or live account.";
 
-function gw(id: string, name: string, maturity?: GatewayMaturity): Gateway {
+function gw(
+  id: string,
+  name: string,
+  maturity?: GatewayMaturity,
+  capabilities: Gateway["capabilities"] = { checkout: true },
+): Gateway {
   return {
-    id, kind: "stripe", name, custom: false, enabled: true, capabilities: { charge: true },
+    id, kind: id, name, custom: false, enabled: true, capabilities,
     maturity, config: {}, secrets: {}, settings: [], currencies: ["EUR"], webhook_path: `/webhooks/${id}`,
   };
 }
@@ -71,5 +76,22 @@ describe("AdminGatewaysPage maturity", () => {
     const plainCard = screen.getByTestId("gateway-gw-plain");
     expect(within(plainCard).queryByText(/Mock-tested|Sandbox-verified|Panel-only|Live-verified/)).toBeNull();
     expect(within(plainCard).queryByText(HINT)).toBeNull();
+  });
+
+  it("shows Stripe sandbox maturity and payment capability badges", async () => {
+    mount([
+      gw("stripe", "Stripe", "sandbox", {
+        checkout: true,
+        webhooks: true,
+        refunds: true,
+        recurring: true,
+      }),
+    ]);
+    const card = await screen.findByTestId("gateway-stripe");
+    expect(within(card).getByText("Sandbox-verified")).toBeTruthy();
+    expect(within(card).getByText(HINT)).toBeTruthy();
+    for (const label of ["Checkout", "Webhooks", "Refunds", "Recurring"]) {
+      expect(within(card).getByText(label)).toBeTruthy();
+    }
   });
 });
