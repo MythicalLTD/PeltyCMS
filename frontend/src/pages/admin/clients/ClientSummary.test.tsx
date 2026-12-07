@@ -269,3 +269,21 @@ describe("unified customer workspace", () => {
     await screen.findByTestId("preferred-language-value");
     expect(screen.getByTestId("preferred-language-value").textContent).toMatch(/Română|ro/);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: id === "c1" ? "US-TAX-1" : "", vat_number: id === "c1" ? "DE123456789" : "", created_at: "2026-01-01T00:00:00Z" };
+  it("shows tax ids on the profile tab and lets staff patch them", async () => {
+    await screen.findByTestId("profile-tax-id");
+    expect(screen.getByTestId("profile-vat-number").textContent).toContain("DE123456789");
+      if (url.endsWith("/admin/customers/c1") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as { tax_id?: string; vat_number?: string };
+        data.customer.tax_id = body.tax_id ?? "";
+        data.customer.vat_number = body.vat_number ?? "";
+        return Response.json({ ...data.customer });
+    fireEvent.click(screen.getByTestId("admin-tax-ids-edit"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Tax ID"), { target: { value: "NEW-TAX" } });
+    fireEvent.change(within(dialog).getByLabelText("VAT number"), { target: { value: "DE136695976" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("profile-tax-id").textContent).toContain("NEW-TAX"));
+    expect(screen.getByTestId("profile-vat-number").textContent).toContain("DE136695976");
+    const patch = fetcher.mock.calls.find(([u, init]) => u.endsWith("/admin/customers/c1") && init?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ tax_id: "NEW-TAX", vat_number: "DE136695976" });

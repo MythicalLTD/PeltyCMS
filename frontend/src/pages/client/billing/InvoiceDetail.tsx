@@ -299,3 +299,12 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
                     </Button>
                   }
                 />
+import { useState } from "react";
+  const snap = d.invoice.customer_snapshot;
+  const snapVat = typeof snap?.vat_number === "string" ? snap.vat_number.trim() : "";
+  const snapTax = typeof snap?.tax_id === "string" ? snap.tax_id.trim() : "";
+  const showTaxNotes = !!(d.invoice.reverse_charge || d.invoice.tax_inclusive || snapVat || snapTax);
+      {showTaxNotes && (
+          {snapVat ? <p>{t("billing.vat_number")}: <span className="font-mono">{snapVat}</span></p> : null}
+          {snapTax ? <p>{t("profile.tax_id")}: <span className="font-mono">{snapTax}</span></p> : null}
+  const usable = applicable(creditIn(credit.data, inv.currency), data.balance);

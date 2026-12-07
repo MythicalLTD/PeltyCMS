@@ -6681,7 +6681,7 @@
   "modx.data.valid_until": "Valabil până la",
   "admin.tax.require_vies": "Cere VIES pentru reverse charge",
   "admin.tax.require_vies_hint": "Se omite TVA doar dacă numărul de TVA a fost validat în registrul UE VIES.",
-  "profile.vat_hint": "Include prefixul de țară (ex. RO12345678). Formatul este verificat înainte de salvare.",
+  "profile.vat_hint": "EU VAT with country prefix, e.g. DE123456789 or RO12345678.",
   "profile.vat_format_invalid": "Acesta nu pare un număr de TVA UE valid.",
   "profile.vat_verify_hint": "Salvează mai întâi numărul de TVA, apoi verifică-l în VIES.",
   "vat.verifying": "Se verifică…",
@@ -7542,5 +7542,8 @@
   "error.ticket_tag_exists": "That tag already exists.",
   "audit.event.ticket.tag_created": "Ticket tag created",
   "audit.event.ticket.tag_updated": "Ticket tag updated",
-  "audit.event.ticket.tag_deleted": "Ticket tag deleted"
+  "audit.event.ticket.tag_deleted": "Ticket tag deleted",
+  "profile.tax_id_hint": "Local tax / company registration number (shown on invoices).",
+  "profile.tax_edit": "Edit tax IDs",
+  "profile.tax_edit_help": "Tax ID and EU VAT number appear on invoices when set."
 }

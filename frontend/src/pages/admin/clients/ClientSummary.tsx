@@ -397,3 +397,44 @@ function PreferredLanguageCard({ customerId, locale, hasLogin, manage }: { custo
           </div>
         ) : (
           <p className="text-sm" data-testid="preferred-language-value">{label}</p>
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, NotePencilIcon } from "@phosphor-icons/react";
+import { Field, FormError } from "@/components/Field";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+          <Card><CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0"><CardTitle>{t("client.tab.profile")}</CardTitle>{manage && <AdminTaxIdsEdit customerId={c.id} taxId={c.tax_id} vatNumber={c.vat_number ?? ""} country={c.country} />}</CardHeader>
+              {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
+              {c.tax_id?.trim() ? <div data-testid="profile-tax-id">{t("profile.tax_id")}: <span className="font-mono">{c.tax_id}</span></div> : null}
+              {c.vat_number?.trim() ? <div data-testid="profile-vat-number">{t("profile.vat")}: <span className="font-mono">{c.vat_number}</span></div> : null}
+/** Staff edit of tax ID / EU VAT (WHMCS client Tax ID), frozen onto invoices at finalize. */
+function AdminTaxIdsEdit({ customerId, taxId, vatNumber, country }: { customerId: string; taxId: string; vatNumber: string; country: string }) {
+  const [open, setOpen] = useState(false);
+  const [tax, setTax] = useState(taxId);
+  const [vat, setVat] = useState(vatNumber);
+  const [error, setError] = useState<string | null>(null);
+    mutationFn: () => api(`/admin/customers/${customerId}`, {
+      method: "PATCH",
+      body: { tax_id: tax.trim(), vat_number: vat.trim(), ...(country ? { country } : {}) },
+    }),
+      setOpen(false); setError(null); toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: ["admin", "customers"] });
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+    <>
+      <Button size="sm" variant="outline" data-testid="admin-tax-ids-edit" onClick={() => { setTax(taxId); setVat(vatNumber); setError(null); setOpen(true); }}>
+        <NotePencilIcon aria-hidden />{t("profile.tax_edit")}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("profile.tax_edit")}</DialogTitle>
+            <DialogDescription>{t("profile.tax_edit_help")}</DialogDescription>
+          </DialogHeader>
+          <form id={`edit-tax-${customerId}`} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+            <FormError message={error} />
+            <Field id={`at-tax-${customerId}`} label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} value={tax} onChange={(e) => setTax(e.target.value)} />
+            <Field id={`at-vat-${customerId}`} label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} spellCheck={false} value={vat} onChange={(e) => setVat(e.target.value)} />
+          </form>
+          <DialogFooter>
+            <Button type="submit" form={`edit-tax-${customerId}`} disabled={save.isPending}>{t("common.save")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>

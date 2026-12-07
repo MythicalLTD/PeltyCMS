@@ -275,3 +275,7 @@ export function MyDetailsPage() {
     </div>
   );
 }
+          vat_number: draft.vat_number.trim(),
+          <Field id="pr-tax" label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} autoComplete="off" value={draft.tax_id} onChange={set("tax_id")} placeholder="RO12345678" />
+          <Field id="pr-vat" label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} autoComplete="off" spellCheck={false} value={draft.vat_number} onChange={set("vat_number")} placeholder="DE123456789" />
+          <div className="flex justify-end sm:col-span-2"><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
