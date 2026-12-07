@@ -393,3 +393,65 @@ pub async fn client_todos(
     Ok(todos)
     let (active_services, pending_orders, failed_jobs): (i64, i64, i64) = sqlx::query_as(
                 (SELECT count(*) FROM jobs WHERE status IN ('failed','dead'))",
+const TODO_KINDS: &[&str] = &[
+    "unpaid_invoice",
+    "pending_domain",
+    "unverified_email",
+    "ticket_reply",
+];
+/// the signed-in user's email verification state, excluding persisted dismissals.
+    let dismissed: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT kind, ref_id FROM client_todo_dismissals WHERE user_id = $1",
+    .bind(user_id)
+    let skip: std::collections::HashSet<(String, Uuid)> = dismissed.into_iter().collect();
+    let muted = |kind: &str, id: Uuid| skip.contains(&(kind.to_string(), id));
+    if !verified && !muted("unverified_email", user_id) {
+        if muted("unpaid_invoice", id) {
+            continue;
+        if muted("pending_domain", id) {
+            continue;
+        if muted("ticket_reply", id) {
+            continue;
+/// Persist a per-user dismissal for one checklist item after verifying ownership.
+pub async fn dismiss_client_todo(
+    kind: &str,
+    ref_id: Uuid,
+) -> AppResult<()> {
+    if !TODO_KINDS.contains(&kind) {
+        return Err(pelty_core::AppError::Validation("error.invalid_todo_kind"));
+    let owned: bool = match kind {
+        "unverified_email" => Ok(ref_id == user_id),
+        "unpaid_invoice" => {
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM invoices WHERE id = $1 AND customer_id = $2)")
+                .bind(ref_id)
+                .bind(customer_id)
+                .fetch_one(pool)
+                .await
+                .map_err(db_err)
+        "pending_domain" => {
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM domains WHERE id = $1 AND customer_id = $2)")
+                .bind(ref_id)
+                .bind(customer_id)
+                .fetch_one(pool)
+                .await
+                .map_err(db_err)
+        "ticket_reply" => {
+            sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM tickets WHERE id = $1 AND customer_id = $2 AND merged_into IS NULL)",
+            )
+            .bind(ref_id)
+            .bind(customer_id)
+            .map_err(db_err)
+        _ => Ok(false),
+    }?;
+    if !owned {
+        return Err(pelty_core::AppError::NotFound);
+    sqlx::query(
+        "INSERT INTO client_todo_dismissals (user_id, kind, ref_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, kind, ref_id) DO NOTHING",
+    .bind(user_id)
+    .bind(kind)
+    .bind(ref_id)
+    .execute(pool)
+    Ok(())

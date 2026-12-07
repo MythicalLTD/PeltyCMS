@@ -7782,5 +7782,8 @@
   "support_ext.unbilled_amount": "Unbilled: {time} · est. {amount}",
   "support_ext.rate_label": "@ {rate}/h",
   "support_ext.open_invoice": "View invoice",
-  "mfa.none_remaining": "You have no backup codes left. Generate a new set now so you can still sign in if you lose your authenticator."
+  "mfa.none_remaining": "You have no backup codes left. Generate a new set now so you can still sign in if you lose your authenticator.",
+  "dashboard.todo.dismiss": "Masquer",
+  "dashboard.todos_loading": "Chargement de vos tâches…",
+  "error.invalid_todo_kind": "Type de tâche inconnu."
 }

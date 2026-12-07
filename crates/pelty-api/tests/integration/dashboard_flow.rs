@@ -357,3 +357,22 @@ async fn client_dashboard_todos_compose_invoices_domains_email_and_tickets() {
     assert_eq!(merged.status, StatusCode::OK, "{}", merged.body);
     let saved = merged.body["prefs"]["widgets"].as_array().unwrap();
         assert!(saved.iter().any(|x| x == w), "normalize missing {w}: {saved:?}");
+    // Dismiss persists across reloads; foreign customers cannot dismiss.
+    let bad = call(
+        "/api/v1/client/dashboard/todos/dismiss",
+        Some(json!({"kind": "unpaid_invoice", "id": inv})),
+        &other.h(),
+    assert_eq!(bad.status, StatusCode::NOT_FOUND, "{}", bad.body);
+    let dismiss = call(
+        "/api/v1/client/dashboard/todos/dismiss",
+        Some(json!({"kind": "unpaid_invoice", "id": inv})),
+    assert_eq!(dismiss.status, StatusCode::OK, "{}", dismiss.body);
+    let invalid = call(
+        "/api/v1/client/dashboard/todos/dismiss",
+        Some(json!({"kind": "nope", "id": inv})),
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", invalid.body);
+    let d3 = call(&app, "GET", "/api/v1/client/dashboard", None, &client.h()).await;
+    assert_eq!(d3.status, StatusCode::OK, "{}", d3.body);
+    assert!(!kinds(&d3.body).contains(&"unpaid_invoice".to_string()));
+    assert!(kinds(&d3.body).contains(&"pending_domain".to_string()));
+    assert!(kinds(&d3.body).contains(&"ticket_reply".to_string()));
