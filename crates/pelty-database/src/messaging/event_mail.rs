@@ -118,3 +118,13 @@ pub async fn service(
     sqlx::query_as("SELECT s.customer_id, p.name, s.remote_id, to_char(COALESCE(s.cancel_at, s.next_due_date), 'YYYY-MM-DD') FROM services s JOIN products p ON p.id = s.product_id WHERE s.id = $1")
         .bind(id).fetch_optional(pool).await.map_err(db_err)
 }
+/// Mark a closed, unrated ticket as feedback-requested; returns true if this call won the race.
+pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bool> {
+    let r = sqlx::query(
+        "UPDATE tickets SET feedback_requested_at = now()
+         WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
+           AND feedback_requested_at IS NULL",
+    .bind(ticket)
+    .execute(pool)
+    .map_err(db_err)?;
+    Ok(r.rows_affected() == 1)

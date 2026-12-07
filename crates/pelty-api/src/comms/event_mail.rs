@@ -424,3 +424,30 @@ pub async fn send_payment_confirmation(
             assert!(d.vars.contains(&v), "missing {v}");
             pelty_notifications::template::category("invoice_payment_confirmation"),
             "invoice"
+///
+/// `order.created` and `ticket.closed` are handled explicitly in [`on_event`]
+/// (confirmation + staff notice, feedback with dedupe).
+    match e.name {
+        "order.created" => {
+            if let Some(oid) = id(&e.payload, "order_id") {
+                if let Err(err) = send_order_confirmation(s, oid).await {
+                    tracing::warn!(event = e.name, error = %err, "event mail failed");
+            if let Err(err) = notify_admins_new_order(s, &e.payload).await {
+                tracing::warn!(error = %err, "admin_new_order mail failed");
+        "ticket.closed" => {
+            if let Err(err) = send_ticket_feedback_request(s, &e.payload).await {
+                tracing::warn!(event = e.name, error = %err, "ticket feedback mail failed");
+            if let Some(tpl) = template_for(e.name) {
+                if let Err(err) = send(s, tpl, &e.payload).await {
+                    tracing::warn!(event = e.name, error = %err, "event mail failed");
+async fn send_ticket_feedback_request(s: &AppState, p: &Value) -> pelty_core::AppResult<()> {
+    let Some(tid) = id(p, "ticket_id") else {
+    if !pelty_database::event_mail::claim_feedback_request(&s.pool, tid).await? {
+    send(s, "ticket_feedback_request", p).await
+                Some((c, n, t, _)) => {
+        assert_eq!(template_for("order.created"), None);
+        assert_eq!(template_for("ticket.closed"), None);
+        for tpl in ["order_confirmation", "admin_new_order", "ticket_feedback_request"] {
+            assert!(pelty_notifications::template::def(tpl).is_some());
+            pelty_notifications::template::category("admin_new_order"),
+            "admin"

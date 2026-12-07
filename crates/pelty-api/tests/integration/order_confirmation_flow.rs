@@ -198,3 +198,18 @@ async fn order_created_mails_items_and_admin_can_resend() {
     )
     .await;
 }
+    // Staff with orders.read get the admin new-order notice (respects disabled list).
+        let admin_mails = mails_to(&st, &admin.email).await;
+        if admin_mails
+            .any(|m| m.subject.contains("New order") && m.subject.contains(&number.to_string()))
+        {
+            let notice = admin_mails
+                .iter()
+                .find(|m| m.subject.contains(&number.to_string()))
+                .unwrap();
+            assert!(
+                notice.text.contains(&alice.email) || notice.text.contains("customer"),
+                "admin notice should name the customer: {}",
+                notice.text
+            );
+            break;

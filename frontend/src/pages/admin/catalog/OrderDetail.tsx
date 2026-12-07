@@ -342,3 +342,6 @@ import { ORDER_NOTE_MAX, orderNoteMeta, validOrderNote } from "@/pages/admin/cat
 import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PaperPlaneTiltIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
             {c && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ path: "resend-confirmation" }, { onSuccess: () => toast.success(t("admin_orders.confirmation_sent")) })}><PaperPlaneTiltIcon aria-hidden />{t("admin_orders.resend_confirmation")}</Button>}
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+  fraud: { score: number; verdict: string; reasons: unknown[]; ip: string | null; created_at: string } | null;
+                <div className="flex items-center gap-2"><Badge variant={data.fraud.verdict === "accept" ? "secondary" : "destructive"}>{tCode(`admin_orders.verdict_${data.fraud.verdict}`)}</Badge><span className="tabular-nums">{t("admin_orders.score", { n: data.fraud.score })}</span></div>
