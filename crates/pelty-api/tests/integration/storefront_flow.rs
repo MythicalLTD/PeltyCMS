@@ -604,6 +604,13 @@ async fn admin_manual_order_detail_notes_and_refund() {
     assert_eq!(d.body["invoice"]["id"], json!(inv));
     assert_eq!(d.body["notes"][0]["body"], json!("Called the customer"));
     assert_eq!(d.body["items"].as_array().unwrap().len(), 1);
+    let hist: Vec<&str> = d.body["status_history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["to_status"].as_str().unwrap())
+        .collect();
+    assert!(hist.contains(&"pending"), "{hist:?}");
 
     // The detail route also resolves the human order number shown in lists.
     let num = d.body["order"]["number"].as_i64().unwrap();
@@ -685,6 +692,15 @@ async fn admin_manual_order_detail_notes_and_refund() {
     )
     .await;
     assert_eq!(d.body["order"]["status"], json!("cancelled"));
+    let hist: Vec<&str> = d.body["status_history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["to_status"].as_str().unwrap())
+        .collect();
+    assert_eq!(hist.first(), Some(&"pending"));
+    assert_eq!(hist.last(), Some(&"cancelled"));
+    assert!(hist.contains(&"active") || hist.len() == 2, "{hist:?}");
 
     // Manual order with immediate approval creates the services.
     let r = call(

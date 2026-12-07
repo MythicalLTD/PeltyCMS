@@ -704,7 +704,17 @@ pub fn translate(
         // Servers / system
         "GetServers" => (Method::GET, "/api/v1/admin/servers".into(), None),
         "GetHealthStatus" => (Method::GET, "/api/v1/admin/servers/health".into(), None),
-        "GetToDoItems" => (Method::GET, "/api/v1/admin/todos".into(), None),
+        "GetToDoItems" => {
+            let extra = s(p, "clientid")
+                .or_else(|| s(p, "userid"))
+                .map(|c| format!("customer_id={}", enc(c)))
+                .unwrap_or_default();
+            (
+                Method::GET,
+                format!("/api/v1/admin/todos?{}", q(&extra)),
+                None,
+            )
+        }
         "GetEmailTemplates" => (Method::GET, "/api/v1/admin/email-templates".into(), None),
         "GetAdminUsers" => (Method::GET, format!("/api/v1/admin/users?{}", q("")), None),
         "GetActivityLog" => (

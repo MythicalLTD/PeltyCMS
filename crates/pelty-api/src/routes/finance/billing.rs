@@ -115,10 +115,32 @@ async fn invoice_detail(s: &AppState, inv: invoices::Invoice) -> ApiResult<Value
     };
     let (_, client_notes, merged_into, split_from) =
         pelty_database::invoice_ops::notes(&s.pool, inv.id).await?;
+    // Late fee debit note (or legacy fee invoice) linked via overdue_actions.
+    let late_fee = pelty_database::overdue::late_fee_document(&s.pool, inv.id)
+        .await?
+        .map(|f| {
+            json!({
+                "id": f.id,
+                "number": f.number,
+                "kind": f.kind,
+                "status": f.status,
+                "total": f.total,
+                "currency": f.currency,
+                "balance": f.balance(),
+            })
+        });
+    let late_fee_for = if late_fee.is_none() {
+        pelty_database::overdue::late_fee_source(&s.pool, inv.id)
+            .await?
+            .map(|o| json!({ "id": o.id, "number": o.number, "kind": o.kind }))
+    } else {
+        None
+    };
     Ok(
         json!({ "invoice": inv, "items": items, "payments": payments, "balance": inv.balance(),
         "debit_notes": debit_notes, "related": related, "note_reason": reason,
-        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from }),
+        "client_notes": client_notes, "merged_into": merged_into, "split_from": split_from,
+        "late_fee": late_fee, "late_fee_for": late_fee_for }),
     )
 }
 
@@ -283,11 +305,17 @@ pub(crate) async fn place_order(
         json!({ "customer_id": cid, "currency": currency, "items": items, "coupon": coupon }),
     )
     .await?;
-    let coupon_owned: Option<String> = match pre.get("coupon") {
+    let mut coupon_owned: Option<String> = match pre.get("coupon") {
         Some(Value::String(c)) if !c.trim().is_empty() && c.len() <= 64 => Some(c.clone()),
         Some(Value::Null) => None,
         _ => coupon.map(String::from),
     };
+    if coupon_owned.is_none() {
+        let products: Vec<Uuid> = items.iter().map(|i| i.product_id).collect();
+        coupon_owned = pelty_database::coupons::best_auto_apply(&s.pool, cid, currency, &products)
+            .await?
+            .map(|c| c.code);
+    }
     let coupon = coupon_owned.as_deref();
     let mut discounts = addon_discounts(s, cid, currency, items).await?;
     let sale_discounts =
@@ -364,7 +392,7 @@ pub(crate) async fn place_order(
     {
         match f.verdict {
             "reject" => {
-                s.orders().cancel(order.id, true).await?;
+                s.orders().cancel(order.id, true, None::<Uuid>).await?;
                 audit::record(
                     &s.pool,
                     None,
@@ -928,7 +956,7 @@ pub async fn admin_cancel(
         json!({ "order_id": id, "fraud": b.fraud, "by": u.user_id }),
     )
     .await?;
-    let o = s.orders().cancel(id, b.fraud).await?;
+    let o = s.orders().cancel(id, b.fraud, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -951,7 +979,7 @@ pub async fn admin_pending_order(
     RequirePermission(u, _): RequirePermission<perms::OrdersManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let o = s.orders().reopen(id).await?;
+    let o = s.orders().reopen(id, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1204,25 +1232,51 @@ pub async fn admin_void(
     Ok(Json(json!(inv)))
 }
 
-#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/credit-note", responses((status = 200), (status = 409)))]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditNoteBody {
+    #[serde(default)]
+    pub item_ids: Vec<Uuid>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub amount: Option<Decimal>,
+    #[serde(default)]
+    pub reason: String,
+}
+
+impl From<CreditNoteBody> for invoices::CreditNoteOpts {
+    fn from(b: CreditNoteBody) -> Self {
+        Self {
+            item_ids: b.item_ids,
+            amount: b.amount,
+            reason: b.reason,
+        }
+    }
+}
+
+/// Issue a credit note against a paid invoice. Empty body = full remaining;
+/// `item_ids` credits selected lines; `amount` credits a gross sum.
+#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/credit-note", request_body = CreditNoteBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn admin_credit_note(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
     Path(id): Path<Uuid>,
+    body: Option<Json<CreditNoteBody>>,
 ) -> ApiResult<Json<Value>> {
-    let cn = s.invoices().credit_note(id).await?;
+    let opts = body.map(|j| j.0.into()).unwrap_or_default();
+    let cn = s.invoices().credit_note(id, &opts).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "invoice.credit_note",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "credit_note": cn.id }),
+        json!({ "credit_note": cn.id, "total": cn.total }),
     )
     .await?;
     s.emit(DomainEvent::new(
         "invoice.refunded",
-        json!({ "invoice_id": id, "credit_note_id": cn.id }),
+        json!({ "invoice_id": id, "credit_note_id": cn.id, "amount": cn.total }),
     ));
     Ok(Json(json!(cn)))
 }
