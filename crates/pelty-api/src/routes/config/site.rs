@@ -164,6 +164,7 @@ impl Default for SiteConfig {
                 "services".into(),
                 "invoices".into(),
                 "tickets".into(),
+                "domains".into(),
                 "announcements".into(),
                 "kb".into(),
             ],

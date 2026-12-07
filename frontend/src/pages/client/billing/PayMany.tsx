@@ -14,10 +14,11 @@ import { useI18n } from "@/lib/i18n";
 import { BankInstructions } from "@/pages/client/billing/InvoiceDetail";
 
 interface Option { id: string; kind: string; name: string }
-interface Eligible { items: Option[]; currency: string; amount: string; count: number; invoice_ids: string[] }
-type PayInit = { type: "redirect"; url: string } | { type: "instructions"; text: string; reference: string; amount: string; currency: string };
+interface PayManyInvoice { id: string; number: string | null; total: string; amount_paid: string; balance: string; currency: string }
+interface Eligible { items: Option[]; currency: string; amount: string; count: number; invoice_ids: string[]; invoices?: PayManyInvoice[] }
+type PayInit = { type: "redirect"; url: string } | { type: "instructions"; text: string; reference: string; amount: string; currency: string }
 interface Bank { beneficiary: string; iban: string; bic: string; bank_name: string; note: string }
-interface Outcome { status: string; invoice_id: string }
+interface Outcome { status: string; invoice_id: string; invoice_ids?: string[] }
 
 /** Parse `?ids=` into a stable, de-duplicated list (2-50). */
 export function parsePayManyIds(raw: string | null): string[] {
@@ -99,6 +100,16 @@ export function ClientPayManyPage() {
       <Card>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">{t("client_pay.card_hint")}</p>
+          {!!data.invoices?.length && (
+            <ul className="grid gap-2" data-testid="pay-many-invoices">
+              {data.invoices.map((inv) => (
+                <li key={inv.id} className="flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+                  <Link className="font-mono text-xs hover:underline" to={`/invoices/${inv.id}`}>{inv.number ?? inv.id.slice(0, 8)}</Link>
+                  <span className="ml-auto tabular-nums">{formatMoney(inv.balance, inv.currency, lang)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           {params.get("cancelled") === "1" && <p className="rounded-md border bg-muted p-3 text-sm">{t("pay.cancelled")}</p>}
           <FormError message={error} />
           {data.items.length === 0 ? (

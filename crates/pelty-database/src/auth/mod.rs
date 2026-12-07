@@ -6,6 +6,7 @@ pub mod api_keys;
 pub mod mfa;
 pub mod oauth_provider;
 pub mod passkeys;
+pub mod password_expiry;
 pub mod saml;
 pub mod security;
 pub mod security_questions;

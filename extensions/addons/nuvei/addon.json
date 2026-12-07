@@ -1,0 +1,29 @@
+{
+  "id": "gateway-nuvei",
+  "name": "Nuvei",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "nuvei",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.nuvei",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "ppp-test.nuvei.com",
+      "secure.safecharge.com",
+      "$setting:api_base",
+      "$setting:page_base"
+    ],
+    "secrets": [
+      "merchant_secret_key"
+    ]
+  },
+  "settings": [],
+  "maturity": "sandbox"
+}
