@@ -1,6 +1,7 @@
 //! In-memory registrar for tests and demos.
 use pelty_provisioning::registrar::{
-    Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
+    Contact, ContactVerification, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult,
+    RemoteDomain, TldCost,
 };
 use pelty_provisioning::BoxFuture;
 use std::collections::HashMap;
@@ -20,6 +21,17 @@ struct MockEntry {
     dnssec: bool,
     #[serde(default)]
     dns: Vec<pelty_provisioning::registrar::DnsZoneRecord>,
+    /// ICANN contact verification status (`pending` / `verified` / `overdue`).
+    #[serde(default = "default_cv_status")]
+    contact_verification: String,
+    #[serde(default)]
+    contact_verification_deadline: Option<String>,
+    #[serde(default)]
+    pending_suspension: bool,
+}
+
+fn default_cv_status() -> String {
+    "pending".into()
 }
 
 /// In-memory registrar: names starting with `taken` are unavailable and the
@@ -65,6 +77,23 @@ impl MockRegistrar {
             if let Some(e) = m.get_mut(domain) {
                 e.expires_on = expires_on.into();
                 e.status = status.into();
+            }
+            Ok(())
+        });
+    }
+    /// Test hook: set registrar-side contact verification status.
+    pub fn set_contact_verification(
+        &self,
+        domain: &str,
+        status: &str,
+        deadline: Option<&str>,
+        pending_suspension: bool,
+    ) {
+        let _ = self.with(|m| {
+            if let Some(e) = m.get_mut(domain) {
+                e.contact_verification = status.into();
+                e.contact_verification_deadline = deadline.map(str::to_string);
+                e.pending_suspension = pending_suspension;
             }
             Ok(())
         });
@@ -135,6 +164,9 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    contact_verification: "pending".into(),
+                    contact_verification_deadline: None,
+                    pending_suspension: true,
                 },
             );
             Ok(())
@@ -178,6 +210,9 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    contact_verification: "pending".into(),
+                    contact_verification_deadline: None,
+                    pending_suspension: true,
                 },
             );
             Ok(())
@@ -205,9 +240,16 @@ impl RegistrarModule for MockRegistrar {
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         self.log(format!("contact {domain}"));
         let r = self.with(|m| {
-            m.get_mut(domain)
-                .ok_or(RegistrarError::UnknownDomain)?
-                .contact = registrant.clone();
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            let email_changed = !e
+                .contact
+                .email
+                .eq_ignore_ascii_case(registrant.email.trim());
+            e.contact = registrant.clone();
+            if email_changed {
+                e.contact_verification = "pending".into();
+                e.pending_suspension = true;
+            }
             Ok(())
         });
         Box::pin(async move { r })
@@ -298,6 +340,50 @@ impl RegistrarModule for MockRegistrar {
         });
         Box::pin(async move { r })
     }
+    fn get_contact_verification<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<ContactVerification>> {
+        let r = self.with(|m| {
+            let e = m.get(domain).ok_or(RegistrarError::UnknownDomain)?;
+            Ok(ContactVerification {
+                status: e.contact_verification.clone(),
+                deadline: e.contact_verification_deadline.clone(),
+                pending_suspension: e.pending_suspension,
+            })
+        });
+        Box::pin(async move { r })
+    }
+    fn resend_contact_verification<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        self.log(format!("cv_resend {domain}"));
+        let r = self.with(|m| {
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            if e.contact_verification == "verified" {
+                return Ok(());
+            }
+            e.contact_verification = "pending".into();
+            e.pending_suspension = true;
+            Ok(())
+        });
+        Box::pin(async move { r })
+    }
+    fn confirm_contact_verification<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        self.log(format!("cv_confirm {domain}"));
+        let r = self.with(|m| {
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            e.contact_verification = "verified".into();
+            e.contact_verification_deadline = None;
+            e.pending_suspension = false;
+            Ok(())
+        });
+        Box::pin(async move { r })
+    }
 }
 
 #[cfg(test)]
@@ -324,6 +410,21 @@ mod tests {
         assert_eq!(
             m.info("example.com").await.unwrap().expires_on,
             "2029-01-01"
+        );
+        assert_eq!(
+            m.get_contact_verification("example.com")
+                .await
+                .unwrap()
+                .status,
+            "pending"
+        );
+        m.confirm_contact_verification("example.com").await.unwrap();
+        assert_eq!(
+            m.get_contact_verification("example.com")
+                .await
+                .unwrap()
+                .status,
+            "verified"
         );
         assert!(matches!(
             m.transfer("other.com", "BAD", "2027-01-01").await,

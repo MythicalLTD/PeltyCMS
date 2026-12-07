@@ -834,6 +834,7 @@ pub async fn admin_sync(
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(id, &info.nameservers).await?;
     }
+    let _ = crate::registrant_verify::pull_from_registrar(&s, &d).await;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1135,7 +1136,7 @@ pub async fn admin_bulk(
     Ok(out)
 }
 
-/// Pull the registrar's view (expiry, status, nameservers) into the database.
+/// Pull the registrar's view (expiry, status, nameservers, contact verification) into the database.
 pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
@@ -1159,6 +1160,7 @@ pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(d.id, &info.nameservers).await?;
     }
+    let _ = crate::registrant_verify::pull_from_registrar(s, d).await;
     Ok(())
 }
 
@@ -1441,7 +1443,7 @@ pub async fn admin_rv_action(
     let today = time::OffsetDateTime::now_utc().date();
     match b.action.as_str() {
         "verify" => {
-            pelty_database::registrant_verify::admin_verify(&s.pool, id).await?;
+            crate::registrant_verify::admin_verify(&s, id).await?;
         }
         "resend" => {
             crate::registrant_verify::resend(&s, &d, false).await?;

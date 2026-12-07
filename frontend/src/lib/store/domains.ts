@@ -58,7 +58,17 @@ export interface Domain {
 }
 
 export interface Renewal { id: string; years: number; for_expiry: string; invoice_id: string | null; applied: boolean }
-export interface RegistrantVerification { domain_id: string; email: string; status: "pending" | "verified" | "overdue"; deadline: string; sent_at: string; reminders: number; verified_at: string | null }
+export interface RegistrantVerification {
+  domain_id: string;
+  email: string;
+  status: "pending" | "verified" | "overdue";
+  deadline: string;
+  sent_at: string;
+  reminders: number;
+  verified_at: string | null;
+  pending_suspension?: boolean;
+  registrar_synced_at?: string | null;
+}
 export interface DomainDetail { domain: Domain; renewals: Renewal[]; registrant_verification?: RegistrantVerification | null }
 export interface CheckResult { name: string; tld: string; supported: boolean; available: boolean; pricing?: Tld; premium?: { register_price: string; renew_price: string } | null; premium_error?: string | null }
 

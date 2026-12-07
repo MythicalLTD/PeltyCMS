@@ -67,6 +67,19 @@ pub struct RemoteDomain {
     pub nameservers: Vec<String>,
 }
 
+/// ICANN / RAA registrant contact verification as reported by a registrar.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct ContactVerification {
+    /// `pending`, `verified`, `overdue`, or `suspended`.
+    pub status: String,
+    /// ISO date `YYYY-MM-DD` while verification is open.
+    #[serde(default)]
+    pub deadline: Option<String>,
+    /// True when missing verification may suspend the name at the registry.
+    #[serde(default)]
+    pub pending_suspension: bool,
+}
+
 /// One DNS record pushed to a registrar or DNS host (Cloudflare, etc.).
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct DnsZoneRecord {
@@ -251,6 +264,27 @@ pub trait RegistrarModule: Send + Sync {
         &'a self,
         _domain: &'a str,
         _enabled: bool,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// ICANN registrant / WHOIS contact verification status. Default: unsupported.
+    fn get_contact_verification<'a>(
+        &'a self,
+        _domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<ContactVerification>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Ask the registrar to (re)send the registrant verification e-mail.
+    fn resend_contact_verification<'a>(
+        &'a self,
+        _domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Staff confirmation: mark the registrant contact verified at the registrar.
+    fn confirm_contact_verification<'a>(
+        &'a self,
+        _domain: &'a str,
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }

@@ -307,6 +307,24 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "get_contact_verification" => block_on(Box::pin(async move {
+            m.get_contact_verification(d)
+                .await
+                .map(|r| json!(r))
+                .map_err(e)
+        }))?,
+        "resend_contact_verification" => block_on(Box::pin(async move {
+            m.resend_contact_verification(d)
+                .await
+                .map(|_| Value::Null)
+                .map_err(e)
+        }))?,
+        "confirm_contact_verification" => block_on(Box::pin(async move {
+            m.confirm_contact_verification(d)
+                .await
+                .map(|_| Value::Null)
+                .map_err(e)
+        }))?,
         other => return Err(format!("remote:unknown op {other}")),
     };
     Ok(out.to_string())

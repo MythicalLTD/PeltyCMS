@@ -615,6 +615,42 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_contact_verification<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<registrar::ContactVerification>> {
+        Box::pin(async move {
+            match optional(
+                self.op("get_contact_verification", json!({ "domain": domain }))
+                    .await,
+            )? {
+                Some(v) => Ok(v),
+                None => Err(registrar::RegistrarError::Unsupported),
+            }
+        })
+    }
+    fn resend_contact_verification<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async move {
+            optional_unit(
+                self.op("resend_contact_verification", json!({ "domain": domain }))
+                    .await,
+            )
+        })
+    }
+    fn confirm_contact_verification<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async move {
+            optional_unit(
+                self.op("confirm_contact_verification", json!({ "domain": domain }))
+                    .await,
+            )
+        })
+    }
 }
 
 /// Optional registrar ops: older addons answer "unknown op" (= unsupported).

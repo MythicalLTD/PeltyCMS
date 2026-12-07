@@ -17,4 +17,4 @@ Registrars are addons of kind `registrar`. Install, then configure their API cre
 
 {{addons:registrar}}
 
-Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`.
+Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`. Staff can mark a contact verified on the domain page. When the registrar addon exposes contact-verification ops, sync pulls that status and mark-verified / resend also call the registrar.
