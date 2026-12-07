@@ -7066,5 +7066,8 @@
   "invoice_gen.generate_services": "Serviceverlenging automatisch genereren",
   "invoice_gen.generate_domains": "Domeinverlenging automatisch genereren",
   "invoice_gen.continuous": "Doorlopende factuurgeneratie",
-  "invoice_gen.continuous_hint": "Blijf verlengingsfacturen maken, ook als een eerdere factuur onbetaald is."
+  "invoice_gen.continuous_hint": "Blijf verlengingsfacturen maken, ook als een eerdere factuur onbetaald is.",
+  "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
+  "registrant.suspension_risk_badge": "Suspension risk",
+  "registrant.registrar_synced": "synced from registrar"
 }

@@ -7066,5 +7066,8 @@
   "invoice_gen.generate_services": "Generează automat reînnoirile de servicii",
   "invoice_gen.generate_domains": "Generează automat reînnoirile de domenii",
   "invoice_gen.continuous": "Generare continuă de facturi",
-  "invoice_gen.continuous_hint": "Continuă să creeze facturi de reînnoire chiar dacă există o factură anterioară neplătită."
+  "invoice_gen.continuous_hint": "Continuă să creeze facturi de reînnoire chiar dacă există o factură anterioară neplătită.",
+  "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
+  "registrant.suspension_risk_badge": "Suspension risk",
+  "registrant.registrar_synced": "synced from registrar"
 }

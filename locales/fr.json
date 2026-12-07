@@ -7066,5 +7066,8 @@
   "invoice_gen.generate_services": "Générer automatiquement les renouvellements de services",
   "invoice_gen.generate_domains": "Générer automatiquement les renouvellements de domaines",
   "invoice_gen.continuous": "Génération continue de factures",
-  "invoice_gen.continuous_hint": "Continuer à créer des factures de renouvellement même si une facture précédente est impayée."
+  "invoice_gen.continuous_hint": "Continuer à créer des factures de renouvellement même si une facture précédente est impayée.",
+  "registrant.suspension_risk": "The registry may suspend this domain until the address is confirmed.",
+  "registrant.suspension_risk_badge": "Suspension risk",
+  "registrant.registrar_synced": "synced from registrar"
 }

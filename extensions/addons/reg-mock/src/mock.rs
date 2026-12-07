@@ -427,3 +427,63 @@ mod tests {
         assert!(!m.get_lock("example.com").await.unwrap());
         m.set_remote_lock("example.com", true);
         assert!(m.get_lock("example.com").await.unwrap());
+    Contact, ContactVerification, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult,
+    /// ICANN contact verification status (`pending` / `verified` / `overdue`).
+    #[serde(default = "default_cv_status")]
+    contact_verification: String,
+    contact_verification_deadline: Option<String>,
+    pending_suspension: bool,
+fn default_cv_status() -> String {
+    "pending".into()
+    /// Test hook: set registrar-side contact verification status.
+    pub fn set_contact_verification(
+        domain: &str,
+        status: &str,
+        deadline: Option<&str>,
+        pending_suspension: bool,
+    ) {
+                e.contact_verification = status.into();
+                e.contact_verification_deadline = deadline.map(str::to_string);
+                e.pending_suspension = pending_suspension;
+                    contact_verification: "pending".into(),
+                    contact_verification_deadline: None,
+                    pending_suspension: true,
+                    contact_verification: "pending".into(),
+                    contact_verification_deadline: None,
+                    pending_suspension: true,
+            let email_changed = !e
+                .email
+                .eq_ignore_ascii_case(registrant.email.trim());
+            e.contact = registrant.clone();
+            if email_changed {
+                e.contact_verification = "pending".into();
+                e.pending_suspension = true;
+                .dnssec = enabled;
+    fn get_contact_verification<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<ContactVerification>> {
+            Ok(ContactVerification {
+                status: e.contact_verification.clone(),
+                deadline: e.contact_verification_deadline.clone(),
+                pending_suspension: e.pending_suspension,
+    fn resend_contact_verification<'a>(
+        self.log(format!("cv_resend {domain}"));
+            if e.contact_verification == "verified" {
+                return Ok(());
+            e.contact_verification = "pending".into();
+            e.pending_suspension = true;
+    fn confirm_contact_verification<'a>(
+        self.log(format!("cv_confirm {domain}"));
+            e.contact_verification = "verified".into();
+            e.contact_verification_deadline = None;
+            e.pending_suspension = false;
+            m.get_contact_verification("example.com")
+                .await
+                .unwrap()
+                .status,
+            "pending"
+        m.confirm_contact_verification("example.com").await.unwrap();
+            m.get_contact_verification("example.com")
+                .await
+                .unwrap()
+                .status,
+            "verified"

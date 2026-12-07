@@ -369,3 +369,18 @@ impl RegistrarRegistry {
             .collect()
     }
 }
+/// ICANN / RAA registrant contact verification as reported by a registrar.
+pub struct ContactVerification {
+    /// `pending`, `verified`, `overdue`, or `suspended`.
+    /// ISO date `YYYY-MM-DD` while verification is open.
+    pub deadline: Option<String>,
+    /// True when missing verification may suspend the name at the registry.
+    pub pending_suspension: bool,
+    /// Enable or disable DNSSEC (DS at registry). Default: unsupported.
+    /// ICANN registrant / WHOIS contact verification status. Default: unsupported.
+    fn get_contact_verification<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<ContactVerification>> {
+    /// Ask the registrar to (re)send the registrant verification e-mail.
+    fn resend_contact_verification<'a>(
+    /// Staff confirmation: mark the registrant contact verified at the registrar.
+    fn confirm_contact_verification<'a>(

@@ -330,3 +330,10 @@ pub fn call_registrar(
     };
     Ok(out.to_string())
 }
+        "get_contact_verification" => block_on(Box::pin(async move {
+            m.get_contact_verification(d)
+                .map(|r| json!(r))
+        "resend_contact_verification" => block_on(Box::pin(async move {
+            m.resend_contact_verification(d)
+        "confirm_contact_verification" => block_on(Box::pin(async move {
+            m.confirm_contact_verification(d)

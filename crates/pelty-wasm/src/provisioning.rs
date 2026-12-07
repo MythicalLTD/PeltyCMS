@@ -700,3 +700,12 @@ pub fn register_registrar(
     reg.register_dyn(Arc::new(r));
     Ok(id)
 }
+    fn get_contact_verification<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<registrar::ContactVerification>> {
+            match optional(
+                self.op("get_contact_verification", json!({ "domain": domain }))
+            )? {
+    fn resend_contact_verification<'a>(
+                self.op("resend_contact_verification", json!({ "domain": domain }))
+    fn confirm_contact_verification<'a>(
+                self.op("confirm_contact_verification", json!({ "domain": domain }))

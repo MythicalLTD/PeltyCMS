@@ -1905,3 +1905,7 @@ async fn apply_dnssec(
         json!({ "domain_id": d.id, "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
     Ok(Json(dnssec_json(enabled, items)))
 /// Pull the registrar's view (expiry, status, nameservers) into the database.
+    let _ = crate::registrant_verify::pull_from_registrar(&s, &d).await;
+/// Pull the registrar's view (expiry, status, nameservers, contact verification) into the database.
+    let _ = crate::registrant_verify::pull_from_registrar(s, d).await;
+            crate::registrant_verify::admin_verify(&s, id).await?;
