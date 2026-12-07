@@ -528,8 +528,8 @@ async fn pipe_email(cfg: Config, department: &str) -> Result<(), BoxErr> {
     )
     .await?;
     eprintln!(
-        "opened={} replied={} rejected={} duplicate={} spam={}",
-        stats.opened, stats.replied, stats.rejected, stats.duplicate, stats.spam
+        "opened={} replied={} rejected={} duplicate={} spam={} bounced={}",
+        stats.opened, stats.replied, stats.rejected, stats.duplicate, stats.spam, stats.bounced
     );
     Ok(())
 }

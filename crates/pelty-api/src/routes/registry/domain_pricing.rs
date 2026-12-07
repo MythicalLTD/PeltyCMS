@@ -60,6 +60,9 @@ pub struct SyncBody {
     pub registrar: String,
     #[serde(default)]
     pub dry_run: bool,
+    /// Insert registrar TLDs that are not yet on the price list.
+    #[serde(default)]
+    pub create_missing: bool,
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/domains/sync-prices", request_body = SyncBody, responses((status = 200), (status = 422)))]
@@ -84,8 +87,10 @@ pub async fn sync_prices(
             None => invalid += 1,
         }
     }
-    let lines: Vec<SyncLine> = dp::apply_costs(&s.pool, &b.registrar, &parsed, b.dry_run).await?;
+    let lines: Vec<SyncLine> =
+        dp::apply_costs(&s.pool, &b.registrar, &parsed, b.dry_run, b.create_missing).await?;
     let updated = lines.iter().filter(|l| l.action == "updated").count();
+    let created = lines.iter().filter(|l| l.action == "created").count();
     if !b.dry_run {
         audit::record(
             &s.pool,
@@ -93,12 +98,12 @@ pub async fn sync_prices(
             "domains.prices_synced",
             Some(&b.registrar),
             u.ip.as_deref(),
-            json!({ "updated": updated, "lines": lines.len(), "invalid": invalid }),
+            json!({ "updated": updated, "created": created, "lines": lines.len(), "invalid": invalid, "create_missing": b.create_missing }),
         )
         .await?;
     }
     Ok(Json(
-        json!({ "dry_run": b.dry_run, "updated": updated, "invalid": invalid, "lines": lines }),
+        json!({ "dry_run": b.dry_run, "updated": updated, "created": created, "invalid": invalid, "create_missing": b.create_missing, "lines": lines }),
     ))
 }
 
