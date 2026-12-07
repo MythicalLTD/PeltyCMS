@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultPort, formatMinutes, unbilledTicketMinutes, validEmail, type TimeEntry } from "./supportExt";
-
-const entry = (partial: Partial<TimeEntry>): TimeEntry => ({
-  id: "x", staff_name: null, minutes: 0, note: "", billable: true, hourly_rate: "0", invoice_id: null, created_at: "", ...partial,
-});
+import { defaultPort, formatMinutes, inboundPipeCommand, inboundWebhookPath, validEmail } from "./supportExt";
 
 describe("supportExt", () => {
   it("ports", () => {
@@ -15,16 +11,23 @@ describe("supportExt", () => {
     expect(formatMinutes(120)).toBe("2h");
     expect(formatMinutes(95)).toBe("1h 35m");
   });
+  it("email", () => {
+    expect(validEmail("a@b.co")).toBe(true);
+    expect(validEmail("a@b")).toBe(false);
+    expect(validEmail("a b@c.d")).toBe(false);
+  });
+  it("inbound routing helpers", () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    expect(inboundWebhookPath(id)).toBe(`/api/v1/public/support/inbound/${id}`);
+    expect(inboundPipeCommand(id)).toBe(`pelty-server mail pipe --department ${id}`);
+  });
+});
+import { defaultPort, formatMinutes, unbilledTicketMinutes, validEmail, type TimeEntry } from "./supportExt";
+const entry = (partial: Partial<TimeEntry>): TimeEntry => ({
+  id: "x", staff_name: null, minutes: 0, note: "", billable: true, hourly_rate: "0", invoice_id: null, created_at: "", ...partial,
   it("unbilled minutes", () => {
     expect(unbilledTicketMinutes([
       entry({ id: "a", minutes: 30, billable: true, invoice_id: null }),
       entry({ id: "b", minutes: 20, billable: false }),
       entry({ id: "c", minutes: 10, billable: true, invoice_id: "inv" }),
     ])).toBe(30);
-  });
-  it("email", () => {
-    expect(validEmail("a@b.co")).toBe(true);
-    expect(validEmail("a@b")).toBe(false);
-    expect(validEmail("a b@c.d")).toBe(false);
-  });
-});

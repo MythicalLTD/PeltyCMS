@@ -318,7 +318,7 @@ pub async fn gift_redeem(
 
 /// Check a gift card's balance without redeeming it (no sign-in needed).
 /// Rate limited per IP; unknown and disabled codes are both 404.
-#[utoipa::path(post, path = "/api/v1/public/gift-cards/balance", request_body = RedeemBody, responses((status = 200), (status = 404), (status = 429)))]
+#[utoipa::path(post, path = "/api/v1/public/gift-cards/balance", request_body = RedeemBody, responses((status = 200, body = gift_cards::Balance), (status = 404), (status = 429)))]
 pub async fn gift_balance(
     State(s): State<AppState>,
     ext: axum::http::Extensions,

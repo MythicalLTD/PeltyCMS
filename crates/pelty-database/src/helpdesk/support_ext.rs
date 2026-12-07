@@ -456,6 +456,22 @@ pub async fn add_contact(
         .map_err(db_err)
 }
 
+/// Recent contact-form submissions in the last hour for this IP and email
+/// (used to tighten the public form beyond the short in-memory window).
+pub async fn contact_recent(pool: &PgPool, ip: &str, email: &str) -> AppResult<(i64, i64)> {
+    let email = email.trim().to_lowercase();
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM contact_messages WHERE ip = $1 AND created_at > now() - interval '1 hour'),
+           (SELECT count(*) FROM contact_messages WHERE lower(email) = $2 AND created_at > now() - interval '1 hour')",
+    )
+    .bind(ip)
+    .bind(&email)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn contacts(pool: &PgPool, status: Option<&str>) -> AppResult<Vec<ContactMessage>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {CM_COLS} FROM contact_messages WHERE ($1::text IS NULL OR status = $1) ORDER BY created_at DESC LIMIT 200")))
         .bind(status)

@@ -4,7 +4,7 @@ export interface DeptSettings {
   id: string; name: string; email: string; auto_reply: boolean; auto_reply_text: string;
   pipe_protocol: PipeProtocol; pipe_host: string; pipe_port: number; pipe_tls: boolean; pipe_username: string;
   pipe_unknown_sender: "reject" | "guest";
-  has_password: boolean; pipe_last_run: string | null; pipe_last_error: string;
+  has_password: boolean; has_inbound_token: boolean; pipe_last_run: string | null; pipe_last_error: string;
 }
 export type SpamKind = "sender" | "domain" | "subject" | "phrase";
 export const SPAM_KINDS: SpamKind[] = ["sender", "domain", "subject", "phrase"];
@@ -31,6 +31,16 @@ export interface TicketTimeSummary {
 export function defaultPort(p: PipeProtocol, tls: boolean): number {
   if (p === "pop3") return tls ? 995 : 110;
   return tls ? 993 : 143;
+}
+
+/** Public signed inbound path for a department (no origin; host comes from the site). */
+export function inboundWebhookPath(departmentId: string): string {
+  return `/api/v1/public/support/inbound/${departmentId}`;
+}
+
+/** Local MTA alias example that pipes one RFC 5322 message on stdin. */
+export function inboundPipeCommand(departmentId: string): string {
+  return `pelty-server mail pipe --department ${departmentId}`;
 }
 
 /** 95 -> "1h 35m", 30 -> "30m". */

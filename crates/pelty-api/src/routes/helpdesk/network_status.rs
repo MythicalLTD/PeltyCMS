@@ -1,5 +1,7 @@
 //! Network / service status issues: public status page and staff editor
-//! (`status.manage`). Every status change is recorded as a timeline update.
+//! (`status.manage`). Every status change is recorded as a timeline update
+//! and emitted as a `network_issue.*` domain event so outgoing webhooks
+//! (and plugins) can react to the public status page.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
@@ -8,6 +10,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_database::audit;
 use pelty_database::network_status::{self as ns, IssueBody, UpdateBody};
+use pelty_extensions::events::DomainEvent;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -60,6 +63,18 @@ pub async fn create(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.created",
+        json!({
+            "issue_id": id,
+            "title": b.title.trim(),
+            "kind": b.kind,
+            "priority": b.priority,
+            "status": b.status,
+            "component": b.component.trim(),
+            "by": u.user_id,
+        }),
+    ));
     Ok(Json(json!({ "id": id })))
 }
 
@@ -80,6 +95,18 @@ pub async fn update(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.updated",
+        json!({
+            "issue_id": id,
+            "title": b.title.trim(),
+            "kind": b.kind,
+            "priority": b.priority,
+            "status": b.status,
+            "component": b.component.trim(),
+            "by": u.user_id,
+        }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -100,6 +127,15 @@ pub async fn add_update(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.update_posted",
+        json!({
+            "issue_id": id,
+            "status": b.status,
+            "message": b.message.trim(),
+            "by": u.user_id,
+        }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -119,5 +155,9 @@ pub async fn remove(
         json!({}),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.deleted",
+        json!({ "issue_id": id, "by": u.user_id }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
