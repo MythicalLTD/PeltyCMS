@@ -11,7 +11,7 @@ export function LanguageSwitcher() {
   const { data: me } = useMe();
   const general = usePublicGeneral();
   const qc = useQueryClient();
-  const allow = general.data?.localisation.allow_language_choice !== false;
+  const allow = general.data?.localisation?.allow_language_choice !== false;
   // Staff always keep the switcher; clients respect the site localisation flag.
   if (languages.length < 2) return null;
   if (!allow && me && !isStaff(me)) return null;
