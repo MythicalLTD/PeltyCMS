@@ -132,6 +132,23 @@ pub fn xml_all(xml: &str, tag: &str) -> Vec<String> {
 }
 
 /// Attribute value on the first `<tag ...>` element.
+/// Attribute values on every `<tag ...>` element (including self-closing).
+pub fn xml_attrs_all(xml: &str, tag: &str, attr: &str) -> Vec<String> {
+    let mut out = vec![];
+    let needle = format!("<{tag} ");
+    let mut from = 0;
+    while let Some(i) = xml[from..].find(&needle) {
+        let start = from + i;
+        let gt = start + xml[start..].find('>').unwrap_or(xml.len() - start);
+        // Include `>` so xml_attr can parse the element attributes.
+        if let Some(v) = xml_attr(&xml[start..=gt.min(xml.len().saturating_sub(1))], tag, attr) {
+            out.push(v);
+        }
+        from = gt + 1;
+    }
+    out
+}
+
 pub fn xml_attr(xml: &str, tag: &str, attr: &str) -> Option<String> {
     let start = xml
         .find(&format!("<{tag} "))

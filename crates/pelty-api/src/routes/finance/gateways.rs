@@ -523,9 +523,22 @@ pub async fn client_invoice_gateways(
     } else {
         vec![]
     };
-    Ok(Json(
-        json!({ "items": items, "currency": inv.currency, "amount": balance, "status": inv.status }),
-    ))
+    let credit_bal: Decimal = pelty_database::credit::balances(&s.pool, cid)
+        .await?
+        .into_iter()
+        .find(|b| b.currency == inv.currency)
+        .map(|b| b.amount)
+        .unwrap_or(Decimal::ZERO)
+        .max(Decimal::ZERO);
+    let apply_default = pelty_database::credit::should_auto_apply(&s.pool, cid).await?;
+    Ok(Json(json!({
+        "items": items,
+        "currency": inv.currency,
+        "amount": balance,
+        "status": inv.status,
+        "credit_available": credit_bal,
+        "apply_credit_default": apply_default && credit_bal > Decimal::ZERO && balance > Decimal::ZERO,
+    })))
 }
 
 #[derive(Deserialize, utoipa::ToSchema, Default)]
@@ -547,14 +560,20 @@ pub async fn client_complete(
     let p = gateway_admin::owned_payment(&s.pool, id, cid)
         .await?
         .ok_or(AppError::NotFound)?;
+    let targets = s.invoices().payment_target_ids(id).await?;
+    let invoice_ids = if targets.is_empty() {
+        p.invoice_id.into_iter().collect::<Vec<_>>()
+    } else {
+        targets
+    };
     if p.status != "pending" {
         return Ok(Json(
-            json!({ "status": p.status, "invoice_id": p.invoice_id }),
+            json!({ "status": p.status, "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
         ));
     }
     let Some(pref) = p.provider_ref.clone() else {
         return Ok(Json(
-            json!({ "status": "pending", "invoice_id": p.invoice_id }),
+            json!({ "status": "pending", "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
         ));
     };
     let row = pelty_database::extensions::gateway(&s.pool, &p.gateway)
@@ -578,7 +597,7 @@ pub async fn client_complete(
         CompleteStatus::Failed => WebhookKind::PaymentFailed,
         CompleteStatus::Pending => {
             return Ok(Json(
-                json!({ "status": "pending", "invoice_id": p.invoice_id }),
+                json!({ "status": "pending", "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
             ))
         }
     };
@@ -588,7 +607,9 @@ pub async fn client_complete(
         .await?
         .map(|x| x.status)
         .unwrap_or_default();
-    Ok(Json(json!({ "status": now, "invoice_id": p.invoice_id })))
+    Ok(Json(
+        json!({ "status": now, "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
+    ))
 }
 
 /// Gateway chosen in the setup wizard (`pelty-server setup`).
@@ -686,6 +707,7 @@ pub async fn configure_from_setup(s: &AppState, g: &SetupGateway) -> Result<Stri
 #[cfg(test)]
 mod tests {
     use super::maturity;
+    use pelty_payments::save_method_token_max;
 
     #[test]
     fn gateway_maturity_labels() {
@@ -695,4 +717,52 @@ mod tests {
         assert_eq!(maturity("square"), "mock");
         assert_eq!(maturity("braintree"), "mock");
     }
+
+    #[test]
+    fn save_method_token_limits() {
+        assert_eq!(save_method_token_max("stripe"), 255);
+        assert_eq!(save_method_token_max("authorizenet"), 8192);
+    }
 }
+fn default_maturity(kind: &str) -> &'static str {
+fn maturity_label(m: Option<&str>) -> Option<&'static str> {
+    match m {
+        Some("local") => Some("local"),
+        Some("mock") => Some("mock"),
+        Some("sandbox") => Some("sandbox"),
+        Some("live") => Some("live"),
+        _ => None,
+/// Maturity declared in a first-party gateway source tree (`extensions/addons/<engine>/addon.json`).
+fn vendored_gateway_maturity(kind: &str) -> Option<&'static str> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../extensions/addons")
+        .join(kind)
+        .join("addon.json");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    maturity_label(v.get("maturity").and_then(|m| m.as_str()))
+fn gateway_maturity(s: &AppState, kind: &str) -> &'static str {
+    crate::addons::catalog(s)
+        .find(|e| e.manifest.kind == "gateway" && e.manifest.engine_id() == kind)
+        .and_then(|e| e.manifest.effective_maturity())
+        .or_else(|| vendored_gateway_maturity(kind))
+        .unwrap_or_else(|| default_maturity(kind))
+fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
+        "maturity": gateway_maturity(s, d.id),
+        .map(|d| item(&s, &d, d.id, rows.iter().find(|r| r.id == d.id)))
+            items.push(item(&s, &d, &r.id, Some(r)));
+    use super::{default_maturity, vendored_gateway_maturity};
+        assert_eq!(default_maturity("manual"), "local");
+        assert_eq!(default_maturity("stripe"), "mock");
+        assert_eq!(vendored_gateway_maturity("payu"), Some("sandbox"));
+        json!({ "items": items, "currency": inv.currency, "amount": balance, "status": inv.status }),
+            json!({ "status": p.status, "invoice_id": p.invoice_id }),
+            json!({ "status": "pending", "invoice_id": p.invoice_id }),
+                json!({ "status": "pending", "invoice_id": p.invoice_id }),
+    Ok(Json(json!({ "status": now, "invoice_id": p.invoice_id })))
+        assert_eq!(vendored_gateway_maturity("skrill"), Some("sandbox"));
+/// Honest verification level for the admin UI (`addon.json` maturity for WASM
+/// gateways such as Checkout.com and Nuvei is mirrored here).
+        "checkout" | "nuvei" => "sandbox",
+        assert_eq!(maturity("checkout"), "sandbox");
+        assert_eq!(maturity("nuvei"), "sandbox");

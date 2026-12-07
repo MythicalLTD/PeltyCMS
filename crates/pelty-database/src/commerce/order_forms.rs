@@ -229,8 +229,9 @@ pub async fn set_group_form(pool: &PgPool, group: Uuid, form: Option<Uuid>) -> A
 /// Visible products of a form: explicit products plus every product of its groups.
 pub async fn products(pool: &PgPool, f: &OrderForm) -> AppResult<Vec<Value>> {
     let rows: Vec<(Value,)> = sqlx::query_as(
-        "SELECT json_build_object('id', p.id, 'name', p.name, 'slug', p.slug, 'description', p.description, 'group_id', p.group_id)
-         FROM products p WHERE (p.id = ANY($1) OR p.group_id = ANY($2)) AND p.status = 'active' ORDER BY p.group_id, p.name",
+        "SELECT json_build_object('id', p.id, 'name', p.name, 'slug', p.slug, 'description', p.description, 'group_id', p.group_id, 'featured', p.featured)
+         FROM products p WHERE (p.id = ANY($1) OR p.group_id = ANY($2)) AND p.status = 'active'
+         ORDER BY p.featured DESC, p.group_id, p.name",
     )
     .bind(&f.product_ids)
     .bind(&f.group_ids)

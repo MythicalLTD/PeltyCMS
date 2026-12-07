@@ -50,7 +50,7 @@ function AddMethodDialog({ gateways, onSaved }: { gateways: string[]; onSaved: (
               <SelectContent>{gateways.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <Field id="pm-token" label={t("autopay.token")} hint={t("autopay.token_hint")} autoComplete="off" placeholder="pm_…" value={token} onChange={(e) => setToken(e.target.value)} />
+          <Field id="pm-token" label={t("autopay.token")} hint={t("autopay.token_hint")} autoComplete="off" placeholder={gateway === "authorizenet" ? "COMMON.ACCEPT.INAPP.PAYMENT|…" : "pm_…"} value={token} onChange={(e) => setToken(e.target.value)} />
         </form>
         <DialogFooter><Button type="submit" form="pm-add" disabled={save.isPending}><CreditCardIcon aria-hidden />{t("common.save")}</Button></DialogFooter>
       </DialogContent>
