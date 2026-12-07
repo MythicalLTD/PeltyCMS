@@ -53,8 +53,12 @@ impl InvoiceService {
     }
 
     /// Same as [`invoices::credit_note`].
-    pub async fn credit_note(&self, invoice_id: Uuid) -> AppResult<Invoice> {
-        invoices::credit_note(&self.pool, invoice_id).await
+    pub async fn credit_note(
+        &self,
+        invoice_id: Uuid,
+        opts: &CreditNoteOpts,
+    ) -> AppResult<Invoice> {
+        invoices::credit_note(&self.pool, invoice_id, opts).await
     }
 
     /// Same as [`invoices::payments`].
