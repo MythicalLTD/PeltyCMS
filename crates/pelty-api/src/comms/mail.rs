@@ -174,6 +174,14 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
     let mut email = render_email(s, name, locale, to, v)
         .await
         .map_err(|e| e.to_string())?;
+    let list_unsub = payload["vars"]["list_unsubscribe"]
+        .as_str()
+        .or_else(|| payload["vars"]["unsubscribe_url"].as_str());
+    if let Some(u) = list_unsub {
+        if u.starts_with("https://") || u.starts_with("http://") {
+            email.list_unsubscribe = Some(u.to_string());
+        }
+    }
     // Pre-event: addons may drop the mail or rewrite subject and text.
     // Security mails (one-time links) never leave the host.
     if !SENSITIVE.contains(&name) {

@@ -148,6 +148,162 @@ async fn network_issues_public_and_admin() {
         .unwrap()
         .iter()
         .any(|i| i["id"] == id.as_str()));
+    assert_eq!(a.body["subscribers"], 0);
+}
+
+#[tokio::test]
+async fn network_status_subscribe_confirm_and_notify() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let email = format!("status-{}@example.test", uuid::Uuid::new_v4());
+
+    // Honeypot: pretend success, no confirm mail.
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/public/network-status/subscribe",
+            Some(json!({"email": email, "website": "http://bot"})),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'status_subscribe_confirm' AND payload->>'to' = $1",
+    )
+    .bind(&email)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, 0);
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/public/network-status/subscribe",
+        Some(json!({"email": &email, "locale": "en"})),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let mails = mails_to(&st, &email).await;
+    let confirm = mails
+        .iter()
+        .find(|m| m.subject.contains("status subscription") || m.text.contains("/status/confirm/"))
+        .expect("confirm mail");
+    let link = confirm
+        .text
+        .lines()
+        .find(|l| l.contains("/status/confirm/"))
+        .unwrap()
+        .trim();
+    let token = link.rsplit('/').next().unwrap();
+
+    let look = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/network-status/confirm/{token}"),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(look.status, StatusCode::OK);
+    assert_eq!(look.body["email"], email);
+    assert_eq!(look.body["confirmed"], false);
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/public/network-status/confirm/{token}"),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let admin_list = call(
+        &app,
+        "GET",
+        "/api/v1/admin/network-issues",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(admin_list.body["subscribers"], 1);
+
+    // Creating an issue mails confirmed subscribers.
+    let created = call(
+        &app,
+        "POST",
+        "/api/v1/admin/network-issues",
+        Some(json!({
+            "title": "Edge routing",
+            "component": "Edge",
+            "kind": "outage",
+            "priority": "critical",
+            "status": "investigating",
+            "description": "Packet loss on edge"
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+    let got = mails_to(&st, &email).await;
+    let update = got
+        .iter()
+        .find(|m| m.text.contains("Packet loss on edge") || m.subject.contains("Edge routing"))
+        .expect("incident mail");
+    assert!(
+        update
+            .list_unsubscribe
+            .as_ref()
+            .is_some_and(|u| u.contains("/api/v1/public/network-status/unsubscribe/")),
+        "{:?}",
+        update.list_unsubscribe
+    );
+    let unsub = update
+        .list_unsubscribe
+        .as_ref()
+        .unwrap()
+        .rsplit('/')
+        .next()
+        .unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/public/network-status/unsubscribe/{unsub}"),
+            None,
+            &[]
+        )
+        .await
+        .body["email"],
+        email
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/public/network-status/unsubscribe/{unsub}"),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let admin_list = call(
+        &app,
+        "GET",
+        "/api/v1/admin/network-issues",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(admin_list.body["subscribers"], 0);
 }
 
 #[tokio::test]
