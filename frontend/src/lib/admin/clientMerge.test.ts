@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { mergeMoveLabelKey, mergePreviewLines, mergeTargetLabel } from "./clientMerge";
 
+function mergeT(key: string, vars?: Record<string, string | number>): string {
+  return `${key}:${vars?.count ?? 0}`;
+}
+
 describe("clientMerge helpers", () => {
   it("labels the surviving client with org or name", () => {
     expect(mergeTargetLabel({ email: "a@x.test", organization: "Acme", first_name: "A", last_name: "B" })).toBe("Acme · a@x.test");
@@ -14,12 +18,11 @@ describe("clientMerge helpers", () => {
   });
 
   it("formats non-zero preview lines", () => {
-    const t = (key: string, vars?: Record<string, string | number>) => `${key}:${vars?.count ?? 0}`;
     expect(mergePreviewLines([
       { key: "services", count: 2 },
       { key: "notes", count: 0 },
       { key: "tickets", count: 1 },
-    ], t)).toEqual([
+    ], mergeT)).toEqual([
       "client_actions.merge_move.services:2",
       "client_actions.merge_move.tickets:1",
     ]);
