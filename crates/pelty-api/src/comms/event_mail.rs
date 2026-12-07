@@ -260,3 +260,75 @@ mod tests {
         }
     }
 }
+//! and ticket opened. Each send respects the operator's disabled list.
+/// Template sent for an event name, if any.
+    let Some(tpl) = template_for(e.name) else {
+        return;
+    if let Err(err) = send(s, tpl, &e.payload).await {
+        tracing::warn!(event = e.name, error = %err, "event mail failed");
+/// Queue the customer order confirmation (WHMCS "Order Confirmation"), including
+/// a plain-text items summary. Used by `order.created` and admin resend.
+pub async fn send_order_confirmation(s: &AppState, order_id: Uuid) -> pelty_core::AppResult<()> {
+    send(
+        s,
+        "order_confirmation",
+        &serde_json::json!({ "order_id": order_id }),
+    )
+    .await
+/// Plain-text order lines for `{{items}}` (one product per line).
+pub fn format_order_items(items: &[(String, String, String, String)]) -> String {
+    // (product_name, cycle, amount+currency, setup_fee+currency or "")
+    items
+        .iter()
+        .map(|(name, cycle, amount, setup)| {
+            if setup.is_empty() {
+                format!("- {name} ({cycle}): {amount}")
+            } else {
+                format!("- {name} ({cycle}): {amount} + {setup} setup")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+async fn order_items_summary(s: &AppState, order_id: Uuid, currency: &str) -> String {
+    let Ok(rows) = pelty_database::orders::items(&s.pool, order_id).await else {
+        return String::new();
+    let lines: Vec<(String, String, String, String)> = rows
+        .into_iter()
+        .map(|it| {
+            let amount = money(&format!("{} {currency}", it.amount));
+            let setup = if it.setup_fee > rust_decimal::Decimal::ZERO {
+                money(&format!("{} {currency}", it.setup_fee))
+            } else {
+                String::new()
+            (it.product_name, it.cycle, amount, setup)
+        })
+        .collect();
+    format_order_items(&lines)
+                Some((c, n, t)) => {
+                    let currency = t.split_once(' ').map(|(_, c)| c).unwrap_or("");
+                    let items = order_items_summary(s, oid, currency).await;
+                        ("order_number".into(), n.to_string()),
+                        ("items".into(), items),
+                        ("total".into(), money(&t)),
+                        ("link".into(), format!("{base}/client/orders")),
+        let d = pelty_notifications::template::def("order_confirmation").unwrap();
+        assert!(d.vars.contains(&"items"));
+            pelty_notifications::template::category("order_confirmation"),
+            "product"
+    fn items_summary_lines() {
+        let s = format_order_items(&[
+            (
+                "VPS S".into(),
+                "monthly".into(),
+                "10.00 EUR".into(),
+                "5.00 EUR".into(),
+            ),
+            (
+                "Backup".into(),
+                "monthly".into(),
+                "2.00 EUR".into(),
+                "".into(),
+            ),
+        ]);
+        assert!(s.contains("VPS S (monthly): 10.00 EUR + 5.00 EUR setup"));
+        assert!(s.contains("- Backup (monthly): 2.00 EUR"));
+        assert_eq!(s.lines().count(), 2);

@@ -221,7 +221,7 @@ pub const TEMPLATES: &[TemplateDef] = &[
     },
     TemplateDef {
         name: "order_confirmation",
-        vars: &["name", "order_number", "total", "link", "company"],
+        vars: &["name", "order_number", "items", "total", "link", "company"],
     },
     TemplateDef {
         name: "quote_accepted",
@@ -402,6 +402,7 @@ pub fn category(name: &str) -> &'static str {
         | "service_unsuspended"
         | "service_terminated"
         | "cancellation_confirmation"
+        | "order_confirmation"
         | "upgrade_order_confirmation" => "product",
         _ => "general",
     }

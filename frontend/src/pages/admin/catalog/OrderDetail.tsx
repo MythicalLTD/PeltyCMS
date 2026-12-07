@@ -246,3 +246,6 @@ import { ORDER_NOTE_MAX, orderNoteMeta, validOrderNote } from "@/pages/admin/cat
             <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (validOrderNote(note)) act.mutate({ path: "notes", body: { body: note.trim() } }); }}>
               <Textarea id="order-note" value={note} maxLength={ORDER_NOTE_MAX} onChange={(e) => setNote(e.target.value)} placeholder={t("admin_orders.note_placeholder")} />
               <Button type="submit" size="sm" variant="outline" className="justify-self-end" disabled={!validOrderNote(note) || act.isPending}><PlusIcon aria-hidden />{t("admin_orders.add_note")}</Button>
+import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PaperPlaneTiltIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
+            {c && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ path: "resend-confirmation" }, { onSuccess: () => toast.success(t("admin_orders.confirmation_sent")) })}><PaperPlaneTiltIcon aria-hidden />{t("admin_orders.resend_confirmation")}</Button>}

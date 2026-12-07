@@ -63,6 +63,10 @@ pub fn router() -> Router<AppState> {
             get(crate::routes::store::admin_list_notes).post(crate::routes::store::admin_add_note),
         )
         .route(
+            "/admin/orders/{id}/resend-confirmation",
+            post(crate::routes::store::admin_resend_confirmation),
+        )
+        .route(
             "/admin/invoices",
             get(admin_invoices).post(admin_create_invoice),
         )

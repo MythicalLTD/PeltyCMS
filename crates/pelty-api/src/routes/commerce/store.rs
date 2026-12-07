@@ -952,6 +952,39 @@ pub async fn admin_add_note(
     Ok(Json(json!({ "id": nid })))
 }
 
+/// Resend the customer order confirmation email (WHMCS "Resend Order Confirmation").
+#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/resend-confirmation", responses((status = 202), (status = 404), (status = 422)))]
+pub async fn admin_resend_confirmation(
+    State(s): State<AppState>,
+    crate::extract::RequirePermission(u, _): crate::extract::RequirePermission<
+        crate::extract::perms::OrdersManage,
+    >,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    let o = s.orders().get(id).await?.ok_or(AppError::NotFound)?;
+    if crate::mail::disabled(&s)
+        .await?
+        .iter()
+        .any(|d| d == "order_confirmation")
+    {
+        return Err(AppError::Validation("error.email_template_disabled").into());
+    }
+    crate::event_mail::send_order_confirmation(&s, o.id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "order.confirmation_resent",
+        Some(&o.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "number": o.number }),
+    )
+    .await?;
+    Ok((
+        axum::http::StatusCode::ACCEPTED,
+        Json(json!({ "ok": true, "template": "order_confirmation" })),
+    ))
+}
+
 /// Refund an order: credit the paid invoice in full (credit note) and close
 /// the order. Unpaid orders must be cancelled instead.
 #[utoipa::path(post, path = "/api/v1/admin/orders/{id}/refund", responses((status = 200), (status = 404), (status = 409)))]

@@ -2956,7 +2956,7 @@
   "email.name.upgrade_order_confirmation": "Upgrade order confirmation",
   "email.new_service_info.body": "Hi {{name}},\n\nYour service {{service}} is now active.\nUsername: {{username}}\nServer: {{server}}\n\nManage it here: {{link}}",
   "email.new_service_info.subject": "Your {{service}} is ready",
-  "email.order_confirmation.body": "Hi {{name}},\n\nWe received your order #{{order_number}} for {{total}}. We will notify you when it is active.\n\nDetails: {{link}}",
+  "email.order_confirmation.body": "Hi {{name}},\n\nWe received your order #{{order_number}} for {{total}}. We will notify you when it is active.\n\n{{items}}\n\nDetails: {{link}}",
   "email.order_confirmation.subject": "Order confirmation #{{order_number}}",
   "email.password_changed.body": "Hi {{name}},\n\nThe password for your account was changed from IP {{ip}}. If this was not you, reset it now: {{link}}",
   "email.password_changed.subject": "Your password was changed",
@@ -6528,7 +6528,7 @@
   "ops.email_sent": "E-mail mis en file d'attente",
   "ops.choose_template": "Choisir un modèle",
   "error.email_template": "Ce modèle d'e-mail ne peut pas être envoyé de cette façon.",
-  "error.email_template_disabled": "Ce modèle d'e-mail est désactivé.",
+  "error.email_template_disabled": "This email template is disabled.",
   "mass.cancel_end_of_period": "Cancel at end of billing period",
   "mass.reason": "Reason (optional)",
   "support.canned_category": "Catégorie",
@@ -7329,5 +7329,8 @@
   "affiliate.mode.last_click": "Last click",
   "affiliate.mode.first_click": "First click",
   "error.invalid_cookie_days": "Cookie duration must be between 1 and 3650 days",
-  "client_actions.merge_detail": "Services, invoices, tickets, domains, and credit move to the surviving client. This account is closed and its sessions end."
+  "client_actions.merge_detail": "Services, invoices, tickets, domains, and credit move to the surviving client. This account is closed and its sessions end.",
+  "admin_orders.resend_confirmation": "Resend confirmation",
+  "admin_orders.confirmation_sent": "Order confirmation emailed",
+  "audit.event.order.confirmation_resent": "Order confirmation resent"
 }
