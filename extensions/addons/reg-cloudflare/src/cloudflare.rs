@@ -2,12 +2,12 @@
 //! `replace_dns` / `get_dns`, toggle DNSSEC. Domain commerce (transfer, lock,
 //! WHOIS privacy) is not supported — use a real registrar for those.
 use pelty_addon_registrar_common::*;
+use pelty_provisioning::BoxFuture;
 use pelty_provisioning::registrar::{
     Contact, DnsZoneRecord, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain,
 };
 use pelty_provisioning::registrars::{RegRequest, RegTransport};
-use pelty_provisioning::BoxFuture;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub const ID: &str = "cloudflare";
@@ -338,7 +338,11 @@ impl RegistrarModule for Cloudflare {
                 }
                 let body = json!({ "deletes": deletes, "posts": posts });
                 match self
-                    .cf("POST", &format!("/zones/{zid}/dns_records/batch"), Some(body))
+                    .cf(
+                        "POST",
+                        &format!("/zones/{zid}/dns_records/batch"),
+                        Some(body),
+                    )
                     .await
                 {
                     Ok(_) => return Ok(()),
@@ -431,12 +435,13 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(t.requests().last().unwrap().method, "POST");
-        assert!(t
-            .requests()
-            .last()
-            .unwrap()
-            .url
-            .contains("/dns_records/batch"));
+        assert!(
+            t.requests()
+                .last()
+                .unwrap()
+                .url
+                .contains("/dns_records/batch")
+        );
     }
 
     #[tokio::test]
