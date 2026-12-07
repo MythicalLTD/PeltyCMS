@@ -71,10 +71,12 @@ async fn invoice_pdf_branding_and_ownership() {
         call(&app, "GET", br, None, &alice.h()).await.status,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "red"})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let r = call(&app, "PUT", br, Some(json!({"company_name": "Pelty Test SRL", "address": "Str. Ștefan cel Mare 1\nBucurești", "tax_id": "RO123", "footer": "Thank you!", "accent": "#1E40AF"})), &admin.h()).await;
+    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "red", "watermark": ""})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "#111827", "watermark": "x".repeat(41)})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = call(&app, "PUT", br, Some(json!({"company_name": "Pelty Test SRL", "address": "Str. Ștefan cel Mare 1\nBucurești", "tax_id": "RO123", "footer": "Thank you!", "accent": "#1E40AF", "watermark": "COPY"})), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["accent"], "#1e40af");
+    assert_eq!(r.body["watermark"], "COPY");
 
     let r = call(&app, "POST", "/api/v1/admin/invoices", Some(json!({"customer_id": aid, "currency": "EUR", "finalize": true,
         "items": [{"description": "Hosting plan", "quantity": "2", "unit_price": "12.50", "tax_rate": "19"}]})), &admin.h()).await;
@@ -100,6 +102,7 @@ async fn invoice_pdf_branding_and_ownership() {
         "Alice",
         &number,
         "Thank you!",
+        "COPY",
     ] {
         assert!(text.contains(needle), "missing {needle} in {text}");
     }

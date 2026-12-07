@@ -329,6 +329,7 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         accent: b.rgb(),
         page_label: t("pdf.page"),
         logo: logo(s).await,
+        watermark: (!b.watermark.is_empty()).then_some(b.watermark),
     };
     Ok(pdf::render(&doc))
 }

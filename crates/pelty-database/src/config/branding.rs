@@ -19,6 +19,8 @@ pub struct InvoiceBranding {
     pub footer: String,
     /// Accent colour as `#rrggbb`; empty = neutral.
     pub accent: String,
+    /// Optional diagonal PDF stamp (e.g. PAID, COPY, DRAFT); empty = none.
+    pub watermark: String,
 }
 
 impl InvoiceBranding {
@@ -28,12 +30,22 @@ impl InvoiceBranding {
             (&mut self.tax_id, 100),
             (&mut self.address, 1000),
             (&mut self.footer, 1000),
+            (&mut self.watermark, 40),
         ] {
             *v = v.trim().to_string();
             if v.chars().count() > max {
                 return Err("error.field_too_long");
             }
         }
+        // Collapse internal whitespace; strip control characters.
+        self.watermark = self
+            .watermark
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         self.accent = self.accent.trim().to_ascii_lowercase();
         if !self.accent.is_empty() && self.rgb().is_none() {
             return Err("error.invalid_color");
@@ -109,6 +121,19 @@ mod tests {
         .is_err());
         assert!(InvoiceBranding {
             company_name: "x".repeat(201),
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        let w = InvoiceBranding {
+            watermark: "  PAID\t  ".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(w.watermark, "PAID");
+        assert!(InvoiceBranding {
+            watermark: "x".repeat(41),
             ..Default::default()
         }
         .normalized()

@@ -33,6 +33,8 @@ pub struct InvoiceDoc {
     pub page_label: String,
     /// Company logo drawn top-left above the seller block.
     pub logo: Option<Logo>,
+    /// Optional diagonal stamp overlay (PAID / COPY / DRAFT …).
+    pub watermark: Option<String>,
 }
 
 /// Decoded logo: 8-bit RGB pixels plus an optional alpha mask.
@@ -82,6 +84,7 @@ const M: f32 = 48.0;
 const REG: Name<'static> = Name(b"F1");
 const BOLD: Name<'static> = Name(b"F2");
 const IMG: Name<'static> = Name(b"Im1");
+const GS: Name<'static> = Name(b"GS1");
 const LOGO_H: f32 = 36.0;
 
 static DEJAVU: &[u8] = include_bytes!("../../assets/fonts/DejaVuSans.ttf");
@@ -206,6 +209,21 @@ impl Page {
         self.c.fill_nonzero();
         self.c.set_fill_rgb(0.0, 0.0, 0.0);
     }
+    /// Diagonal semi-transparent stamp centred on the page (WHMCS-style).
+    fn watermark(&mut self, f: &Fonts, text: &str) {
+        let size = 56.0;
+        let label = f.fit(text, size, W * 0.9);
+        let w = f.width(&label, size, true);
+        let angle = 35.0_f32.to_radians();
+        let (cos, sin) = (angle.cos(), angle.sin());
+        self.c.save_state();
+        self.c.set_parameters(GS);
+        self.c.set_fill_rgb(0.55, 0.55, 0.55);
+        self.c.transform([cos, sin, -sin, cos, W / 2.0, H / 2.0]);
+        self.text(f, -w / 2.0, -size / 3.0, size, true, &label);
+        self.c.restore_state();
+        self.c.set_fill_rgb(0.0, 0.0, 0.0);
+    }
 }
 
 // Column right edges (description is left-aligned at M).
@@ -324,6 +342,11 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
 
     // Footer + page numbers, then assemble.
     let total = pages.len();
+    let watermark = d
+        .watermark
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let mut pdf = Pdf::new();
     let catalog = Ref::new(1);
     let tree = Ref::new(2);
@@ -333,10 +356,15 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
     let img = Ref::new(next);
     let smask = Ref::new(next + 1);
     next += 2;
+    let gs = Ref::new(next);
+    next += 1;
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree)
         .kids(page_ids.iter().copied())
         .count(total as i32);
+    if watermark.is_some() {
+        pdf.ext_graphics(gs).non_stroking_alpha(0.18);
+    }
     for (i, mut pg) in pages.into_iter().enumerate() {
         pg.rule(M + 22.0, 0.8);
         let mut fy = M + 10.0;
@@ -346,6 +374,9 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
         }
         let label = format!("{} {}/{}", d.page_label, i + 1, total);
         pg.right(&fx, W - M, M + 10.0, 7.5, false, &label);
+        if let Some(w) = watermark {
+            pg.watermark(&fx, w);
+        }
         let id = page_ids[i];
         let content = Ref::new(id.get() + 1);
         let mut page = pdf.page(id);
@@ -357,6 +388,9 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
             res.fonts().pair(REG, f1).pair(BOLD, f2);
             if d.logo.is_some() && i == 0 {
                 res.x_objects().pair(IMG, img);
+            }
+            if watermark.is_some() {
+                res.ext_g_states().pair(GS, gs);
             }
         }
         page.finish();
@@ -486,6 +520,7 @@ mod tests {
             accent: Some((0.1, 0.2, 0.7)),
             page_label: "Page".into(),
             logo: None,
+            watermark: None,
         }
     }
 
@@ -560,5 +595,18 @@ mod tests {
         let s = fx.fit(&"W".repeat(500), 9.0, 100.0);
         assert!(fx.width(&s, 9.0, false) <= 100.0 && s.ends_with('…'));
         assert_eq!(fx.fit("short", 9.0, 100.0), "short");
+    }
+
+    #[test]
+    fn embeds_watermark_with_alpha() {
+        let mut d = doc(2);
+        d.watermark = Some("PAID".into());
+        let b = render(&d);
+        let t = String::from_utf8_lossy(&b);
+        assert!(t.contains("/ExtGState") && t.contains("/ca") && t.contains("/GS1"));
+        // Stamp glyphs go through the bold subset + ToUnicode (not ASCII in the stream).
+        assert!(t.contains("/FontFile2") && t.contains("/ToUnicode"));
+        let plain = render(&doc(2));
+        assert!(!String::from_utf8_lossy(&plain).contains("/ExtGState"));
     }
 }

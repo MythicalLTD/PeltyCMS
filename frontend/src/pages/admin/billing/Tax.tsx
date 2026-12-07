@@ -121,13 +121,13 @@ function RuleDialog({ rule, open, onOpenChange }: { rule: TaxRule | null; open: 
   );
 }
 
-export interface InvoiceBranding { company_name: string; address: string; tax_id: string; footer: string; accent: string }
+export interface InvoiceBranding { company_name: string; address: string; tax_id: string; footer: string; accent: string; watermark: string }
 export const isHexColor = (s: string) => /^#[0-9a-fA-F]{6}$/.test(s);
 
 function BrandingCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "invoice-branding"], queryFn: () => api<InvoiceBranding>("/admin/settings/invoice-branding") });
-  const [form, setForm] = useState<InvoiceBranding>(data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827" });
+  const [form, setForm] = useState<InvoiceBranding>(data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827", watermark: "" });
   const [seen, setSeen] = useState(data);
   if (data !== seen) {
     setSeen(data);
@@ -151,6 +151,10 @@ function BrandingCard() {
           </div>
           <div className="flex flex-col gap-2"><Label htmlFor="br-address">{t("admin.branding.address")}</Label><Textarea id="br-address" rows={3} maxLength={1000} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
           <div className="flex flex-col gap-2"><Label htmlFor="br-footer">{t("admin.branding.footer")}</Label><Textarea id="br-footer" rows={2} maxLength={1000} value={form.footer} onChange={(e) => setForm({ ...form, footer: e.target.value })} /></div>
+          <div className="flex flex-col gap-2">
+            <Field id="br-watermark" label={t("admin.branding.watermark")} maxLength={40} value={form.watermark} onChange={(e) => setForm({ ...form, watermark: e.target.value })} />
+            <p className="text-xs text-muted-foreground">{t("admin.branding.watermark_hint")}</p>
+          </div>
           <div className="flex items-end gap-2">
             <div className="max-w-40"><Field id="br-accent" label={t("admin.branding.accent")} maxLength={7} value={form.accent} onChange={(e) => setForm({ ...form, accent: e.target.value })} /></div>
             <span aria-hidden className="mb-1 size-8 rounded-md border" style={{ backgroundColor: isHexColor(form.accent) ? form.accent : undefined }} />
