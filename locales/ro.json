@@ -4312,7 +4312,7 @@
   "error.time_entry_locked": "Pontajele facturate nu pot fi șterse.",
   "error.project_link_invalid": "Tichetul sau factura nu aparține clientului proiectului.",
   "error.project_no_client": "Asociază mai întâi un client proiectului.",
-  "error.project_nothing_to_bill": "Nu există timp facturabil nefacturat sau nu este setat un tarif orar.",
+  "error.project_nothing_to_bill": "Nu există timp facturabil nefacturat sau tariful orar este 0.",
   "nav.getting_started": "Primii pași",
   "navdesc.admin_getting_started": "Lista de configurare inițială",
   "setup.banner_title": "Finalizează configurarea magazinului",

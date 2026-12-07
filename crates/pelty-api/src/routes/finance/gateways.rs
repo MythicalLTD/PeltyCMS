@@ -753,3 +753,9 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         assert_eq!(default_maturity("manual"), "local");
         assert_eq!(default_maturity("stripe"), "mock");
         assert_eq!(vendored_gateway_maturity("payu"), Some("sandbox"));
+        json!({ "items": items, "currency": inv.currency, "amount": balance, "status": inv.status }),
+            json!({ "status": p.status, "invoice_id": p.invoice_id }),
+            json!({ "status": "pending", "invoice_id": p.invoice_id }),
+                json!({ "status": "pending", "invoice_id": p.invoice_id }),
+    Ok(Json(json!({ "status": now, "invoice_id": p.invoice_id })))
+        assert_eq!(vendored_gateway_maturity("skrill"), Some("sandbox"));
