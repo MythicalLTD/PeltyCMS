@@ -339,16 +339,35 @@ pub async fn list_notices(
 #[derive(Deserialize, utoipa::IntoParams)]
 pub struct FeedQ {
     pub limit: Option<i64>,
+    /// Restrict to one kind: `order`, `ticket`, or `cancellation`.
+    pub kind: Option<String>,
+    /// When true, only return unread rows for this staff member.
+    pub unread: Option<bool>,
 }
 
 /// Activity feed + unread badges (pending orders, tickets, cancellations).
-#[utoipa::path(get, path = "/api/v1/admin/notification-center", params(FeedQ), responses((status = 200), (status = 403)))]
+#[utoipa::path(get, path = "/api/v1/admin/notification-center", params(FeedQ), responses((status = 200), (status = 403), (status = 422)))]
 pub async fn notification_center_feed(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::TodosManage>,
     Query(q): Query<FeedQ>,
 ) -> ApiResult<Json<Value>> {
-    let items = ncenter::feed(&s.pool, u.user_id, q.limit.unwrap_or(40)).await?;
+    let kind = q
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(str::to_owned);
+    let items = ncenter::feed(
+        &s.pool,
+        u.user_id,
+        q.limit.unwrap_or(40),
+        ncenter::FeedFilter {
+            kind,
+            unread_only: q.unread.unwrap_or(false),
+        },
+    )
+    .await?;
     let badges = ncenter::badges(&s.pool, u.user_id).await?;
     Ok(Json(json!({ "items": items, "badges": badges })))
 }

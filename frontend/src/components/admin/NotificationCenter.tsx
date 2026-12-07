@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import {
   badgeLabel,
+  feedPath,
   itemHref,
   kindBadgeVariant,
   sortFeed,
@@ -33,8 +34,8 @@ function useBadges() {
 
 function useFeed(enabled: boolean) {
   return useQuery({
-    queryKey: feedKey,
-    queryFn: () => api<NotifFeed>("/admin/notification-center?limit=12"),
+    queryKey: [...feedKey, "bell"],
+    queryFn: () => api<NotifFeed>(feedPath({ limit: 12 })),
     enabled,
     refetchInterval: enabled ? 30_000 : false,
   });
