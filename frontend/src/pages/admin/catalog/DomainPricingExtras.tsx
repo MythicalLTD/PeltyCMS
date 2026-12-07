@@ -35,7 +35,7 @@ export { eppMessagesPath };
 
 export interface MarginRule { tld: string; percent: string; fixed: string; min_margin: string; rounding: "cent" | "whole" | "ninety_nine" }
 interface SyncLine { tld: string; currency: string; action: string; old_register: string | null; new_register: string | null; old_renew: string | null; new_renew: string | null; old_transfer: string | null; new_transfer: string | null }
-interface SyncResult { dry_run: boolean; updated: number; invalid: number; lines: SyncLine[] }
+interface SyncResult { dry_run: boolean; updated: number; created: number; invalid: number; create_missing?: boolean; lines: SyncLine[] }
 interface Premium { enabled: boolean; markup_percent: string; max_price: string }
 
 const ROUNDINGS = ["cent", "whole", "ninety_nine"] as const;
@@ -53,6 +53,7 @@ export function PriceSyncCard() {
   const regs = useQuery({ queryKey: ["admin", "registrars"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/registrars") });
   const [rows, setRows] = useState<MarginRule[]>([]);
   const [registrar, setRegistrar] = useState("");
+  const [createMissing, setCreateMissing] = useState(false);
   const [result, setResult] = useState<SyncResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seenRules, setSeenRules] = useState(rules.data);
@@ -66,8 +67,15 @@ export function PriceSyncCard() {
     onError: (e) => setError(err(e)),
   });
   const sync = useMutation({
-    mutationFn: (dry: boolean) => api<SyncResult>("/admin/domains/sync-prices", { method: "POST", body: { registrar, dry_run: dry } }),
-    onSuccess: (r) => { setResult(r); setError(null); if (!r.dry_run) { toast.success(t("domains.tld_updated_n", { n: r.updated })); qc.invalidateQueries({ queryKey: ["admin", "tlds"] }); } },
+    mutationFn: (dry: boolean) => api<SyncResult>("/admin/domains/sync-prices", { method: "POST", body: { registrar, dry_run: dry, create_missing: createMissing } }),
+    onSuccess: (r) => {
+      setResult(r); setError(null);
+      if (!r.dry_run) {
+        toast.success(t("domains.sync_summary", { n: r.updated, created: r.created, invalid: r.invalid }));
+        qc.invalidateQueries({ queryKey: ["admin", "tlds"] });
+        qc.invalidateQueries({ queryKey: ["admin", "tld-costs"] });
+      }
+    },
     onError: (e) => setError(err(e)),
   });
   const set = (i: number, patch: Partial<MarginRule>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -109,9 +117,13 @@ export function PriceSyncCard() {
             <Button variant="outline" disabled={!registrar || sync.isPending} onClick={() => sync.mutate(true)}>{t("domains.sync_preview")}</Button>
             <Button disabled={!registrar || sync.isPending} onClick={() => sync.mutate(false)}><ArrowsClockwiseIcon aria-hidden />{t("domains.sync_apply")}</Button>
           </div>
+          <div className="flex items-center gap-2">
+            <Switch id="sync-create" checked={createMissing} onCheckedChange={setCreateMissing} />
+            <Label htmlFor="sync-create">{t("domains.sync_create_missing")}</Label>
+          </div>
           {result && (
             <>
-              <p className="text-sm text-muted-foreground">{t(result.dry_run ? "domains.sync_preview_summary" : "domains.sync_summary", { n: result.updated, invalid: result.invalid })}</p>
+              <p className="text-sm text-muted-foreground">{t(result.dry_run ? "domains.sync_preview_summary" : "domains.sync_summary", { n: result.updated, created: result.created, invalid: result.invalid })}</p>
               <ResponsiveTable
                 rows={result.lines}
                 rowKey={(l) => `${l.tld}-${l.currency}`}
