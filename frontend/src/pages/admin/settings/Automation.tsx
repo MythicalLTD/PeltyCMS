@@ -58,12 +58,15 @@ export function AutomationPanel() {
         {data.tasks.map((task) => {
           const [ik, n] = intervalParts(task.interval_secs);
           const label = task.source === "built-in" ? taskLabel(tCode, task.name) : task.name.slice(task.source.length + 1);
+          const hintKey = `automation.task.${task.name}_hint`;
+          const hint = task.source === "built-in" && tCode(hintKey) !== hintKey ? tCode(hintKey) : null;
           return (
             <div key={task.name} className="flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium">{label}</p>
                   <p className="truncate text-xs text-muted-foreground" title={task.name}>{task.schedule ? <span className="font-mono">{task.schedule}</span> : t(ik, { n })}</p>
+                  {hint ? <p className="text-xs text-muted-foreground line-clamp-2">{hint}</p> : null}
                 </div>
                 {task.tripped_at ? <Badge variant="destructive">{t("automation.tripped")}</Badge> : <Badge variant={healthVariant(task.health)}>{tCode(`automation.health.${task.health}`)}</Badge>}
               </div>
@@ -195,6 +198,56 @@ function HistoryDialog({ task, onClose }: { task: SchedTask; onClose: () => void
 }
 
 type Housekeeping = { prune_attachments_days: number; client_status_sync: boolean; ssl_monitoring: boolean; log_retention_days: number };
+
+type SslRenewSettings = { reminders_enabled: boolean; auto_renew_enabled: boolean; renew_lead_days: number; expiring_within_days: number };
+
+export function SslRenewSettingsCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin", "ssl-renew"], queryFn: () => api<SslRenewSettings>("/admin/settings/ssl-renew") });
+  const [v, setV] = useState<SslRenewSettings | null>(q.data ?? null);
+  const [seen, setSeen] = useState(q.data);
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) setV(q.data);
+  }
+  const save = useMutation({
+    mutationFn: (b: SslRenewSettings) => api<SslRenewSettings>("/admin/settings/ssl-renew", { method: "PUT", body: b }),
+    onSuccess: (d) => { qc.setQueryData(["admin", "ssl-renew"], d); toast.success(t("common.saved")); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  if (!v) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("ssl.renew.settings_title")}</CardTitle></CardHeader>
+      <CardContent>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(v); }}>
+          <div className="flex items-start gap-2">
+            <Switch id="ssl-rem" checked={v.reminders_enabled} onCheckedChange={(c) => setV({ ...v, reminders_enabled: c })} />
+            <div className="flex flex-col gap-1"><Label htmlFor="ssl-rem">{t("ssl.renew.reminders")}</Label><p className="text-sm text-muted-foreground">{t("ssl.renew.reminders_hint")}</p></div>
+          </div>
+          <div className="flex items-start gap-2">
+            <Switch id="ssl-ar" checked={v.auto_renew_enabled} onCheckedChange={(c) => setV({ ...v, auto_renew_enabled: c })} />
+            <div className="flex flex-col gap-1"><Label htmlFor="ssl-ar">{t("ssl.renew.auto_renew")}</Label><p className="text-sm text-muted-foreground">{t("ssl.renew.auto_renew_hint")}</p></div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="ssl-lead">{t("ssl.renew.lead_days")}</Label>
+              <Input id="ssl-lead" type="number" min={1} max={90} value={v.renew_lead_days} onChange={(e) => setV({ ...v, renew_lead_days: Number(e.target.value) || 14 })} />
+              <p className="text-sm text-muted-foreground">{t("ssl.renew.lead_days_hint")}</p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="ssl-within">{t("ssl.renew.within_days")}</Label>
+              <Input id="ssl-within" type="number" min={7} max={365} value={v.expiring_within_days} onChange={(e) => setV({ ...v, expiring_within_days: Number(e.target.value) || 30 })} />
+              <p className="text-sm text-muted-foreground">{t("ssl.renew.within_days_hint")}</p>
+            </div>
+          </div>
+          <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function HousekeepingCard() {
   const { t, tCode } = useI18n();

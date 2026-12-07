@@ -29,19 +29,28 @@ pub struct DailyStats {
 
 /// Daily pass: expiry reminders + vendor auto-renew for SSL products.
 pub async fn daily(s: &AppState, today: time::Date) -> AppResult<DailyStats> {
+    let cfg = pelty_database::ssl_renew_settings::get(&s.pool).await?;
     let mut st = DailyStats::default();
-    let max = REMINDER_DAYS.iter().copied().max().unwrap_or(0);
+    let lead = cfg.renew_lead_days_i64();
+    let max = if cfg.reminders_enabled {
+        cfg.reminder_horizon_i64()
+    } else {
+        lead
+    };
     let due = ssl_services::expiring(&s.pool, today, max).await?;
     for row in &due {
         let left = (row.valid_until - today).whole_days();
-        if let Some(th) = ssl_services::threshold(left, REMINDER_DAYS) {
-            if ssl_services::claim_reminder(&s.pool, row.service_id, row.valid_until, th).await? {
-                if send_reminder(s, row, left).await? {
-                    st.reminders += 1;
+        if cfg.reminders_enabled {
+            if let Some(th) = ssl_services::threshold(left, REMINDER_DAYS) {
+                if ssl_services::claim_reminder(&s.pool, row.service_id, row.valid_until, th).await?
+                {
+                    if send_reminder(s, row, left).await? {
+                        st.reminders += 1;
+                    }
                 }
             }
         }
-        if left <= RENEW_LEAD_DAYS && row.auto_renew_ok {
+        if cfg.auto_renew_enabled && left <= lead && row.auto_renew_ok {
             match try_renew(s, row).await {
                 Ok(true) => st.renewed += 1,
                 Ok(false) => {}
