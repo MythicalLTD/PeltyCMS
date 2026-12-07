@@ -943,3 +943,39 @@ mod tests {
         );
     }
 }
+use axum::extract::{ConnectInfo, Path, Request, State};
+use pelty_auth::policy::{self, SecurityPolicy};
+            "/admin/security/password-expiry-reminders",
+            get(get_password_expiry_reminders).put(put_password_expiry_reminders),
+// ----- password expiry reminders -----
+#[utoipa::path(get, path = "/api/v1/admin/security/password-expiry-reminders", responses((status = 200), (status = 403)))]
+pub async fn get_password_expiry_reminders(
+    let cfg = pelty_database::password_expiry::settings(&s.pool).await?;
+    Ok(Json(serde_json::to_value(cfg).map_err(AppError::internal)?))
+#[utoipa::path(put, path = "/api/v1/admin/security/password-expiry-reminders", responses((status = 200), (status = 422)))]
+pub async fn put_password_expiry_reminders(
+    Json(b): Json<pelty_database::password_expiry::PasswordExpiryReminderSettings>,
+    let cfg = pelty_database::password_expiry::set_settings(&s.pool, b).await?;
+        "security.password_expiry_reminders_updated",
+        serde_json::to_value(&cfg).unwrap_or(json!({})),
+    Ok(Json(serde_json::to_value(cfg).map_err(AppError::internal)?))
+        return Err(AppError::Denied("error.impersonation_api_key").into());
+        return Err(AppError::Validation("error.impersonation_self").into());
+        return Err(AppError::Validation("error.impersonation_nested").into());
+    let user = users::find(&s.pool, target)
+        return Err(AppError::Denied("error.impersonation_staff").into());
+    db::mark_impersonation(&s.pool, issued.session.id, admin.user_id, admin.session_id).await?;
+        json!({ "target_user": target, "customer_id": customer, "session": issued.session.id }),
+    impersonate(&s, &u, &g, &headers, id, None).await
+        Some((admin, _)) => {
+            let a = users::find(&s.pool, admin).await?;
+            Ok(Json(
+                json!({ "active": true, "admin_id": admin, "admin_email": a.map(|a| a.email) }),
+            ))
+    let (admin, parent) = db::impersonation_of(&s.pool, u.session_id)
+        json!({ "target_user": u.user_id }),
+                r = Json(json!({ "restored": true, "redirect": "/admin/customers" }))
+                    .into_response();
+    let moved = db::merge_customers(&s.pool, id, b.into).await?;
+        json!({ "into": b.into, "rows": moved }),
+        json!({ "from": id, "into": b.into, "moved_rows": moved }),

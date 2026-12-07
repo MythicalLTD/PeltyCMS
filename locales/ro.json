@@ -2910,7 +2910,7 @@
   "email.domain_transfer_failed.subject": "Transfer eșuat: {{domain}}",
   "email.domain_transfer_initiated.body": "Salut {{name}},\n\nTransferul domeniului {{domain}} a început. Poate dura până la 7 zile.\n\nDetalii: {{link}}",
   "email.domain_transfer_initiated.subject": "Transfer inițiat: {{domain}}",
-  "email.invoice_payment_confirmation.body": "Salut {{name}},\n\nÎți mulțumim, am primit plata de {{amount_paid}} pentru factura {{invoice_number}} pe {{date_paid}}.\n\nMetodă: {{payment_method}}\nReferință: {{transaction_id}}\nTotal factură: {{total}}\nSold: {{amount_due}}\n\nFactura: {{link}}",
+  "email.invoice_payment_confirmation.body": "Salut {{name}},\n\nÎți mulțumim, am primit plata pentru factura {{invoice_number}} ({{total}}).\n\nFactura: {{link}}",
   "email.invoice_payment_confirmation.subject": "Plată primită pentru {{invoice_number}}",
   "email.invoice_refund_confirmation.body": "Salut {{name}},\n\nAm emis o rambursare de {{total}} pentru factura {{invoice_number}}.\n\nDetalii: {{link}}",
   "email.invoice_refund_confirmation.subject": "Rambursare pentru factura {{invoice_number}}",
@@ -7591,5 +7591,16 @@
   "error.invalid_escalation_target": "Alege un departament sau un grup de personal țintă pentru auto-escaladare.",
   "error.invoice_not_paid": "Doar facturile plătite pot primi confirmarea de plată.",
   "invoice_ops.resend_payment_confirmation": "Retrimite confirmarea de plată",
-  "invoice_ops.payment_confirmation_sent": "Confirmarea de plată a fost trimisă"
+  "invoice_ops.payment_confirmation_sent": "Confirmarea de plată a fost trimisă",
+  "email.password_expiry_reminder.subject": "Your {{company}} password expires on {{expires_on}}",
+  "email.password_expiry_reminder.body": "Hi {{name}},\n\nYour {{company}} account password expires on {{expires_on}} ({{days}} day(s) left).\n\nPlease change it here:\n{{link}}\n\nIf you recently changed your password, you can ignore this message.",
+  "email.name.password_expiry_reminder": "Password expiry reminder",
+  "automation.task.security.password_expiry": "Password expiry reminders",
+  "security.pw_expiry_reminders": "Password expiry reminders",
+  "security.pw_expiry_reminders_hint": "Email staff and/or clients before their password reaches the max age above. Day-of-expiry notices are optional. Reminders only send when a max age is set.",
+  "security.pw_expiry_enabled": "Send reminder emails",
+  "security.pw_expiry_days_before": "Days before expiry",
+  "security.pw_expiry_at_expiry": "Also remind on the expiry day",
+  "security.pw_expiry_include_staff": "Remind staff",
+  "security.pw_expiry_include_clients": "Remind clients"
 }

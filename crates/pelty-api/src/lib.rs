@@ -38,6 +38,7 @@ pub use access::game_sso;
 pub use access::geoip;
 pub use access::oauth;
 pub use access::oidc_provider;
+pub use access::password_expiry;
 pub use access::saml;
 pub use access::security;
 pub use access::security_headers;

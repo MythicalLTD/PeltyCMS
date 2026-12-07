@@ -235,6 +235,17 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "ip", "link", "company"],
     },
     TemplateDef {
+        name: "password_expiry_reminder",
+        vars: &[
+            "name",
+            "days",
+            "expires_on",
+            "link",
+            "account_kind",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "order_confirmation",
         vars: &["name", "order_number", "items", "total", "link", "company"],
     },

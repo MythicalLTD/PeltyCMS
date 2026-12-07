@@ -380,3 +380,4 @@ async fn cron_breaker_and_catch_up() {
     )
     .await;
 }
+    assert!(tasks.iter().any(|t| t["kind"] == "security.password_expiry"));

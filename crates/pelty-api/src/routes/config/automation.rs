@@ -873,3 +873,4 @@ mod tests {
         );
     }
 }
+    (crate::password_expiry::JOB_KIND, 86_400),

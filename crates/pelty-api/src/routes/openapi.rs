@@ -1698,3 +1698,5 @@ mod coverage {
         super::cancellation_reasons::MoveReason,
         super::support::set_department_escalation,
         super::support::DepartmentEscalationBody,
+        crate::security::get_password_expiry_reminders,
+        crate::security::put_password_expiry_reminders,
