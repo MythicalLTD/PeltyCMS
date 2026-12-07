@@ -445,3 +445,7 @@ pub const WIDGETS: [&str; 12] = [
                 "overdue_invoices",
                 "open_tickets",
                 "expiring_domains",
+pub const WIDGETS: [&str; 8] = [
+pub const CLIENT_WIDGETS: [&str; 8] = [
+             WHERE a.status = 'scheduled' AND a.scheduled_on >= r.a AND a.scheduled_on < r.b
+            widgets: vec![d.widgets[3].clone(), d.widgets[0].clone()],
