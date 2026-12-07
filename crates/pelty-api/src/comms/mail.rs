@@ -402,3 +402,5 @@ pub async fn enqueue_with_unsubscribe(
                 return Ok(json!({ "template": name, "cancelled": true }))
     u.locale
         .clone()
+    // Confirm link is one-time; never log/resend the body.
+    "status_subscribe_confirm",

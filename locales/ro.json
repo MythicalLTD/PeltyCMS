@@ -7792,5 +7792,14 @@
   "audit.event.fraud.hold_cleared": "Reținere pentru fraudă ridicată (suprascriere manuală)",
   "notify.event.order.fraud_approved": "Fraudă: reținere ridicată",
   "audit.event.order.reopened": "Comandă readusă în așteptare",
-  "account.pref_login_alerts": "Alerte de autentificare pentru IP-uri noi"
+  "account.pref_login_alerts": "Alerte de autentificare pentru IP-uri noi",
+  "netstatus.back_to_status": "Înapoi la pagina de status",
+  "netstatus.subscribers_title": "Abonați email",
+  "netstatus.subscribers_hint": "Persoane care s-au abonat la emailuri de incidente.",
+  "netstatus.subscribers_summary": "{confirmed} confirmați · {pending} în așteptare",
+  "netstatus.subscribers_none": "Niciun abonat încă.",
+  "netstatus.subscriber_confirmed": "Confirmat",
+  "netstatus.subscriber_pending": "Confirmare în așteptare",
+  "netstatus.subscriber_remove": "Elimină abonatul",
+  "netstatus.subscriber_remove_confirm": "Elimini pe {email} din emailurile de status?"
 }

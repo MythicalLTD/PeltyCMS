@@ -594,6 +594,8 @@ use utoipa::OpenApi;
         super::network_status::unsub_lookup,
         super::network_status::unsub_apply,
         super::network_status::admin_list,
+        super::network_status::admin_subscribers,
+        super::network_status::admin_remove_subscriber,
         super::network_status::create,
         super::network_status::update,
         super::network_status::add_update,

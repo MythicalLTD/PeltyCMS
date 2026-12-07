@@ -505,3 +505,78 @@ export function StatusUnsubscribePage() {
       />
       {data && data.items.length === 0 && <EmptyState icon={PulseIcon} title={t("netstatus.none")} />}
       {data?.items.map((i) => (
+import { Link, useParams } from "react-router";
+  const names = [...new Set(open.map((i) => i.component.trim()).filter(Boolean))].toSorted((a, b) => a.localeCompare(b));
+  const go = useMutation({
+    mutationFn: () => api(`/public/network-status/confirm/${token}`, { method: "POST" }),
+    onSuccess: () => setError(null),
+  const done = go.isSuccess || !!look.data?.confirmed;
+        {look.isLoading && <Skeleton className="h-10 w-full" />}
+        <FormError message={error} />
+        {done ? (
+          <>
+            <p className="text-sm">{t("netstatus.confirm_done")}</p>
+            <Button asChild variant="outline"><Link to="/status">{t("netstatus.back_to_status")}</Link></Button>
+          </>
+        ) : look.data && !look.data.confirmed && (
+  const go = useMutation({
+    mutationFn: () => api(`/public/network-status/unsubscribe/${token}`, { method: "POST" }),
+    onSuccess: () => setError(null),
+        {look.isLoading && <Skeleton className="h-10 w-full" />}
+        <FormError message={error} />
+        {go.isSuccess ? (
+          <>
+            <p className="text-sm">{t("netstatus.unsub_done")}</p>
+            <Button asChild variant="outline"><Link to="/status">{t("netstatus.back_to_status")}</Link></Button>
+          </>
+        ) : look.data && (
+interface AdminSubscriber {
+  email: string;
+  locale: string;
+  confirmed_at: string | null;
+function AdminSubscribersCard() {
+  const { t, lang } = useI18n();
+    queryKey: ["admin", "netstatus", "subscribers"],
+    queryFn: () => api<{ items: AdminSubscriber[]; confirmed: number; pending: number }>("/admin/network-status/subscribers"),
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/admin/network-status/subscribers/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "netstatus"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "netstatus", "subscribers"] });
+    },
+        <CardTitle>{t("netstatus.subscribers_title")}</CardTitle>
+        <CardDescription>
+          {data
+            ? t("netstatus.subscribers_summary", { confirmed: data.confirmed, pending: data.pending })
+            : t("netstatus.subscribers_hint")}
+        {isLoading && <Skeleton className="h-16 w-full" />}
+        {data && data.items.length === 0 && <p className="text-sm text-muted-foreground">{t("netstatus.subscribers_none")}</p>}
+        {data && data.items.length > 0 && (
+          <ul className="grid gap-2">
+            {data.items.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="grid gap-0.5">
+                  <span className="font-medium">{s.email}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {s.locale} · {s.confirmed_at ? t("netstatus.subscriber_confirmed") : t("netstatus.subscriber_pending")}
+                    {" · "}
+                    {formatDateTime(s.created_at, lang)}
+                  </span>
+                </div>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button size="icon" variant="ghost" aria-label={t("netstatus.subscriber_remove")} disabled={remove.isPending}>
+                      <TrashIcon aria-hidden />
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{t("netstatus.subscriber_remove_confirm", { email: s.email })}</AlertDialogTitle>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => remove.mutate(s.id)}>{t("common.delete")}</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+      <AdminSubscribersCard />

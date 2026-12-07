@@ -7799,5 +7799,14 @@
   "audit.event.fraud.hold_cleared": "Fraud hold cleared (manual override)",
   "notify.event.order.fraud_approved": "Fraud: hold cleared",
   "audit.event.order.reopened": "Order set back to pending",
-  "account.pref_login_alerts": "Login alerts for new IP addresses"
+  "account.pref_login_alerts": "Login alerts for new IP addresses",
+  "netstatus.back_to_status": "Back to status page",
+  "netstatus.subscribers_title": "Email subscribers",
+  "netstatus.subscribers_hint": "People who opted in for incident emails.",
+  "netstatus.subscribers_summary": "{confirmed} confirmed · {pending} pending",
+  "netstatus.subscribers_none": "No subscribers yet.",
+  "netstatus.subscriber_confirmed": "Confirmed",
+  "netstatus.subscriber_pending": "Pending confirmation",
+  "netstatus.subscriber_remove": "Remove subscriber",
+  "netstatus.subscriber_remove_confirm": "Remove {email} from status emails?"
 }

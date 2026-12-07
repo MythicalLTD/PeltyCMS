@@ -445,3 +445,49 @@ async fn network_status_subscribe_confirm_and_notify() {
             &[]
     let admin_list = call(
     assert_eq!(admin_list.body["subscribers"], 0);
+async fn network_status_subscribe_edge_cases_and_admin_list() {
+    let email = format!("status-edge-{}@example.test", uuid::Uuid::new_v4());
+            Some(json!({"email": "not-an-email", "locale": "en"})),
+                "/api/v1/public/network-status/confirm/{}",
+                uuid::Uuid::new_v4()
+                "/api/v1/public/network-status/unsubscribe/{}",
+                uuid::Uuid::new_v4()
+            "/api/v1/admin/network-status/subscribers",
+    let pending = call(
+        "/api/v1/admin/network-status/subscribers",
+    assert_eq!(pending.status, StatusCode::OK, "{:?}", pending.body);
+    assert_eq!(pending.body["pending"], 1);
+    assert_eq!(pending.body["confirmed"], 0);
+    let row = pending.body["items"]
+        .find(|i| i["email"] == email)
+        .expect("pending row");
+    assert!(row["confirmed_at"].is_null());
+    assert!(row["confirm_token"].is_null());
+    assert!(row["unsub_token"].is_null());
+    let pending_id = row["id"].as_str().unwrap().to_string();
+        .find(|m| m.text.contains("/status/confirm/"))
+    let token = confirm
+        .trim()
+    // Already confirmed: second subscribe is a no-op for mail.
+    let before = mails_to(&st, &email).await.len();
+            Some(json!({"email": email.to_uppercase(), "locale": "en"})),
+    assert_eq!(mails_to(&st, &email).await.len(), before);
+    let confirmed = call(
+        "/api/v1/admin/network-status/subscribers",
+    assert_eq!(confirmed.body["confirmed"], 1);
+    assert_eq!(confirmed.body["pending"], 0);
+    let id = confirmed.body["items"]
+        .find(|i| i["email"] == email)
+        .unwrap()["id"]
+        .as_str()
+        .to_string();
+    assert_eq!(id, pending_id);
+            &format!("/api/v1/admin/network-status/subscribers/{id}"),
+            &format!("/api/v1/admin/network-status/subscribers/{id}"),
+    let empty = call(
+        "/api/v1/admin/network-status/subscribers",
+    assert_eq!(empty.body["confirmed"], 0);
+    assert_eq!(empty.body["pending"], 0);
+            &admin.h(),
+        .body["subscribers"],
+        0
