@@ -241,3 +241,17 @@ import { OPEN_CHANGE, QuoteSummary, applyPlanLabel, type Lifecycle, type PlanQuo
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>{t("lifecycle.quote_plan")}</Button>
                 <Button size="sm" disabled={!quotedForTarget || change.isPending}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
+  const { data, error: loadError, isError: loadFailed } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
+  const loadMsg = loadFailed ? (loadError instanceof ApiError ? tCode(loadError.code) : t("error.internal")) : null;
+    mutationFn: () => { setError(null); return api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: (q) => { setError(null); setPlanQuote(q); },
+  const change = useMutation({
+    mutationFn: () => { setError(null); return api(`${base}/change`, { method: "POST", body: { product_id: target } }); },
+        <FormError message={error ?? loadMsg} />
+            <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); setError(null); }}>
+            {target && !quotedForTarget && !quotePlan.isPending && (
+              <p className="text-sm text-muted-foreground">{t("lifecycle.quote_required")}</p>
+              <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>
+                {quotePlan.isPending ? t("lifecycle.quoting") : t("lifecycle.quote_plan")}
+              </Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending || quotePlan.isPending}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>

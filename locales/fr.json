@@ -7604,7 +7604,7 @@
   "security.pw_expiry_include_staff": "Remind staff",
   "security.pw_expiry_include_clients": "Remind clients",
   "lifecycle.recurring": "New recurring amount",
-  "lifecycle.quote_plan": "Preview quote",
+  "lifecycle.quote_plan": "Aperçu du devis",
   "admin_orders.override": "Clear fraud hold",
   "admin_orders.override_hint": "Sets the order back to Pending and records your reason on the fraud check (WHMCS Set Back to Pending).",
   "admin_orders.override_reason": "Reason for clearing the fraud hold",
@@ -7785,5 +7785,8 @@
   "mfa.none_remaining": "You have no backup codes left. Generate a new set now so you can still sign in if you lose your authenticator.",
   "dashboard.todo.dismiss": "Masquer",
   "dashboard.todos_loading": "Chargement de vos tâches…",
-  "error.invalid_todo_kind": "Type de tâche inconnu."
+  "error.invalid_todo_kind": "Type de tâche inconnu.",
+  "lifecycle.quoting": "Calcul du devis…",
+  "lifecycle.quote_required": "Affichez le devis au prorata avant de confirmer.",
+  "lifecycle.quote_lines": "Lignes de facture"
 }

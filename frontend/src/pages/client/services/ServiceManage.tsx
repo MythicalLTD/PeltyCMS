@@ -394,3 +394,38 @@ export function QuoteSummary({
                     <Button size="sm" disabled={!optQuote || changeOpts.isPending} onClick={() => changeOpts.mutate()}>{applyPlanLabel(optQuote?.kind, t)}</Button>
                 <Label htmlFor="cancel-reason">{t("lifecycle.reason")}</Label>
                   <Button size="sm" variant="destructive" disabled={cancel.isPending}><XCircleIcon aria-hidden />{t("lifecycle.request_cancel")}</Button>
+  currency: string;
+/** Sum of rounded quote lines; used to keep due_now and preview rows aligned. */
+export function quoteLinesTotal(lines: PlanQuoteLine[]): number {
+  return lines.reduce((s, l) => s + Number(l.amount), 0);
+/** True when upgrade line amounts sum to due_now (within float noise). */
+export function quoteMatchesDue(quote: Pick<PlanQuote, "due_now" | "lines">): boolean {
+  return Math.abs(quoteLinesTotal(quote.lines) - Number(quote.due_now)) < 1e-9;
+        <div className="flex flex-col gap-1 border-t pt-2">
+          <p className="text-muted-foreground">{t("lifecycle.quote_lines")}</p>
+          <ul className="flex flex-col gap-1 text-muted-foreground">
+            {quote.lines!.map((line, i) => (
+              <li key={`${line.description}-${i}`} className="flex justify-between gap-3">
+                <span>{line.description}</span>
+                <span className="shrink-0 tabular-nums text-foreground">{money(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+  const { data, error: loadError, isError: loadFailed } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
+  const loadMsg = loadFailed ? (loadError instanceof ApiError ? tCode(loadError.code) : t("error.internal")) : null;
+    mutationFn: () => { setError(null); return api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: (q) => { setError(null); setPlanQuote(q); },
+  const change = useMutation({
+    mutationFn: () => { setError(null); return api(`${base}/change`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: () => { setTarget(""); done(); },
+    mutationFn: () => { setError(null); return api<OptionQuote>(`${base}/options/quote`, { method: "POST", body: { config: optSel } }); },
+    onSuccess: (q) => { setError(null); setOptQuote(q); },
+        <FormError message={error ?? loadMsg} />
+              <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); setError(null); }}>
+              {target && !quotedForTarget && !quotePlan.isPending && (
+                <p className="text-sm text-muted-foreground">{t("lifecycle.quote_required")}</p>
+                <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>
+                  {quotePlan.isPending ? t("lifecycle.quoting") : t("lifecycle.quote_plan")}
+                </Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending || quotePlan.isPending} onClick={() => change.mutate()}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>

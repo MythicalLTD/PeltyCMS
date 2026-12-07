@@ -7604,7 +7604,7 @@
   "security.pw_expiry_include_staff": "Remind staff",
   "security.pw_expiry_include_clients": "Remind clients",
   "lifecycle.recurring": "New recurring amount",
-  "lifecycle.quote_plan": "Preview quote",
+  "lifecycle.quote_plan": "Kostenvorschau",
   "admin_orders.override": "Clear fraud hold",
   "admin_orders.override_hint": "Sets the order back to Pending and records your reason on the fraud check (WHMCS Set Back to Pending).",
   "admin_orders.override_reason": "Reason for clearing the fraud hold",
@@ -7785,5 +7785,8 @@
   "mfa.none_remaining": "You have no backup codes left. Generate a new set now so you can still sign in if you lose your authenticator.",
   "dashboard.todo.dismiss": "Ausblenden",
   "dashboard.todos_loading": "Aufgaben werden geladen…",
-  "error.invalid_todo_kind": "Unbekannter Aufgabentyp."
+  "error.invalid_todo_kind": "Unbekannter Aufgabentyp.",
+  "lifecycle.quoting": "Angebot wird berechnet…",
+  "lifecycle.quote_required": "Zeigen Sie die anteilige Kostenvorschau an, bevor Sie bestätigen.",
+  "lifecycle.quote_lines": "Rechnungspositionen"
 }
