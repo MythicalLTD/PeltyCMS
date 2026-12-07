@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { blankMacro, macroActions, macroValid } from "@/lib/support/support";
+import {
+  blankMacro,
+  MACRO_MERGE_ALIASES,
+  MACRO_PLACEHOLDERS,
+  macroActions,
+  macroValid,
+} from "@/lib/support/support";
 
 describe("ticket macros", () => {
   it("needs a name and an action", () => {
@@ -16,5 +22,11 @@ describe("ticket macros", () => {
       .toEqual(["macros.do.reply", "macros.do.status", "macros.do.assign_unassign", "macros.do.tags"]);
     expect(macroActions({ ...blankMacro, reply_body: "n", reply_internal: true, set_priority: "high", set_department: "d" }))
       .toEqual(["macros.do.note", "macros.do.priority", "macros.do.department"]);
+  });
+  it("documents Pelty placeholders and WHMCS merge aliases", () => {
+    expect(MACRO_PLACEHOLDERS).toContain("customer_name");
+    expect(MACRO_MERGE_ALIASES).toContain("{$client_name}");
+    expect(MACRO_MERGE_ALIASES).toContain("[FIRSTNAME]");
+    expect(MACRO_MERGE_ALIASES).toContain("{$ticket_id}");
   });
 });

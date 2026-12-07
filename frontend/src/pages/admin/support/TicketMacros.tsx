@@ -17,7 +17,7 @@ import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import {
-  blankMacro, MACRO_PLACEHOLDERS, macroActions, macroValid, parseTags, PRIORITIES,
+  blankMacro, MACRO_MERGE_ALIASES, MACRO_PLACEHOLDERS, macroActions, macroValid, parseTags, PRIORITIES,
   type AssignMode, type Department, type MacroDraft, type OfferedMacro, type Staff, type TicketDetail, type TicketMacro,
 } from "@/lib/support/support";
 
@@ -80,7 +80,14 @@ function MacroDialog({ initial, trigger }: { initial?: TicketMacro; trigger: Rea
           <div className="grid gap-2"><Label htmlFor="m-desc">{t("macros.description")}</Label><Input id="m-desc" maxLength={500} value={d.description} onChange={(e) => set("description", e.target.value)} /></div>
           <div className="grid gap-2"><Label htmlFor="m-body">{t("macros.reply")}</Label>
             <Textarea id="m-body" rows={5} value={d.reply_body} onChange={(e) => set("reply_body", e.target.value)} />
-            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {MACRO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
+            <p className="text-xs text-muted-foreground">
+              {t("macros.placeholders")}{" "}
+              {MACRO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t("macros.merge_aliases")}{" "}
+              {MACRO_MERGE_ALIASES.map((p) => <code key={p} className="mr-1">{p}</code>)}
+            </p>
             <Label className="flex items-center gap-2"><Switch checked={d.reply_internal} onCheckedChange={(v) => set("reply_internal", v)} />{t("tickets.internal_note")}</Label></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-2"><Label>{t("macros.set_status")}</Label>{macroSelect(d.set_status, (v) => set("set_status", v), t("support.keep"), statuses.items.map((s) => ({ id: s.slug, name: statuses.label(s.slug) })))}</div>

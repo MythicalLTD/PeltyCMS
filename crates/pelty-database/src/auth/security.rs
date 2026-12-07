@@ -497,37 +497,176 @@ pub async fn close_customer(pool: &PgPool, id: Uuid) -> AppResult<Option<Option<
     Ok(owner)
 }
 
-/// Re-point every row that references customer `from` to `into`, then close
-/// `from` with `merged_into` set. Runs in one transaction. Returns the number
-/// of re-pointed rows. Tables with a UNIQUE customer reference keep the
-/// target's row (the source row is left on the closed account).
-pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult<i64> {
-    if from == into {
-        return Err(AppError::Validation("error.merge_same"));
+/// Friendly bucket keys for admin merge preview (unknown tables → `other`).
+pub fn merge_preview_key(table: &str) -> &'static str {
+    match table.trim_start_matches("public.") {
+        "services" => "services",
+        "domains" => "domains",
+        "invoices" => "invoices",
+        "tickets" => "tickets",
+        "customer_notes" => "notes",
+        "customer_contacts" => "contacts",
+        "orders" => "orders",
+        "credit_ledger" => "credit",
+        "chat_sessions" => "chats",
+        "payments" => "payments",
+        "quotes" => "quotes",
+        _ => "other",
     }
-    let mut tx = pool.begin().await.map_err(db_err)?;
-    let ok: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM customers WHERE id IN ($1,$2) AND merged_into IS NULL FOR UPDATE",
-    )
-    .bind(from)
-    .bind(into)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(db_err)?;
-    if ok.len() != 2 {
-        return Err(AppError::NotFound);
-    }
+}
+
+/// Surviving customer identity shown in the merge preview dialog.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergeTarget {
+    pub id: Uuid,
+    pub email: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub organization: String,
+}
+
+/// One countable bucket of rows that would re-point during a merge.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergeMove {
+    pub key: String,
+    pub count: i64,
+}
+
+/// Dry-run view of what a client merge would move.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergePreview {
+    pub from: Uuid,
+    pub into: MergeTarget,
+    pub moves: Vec<MergeMove>,
+    pub total: i64,
+}
+
+async fn customer_fk_refs(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> AppResult<Vec<(String, String)>> {
     // Every FK column pointing at customers(id), discovered from the catalog.
-    let refs: Vec<(String, String)> = sqlx::query_as(
+    sqlx::query_as(
         "SELECT c.conrelid::regclass::text, a.attname::text
            FROM pg_constraint c
            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
           WHERE c.contype = 'f' AND c.confrelid = 'customers'::regclass AND array_length(c.conkey, 1) = 1
             AND NOT (c.conrelid = 'customers'::regclass)",
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err)
+}
+
+async fn ensure_mergeable_pair(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    from: Uuid,
+    into: Uuid,
+    for_update: bool,
+) -> AppResult<()> {
+    if from == into {
+        return Err(AppError::Validation("error.merge_same"));
+    }
+    let sql = if for_update {
+        "SELECT id FROM customers WHERE id IN ($1,$2) AND merged_into IS NULL FOR UPDATE"
+    } else {
+        "SELECT id FROM customers WHERE id IN ($1,$2) AND merged_into IS NULL"
+    };
+    let ok: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(from)
+        .bind(into)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db_err)?;
+    if ok.len() != 2 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Count rows that would re-point if `from` were merged into `into`. Does not
+/// mutate. Unique-constrained source rows may stay behind during the real merge.
+pub async fn preview_merge_customers(
+    pool: &PgPool,
+    from: Uuid,
+    into: Uuid,
+) -> AppResult<MergePreview> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    ensure_mergeable_pair(&mut tx, from, into, false).await?;
+    let target = sqlx::query_as::<_, (Uuid, String, String, String, String)>(
+        "SELECT id, email::text, COALESCE(first_name,''), COALESCE(last_name,''), COALESCE(organization,'')
+           FROM customers WHERE id = $1",
+    )
+    .bind(into)
+    .fetch_one(&mut *tx)
     .await
     .map_err(db_err)?;
+    let refs = customer_fk_refs(&mut tx).await?;
+    let mut buckets = std::collections::BTreeMap::<&'static str, i64>::new();
+    let mut total = 0i64;
+    for (table, col) in refs {
+        let col = col.replace('"', "");
+        let q = format!(
+            "SELECT count(*)::bigint FROM {} WHERE \"{}\" = $1",
+            table, col
+        );
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
+            .bind(from)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        if n == 0 {
+            continue;
+        }
+        total += n;
+        *buckets.entry(merge_preview_key(&table)).or_default() += n;
+    }
+    tx.commit().await.map_err(db_err)?;
+    // Prefer a stable, admin-facing order; `other` last.
+    const ORDER: &[&str] = &[
+        "services", "domains", "invoices", "orders", "quotes", "payments", "credit", "tickets",
+        "chats", "notes", "contacts", "other",
+    ];
+    let mut moves = Vec::new();
+    for key in ORDER {
+        if let Some(count) = buckets.remove(key) {
+            moves.push(MergeMove {
+                key: (*key).to_string(),
+                count,
+            });
+        }
+    }
+    for (key, count) in buckets {
+        moves.push(MergeMove {
+            key: key.to_string(),
+            count,
+        });
+    }
+    Ok(MergePreview {
+        from,
+        into: MergeTarget {
+            id: target.0,
+            email: target.1,
+            first_name: target.2,
+            last_name: target.3,
+            organization: target.4,
+        },
+        moves,
+        total,
+    })
+}
+
+/// Re-point every row that references customer `from` to `into`, then close
+/// `from` with `merged_into` set. Runs in one transaction. Returns the number
+/// of re-pointed rows. Tables with a UNIQUE customer reference keep the
+/// target's row (the source row is left on the closed account).
+pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult<i64> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    ensure_mergeable_pair(&mut tx, from, into, true).await?;
+    let refs = customer_fk_refs(&mut tx).await?;
     let mut moved = 0i64;
     for (table, col) in refs {
         // Identifiers come from pg_catalog (not user input); quote anyway.
@@ -574,3 +713,87 @@ pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult
     tx.commit().await.map_err(db_err)?;
     Ok(moved)
 }
+
+#[cfg(test)]
+mod merge_preview_tests {
+    use super::merge_preview_key;
+
+    #[test]
+    fn preview_keys_map_known_tables() {
+        assert_eq!(merge_preview_key("services"), "services");
+        assert_eq!(merge_preview_key("public.customer_notes"), "notes");
+        assert_eq!(merge_preview_key("audit_noise"), "other");
+    }
+}
+use rust_decimal::Decimal;
+/// Credit moved from the duplicate onto the survivor (append-only ledger).
+pub struct MergeCreditMoved {
+    pub currency: String,
+    pub amount: Decimal,
+/// Result of merging `from` into `into`.
+pub struct MergeResult {
+    pub moved_rows: i64,
+    pub credit_moved: Vec<MergeCreditMoved>,
+fn is_credit_ledger(table: &str) -> bool {
+    table.trim_start_matches("public.") == "credit_ledger"
+/// Move net credit balances via append-only adjustments. Historical ledger
+/// rows stay on the closed account; the survivor receives matching credits.
+async fn transfer_credit(
+) -> AppResult<(i64, Vec<MergeCreditMoved>)> {
+    let bals: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT currency::text, sum(amount)
+           FROM credit_ledger WHERE customer_id = $1
+          GROUP BY currency HAVING sum(amount) <> 0
+          ORDER BY currency",
+    let mut rows = 0i64;
+    let mut moved = Vec::with_capacity(bals.len());
+    for (currency, amount) in bals {
+        let note_from = format!("Merged into {into}");
+        let note_into = format!("Merged from {from}");
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'adjustment',$5)",
+        .bind(&currency)
+        .bind(-amount)
+        .bind(&note_from)
+        .execute(&mut **tx)
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'adjustment',$5)",
+        .bind(&currency)
+        .bind(amount)
+        .bind(&note_into)
+        .execute(&mut **tx)
+        rows += 2;
+        moved.push(MergeCreditMoved { currency, amount });
+    Ok((rows, moved))
+/// Re-point every row that references customer `from` to `into`, transfer
+/// credit balances, then close `from` with `merged_into` set and revoke the
+/// duplicate owner's sessions. Runs in one transaction.
+///
+/// Tables with a UNIQUE customer reference keep the target's row (the source
+/// row is left on the closed account). `credit_ledger` is append-only, so net
+/// balances are moved with adjustment rows instead of UPDATEs.
+pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult<MergeResult> {
+    let ok: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM customers WHERE id IN ($1,$2) AND merged_into IS NULL FOR UPDATE",
+    .fetch_all(&mut *tx)
+    let (credit_rows, credit_moved) = transfer_credit(&mut tx, from, into).await?;
+    // Allow invoices_guard to re-point finalized invoices during this merge only.
+    sqlx::query("SELECT set_config('pelty.allow_invoice_customer_reassign', '1', true)")
+    let refs: Vec<(String, String)> = sqlx::query_as(
+    .fetch_all(&mut *tx)
+    let mut moved = credit_rows;
+        if is_credit_ledger(&table) {
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE customers SET status = 'closed', closed_at = now(), merged_into = $2
+          WHERE id = $1 RETURNING owner_user_id",
+    if let Some(u) = owner {
+    Ok(MergeResult {
+        moved_rows: moved,
+        credit_moved,
+mod merge_transfer_tests {
+    use super::is_credit_ledger;
+    fn credit_ledger_table_names() {
+        assert!(is_credit_ledger("credit_ledger"));
+        assert!(is_credit_ledger("public.credit_ledger"));
+        assert!(!is_credit_ledger("services"));
+        assert!(!is_credit_ledger("credit_ledger_archive"));
