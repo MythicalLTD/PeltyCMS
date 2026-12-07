@@ -29,8 +29,12 @@ pub fn router() -> Router<AppState> {
         .route("/admin/catalog/products/{id}/prices", put(set_prices))
         .route("/admin/catalog/products/{id}/options", post(add_option))
         .route(
+            "/admin/catalog/products/{id}/options/order",
+            put(reorder_options),
+        )
+        .route(
             "/admin/catalog/products/{id}/options/{option}",
-            axum::routing::delete(delete_option),
+            put(update_option).delete(delete_option),
         )
         .route("/catalog/products/{id}/extras", get(product_extras))
         .route(
@@ -240,6 +244,43 @@ pub async fn add_option(
     )
     .await?;
     Ok(Json(json!({ "id": oid })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OptionOrder {
+    pub ids: Vec<Uuid>,
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/options/order", request_body = OptionOrder, responses((status = 200), (status = 422)))]
+pub async fn reorder_options(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OptionOrder>,
+) -> ApiResult<Json<Value>> {
+    catalog::reorder_options(&s.pool, id, &b.ids).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/options/{option}", request_body = OptionInput, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn update_option(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CatalogManage>,
+    Path((id, option)): Path<(Uuid, Uuid)>,
+    Json(b): Json<OptionInput>,
+) -> ApiResult<Json<Value>> {
+    catalog::update_option(&s.pool, id, option, &b).await?;
+    pelty_database::audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "catalog.option_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "option": option }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Addons and customer-visible custom fields offered for one product.
