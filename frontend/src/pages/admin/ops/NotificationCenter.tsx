@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Stat } from "@/components/Stat";
 import { api, ApiError } from "@/lib/api";
 import {
+  canUseNotificationCenter,
   feedPath,
   feedQuery,
   isNotifKind,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/admin/notificationCenter";
 import { badgesKey, feedKey } from "@/components/admin/NotificationCenter";
 import { formatDateTime } from "@/lib/format";
+import { useMe } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 function toastFail(e: unknown) {
@@ -246,6 +248,12 @@ export function AdminNotificationCenterPage() {
 
 /** Dashboard widget mirroring TodosCard / HealthWidget patterns. */
 export function NotificationCenterWidget() {
+  const { data: me } = useMe();
+  if (!canUseNotificationCenter(me?.permissions)) return null;
+  return <NotificationCenterWidgetInner />;
+}
+
+function NotificationCenterWidgetInner() {
   const { t } = useI18n();
   const q = useQuery({
     queryKey: badgesKey,

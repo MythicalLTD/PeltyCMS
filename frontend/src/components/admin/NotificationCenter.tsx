@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import {
   badgeLabel,
+  canUseNotificationCenter,
   feedPath,
   itemHref,
   kindBadgeVariant,
@@ -17,17 +18,19 @@ import {
   type NotifFeed,
   type NotifItem,
 } from "@/lib/admin/notificationCenter";
+import { useMe } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
 export const badgesKey = ["admin", "notification-center", "badges"] as const;
 export const feedKey = ["admin", "notification-center", "feed"] as const;
 
-function useBadges() {
+function useBadges(enabled: boolean) {
   return useQuery({
     queryKey: badgesKey,
     queryFn: () => api<{ badges: NotifBadges }>("/admin/notification-center/badges").then((r) => r.badges),
-    refetchInterval: 60_000,
+    enabled,
+    refetchInterval: enabled ? 60_000 : false,
     retry: false,
   });
 }
@@ -80,9 +83,15 @@ function FeedRows({ items, onRead }: { items: NotifItem[]; onRead: (item: NotifI
 
 /** Compact header bell with unread badge and a quick activity popover. */
 export function AdminNotificationBell() {
+  const { data: me } = useMe();
+  if (!canUseNotificationCenter(me?.permissions)) return null;
+  return <AdminNotificationBellInner />;
+}
+
+function AdminNotificationBellInner() {
   const { t } = useI18n();
   const qc = useQueryClient();
-  const badges = useBadges();
+  const badges = useBadges(true);
   const [open, setOpen] = useState(false);
   const feed = useFeed(open);
   const total = badges.data?.total ?? 0;

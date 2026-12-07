@@ -121,7 +121,7 @@ pub async fn feed(
             SELECT 'cancellation', c.id,
                    COALESCE(p.name, 'Cancellation'),
                    COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
-                   '/admin/cancellations',
+                   '/admin/cancellations?status=pending',
                    (r.entity_id IS NULL),
                    c.created_at
               FROM cancellation_requests c

@@ -3,6 +3,7 @@ import {
   badgeLabel,
   emptyBadges,
   feedPath,
+  canUseNotificationCenter,
   feedQuery,
   filterFeed,
   isNotifKind,
@@ -36,7 +37,9 @@ describe("notification center helpers", () => {
     expect(parseKindParam(null)).toBe("");
     expect(itemHref({ kind: "order", entity_id: "a", href: "/admin/orders/a" })).toBe("/admin/orders/a");
     expect(itemHref({ kind: "ticket", entity_id: "t", href: "" })).toBe("/admin/tickets/t");
-    expect(itemHref({ kind: "cancellation", entity_id: "c", href: "" })).toBe("/admin/cancellations");
+    expect(itemHref({ kind: "cancellation", entity_id: "c", href: "" })).toBe("/admin/cancellations?status=pending");
+    expect(canUseNotificationCenter(["admin.access", "todos.manage"])).toBe(true);
+    expect(canUseNotificationCenter(["admin.access"])).toBe(false);
   });
 
   it("builds feed query paths", () => {

@@ -33,6 +33,11 @@ export interface NotifFilters {
 
 export const EMPTY_FILTERS: NotifFilters = { kind: "", unread: false };
 
+/** API + bell/widget require `todos.manage` (same as todos / noticeboard). */
+export function canUseNotificationCenter(perms: string[] | undefined): boolean {
+  return perms?.includes("todos.manage") === true;
+}
+
 export const emptyBadges = (): NotifBadges => ({
   orders: 0,
   tickets: 0,
@@ -86,7 +91,7 @@ export function itemHref(item: Pick<NotifItem, "kind" | "entity_id" | "href">): 
   switch (item.kind) {
     case "order": return `/admin/orders/${item.entity_id}`;
     case "ticket": return `/admin/tickets/${item.entity_id}`;
-    case "cancellation": return "/admin/cancellations";
+    case "cancellation": return "/admin/cancellations?status=pending";
     default: return "/admin/notification-center";
   }
 }
