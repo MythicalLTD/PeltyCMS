@@ -20,7 +20,8 @@ import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
-interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean; client_login_alerts: boolean }
+interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean }
+interface ClientPasswordPolicy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean }
 interface CaptchaPolicy { mode: string; provider: string; forms: string[] }
 interface Addon { id: string; kind: string; name: string; status: string }
 interface Tos { id: string; version: string; url: string; summary: string; published_at: string }
@@ -59,8 +60,40 @@ function PolicyCard() {
             <Field id="pw-age" type="number" min={1} label={t("security.pw_max_age")} hint={t("security.pw_max_age_hint")} value={p.password_max_age_days ?? ""} onChange={opt("password_max_age_days")} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {(["require_upper", "require_lower", "require_digit", "require_symbol", "login_alerts", "client_login_alerts"] as const).map((k) => (
+            {(["require_upper", "require_lower", "require_digit", "require_symbol", "login_alerts"] as const).map((k) => (
               <div key={k} className="flex items-center gap-2"><Switch id={k} checked={p[k]} onCheckedChange={(v) => setP({ ...p, [k]: v })} /><Label htmlFor={k}>{t(`security.${k}`)}</Label></div>
+            ))}
+          </div>
+          <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ClientPasswordPolicyCard() {
+  const { t } = useI18n();
+  const onErr = useErr();
+  const q = useQuery({ queryKey: ["admin", "client-password-policy"], queryFn: () => api<{ policy: ClientPasswordPolicy }>("/admin/security/client-password-policy") });
+  const [p, setP] = useState<ClientPasswordPolicy | null>(q.data?.policy ?? null);
+  const [seen, setSeen] = useState(q.data);
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) setP(q.data.policy);
+  }
+  const save = useMutation({ mutationFn: (b: ClientPasswordPolicy) => api("/admin/security/client-password-policy", { method: "PUT", body: b }), onSuccess: () => toast.success(t("security.saved")), onError: onErr });
+  if (!p) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("security.client_policy")}</CardTitle><CardDescription>{t("security.client_policy_hint")}</CardDescription></CardHeader>
+      <CardContent>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(p); }}>
+          <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
+            <Field id="client-pw-min" type="number" min={8} max={128} label={t("security.pw_min")} value={p.password_min_length} onChange={(e) => setP({ ...p, password_min_length: Number(e.target.value) })} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(["require_upper", "require_lower", "require_digit", "require_symbol"] as const).map((k) => (
+              <div key={k} className="flex items-center gap-2"><Switch id={`client-${k}`} checked={p[k]} onCheckedChange={(v) => setP({ ...p, [k]: v })} /><Label htmlFor={`client-${k}`}>{t(`security.${k}`)}</Label></div>
             ))}
           </div>
           <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
@@ -259,6 +292,7 @@ export function AdminSecurityPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={t("security.title")} description={t("security.hint")} />
       <PolicyCard />
+      <ClientPasswordPolicyCard />
       <GeoIpCard />
       <CaptchaCard />
       <DuoCard />
@@ -342,3 +376,5 @@ function TrustedProxiesCard() {
     </Card>
   );
 }
+interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean; client_login_alerts: boolean }
+            {(["require_upper", "require_lower", "require_digit", "require_symbol", "login_alerts", "client_login_alerts"] as const).map((k) => (

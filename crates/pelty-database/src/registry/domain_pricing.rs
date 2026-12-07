@@ -140,7 +140,8 @@ impl Cost {
 pub struct SyncLine {
     pub tld: String,
     pub currency: String,
-    /// `updated`, `unchanged`, `no_rule`, `not_listed` (TLD not in our price list for this registrar/currency).
+    /// `updated`, `unchanged`, `no_rule`, `not_listed` (TLD not in our price list for this registrar/currency),
+    /// or `created` when `create_missing` inserted a new row.
     pub action: String,
     #[schema(value_type = Option<String>)]
     pub old_register: Option<Decimal>,
@@ -159,11 +160,16 @@ pub struct SyncLine {
 /// Apply registrar costs to `tld_pricing` rows of `registrar` (same TLD and
 /// currency). `dry_run` computes the report without writing. Rows without a
 /// matching margin rule only get their cost columns recorded.
+///
+/// When `create_missing` is set, registrar TLDs that are not yet on the price
+/// list are inserted (WHMCS "add missing extensions" during cost sync) using
+/// the margin rule sell prices — or the raw cost when no rule matches.
 pub async fn apply_costs(
     pool: &PgPool,
     registrar: &str,
     costs: &[Cost],
     dry_run: bool,
+    create_missing: bool,
 ) -> AppResult<Vec<SyncLine>> {
     let rules = margin_rules(pool).await?;
     let mut tx = pool.begin().await.map_err(db_err)?;
@@ -172,16 +178,61 @@ pub async fn apply_costs(
         let row: Option<(Decimal, Decimal, Decimal)> = sqlx::query_as("SELECT register_price, renew_price, transfer_price FROM tld_pricing WHERE tld = $1 AND currency = $2 AND registrar = $3 FOR UPDATE")
             .bind(&c.tld).bind(&c.currency).bind(registrar).fetch_optional(&mut *tx).await.map_err(db_err)?;
         let Some((or, on, ot)) = row else {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM tld_pricing WHERE tld = $1 AND currency = $2)",
+            )
+            .bind(&c.tld)
+            .bind(&c.currency)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            if exists || !create_missing {
+                out.push(SyncLine {
+                    tld: c.tld.clone(),
+                    currency: c.currency.clone(),
+                    action: "not_listed".into(),
+                    old_register: None,
+                    new_register: None,
+                    old_renew: None,
+                    new_renew: None,
+                    old_transfer: None,
+                    new_transfer: None,
+                });
+                continue;
+            }
+            let (nr, nn, nt) = match rule_for(&rules, &c.tld) {
+                Some(r) => (r.sell(c.register), r.sell(c.renew), r.sell(c.transfer)),
+                None => (c.register, c.renew, c.transfer),
+            };
+            if !dry_run {
+                sqlx::query(
+                    "INSERT INTO tld_pricing (tld, currency, register_price, renew_price, transfer_price, min_years, max_years, registrar, active,
+                       cost_register, cost_renew, cost_transfer, cost_synced_at)
+                     VALUES ($1, $2, $3, $4, $5, 1, 10, $6, true, $7, $8, $9, now())",
+                )
+                .bind(&c.tld)
+                .bind(&c.currency)
+                .bind(nr)
+                .bind(nn)
+                .bind(nt)
+                .bind(registrar)
+                .bind(c.register)
+                .bind(c.renew)
+                .bind(c.transfer)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            }
             out.push(SyncLine {
                 tld: c.tld.clone(),
                 currency: c.currency.clone(),
-                action: "not_listed".into(),
+                action: "created".into(),
                 old_register: None,
-                new_register: None,
+                new_register: Some(nr),
                 old_renew: None,
-                new_renew: None,
+                new_renew: Some(nn),
                 old_transfer: None,
-                new_transfer: None,
+                new_transfer: Some(nt),
             });
             continue;
         };
@@ -331,6 +382,13 @@ pub fn premium_quote(
         return Err(AppError::Validation("error.domain_premium_too_expensive"));
     }
     Ok(Some((r, n)))
+}
+
+/// WHMCS-style premium registration total: year 1 at the premium register
+/// price, each extra year at the premium renewal price.
+pub fn premium_registration_total(register: Decimal, renew: Decimal, years: i32) -> Decimal {
+    let y = years.max(1);
+    register + renew * Decimal::from(y - 1)
 }
 
 // ----- per-TLD additional fields -----
@@ -533,6 +591,18 @@ mod tests {
         assert!(premium_quote(&p, "USD", Some(("EUR", "250", "30"))).is_err());
         p.max_price = d("100");
         assert!(premium_quote(&p, "EUR", Some(("EUR", "250", "30"))).is_err());
+        assert_eq!(
+            premium_registration_total(d("275.00"), d("33.00"), 1),
+            d("275.00")
+        );
+        assert_eq!(
+            premium_registration_total(d("275.00"), d("33.00"), 3),
+            d("341.00")
+        );
+        assert_eq!(
+            premium_registration_total(d("275.00"), d("33.00"), 0),
+            d("275.00")
+        );
     }
 
     #[test]

@@ -21,6 +21,13 @@ Clients can sign in to their panel from the service page with a one-time token (
 
 - **cPanel / WHM** creates a real session token via the API.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
+- **SSL reseller** calls the upstream `POST /orders/{id}/login` when the provider exposes a portal; otherwise the SSO button stays hidden.
+
+## SSL reseller certificates
+
+- Order certificates with CSR / DCV, then **status**, **resend validation**, **download**, **reissue** (new CSR) and **renew** from the client module panel.
+- Automation task **ssl.daily** mails upcoming-expiry notices (30 / 14 / 7 / 1 days) and auto-renews with the reseller within 14 days of `valid_until` when the service is not cancelling. Paid renewal invoices also trigger a vendor renew.
+- Catalog sync feeds Admin → Marketplace. Suspend is a no-op; terminate cancels the order.
 
 ## Custom-field kit
 

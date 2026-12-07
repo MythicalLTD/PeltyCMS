@@ -181,6 +181,41 @@ pub async fn get(pool: &PgPool, id: i64) -> AppResult<Option<Job>> {
     .map_err(db_err)
 }
 
+/// Most recent job of `kind` whose JSON payload `id` equals `payload_id`.
+pub async fn latest_for_payload_id(
+    pool: &PgPool,
+    kind: &str,
+    payload_id: &str,
+) -> AppResult<Option<Job>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {VIEW_COLS} FROM jobs WHERE kind = $1 AND payload->>'id' = $2 \
+         ORDER BY created_at DESC, id DESC LIMIT 1"
+    )))
+    .bind(kind)
+    .bind(payload_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Open (`queued` / `running`) jobs for a payload id — useful while a batched
+/// send keeps re-enqueueing follow-up work.
+pub async fn open_count_for_payload_id(
+    pool: &PgPool,
+    kind: &str,
+    payload_id: &str,
+) -> AppResult<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM jobs WHERE kind = $1 AND payload->>'id' = $2 \
+         AND status IN ('queued', 'running')",
+    )
+    .bind(kind)
+    .bind(payload_id)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn list(
     pool: &PgPool,
     status: Option<&str>,

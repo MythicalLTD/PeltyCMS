@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/setup-login", get(setup_login))
         .route("/auth/logout", post(logout))
         .route("/auth/me", get(me))
+        .route("/auth/password-requirements", get(password_requirements))
         .route(
             "/auth/sessions",
             get(list_sessions).delete(revoke_other_sessions),
@@ -42,6 +43,34 @@ pub struct RegisterBody {
     pub display_name: String,
 }
 
+/// Public password rules for registration / reset forms (no secrets).
+#[derive(Serialize, ToSchema)]
+pub struct PasswordRequirements {
+    pub min_length: usize,
+    pub require_upper: bool,
+    pub require_lower: bool,
+    pub require_digit: bool,
+    pub require_symbol: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/password-requirements",
+    responses((status = 200, body = PasswordRequirements))
+)]
+pub async fn password_requirements(
+    State(s): State<AppState>,
+) -> ApiResult<Json<PasswordRequirements>> {
+    let p = pelty_auth::policy::load(&s.pool).await.unwrap_or_default();
+    Ok(Json(PasswordRequirements {
+        min_length: p.password_min_length,
+        require_upper: p.require_upper,
+        require_lower: p.require_lower,
+        require_digit: p.require_digit,
+        require_symbol: p.require_symbol,
+    }))
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct LoginBody {
     pub email: String,
@@ -58,6 +87,8 @@ pub struct MeResponse {
     pub mfa_enabled: bool,
     /// Passkeys are enabled as a second factor (see `/auth/mfa/passkey`).
     pub passkey_2fa: bool,
+    /// Admin marked this account: change password before using the rest of the app.
+    pub must_change_password: bool,
     pub avatar_version: Option<i64>,
     pub roles: Vec<String>,
     pub permissions: Vec<String>,
@@ -347,6 +378,7 @@ async fn me_response(s: &AppState, id: Uuid, csrf: String) -> ApiResult<MeRespon
         email_verified: u.email_verified_at.is_some(),
         mfa_enabled: pelty_database::mfa::is_enabled(&s.pool, id).await?,
         passkey_2fa: pelty_database::mfa::passkey_2fa(&s.pool, id).await?,
+        must_change_password: pelty_database::users::force_password_change(&s.pool, id).await?,
         avatar_version: u.avatar_version,
         roles: pelty_database::users::roles(&s.pool, id).await?,
         permissions: pelty_database::users::permissions(&s.pool, id).await?,

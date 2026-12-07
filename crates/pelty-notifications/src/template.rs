@@ -135,6 +135,18 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "domain", "expires_on", "days", "link", "company"],
     },
     TemplateDef {
+        name: "ssl_certificate_expiry",
+        vars: &[
+            "name",
+            "domain",
+            "service",
+            "expires_on",
+            "days",
+            "link",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "ticket_reply",
         vars: &["name", "ticket_number", "subject", "link", "company"],
     },
@@ -180,6 +192,19 @@ pub const TEMPLATES: &[TemplateDef] = &[
         ],
     },
     TemplateDef {
+        name: "quote_expiry_soon",
+        vars: &[
+            "name",
+            "quote_number",
+            "subject",
+            "total",
+            "valid_until",
+            "days_left",
+            "link",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "creator_payout_paid",
         vars: &["name", "amount", "method", "link", "company"],
     },
@@ -211,7 +236,7 @@ pub const TEMPLATES: &[TemplateDef] = &[
     },
     TemplateDef {
         name: "order_confirmation",
-        vars: &["name", "order_number", "total", "link", "company"],
+        vars: &["name", "order_number", "items", "total", "link", "company"],
     },
     TemplateDef {
         name: "quote_accepted",
@@ -260,6 +285,10 @@ pub const TEMPLATES: &[TemplateDef] = &[
     TemplateDef {
         name: "domain_transfer_failed",
         vars: &["name", "domain", "reason", "link", "company"],
+    },
+    TemplateDef {
+        name: "domain_epp_code",
+        vars: &["name", "domain", "code", "link", "company"],
     },
     TemplateDef {
         name: "domain_expired",
@@ -333,6 +362,10 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["order_number", "customer", "total", "link", "company"],
     },
     TemplateDef {
+        name: "admin_low_stock",
+        vars: &["product", "slug", "qty", "threshold", "link", "company"],
+    },
+    TemplateDef {
         name: "admin_password_reset",
         vars: &["name", "link", "company"],
     },
@@ -366,11 +399,12 @@ pub fn category(name: &str) -> &'static str {
         | "admin_login_alert"
         | "ticket_staff_notify"
         | "admin_new_order"
+        | "admin_low_stock"
         | "admin_password_reset"
         | "automation_task_tripped" => "admin",
         n if n.starts_with("affiliate_") => "affiliate",
         n if n.starts_with("ticket_") => "support",
-        n if n.starts_with("domain_") => "domain",
+        n if n.starts_with("domain_") || n == "ssl_certificate_expiry" => "domain",
         n if n.starts_with("invoice_")
             || n == "payment_failed"
             || n == "credit_added"
@@ -383,6 +417,7 @@ pub fn category(name: &str) -> &'static str {
         | "service_unsuspended"
         | "service_terminated"
         | "cancellation_confirmation"
+        | "order_confirmation"
         | "upgrade_order_confirmation" => "product",
         _ => "general",
     }

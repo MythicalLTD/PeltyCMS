@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n";
 
 interface Session { id: string; ip: string | null; user_agent: string | null; last_seen_at: string; current: boolean }
 interface SessionGroup extends Session { ids: string[] }
+interface LoginEvent { id: string; ip: string | null; user_agent: string | null; created_at: string }
 
 /** Collapse sessions from the same browser + IP into one row (newest first);
  *  the current session always stays in its own row. */
@@ -83,6 +84,35 @@ export function SessionsPage() {
         ]}
       />
     </div>
+    <LoginHistoryCard />
+    </div>
+  );
+}
+
+function LoginHistoryCard() {
+  const { t, lang } = useI18n();
+  const { data, isLoading } = useQuery({ queryKey: ["client", "login-history"], queryFn: () => api<{ items: LoginEvent[] }>("/client/login-history") });
+  const device = (ua: string | null) => {
+    const { browser, os } = parseUserAgent(ua);
+    if (browser && os) return t("sessions.browser_on_os", { browser, os });
+    return browser ?? os ?? t("sessions.unknown_device");
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("account.login_history")}</CardTitle>
+          <CardDescription>{t("account.login_history_hint")}</CardDescription>
+        </CardHeader>
+      </Card>
+      <ListCard<LoginEvent>
+        rows={data?.items} rowKey={(e) => e.id} loading={isLoading}
+        columns={[
+          { header: t("account.when"), primary: true, cell: (e) => formatDateTime(e.created_at, lang) },
+          { header: t("sessions.ip"), cell: (e) => <span className="font-mono text-xs">{e.ip ?? "-"}</span> },
+          { header: t("sessions.device"), cell: (e) => <span title={e.user_agent ?? undefined} className="line-clamp-1 text-xs text-muted-foreground">{device(e.user_agent)}</span> },
+        ]}
+      />
     </div>
   );
 }
