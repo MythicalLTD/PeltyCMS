@@ -40,7 +40,17 @@ export function ClientAccountActions({ customerId, closed }: { customerId: strin
   };
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" onClick={() => void loginAs()} disabled={closed}><UserSwitchIcon />{t("client_actions.login_as")}</Button>
+      <ConfirmAction
+        destructive={false}
+        description={t("client_actions.login_as_hint")}
+        confirmLabel={t("client_actions.login_as")}
+        onConfirm={() => void loginAs()}
+        disabled={closed}
+      >
+        <Button size="sm" variant="outline" data-testid="login-as-client" disabled={closed}>
+          <UserSwitchIcon />{t("client_actions.login_as")}
+        </Button>
+      </ConfirmAction>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild><Button size="sm" variant="outline"><ArrowsMergeIcon />{t("client_actions.merge")}</Button></DialogTrigger>
         <DialogContent>

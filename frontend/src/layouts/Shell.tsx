@@ -281,8 +281,8 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
           </Breadcrumb>
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"><LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="header" className="hidden items-center gap-2 md:flex" /><CommandPalette scope={scope} /><div className="hidden sm:block"><LanguageSwitcher /></div><HeaderUser account={account} /></div>
         </header>
+        <div className="sticky top-14 z-20"><ImpersonationBanner sticky /></div>
         <div className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-5 sm:px-6 sm:py-8">
-          <ImpersonationBanner />
           <VerifyBanner />
           <LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="banner" className="mb-4 flex flex-col gap-2" />
           <PageErrorBoundary resetKey={loc.pathname}>

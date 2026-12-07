@@ -4,7 +4,9 @@ import { invoiceLabel } from "@/lib/billing/billing";
 import { useEffect } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, UserSwitchIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
+import { ConfirmAction } from "@/components/ConfirmAction";
 import { PageHeader } from "@/components/PageHeader";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -23,7 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError, setCsrfToken } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
@@ -198,12 +200,21 @@ function CustomerWorkspacePage({ id }: { id: string }) {
   );
 }
 
-interface SubAccountRow { id: string; email: string; name: string; permissions: string[]; created_at: string }
+interface SubAccountRow { id: string; user_id: string; email: string; name: string; permissions: string[]; created_at: string }
 
 /** WHMCS "Users": client sub-accounts with their own login and granted areas. */
 function SubAccountsCard({ customerId }: { customerId: string }) {
   const { t, tCode, lang } = useI18n();
   const q = useQuery({ queryKey: ["admin", "subaccounts", customerId], queryFn: () => api<{ items: SubAccountRow[] }>(`/admin/customers/${customerId}/subaccounts`) });
+  const loginAsUser = async (userId: string) => {
+    try {
+      const r = await api<{ csrf_token: string; redirect: string }>(`/admin/users/${userId}/login-as`, { method: "POST" });
+      setCsrfToken(r.csrf_token);
+      window.location.assign(r.redirect);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+    }
+  };
   return (
     <Card className="mt-4"><CardHeader><CardTitle>{t("contacts.admin_title")}</CardTitle></CardHeader>
       <CardContent>
@@ -213,6 +224,11 @@ function SubAccountsCard({ customerId }: { customerId: string }) {
             { header: t("admin.users.email"), cell: (x) => x.email },
             { header: t("account.permissions"), cell: (x) => <div className="flex flex-wrap gap-1">{x.permissions.map((p) => <Badge key={p} variant="secondary">{tCode(`account.perm_${p}`)}</Badge>)}</div> },
             { header: t("admin.users.created"), cell: (x) => formatDate(x.created_at, lang) },
+            { header: t("client_actions.login_as"), cell: (x) => (
+              <ConfirmAction destructive={false} description={t("client_actions.login_as_user_hint", { email: x.email })} confirmLabel={t("client_actions.login_as")} onConfirm={() => void loginAsUser(x.user_id)}>
+                <Button size="sm" variant="outline" data-testid={`login-as-user-${x.user_id}`}><UserSwitchIcon />{t("client_actions.login_as")}</Button>
+              </ConfirmAction>
+            ) },
           ]} />
         )}
       </CardContent>

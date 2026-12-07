@@ -409,6 +409,40 @@ pub async fn delete_rule(
 
 // ----- impersonation -----
 
+async fn deny_impersonation(
+    s: &AppState,
+    admin: &CurrentUser,
+    target: Option<Uuid>,
+    customer: Option<Uuid>,
+    reason: &'static str,
+) -> ApiError {
+    let target_s = target.map(|t| t.to_string());
+    let _ = audit::record(
+        &s.pool,
+        Some(admin.user_id),
+        "admin.impersonation_denied",
+        target_s.as_deref(),
+        admin.ip.as_deref(),
+        json!({
+            "reason": reason,
+            "target_user": target,
+            "customer_id": customer,
+        }),
+    )
+    .await;
+    match reason {
+        "error.impersonation_api_key" | "error.impersonation_staff" => {
+            AppError::Denied(reason).into()
+        }
+        "error.user_inactive"
+        | "error.impersonation_self"
+        | "error.impersonation_nested"
+        | "error.customer_closed"
+        | "error.customer_no_login" => AppError::Validation(reason).into(),
+        _ => AppError::Denied(reason).into(),
+    }
+}
+
 async fn impersonate(
     s: &AppState,
     admin: &CurrentUser,
@@ -418,29 +452,60 @@ async fn impersonate(
     customer: Option<Uuid>,
 ) -> ApiResult<Response> {
     if admin.api_key {
-        return Err(AppError::Denied("error.impersonation_api_key").into());
+        return Err(deny_impersonation(
+            s,
+            admin,
+            Some(target),
+            customer,
+            "error.impersonation_api_key",
+        )
+        .await);
     }
     if target == admin.user_id {
-        return Err(AppError::Validation("error.impersonation_self").into());
+        return Err(deny_impersonation(
+            s,
+            admin,
+            Some(target),
+            customer,
+            "error.impersonation_self",
+        )
+        .await);
     }
     if db::impersonation_of(&s.pool, admin.session_id)
         .await?
         .is_some()
     {
-        return Err(AppError::Validation("error.impersonation_nested").into());
+        return Err(deny_impersonation(
+            s,
+            admin,
+            Some(target),
+            customer,
+            "error.impersonation_nested",
+        )
+        .await);
     }
-    let user = users::find(&s.pool, target)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let user = match users::find(&s.pool, target).await? {
+        Some(u) => u,
+        None => return Err(AppError::NotFound.into()),
+    };
     if !user.is_active {
-        return Err(AppError::Validation("error.user_inactive").into());
+        return Err(
+            deny_impersonation(s, admin, Some(target), customer, "error.user_inactive").await,
+        );
     }
     if users::roles(&s.pool, target)
         .await?
         .iter()
         .any(|r| r != "customer")
     {
-        return Err(AppError::Denied("error.impersonation_staff").into());
+        return Err(deny_impersonation(
+            s,
+            admin,
+            Some(target),
+            customer,
+            "error.impersonation_staff",
+        )
+        .await);
     }
     let admin_token =
         crate::extract::cookie(headers, SESSION_COOKIE).ok_or(AppError::Unauthenticated)?;
@@ -448,14 +513,26 @@ async fn impersonate(
         .auth
         .issue_session(user, g.ip(), Some("impersonation"))
         .await?;
-    db::mark_impersonation(&s.pool, issued.session.id, admin.user_id, admin.session_id).await?;
+    db::mark_impersonation(
+        &s.pool,
+        issued.session.id,
+        admin.user_id,
+        admin.session_id,
+        customer,
+    )
+    .await?;
     audit::record(
         &s.pool,
         Some(admin.user_id),
         "admin.impersonation_started",
         Some(&target.to_string()),
         admin.ip.as_deref(),
-        json!({ "target_user": target, "customer_id": customer, "session": issued.session.id }),
+        json!({
+            "target_user": target,
+            "customer_id": customer,
+            "session": issued.session.id,
+            "parent_session": admin.session_id,
+        }),
     )
     .await?;
     let max_age = 4 * 3600;
@@ -474,6 +551,13 @@ async fn impersonate(
     Ok(r)
 }
 
+fn admin_return_path(customer: Option<Uuid>) -> String {
+    match customer {
+        Some(id) => format!("/admin/customers/{id}"),
+        None => "/admin/customers".into(),
+    }
+}
+
 #[utoipa::path(post, path = "/api/v1/admin/customers/{id}/login-as", params(("id" = Uuid, Path)), responses((status = 200), (status = 403), (status = 404)))]
 pub async fn login_as_customer(
     State(s): State<AppState>,
@@ -486,11 +570,16 @@ pub async fn login_as_customer(
         .await?
         .ok_or(AppError::NotFound)?;
     if c.status == "closed" {
-        return Err(AppError::Validation("error.customer_closed").into());
+        return Err(deny_impersonation(&s, &u, None, Some(id), "error.customer_closed").await);
     }
-    let owner = c
-        .owner_user_id
-        .ok_or(AppError::Validation("error.customer_no_login"))?;
+    let owner = match c.owner_user_id {
+        Some(o) => o,
+        None => {
+            return Err(
+                deny_impersonation(&s, &u, None, Some(id), "error.customer_no_login").await,
+            );
+        }
+    };
     impersonate(&s, &u, &g, &headers, owner, Some(id)).await
 }
 
@@ -503,7 +592,8 @@ pub async fn login_as_user(
     RequirePermission(u, _): RequirePermission<perms::UsersManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Response> {
-    impersonate(&s, &u, &g, &headers, id, None).await
+    let customer = db::customer_for_login_user(&s.pool, id).await?;
+    impersonate(&s, &u, &g, &headers, id, customer).await
 }
 
 #[utoipa::path(get, path = "/api/v1/auth/impersonation", responses((status = 200), (status = 401)))]
@@ -512,11 +602,16 @@ pub async fn impersonation_status(
     u: CurrentUser,
 ) -> ApiResult<Json<Value>> {
     match db::impersonation_of(&s.pool, u.session_id).await? {
-        Some((admin, _)) => {
-            let a = users::find(&s.pool, admin).await?;
-            Ok(Json(
-                json!({ "active": true, "admin_id": admin, "admin_email": a.map(|a| a.email) }),
-            ))
+        Some(imp) => {
+            let a = users::find(&s.pool, imp.admin_id).await?;
+            Ok(Json(json!({
+                "active": true,
+                "admin_id": imp.admin_id,
+                "admin_email": a.map(|a| a.email),
+                "customer_id": imp.customer_id,
+                "target_user": u.user_id,
+                "return_path": admin_return_path(imp.customer_id),
+            })))
         }
         None => Ok(Json(json!({ "active": false }))),
     }
@@ -528,27 +623,24 @@ pub async fn stop_impersonation(
     u: CurrentUser,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let (admin, parent) = db::impersonation_of(&s.pool, u.session_id)
+    let imp = db::impersonation_of(&s.pool, u.session_id)
         .await?
         .ok_or(AppError::Conflict("error.not_impersonating"))?;
+    let admin = imp.admin_id;
+    let parent = imp.parent_session_id;
+    let customer = imp.customer_id;
     s.auth
         .revoke(u.user_id, u.session_id, u.ip.as_deref(), "auth.logout")
         .await?;
-    audit::record(
-        &s.pool,
-        Some(admin),
-        "admin.impersonation_ended",
-        Some(&u.user_id.to_string()),
-        u.ip.as_deref(),
-        json!({ "target_user": u.user_id }),
-    )
-    .await?;
+    let mut restored = false;
+    let mut redirect = "/login".to_string();
     let mut r = Json(json!({ "restored": false, "redirect": "/login" })).into_response();
     if let (Some(tok), Some(parent)) = (crate::extract::cookie(&headers, RETURN_COOKIE), parent) {
         if let Some(sess) = s.auth.authenticate(&tok).await? {
             if sess.id == parent && sess.user_id == admin {
-                r = Json(json!({ "restored": true, "redirect": "/admin/customers" }))
-                    .into_response();
+                restored = true;
+                redirect = admin_return_path(customer);
+                r = Json(json!({ "restored": true, "redirect": redirect })).into_response();
                 r.headers_mut().append(
                     header::SET_COOKIE,
                     cookie_header(
@@ -562,6 +654,22 @@ pub async fn stop_impersonation(
             }
         }
     }
+    audit::record(
+        &s.pool,
+        Some(admin),
+        "admin.impersonation_ended",
+        Some(&u.user_id.to_string()),
+        u.ip.as_deref(),
+        json!({
+            "target_user": u.user_id,
+            "customer_id": customer,
+            "session": u.session_id,
+            "parent_session": parent,
+            "restored": restored,
+            "redirect": redirect,
+        }),
+    )
+    .await?;
     r.headers_mut().append(
         header::SET_COOKIE,
         cookie_header(&s, RETURN_COOKIE, "", 0, true),

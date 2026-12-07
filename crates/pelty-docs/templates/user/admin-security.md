@@ -46,7 +46,16 @@ Behind a reverse proxy, make sure the real client address reaches PeltyCMS, or e
 
 ## Sessions, sign-in history and audit
 
-**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
+**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified.
+
+### Login as client
+
+From a customer workspace (or a sub-account row), staff with `customers.manage` / `users.manage` can **Sign in as client**. PeltyCMS:
+
+- Starts a short-lived client session and keeps the staff session in a return cookie.
+- Writes `admin.impersonation_started` (and `admin.impersonation_denied` when refused).
+- Shows a sticky banner in the client area and on the public site while impersonating, with **Return to admin**.
+- On exit, revokes the client session, writes `admin.impersonation_ended` (including whether the staff session was restored), and returns to that customer's workspace when known.
 
 The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
 
