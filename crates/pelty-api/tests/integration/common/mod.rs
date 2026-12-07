@@ -1,7 +1,7 @@
 #![allow(dead_code)]
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::Router;
 use http_body_util::BodyExt;
 use pelty_api::AppState;
 use pelty_core::config::Config;
@@ -91,7 +91,7 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
     cell.get_or_init(|| async {
         for sql in [
             // Global settings with a non-default value in some suite.
-            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
             // addon_power_flow's external-login user: wrong-password checks
             // of earlier runs lock it out for a while.
             "UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE email = 'alice@ext.test'",
@@ -257,11 +257,7 @@ pub async fn stale_and_live(state: &AppState, a: String, b: String) -> (String, 
     .fetch_one(&state.pool)
     .await
     .expect("token lookup");
-    if live {
-        (a, b)
-    } else {
-        (b, a)
-    }
+    if live { (a, b) } else { (b, a) }
 }
 
 /// Pull `token=...` out of the first link in a mail body.
