@@ -22,6 +22,14 @@ pub struct AuditEntry {
     pub created_at: OffsetDateTime,
 }
 
+/// Staff user that appears (or can appear) as an audit actor — for the admin filter picker.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct AuditAdmin {
+    pub id: Uuid,
+    pub email: String,
+    pub display_name: String,
+}
+
 /// Append an audit entry. Never pass secrets in `metadata`.
 pub async fn record(
     pool: &PgPool,
@@ -70,6 +78,24 @@ fn like_escape(s: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// Staff role check reused by the admin filter (any role other than `customer`).
+const IS_STAFF: &str = "EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
+     WHERE ur.user_id = a.actor_id AND r.name <> 'customer')";
+
+/// WHMCS-style client activity: the customer row itself, their owner acting,
+/// `metadata.customer_id`, or a resource owned by that customer.
+const CLIENT_MATCH: &str = "(
+    a.target = $10::text
+    OR a.metadata->>'customer_id' = $10::text
+    OR a.actor_id = (SELECT owner_user_id FROM customers WHERE id = $10)
+    OR a.target IN (
+        SELECT id::text FROM invoices WHERE customer_id = $10
+        UNION ALL SELECT id::text FROM services WHERE customer_id = $10
+        UNION ALL SELECT id::text FROM tickets WHERE customer_id = $10
+        UNION ALL SELECT id::text FROM domains WHERE customer_id = $10
+    )
+)";
+
 /// Admin audit-log filters. Blank fields are ignored.
 #[derive(Debug, Default, Clone)]
 pub struct AuditFilter {
@@ -78,6 +104,10 @@ pub struct AuditFilter {
     /// Actor e-mail substring.
     pub actor: Option<String>,
     pub actor_id: Option<Uuid>,
+    /// Exact staff actor (WHMCS "Admin" filter). Implies the actor holds a staff role.
+    pub admin_id: Option<Uuid>,
+    /// Customer whose related activity should appear (WHMCS client log filter).
+    pub client_id: Option<Uuid>,
     /// Exact target (usually an id).
     pub target: Option<String>,
     /// IP prefix, e.g. `10.0.` or a full address.
@@ -97,7 +127,15 @@ const SELECT: &str = "SELECT a.id, a.actor_id, u.email::text AS actor_email, u.d
 const WHERE: &str = "WHERE ($1::text IS NULL OR a.action LIKE $1) AND ($2::text IS NULL OR u.email::text ILIKE $2) AND ($3::text IS NULL OR a.target = $3) \
      AND ($4::uuid IS NULL OR a.actor_id = $4) AND ($5::text IS NULL OR a.ip LIKE $5) \
      AND ($6::text IS NULL OR a.action ILIKE $6 OR a.target ILIKE $6 OR a.metadata::text ILIKE $6) \
-     AND ($7::timestamptz IS NULL OR a.created_at >= $7) AND ($8::timestamptz IS NULL OR a.created_at < $8) AND (NOT $9 OR a.actor_id IS NULL)";
+     AND ($7::timestamptz IS NULL OR a.created_at >= $7) AND ($8::timestamptz IS NULL OR a.created_at < $8) AND (NOT $9 OR a.actor_id IS NULL) \
+     AND ($10::uuid IS NULL OR {CLIENT_MATCH}) \
+     AND ($11::uuid IS NULL OR (a.actor_id = $11 AND {IS_STAFF}))";
+
+fn where_sql() -> String {
+    WHERE
+        .replace("{CLIENT_MATCH}", CLIENT_MATCH)
+        .replace("{IS_STAFF}", IS_STAFF)
+}
 
 type Binds = (
     Option<String>,
@@ -109,6 +147,8 @@ type Binds = (
     Option<OffsetDateTime>,
     Option<OffsetDateTime>,
     bool,
+    Option<Uuid>,
+    Option<Uuid>,
 );
 
 fn binds(f: &AuditFilter) -> Binds {
@@ -122,6 +162,8 @@ fn binds(f: &AuditFilter) -> Binds {
         f.from,
         f.to,
         f.system,
+        f.client_id,
+        f.admin_id,
     )
 }
 
@@ -136,6 +178,8 @@ macro_rules! bind_all {
             .bind($b.6)
             .bind($b.7)
             .bind($b.8)
+            .bind($b.9)
+            .bind($b.10)
     };
 }
 
@@ -147,7 +191,8 @@ pub async fn filter(
     offset: i64,
 ) -> AppResult<(Vec<AuditEntry>, i64)> {
     let b = binds(f);
-    let sql = format!("{SELECT} {WHERE} ORDER BY a.id DESC LIMIT $10 OFFSET $11");
+    let w = where_sql();
+    let sql = format!("{SELECT} {w} ORDER BY a.id DESC LIMIT $12 OFFSET $13");
     let rows = bind_all!(sqlx::query_as::<_, AuditEntry>(sqlx::AssertSqlSafe(sql)), b)
         .bind(limit)
         .bind(offset)
@@ -155,7 +200,7 @@ pub async fn filter(
         .await
         .map_err(db_err)?;
     let count =
-        format!("SELECT count(*) FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id {WHERE}");
+        format!("SELECT count(*) FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id {w}");
     let total = bind_all!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count)), b)
         .fetch_one(pool)
         .await
@@ -170,6 +215,46 @@ pub async fn action_counts(pool: &PgPool, limit: i64) -> AppResult<Vec<(String, 
         .fetch_all(pool)
         .await
         .map_err(db_err)
+}
+
+/// Staff users for the WHMCS-style Admin filter (needs only `audit.read`).
+pub async fn admins(pool: &PgPool) -> AppResult<Vec<AuditAdmin>> {
+    sqlx::query_as(
+        "SELECT u.id, u.email::text AS email, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS display_name \
+         FROM users u \
+         WHERE EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
+                       WHERE ur.user_id = u.id AND r.name <> 'customer') \
+         ORDER BY u.email LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Resolve a client filter value: bare UUID, or customer email / organization / last name prefix.
+pub async fn resolve_client(pool: &PgPool, raw: &str) -> AppResult<Option<Uuid>> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    if let Ok(id) = Uuid::parse_str(s) {
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customers WHERE id = $1)")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .map_err(db_err)?;
+        return Ok(ok.then_some(id));
+    }
+    let pat = format!("{}%", like_escape(s));
+    sqlx::query_scalar(
+        "SELECT id FROM customers \
+         WHERE email::text ILIKE $1 OR organization ILIKE $1 OR last_name ILIKE $1 \
+         ORDER BY created_at DESC, id LIMIT 1",
+    )
+    .bind(pat)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// Filtered audit search: action prefix (e.g. `invoice.`), actor email substring, target exact.

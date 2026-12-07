@@ -125,9 +125,17 @@ pub async fn summary(
     _p: RequirePermission<perms::OrdersManage>,
 ) -> ApiResult<Json<Value>> {
     let cfg = fraud::get_settings(&s.pool).await?;
-    Ok(Json(
-        json!({ "enabled": cfg.enabled, "open_reviews": fraud::open_reviews(&s.pool).await? }),
-    ))
+    let hook_url = crate::fraud::resolved_http_hook_url(&cfg);
+    Ok(Json(json!({
+        "enabled": cfg.enabled,
+        "open_reviews": fraud::open_reviews(&s.pool).await?,
+        "http_hook_active": !hook_url.is_empty(),
+        "http_hook_provider": if hook_url.is_empty() {
+            Value::Null
+        } else {
+            json!(cfg.http_hook_provider)
+        },
+    })))
 }
 
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
@@ -217,7 +225,7 @@ pub async fn reject_check(
     let b = body.map(|Json(b)| b).unwrap_or_default();
     let note = b.note.trim();
     let (_, order) = open_check(&s, id, note).await?;
-    s.orders().cancel(order, true).await?;
+    s.orders().cancel(order, true, u.user_id).await?;
     let c = fraud::decide(&s.pool, id, "rejected", u.user_id, note).await?;
     audit::record(
         &s.pool,

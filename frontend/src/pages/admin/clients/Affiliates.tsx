@@ -151,3 +151,107 @@ export function AdminAffiliatesPage() {
     </div>
   );
 }
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Affiliate, AffiliateField, Payout } from "@/lib/p2";
+import { FieldInputs } from "@/pages/admin/clients/ClientExtras";
+  const [vals, setVals] = useState<Record<string, string> | null>(null);
+  const fields = useQuery({
+    queryKey: ["admin", "affiliates", a.id, "fields"],
+    enabled: open,
+    queryFn: () => api<{ fields: AffiliateField[]; values: Record<string, string> }>(`/admin/affiliates/${a.id}/fields`),
+    mutationFn: async () => {
+      await api(`/admin/affiliates/${a.id}`, { method: "PUT", body: { commission_percent: rate, status: active ? "active" : "suspended" } });
+      if (vals) await api(`/admin/affiliates/${a.id}/fields`, { method: "PUT", body: { values: vals } });
+    },
+    onSuccess: () => { setOpen(false); setVals(null); onDone(); },
+  const current = vals ?? fields.data?.values ?? {};
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setRate(a.commission_percent); setActive(a.status === "active"); setVals(null); setError(null); } }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+          {(fields.data?.fields?.length ?? 0) > 0 && (
+            <div className="grid gap-3">
+              <Label>{t("affiliate.signup_fields")}</Label>
+              <FieldInputs fields={fields.data!.fields} values={current} onChange={setVals} />
+            </div>
+          )}
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "affiliates"] });
+            { header: "", cell: (p) => p.status === "requested" ? (
+              <div className="flex justify-end gap-1">
+                <Button size="sm" variant="outline" onClick={() => process.mutate({ id: p.id, status: "rejected" })}>{t("affiliate.reject")}</Button>
+                <Button size="sm" onClick={() => process.mutate({ id: p.id, status: "paid" })}>{t("affiliate.mark_paid")}</Button>
+              </div>) : null },
+import { toast } from "sonner";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { AffiliateAttributionSettings, AttributionMode } from "@/lib/admin/affiliateAttribution";
+import type { Affiliate, Payout } from "@/lib/p2";
+/** Cookie lifetime and first/last-click attribution (WHMCS Affiliates parity). */
+function AttributionSettingsCard() {
+  const key = ["admin", "settings", "affiliates"];
+  const q = useQuery({ queryKey: key, queryFn: () => api<AffiliateAttributionSettings>("/admin/settings/affiliates") });
+  const [seen, setSeen] = useState(q.data);
+  const [days, setDays] = useState(String(q.data?.cookie_days ?? 90));
+  const [mode, setMode] = useState<AttributionMode>(q.data?.mode ?? "last_click");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data) {
+      setDays(String(q.data.cookie_days));
+      setMode(q.data.mode);
+    }
+  }
+    mutationFn: () => api<AffiliateAttributionSettings>("/admin/settings/affiliates", {
+      method: "PUT",
+      body: { cookie_days: Number(days) || 0, mode },
+    }),
+    onSuccess: (v) => {
+      setDays(String(v.cookie_days));
+      setMode(v.mode);
+      qc.setQueryData(key, v);
+      toast.success(t("common.saved"));
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+        <CardTitle>{t("affiliate.settings_title")}</CardTitle>
+        <CardDescription>{t("affiliate.settings_hint")}</CardDescription>
+        <form className="grid max-w-xl gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <div className="grid gap-2">
+            <Label htmlFor="aff-cookie-days">{t("affiliate.cookie_days")}</Label>
+            <Input id="aff-cookie-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            <p className="text-sm text-muted-foreground">{t("affiliate.cookie_days_hint")}</p>
+          <div className="grid gap-2">
+            <Label>{t("affiliate.attribution_mode")}</Label>
+            <Select value={mode} onValueChange={(v) => setMode(v as AttributionMode)}>
+              <SelectTrigger className="w-full" aria-label={t("affiliate.attribution_mode")}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="last_click">{t("affiliate.mode.last_click")}</SelectItem>
+                <SelectItem value="first_click">{t("affiliate.mode.first_click")}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">{t("affiliate.attribution_mode_hint")}</p>
+          <div><Button type="submit" disabled={save.isPending || !q.data}>{t("common.save")}</Button></div>
+      <AttributionSettingsCard />
+import { FieldInputs, fieldError } from "@/pages/admin/clients/ClientExtras";
+function formatFieldValue(f: AffiliateField, raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "—";
+  if (f.field_type === "checkbox") return v === "1" ? "✓" : "—";
+  return v;
+  const fieldDefs = fields.data?.fields ?? [];
+  const fieldsInvalid = fieldDefs.some((f) => fieldError(f, current[f.id] ?? "") !== null);
+          {fieldDefs.length > 0 && (
+              {!vals ? (
+                <>
+                  <dl className="grid gap-2 rounded-md border bg-muted/30 p-3 text-sm">
+                    {fieldDefs.map((f) => (
+                      <div key={f.id} className="grid gap-0.5 sm:grid-cols-[minmax(8rem,12rem)_1fr]">
+                        <dt className="text-muted-foreground">{f.name}{f.admin_only && ` (${t("fields.admin_only")})`}</dt>
+                        <dd className="break-words font-medium">{formatFieldValue(f, fields.data?.values[f.id])}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => {
+                    const seed: Record<string, string> = {};
+                    for (const f of fieldDefs) seed[f.id] = fields.data?.values[f.id] ?? "";
+                    setVals(seed);
+                  }}>{t("affiliate.signup_fields_edit")}</Button>
+                </>
+              ) : (
+                <FieldInputs fields={fieldDefs} values={current} onChange={setVals} />
+              )}
+          <DialogFooter><Button type="submit" disabled={save.isPending || (vals !== null && fieldsInvalid)}>{t("common.save")}</Button></DialogFooter>

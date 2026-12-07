@@ -85,7 +85,8 @@ pub async fn client_add(
     Json(b): Json<AddBody>,
 ) -> ApiResult<Json<PaymentMethod>> {
     let cid = customer_of(&s, &u).await?;
-    if b.token.is_empty() || b.token.len() > 255 {
+    let token_max = pelty_payments::save_method_token_max(&b.gateway);
+    if b.token.is_empty() || b.token.len() > token_max {
         return Err(AppError::Validation("error.invalid_token").into());
     }
     let gw = crate::autopay::recurring_gateway(&s, &b.gateway).await?;

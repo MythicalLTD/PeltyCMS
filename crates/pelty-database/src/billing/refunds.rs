@@ -246,6 +246,27 @@ pub async fn fail(pool: &PgPool, id: Uuid, error: &str) -> AppResult<Refund> {
     Ok(r)
 }
 
+/// Settle a pending refund when the provider webhook names the refund object
+/// (Stripe `re_*`, etc.). No-op when nothing is pending for that reference.
+pub async fn complete_pending_by_provider_ref(
+    pool: &PgPool,
+    gateway: &str,
+    provider_ref: &str,
+) -> AppResult<Option<Refund>> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM refunds WHERE gateway = $1 AND provider_ref = $2 AND status = 'pending' LIMIT 1",
+    )
+    .bind(gateway)
+    .bind(provider_ref)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    match id {
+        Some(id) => Ok(Some(complete(pool, id, Some(provider_ref)).await?)),
+        None => Ok(None),
+    }
+}
+
 /// The gateway accepted the refund but settles it later (webhook).
 pub async fn mark_pending_ref(
     pool: &PgPool,
@@ -398,28 +419,6 @@ pub async fn mark_reversal(pool: &PgPool, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Net/tax split of a gross refund using the invoice's effective tax rate,
-/// rounded to `exp` decimals; net + tax == gross exactly.
-pub fn split_gross(
-    gross: Decimal,
-    subtotal: Decimal,
-    tax_total: Decimal,
-    exp: u32,
-) -> (Decimal, Decimal, Decimal) {
-    let total = subtotal + tax_total;
-    if total.is_zero() || tax_total.is_zero() {
-        return (gross, Decimal::ZERO, Decimal::ZERO);
-    }
-    let net = (gross * subtotal / total)
-        .round_dp_with_strategy(exp, rust_decimal::RoundingStrategy::MidpointAwayFromZero);
-    let rate = if subtotal.is_zero() {
-        Decimal::ZERO
-    } else {
-        (tax_total * Decimal::from(100) / subtotal).round_dp(4)
-    };
-    (net, gross - net, rate)
-}
-
 async fn credit_note_for(tx: &mut Tx<'_>, r: &Refund) -> AppResult<Uuid> {
     let (number, subtotal, tax_total, inclusive, rc): (Option<String>, Decimal, Decimal, bool, bool) =
         sqlx::query_as("SELECT number, subtotal, tax_total, tax_inclusive, reverse_charge FROM invoices WHERE id = $1 FOR UPDATE")
@@ -428,7 +427,7 @@ async fn credit_note_for(tx: &mut Tx<'_>, r: &Refund) -> AppResult<Uuid> {
             .await
             .map_err(db_err)?;
     let exp = invoices::exponent(tx, &r.currency).await?;
-    let (net, tax, rate) = split_gross(r.amount, subtotal, tax_total, exp);
+    let (net, tax, rate) = invoices::split_gross(r.amount, subtotal, tax_total, exp);
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO invoices (id, kind, credit_for, customer_id, currency) VALUES ($1, 'credit_note', $2, $3, $4)")
         .bind(id)
@@ -481,7 +480,7 @@ async fn credit_note_for(tx: &mut Tx<'_>, r: &Refund) -> AppResult<Uuid> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_gross;
+    use crate::invoices::split_gross;
     use rust_decimal::Decimal;
     fn dec(s: &str) -> Decimal {
         s.parse().unwrap()

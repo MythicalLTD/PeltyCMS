@@ -1,5 +1,5 @@
 //! Admin ops: dashboard prefs + quick links, login history, staff online,
-//! calendar, per-client email log with resend, DB backups.
+//! calendar, per-client email log with resend / WHMCS SendEmail, DB backups.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::admin_ops::{self as ops, Prefs};
 use pelty_database::audit;
+use pelty_notifications::template::{self, TEMPLATES};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -21,6 +22,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/settings/housekeeping",
             get(get_housekeeping).put(put_housekeeping),
+        )
+        .route(
+            "/admin/settings/ssl-renew",
+            get(get_ssl_renew).put(put_ssl_renew),
         )
         .route(
             "/admin/settings/inactive-clients",
@@ -35,6 +40,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/login-history", get(login_history))
         .route("/admin/staff-online", get(staff_online))
         .route("/admin/calendar", get(calendar))
+        .route(
+            "/admin/customer-email-templates",
+            get(customer_email_templates),
+        )
         .route("/admin/customers/{id}/emails", get(customer_emails))
         .route(
             "/admin/customers/{id}/emails/send",
@@ -44,6 +53,18 @@ pub fn router() -> Router<AppState> {
         .route("/admin/backups", get(list_backups).post(create_backup))
         .route("/admin/backups/{id}", axum::routing::delete(delete_backup))
         .route("/admin/backups/{id}/download", get(download_backup))
+}
+
+/// Templates staff may queue to one client (WHMCS SendEmail picker).
+/// Token/credential mails and staff-only notices stay out of the list.
+pub fn sendable_template(name: &str) -> bool {
+    let Some(d) = template::def(name) else {
+        return false;
+    };
+    if crate::mail::SENSITIVE.contains(&d.name) || d.name == "mass_mail" {
+        return false;
+    }
+    template::category(d.name) != "admin"
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/prefs", responses((status = 200, body = Prefs), (status = 403)))]
@@ -120,9 +141,31 @@ pub async fn customer_emails(
     ))
 }
 
+/// Catalog for the client Send Email dialog (`customers.manage` only; no bodies).
+#[utoipa::path(get, path = "/api/v1/admin/customer-email-templates", responses((status = 200), (status = 403)))]
+pub async fn customer_email_templates(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CustomersManage>,
+) -> ApiResult<Json<Value>> {
+    let off = crate::mail::disabled(&s).await?;
+    let items: Vec<Value> = TEMPLATES
+        .iter()
+        .filter(|d| sendable_template(d.name))
+        .map(|d| {
+            json!({
+                "name": d.name,
+                "vars": d.vars,
+                "category": template::category(d.name),
+                "enabled": !off.iter().any(|x| x == d.name),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct SendEmailBody {
-    /// Built-in template name (`invoice_created`, `client_welcome`, …).
+    /// Built-in template name (`invoice_created`, `invoice_reminder`, …).
     pub template: String,
     #[serde(default)]
     pub locale: Option<String>,
@@ -145,8 +188,12 @@ pub async fn send_customer_email(
     if name.is_empty()
         || name.len() > 64
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || !sendable_template(name)
     {
-        return Err(AppError::Validation("error.validation").into());
+        return Err(AppError::Validation("error.email_template").into());
+    }
+    if crate::mail::disabled(&s).await?.iter().any(|d| d == name) {
+        return Err(AppError::Validation("error.email_template_disabled").into());
     }
     let c = s.clients().get(id).await?.ok_or(AppError::NotFound)?;
     let locale = if let Some(l) = b.locale.filter(|l| s.i18n.has(l)) {
@@ -184,8 +231,24 @@ pub async fn send_customer_email(
     .await?;
     Ok((
         axum::http::StatusCode::ACCEPTED,
-        Json(json!({ "ok": true, "template": name })),
+        Json(json!({ "ok": true, "template": name, "locale": locale })),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sendable_template;
+
+    #[test]
+    fn sendable_excludes_sensitive_admin_and_mass() {
+        assert!(sendable_template("invoice_reminder"));
+        assert!(sendable_template("order_confirmation"));
+        assert!(!sendable_template("password_reset"));
+        assert!(!sendable_template("client_welcome"));
+        assert!(!sendable_template("admin_login_alert"));
+        assert!(!sendable_template("mass_mail"));
+        assert!(!sendable_template("not_a_real_template"));
+    }
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/emails/{job}/resend", responses((status = 200), (status = 404), (status = 409)))]
@@ -336,6 +399,35 @@ pub async fn put_proforma(
     )
     .await?;
     Ok(Json(json!(b)))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/ssl-renew", responses((status = 200), (status = 403)))]
+pub async fn get_ssl_renew(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<pelty_database::ssl_renew_settings::SslRenewSettings>> {
+    Ok(Json(
+        pelty_database::ssl_renew_settings::get(&s.pool).await?,
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/ssl-renew", responses((status = 200), (status = 422)))]
+pub async fn put_ssl_renew(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<pelty_database::ssl_renew_settings::SslRenewSettings>,
+) -> ApiResult<Json<pelty_database::ssl_renew_settings::SslRenewSettings>> {
+    pelty_database::ssl_renew_settings::put(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.ssl_renew_updated",
+        None,
+        u.ip.as_deref(),
+        json!(&b),
+    )
+    .await?;
+    Ok(Json(b))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/settings/housekeeping", responses((status = 200), (status = 403)))]

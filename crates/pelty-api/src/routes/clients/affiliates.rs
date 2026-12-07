@@ -384,3 +384,138 @@ pub async fn admin_process(
     on_payout_processed(&s, &p, u.user_id).await?;
     Ok(Json(json!({ "ok": true })))
 }
+//! dashboard + payout requests, admin management (`affiliates.manage`), and
+//! WHMCS-parity signup custom fields.
+use pelty_database::affiliate_fields::{self, FieldInput};
+use pelty_database::affiliates::{self, AffiliateUpdate};
+use std::collections::HashMap;
+        .route("/client/affiliate/fields", put(client_set_fields))
+            "/admin/affiliate-fields",
+            get(list_fields).post(create_field),
+            "/admin/affiliate-fields/{id}",
+            put(update_field).delete(delete_field),
+            "/admin/affiliates/{id}/fields",
+            get(admin_values).put(admin_set_values),
+    let fields = affiliate_fields::fields(&s.pool, false).await?;
+    let mut vals = affiliate_fields::values(&s.pool, a.id).await?;
+    vals.retain(|k, _| fields.iter().any(|f| f.id == *k));
+        "fields": fields, "field_values": vals
+        None => {
+            let fields = affiliate_fields::fields(&s.pool, false).await?;
+            Ok(Json(json!({ "enrolled": false, "fields": fields })))
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+pub struct EnrollBody {
+    #[schema(value_type = Object)]
+    pub values: HashMap<Uuid, String>,
+#[utoipa::path(post, path = "/api/v1/client/affiliate", request_body = EnrollBody, responses((status = 200), (status = 401), (status = 422)))]
+pub async fn client_enroll(
+    body: Option<Json<EnrollBody>>,
+    if let Some(a) = affiliates::for_user(&s.pool, u.user_id).await? {
+        return dashboard(&s, a).await;
+    let values = body.map(|b| b.0.values).unwrap_or_default();
+    affiliate_fields::validate_signup(&s.pool, &values).await?;
+    affiliate_fields::apply_signup(&s.pool, a.id, &values).await?;
+        json!({ "fields": values.len() }),
+pub struct AffValuesBody {
+    #[schema(value_type = Object)]
+    pub values: HashMap<Uuid, String>,
+#[utoipa::path(put, path = "/api/v1/client/affiliate/fields", request_body = AffValuesBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn client_set_fields(
+    Json(b): Json<AffValuesBody>,
+    affiliate_fields::set_values(&s.pool, a.id, false, &b.values).await?;
+type Aff = RequirePermission<perms::AffiliatesManage>;
+#[utoipa::path(get, path = "/api/v1/admin/affiliate-fields", responses((status = 200)))]
+pub async fn list_fields(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
+        json!({ "items": affiliate_fields::fields(&s.pool, true).await? }),
+#[utoipa::path(post, path = "/api/v1/admin/affiliate-fields", request_body = FieldInput, responses((status = 200), (status = 422)))]
+pub async fn create_field(
+    RequirePermission(u, _): Aff,
+    Json(b): Json<FieldInput>,
+    let id = affiliate_fields::create_field(&s.pool, &b).await?;
+        "affiliate_field.created",
+        json!({ "name": b.name }),
+#[utoipa::path(put, path = "/api/v1/admin/affiliate-fields/{id}", request_body = FieldInput, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn update_field(
+    RequirePermission(u, _): Aff,
+    Json(b): Json<FieldInput>,
+    affiliate_fields::update_field(&s.pool, id, &b).await?;
+        "affiliate_field.updated",
+#[utoipa::path(delete, path = "/api/v1/admin/affiliate-fields/{id}", responses((status = 200), (status = 404)))]
+pub async fn delete_field(
+    RequirePermission(u, _): Aff,
+    affiliate_fields::delete_field(&s.pool, id).await?;
+        "affiliate_field.deleted",
+#[utoipa::path(get, path = "/api/v1/admin/affiliates/{id}/fields", responses((status = 200), (status = 404)))]
+pub async fn admin_values(
+    _p: Aff,
+    affiliate_fields::affiliate_exists(&s.pool, id).await?;
+        "fields": affiliate_fields::fields(&s.pool, true).await?,
+        "values": affiliate_fields::values(&s.pool, id).await?
+#[utoipa::path(put, path = "/api/v1/admin/affiliates/{id}/fields", request_body = AffValuesBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn admin_set_values(
+    RequirePermission(u, _): Aff,
+    Json(b): Json<AffValuesBody>,
+    affiliate_fields::set_values(&s.pool, id, true, &b.values).await?;
+        "affiliate.fields_updated",
+        json!({ "count": b.values.len() }),
+    _p: Aff,
+    RequirePermission(u, _): Aff,
+pub async fn admin_payouts(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
+    RequirePermission(u, _): Aff,
+//! WHMCS-parity cookie duration / first vs last-click attribution settings.
+use pelty_database::affiliates::{self, AffiliateSettings, AffiliateUpdate, AttributionMode};
+            "/admin/settings/affiliates",
+            get(get_settings).put(put_settings),
+/// Signup or checkout: attribute the user when a tracking cookie is present.
+    let Some(code) = crate::extract::cookie(headers, REF_COOKIE) else {
+        return;
+    };
+    let mode = affiliates::get_settings(&s.pool)
+        .await
+        .map(|c| c.mode)
+        .unwrap_or_default();
+    if let Err(e) = affiliates::attribute(&s.pool, user_id, &code, mode).await {
+        tracing::warn!(error = %e, "affiliate attribution failed");
+/// Whether first-click mode should keep an existing valid referral cookie.
+async fn keep_existing_cookie(s: &AppState, headers: &HeaderMap, cfg: &AffiliateSettings) -> bool {
+    if cfg.mode != AttributionMode::FirstClick {
+        return false;
+    let Some(existing) = crate::extract::cookie(headers, REF_COOKIE) else {
+        return false;
+    };
+    affiliates::code_exists(&s.pool, &existing)
+        .await
+        .unwrap_or(false)
+async fn set_ref_cookie(
+    s: &AppState,
+    headers: &HeaderMap,
+    code: &str,
+    res: &mut Response,
+) -> ApiResult<()> {
+    let cfg = affiliates::get_settings(&s.pool).await?;
+    if keep_existing_cookie(s, headers, &cfg).await {
+        return Ok(());
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        crate::routes::auth::cookie_header(s, REF_COOKIE, code, cfg.cookie_max_age_secs(), true),
+    );
+/// Referral link: remembers the code for the configured lifetime, then sends
+/// the visitor to signup.
+pub async fn track(
+    headers: HeaderMap,
+    Path(code): Path<String>,
+        set_ref_cookie(&s, &headers, &code, &mut res).await?;
+    headers: HeaderMap,
+        set_ref_cookie(&s, &headers, &b.code, &mut res).await?;
+#[utoipa::path(get, path = "/api/v1/admin/settings/affiliates", responses((status = 200, body = AffiliateSettings), (status = 403)))]
+pub async fn get_settings(
+    Ok(Json(affiliates::get_settings(&s.pool).await?))
+#[utoipa::path(put, path = "/api/v1/admin/settings/affiliates", request_body = AffiliateSettings, responses((status = 200, body = AffiliateSettings), (status = 422)))]
+pub async fn put_settings(
+    let b = b.normalized().map_err(AppError::Validation)?;
+    affiliates::put_settings(&s.pool, &b).await?;
+        "settings.affiliates",
+        json!(b),
+    Ok(Json(b))
+        "balances": balances, "commissions": commissions, "payouts": payouts
+        None => Ok(Json(json!({ "enrolled": false }))),

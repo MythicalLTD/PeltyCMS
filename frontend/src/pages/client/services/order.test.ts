@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultConfig, estimate } from "./Order";
-import { toPayload, couponValue } from "../../admin/billing/Coupons";
+import { autoCouponPath, toPayload, couponValue } from "../../admin/billing/Coupons";
 
 const p = {
   id: "p1", name: "VPS", description: "", group_id: "g",
@@ -38,8 +38,12 @@ describe("configurable option types", () => {
 
 describe("coupon helpers", () => {
   it("drops currency for percent coupons and formats values", () => {
-    const d = { code: "A", description: "", kind: "percent" as const, value: "10", currency: "EUR", recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
+    const d = { code: "A", description: "", kind: "percent" as const, value: "10", currency: "EUR", recurring: false, max_uses: null, max_uses_per_customer: null, starts_at: null, expires_at: null, active: true, auto_apply: false, product_ids: [], recurring_cycles: null, applies_addons: false, applies_domains: false, tlds: [], customer_ids: [], client_group_ids: [] };
     expect(toPayload(d).currency).toBeNull();
     expect(couponValue({ kind: "percent", value: "15.0000", currency: null }, "en")).toBe("15%");
+  });
+  it("builds auto-apply estimate URLs with deduped product ids", () => {
+    expect(autoCouponPath("EUR", [])).toBe("/client/coupons/auto?currency=EUR");
+    expect(autoCouponPath("USD", ["a", "a", "b"])).toBe("/client/coupons/auto?currency=USD&products=a%2Cb");
   });
 });

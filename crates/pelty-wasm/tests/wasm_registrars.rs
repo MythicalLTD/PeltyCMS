@@ -119,6 +119,15 @@ mod registrars {
             Err(RegistrarError::Unavailable)
         ));
         assert_eq!(r.epp_code("pelty.com").await.unwrap(), None);
+        t.push(200, r#"<ApiResponse Status="OK"><DomainRenewResult DomainName="pelty.com" Renewed="true"/></ApiResponse>"#);
+        r.renew("pelty.com", 1, "2028-03-07").await.unwrap();
+        t.push(200, r#"<ApiResponse Status="ERROR"><Errors><Error>Invalid Auth/EPP code</Error></Errors></ApiResponse>"#);
+        assert!(matches!(
+            r.transfer("pelty.com", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(200, r#"<ApiResponse Status="OK"><DomainDNSGetHostsResult Domain="pelty.com"><host HostId="1" Name="@" Type="A" Address="9.9.9.9" MXPref="0" TTL="300" /></DomainDNSGetHostsResult></ApiResponse>"#);
+        assert_eq!(r.get_dns("pelty.com").await.unwrap()[0].value, "9.9.9.9");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -175,6 +184,44 @@ mod registrars {
             r.transfer("x.ro", "bad", "").await,
             Err(RegistrarError::BadAuthCode)
         ));
+        // DNS: search A..SRV then replace (delete existing A + add TXT)
+        t.push(
+            200,
+            r#"{"1":{"host":"@","type":"A","value":"1.2.3.4","timetolive":"600"},"recsonpage":"1","recsindb":"1"}"#,
+        );
+        for _ in 0..6 {
+            t.push(200, r#"{"recsonpage":"0","recsindb":"0"}"#);
+        }
+        assert_eq!(r.get_dns("pelty.ro").await.unwrap()[0].value, "1.2.3.4");
+        t.push(
+            200,
+            r#"{"1":{"host":"@","type":"A","value":"1.2.3.4","timetolive":"600"},"recsonpage":"1","recsindb":"1"}"#,
+        );
+        for _ in 0..6 {
+            t.push(200, r#"{"recsonpage":"0","recsindb":"0"}"#);
+        }
+        t.push(200, r#"{"status":"Success"}"#);
+        t.push(200, r#"{"status":"Success"}"#);
+        r.replace_dns(
+            "pelty.ro",
+            &[DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            assert!(reqs
+                .last()
+                .unwrap()
+                .url
+                .contains("/dns/manage/add-txt-record.json"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -216,6 +263,53 @@ mod registrars {
             r.renew("zz.net", 1, "").await,
             Err(RegistrarError::UnknownDomain)
         ));
+        t.push(
+            200,
+            "<interface-response><RRPCode>200</RRPCode><ErrCount>0</ErrCount></interface-response>",
+        );
+        r.renew("pelty.net", 1, "2029-01-05").await.unwrap();
+        {
+            let reqs = t.requests();
+            assert_eq!(
+                reqs.last().unwrap().query("command").as_deref(),
+                Some("Extend")
+            );
+        }
+        t.push(
+            200,
+            "<interface-response><ErrCount>1</ErrCount><errors><Err1>Invalid Auth code</Err1></errors></interface-response>",
+        );
+        assert!(matches!(
+            r.transfer("pelty.net", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(
+            200,
+            r#"<interface-response><host><name>@</name><type>A</type><address>9.9.9.9</address><ttl>300</ttl><hostid>1</hostid></host><ErrCount>0</ErrCount></interface-response>"#,
+        );
+        assert_eq!(r.get_dns("pelty.net").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            "<interface-response><ErrCount>0</ErrCount></interface-response>",
+        );
+        r.replace_dns(
+            "pelty.net",
+            &[DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("SetHosts"));
+            assert_eq!(q.query("RecordType1").as_deref(), Some("TXT"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -256,6 +350,59 @@ mod registrars {
             r.transfer("x.org", "no", "").await,
             Err(RegistrarError::BadAuthCode)
         ));
+        t.push(
+            200,
+            r#"<item key="is_success">1</item><item key="attributes"><dt_assoc><item key="records"><dt_assoc><item key="A"><dt_array><item key="0"><dt_assoc><item key="subdomain"></item><item key="ip_address">1.2.3.4</item></dt_assoc></item></dt_array></item></dt_assoc></item></dt_assoc></item>"#,
+        );
+        assert_eq!(r.get_dns("pelty.org").await.unwrap()[0].value, "1.2.3.4");
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.replace_dns(
+            "pelty.org",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            assert!(reqs.last().unwrap().body.contains("SET_DNS_ZONE"));
+        }
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.set_nameservers(
+            "pelty.org",
+            &["ns1.pelty.org".into(), "ns2.pelty.org".into()],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let body = &reqs.last().unwrap().body;
+            assert!(
+                body.contains("ADVANCED_UPDATE_NAMESERVERS")
+                    && body.contains("<item key=\"domain\">pelty.org</item>")
+                    && body.contains("<item key=\"op_type\">assign</item>")
+                    && body.contains("<item key=\"0\">ns1.pelty.org</item>")
+            );
+        }
+        assert!(matches!(
+            r.set_dnssec("pelty.org", true).await,
+            Err(RegistrarError::Unsupported)
+        ));
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.set_dnssec("pelty.org", false).await.unwrap();
+        {
+            let reqs = t.requests();
+            let body = &reqs.last().unwrap().body;
+            assert!(
+                body.contains("SET_DNSSEC_INFO")
+                    && body.contains("<item key=\"dnssec\"><dt_array></dt_array></item>")
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -291,6 +438,103 @@ mod registrars {
         t.push(204, "");
         r.set_nameservers("pelty.io", &["n1".into()]).await.unwrap();
         assert_eq!(t.requests()[5].method, "PATCH");
+        t.push(200, r#"{"orderId":9}"#);
+        r.renew("pelty.io", 2, "2027-06-01").await.unwrap();
+        t.push(422, r#"{"message":"Invalid authorization code"}"#);
+        assert!(matches!(
+            r.transfer("pelty.io", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(
+            200,
+            r#"[{"type":"A","name":"@","data":"1.2.3.4","ttl":600}]"#,
+        );
+        assert_eq!(r.get_dns("pelty.io").await.unwrap()[0].value, "1.2.3.4");
+        t.push(200, "");
+        r.replace_dns(
+            "pelty.io",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(t.requests().last().unwrap().method, "PUT");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cloudflare_dns_flow() {
+        let (r, t) = reg(
+            "cloudflare",
+            json!({"api_token": "tok", "account_id": "acc"}),
+        );
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        assert!(!r.available("pelty.dev").await.unwrap());
+        t.push(200, r#"{"success":true,"result":[]}"#);
+        assert!(r.available("fresh.dev").await.unwrap());
+        t.push(200, r#"{"success":true,"result":{"id":"zid2"}}"#);
+        r.register("fresh.dev", 1, "", &contact(), &[])
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_str(&t.requests()[2].body).unwrap();
+        assert_eq!(body["account"]["id"], "acc");
+        assert!(matches!(
+            r.renew("fresh.dev", 1, "").await,
+            Err(RegistrarError::Unsupported)
+        ));
+        assert!(matches!(
+            r.transfer("fresh.dev", "epp", "").await,
+            Err(RegistrarError::Unsupported)
+        ));
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"r1","type":"A","name":"pelty.dev","content":"9.9.9.9","ttl":300}],"result_info":{"total_pages":1}}"#,
+        );
+        assert_eq!(r.get_dns("pelty.dev").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"old","type":"A","name":"pelty.dev","content":"1.1.1.1","ttl":300}],"result_info":{"total_pages":1}}"#,
+        );
+        t.push(200, r#"{"success":true,"result":{}}"#);
+        r.replace_dns(
+            "pelty.dev",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert!(t
+            .requests()
+            .last()
+            .unwrap()
+            .url
+            .contains("/dns_records/batch"));
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        t.push(200, r#"{"success":true,"result":{"status":"active"}}"#);
+        r.set_dnssec("pelty.dev", true).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -348,6 +592,227 @@ mod registrars {
         assert_eq!(
             r.epp_code("pelty.xyz").await.unwrap().as_deref(),
             Some("Xy-9")
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.renew("pelty.xyz", 1, "2029-09-09").await.unwrap();
+        {
+            let reqs = t.requests();
+            assert_eq!(
+                reqs.last().unwrap().query("command").as_deref(),
+                Some("RenewDomain")
+            );
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 540\ndescription = Invalid Authorization code\nEOF\n",
+        );
+        assert!(matches!(
+            r.transfer("pelty.xyz", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = OK\nproperty[name][0] = @\nproperty[type][0] = A\nproperty[content][0] = 9.9.9.9\nproperty[ttl][0] = 300\nEOF\n",
+        );
+        assert_eq!(r.get_dns("pelty.xyz").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = OK\nproperty[name][0] = @\nproperty[type][0] = A\nproperty[content][0] = 9.9.9.9\nproperty[ttl][0] = 300\nEOF\n",
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.replace_dns(
+            "pelty.xyz",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(
+                q.query("addrr0").as_deref(),
+                Some("@ 600 IN TXT v=spf1 -all")
+            );
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_nameservers("pelty.xyz", &["ns1.c".into(), "ns2.c".into()])
+            .await
+            .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDomain"));
+            assert_eq!(q.query("nameserver0").as_deref(), Some("ns1.c"));
+            assert_eq!(q.query("nameserver1").as_deref(), Some("ns2.c"));
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_dnssec("pelty.xyz", true).await.unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(q.query("signed").as_deref(), Some("1"));
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.set_dnssec("pelty.xyz", false).await.unwrap();
+        {
+            let reqs = t.requests();
+            let clear = &reqs[reqs.len() - 2];
+            let del = reqs.last().unwrap();
+            assert_eq!(clear.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(clear.query("signed").as_deref(), Some("0"));
+            assert_eq!(del.query("command").as_deref(), Some("ModifyDomain"));
+            assert_eq!(del.query("dnssecdelall").as_deref(), Some("1"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn realtimeregister_flow() {
+        let (r, t) = reg(
+            "realtimeregister",
+            json!({
+                "api_key": "k",
+                "customer": "cust1",
+                "registrant": "reg1",
+                "test_mode": true
+            }),
+        );
+        t.push(200, r#"{"available":true}"#);
+        assert!(r.available("pelty.nl").await.unwrap());
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api.yoursrs-ote.com/v2/domains/pelty.nl/check"));
+        assert_eq!(t.requests()[0].header("Authorization"), Some("ApiKey k"));
+        t.push(
+            201,
+            r#"{"domainName":"pelty.nl","expiryDate":"2028-01-01T00:00:00Z"}"#,
+        );
+        r.register(
+            "pelty.nl",
+            1,
+            "",
+            &contact(),
+            &["ns1.x".into(), "ns2.x".into()],
+        )
+        .await
+        .unwrap();
+        let body: Value = serde_json::from_str(&t.requests()[1].body).unwrap();
+        assert_eq!(body["period"], 12);
+        assert_eq!(body["customer"], "cust1");
+        t.push(
+            200,
+            r#"{"records":[{"name":"@","type":"A","content":"9.9.9.9","ttl":300}]}"#,
+        );
+        assert_eq!(r.get_dns("pelty.nl").await.unwrap()[0].value, "9.9.9.9");
+        t.push(200, "{}");
+        r.replace_dns(
+            "pelty.nl",
+            &[DnsZoneRecord {
+                rtype: "A".into(),
+                host: "@".into(),
+                value: "1.2.3.4".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert!(t
+            .requests()
+            .last()
+            .unwrap()
+            .url
+            .ends_with("/v2/domains/pelty.nl/zone/update"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hexonet_flow() {
+        let (r, t) = reg(
+            "hexonet",
+            json!({
+                "login": "l",
+                "password": "p",
+                "contact_handle": "P-ABC1",
+                "test_mode": true
+            }),
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 210\ndescription = Domain name available\nEOF\n",
+        );
+        assert!(r.available("pelty.com").await.unwrap());
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api-ote.ispapi.net/api/call.cgi?"));
+        assert_eq!(t.requests()[0].query("s_entity").as_deref(), Some("1234"));
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.register(
+            "pelty.com",
+            1,
+            "",
+            &contact(),
+            &["ns1.h".into(), "ns2.h".into()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            t.requests()[1].query("command").as_deref(),
+            Some("AddDomain")
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\nproperty[rr][0] = pelty.com. 300 IN A 9.9.9.9\nEOF\n",
+        );
+        assert_eq!(r.get_dns("pelty.com").await.unwrap()[0].value, "9.9.9.9");
+        t.push(200, "[RESPONSE]\ncode = 200\ndescription = OK\nEOF\n");
+        r.replace_dns(
+            "pelty.com",
+            &[DnsZoneRecord {
+                rtype: "A".into(),
+                host: "@".into(),
+                value: "8.8.8.8".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            t.requests().last().unwrap().query("command").as_deref(),
+            Some("UpdateDNSZone")
+        );
+        assert_eq!(
+            t.requests().last().unwrap().query("rr0").as_deref(),
+            Some("pelty.com. 600 IN A 8.8.8.8")
         );
     }
 
@@ -615,3 +1080,24 @@ mod registrars {
         assert!(!t.requests()[2].body.contains("attr-name"));
     }
 }
+            r#"<ApiResponse Status="OK"><DomainDNSSetHostsResult IsSuccess="true"/></ApiResponse>"#,
+                ttl: 300,
+            t.requests().last().unwrap().query("Command").as_deref(),
+            Some("namecheap.domains.dns.setHosts")
+            r.set_dnssec("pelty.com", true).await,
+            Err(RegistrarError::Remote(m)) if m.contains("DNSSEC")
+            r#"[{"type":"A","name":"pelty.io","data":"1.2.3.4","ttl":600}]"#,
+        let zone = r.get_dns("pelty.io").await.unwrap();
+        assert_eq!(zone[0].host, "@");
+        assert_eq!(zone[0].value, "1.2.3.4");
+    async fn godaddy_dnssec_flow() {
+            "godaddy",
+                "api_key": "K",
+                "api_secret": "S",
+                "customer_id": "cust-1",
+                "dnssec_records": [{"keyTag": 1, "algorithm": "RSASHA256", "digestType": "SHA256", "digest": "ab"}]
+        r.set_dnssec("pelty.io", true).await.unwrap();
+            .contains("/v2/customers/cust-1/domains/pelty.io/dnssecRecords"));
+        t.push(200, r#"{"dnssecRecords":[{"keyTag":1,"algorithm":"RSASHA256","digestType":"SHA256","digest":"ab"}]}"#);
+        r.set_dnssec("pelty.io", false).await.unwrap();
+        assert_eq!(t.requests().last().unwrap().method, "DELETE");
