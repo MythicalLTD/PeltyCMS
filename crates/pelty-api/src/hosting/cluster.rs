@@ -126,6 +126,7 @@ pub async fn apply(s: &AppState, topic: Topic) {
         match topic {
             Topic::Settings => {
                 pelty_auth::policy::invalidate();
+                pelty_auth::policy::invalidate_client();
                 crate::security::invalidate_caches();
                 crate::trusted_proxy::invalidate();
                 s.auth_limiter.set_limit(

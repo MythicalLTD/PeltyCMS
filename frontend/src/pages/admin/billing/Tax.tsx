@@ -18,7 +18,22 @@ import { formatNumber } from "@/lib/format";
 import { CountryRegionFields, CountrySelect } from "@/components/geo/CountryRegionFields";
 import { useI18n } from "@/lib/i18n";
 
-export interface TaxSettings { enabled: boolean; inclusive: boolean; home_country: string; reverse_charge: boolean }
+export interface TaxSettings {
+  enabled: boolean;
+  inclusive: boolean;
+  home_country: string;
+  reverse_charge: boolean;
+  /** Reverse charge only after a successful VIES check. */
+  require_vies: boolean;
+}
+
+export const DEFAULT_TAX_SETTINGS: TaxSettings = {
+  enabled: false,
+  inclusive: false,
+  home_country: "",
+  reverse_charge: false,
+  require_vies: false,
+};
 export interface TaxRule { id: string; name: string; country: string; region: string; rate: string; compound: boolean; is_vat: boolean; priority: number; enabled: boolean }
 type RuleForm = Omit<TaxRule, "id">;
 const EMPTY_RULE: RuleForm = { name: "", country: "", region: "", rate: "", compound: false, is_vat: true, priority: 0, enabled: true };
@@ -38,16 +53,16 @@ function SwitchRow({ id, label, hint, checked, onChange }: { id: string; label: 
 function SettingsCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "tax"], queryFn: () => api<TaxSettings>("/admin/settings/tax") });
-  const [form, setForm] = useState<TaxSettings>(data ?? { enabled: false, inclusive: false, home_country: "", reverse_charge: false });
+  const [form, setForm] = useState<TaxSettings>(data ?? DEFAULT_TAX_SETTINGS);
   const [seen, setSeen] = useState(data);
   if (data !== seen) {
     setSeen(data);
-    if (data !== undefined) setForm(data);
+    if (data !== undefined) setForm({ ...DEFAULT_TAX_SETTINGS, ...data });
   }
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: (b: TaxSettings) => api<TaxSettings>("/admin/settings/tax", { method: "PUT", body: b }),
-    onSuccess: (b) => { setForm(b); setError(null); toast.success(t("common.saved")); },
+    onSuccess: (b) => { setForm({ ...DEFAULT_TAX_SETTINGS, ...b }); setError(null); toast.success(t("common.saved")); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
@@ -59,6 +74,13 @@ function SettingsCard() {
           <SwitchRow id="tax-enabled" label={t("admin.tax.enabled")} checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} />
           <SwitchRow id="tax-inclusive" label={t("admin.tax.inclusive")} hint={t("admin.tax.inclusive_hint")} checked={form.inclusive} onChange={(v) => setForm({ ...form, inclusive: v })} />
           <SwitchRow id="tax-rc" label={t("admin.tax.reverse_charge")} hint={t("admin.tax.reverse_charge_hint")} checked={form.reverse_charge} onChange={(v) => setForm({ ...form, reverse_charge: v })} />
+          <SwitchRow
+            id="tax-vies"
+            label={t("admin.tax.require_vies")}
+            hint={t("admin.tax.require_vies_hint")}
+            checked={form.require_vies}
+            onChange={(v) => setForm({ ...form, require_vies: v })}
+          />
           <div className="max-w-sm grid gap-1.5">
             <Label htmlFor="tax-home">{t("admin.tax.home_country")}</Label>
             <CountrySelect id="tax-home" value={form.home_country} onChange={(home_country) => setForm({ ...form, home_country })} />
@@ -121,13 +143,13 @@ function RuleDialog({ rule, open, onOpenChange }: { rule: TaxRule | null; open: 
   );
 }
 
-export interface InvoiceBranding { company_name: string; address: string; tax_id: string; footer: string; accent: string }
+export interface InvoiceBranding { company_name: string; address: string; tax_id: string; footer: string; accent: string; watermark: string; status_watermarks: boolean }
 export const isHexColor = (s: string) => /^#[0-9a-fA-F]{6}$/.test(s);
 
 function BrandingCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "invoice-branding"], queryFn: () => api<InvoiceBranding>("/admin/settings/invoice-branding") });
-  const [form, setForm] = useState<InvoiceBranding>(data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827" });
+  const [form, setForm] = useState<InvoiceBranding>(data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827", watermark: "", status_watermarks: true });
   const [seen, setSeen] = useState(data);
   if (data !== seen) {
     setSeen(data);
@@ -151,6 +173,11 @@ function BrandingCard() {
           </div>
           <div className="flex flex-col gap-2"><Label htmlFor="br-address">{t("admin.branding.address")}</Label><Textarea id="br-address" rows={3} maxLength={1000} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
           <div className="flex flex-col gap-2"><Label htmlFor="br-footer">{t("admin.branding.footer")}</Label><Textarea id="br-footer" rows={2} maxLength={1000} value={form.footer} onChange={(e) => setForm({ ...form, footer: e.target.value })} /></div>
+          <div className="flex flex-col gap-2">
+            <Field id="br-watermark" label={t("admin.branding.watermark")} maxLength={40} value={form.watermark} onChange={(e) => setForm({ ...form, watermark: e.target.value })} />
+            <p className="text-xs text-muted-foreground">{t("admin.branding.watermark_hint")}</p>
+          </div>
+          <SwitchRow id="br-status-wm" label={t("admin.branding.status_watermarks")} hint={t("admin.branding.status_watermarks_hint")} checked={form.status_watermarks} onChange={(v) => setForm({ ...form, status_watermarks: v })} />
           <div className="flex items-end gap-2">
             <div className="max-w-40"><Field id="br-accent" label={t("admin.branding.accent")} maxLength={7} value={form.accent} onChange={(e) => setForm({ ...form, accent: e.target.value })} /></div>
             <span aria-hidden className="mb-1 size-8 rounded-md border" style={{ backgroundColor: isHexColor(form.accent) ? form.accent : undefined }} />
@@ -216,3 +243,23 @@ export function AdminTaxPage() {
     </div>
   );
 }
+export interface TaxSettings { enabled: boolean; inclusive: boolean; home_country: string; reverse_charge: boolean }
+  const [form, setForm] = useState<TaxSettings>(data ?? { enabled: false, inclusive: false, home_country: "", reverse_charge: false });
+export interface InvoiceBranding {
+  company_name: string;
+  address: string;
+  tax_id: string;
+  footer: string;
+  accent: string;
+  /** When false, line notes are staff/admin only (hidden from client area + client PDF). */
+  show_line_notes_client: boolean;
+  const [form, setForm] = useState<InvoiceBranding>(
+    data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827", show_line_notes_client: true },
+    if (data !== undefined) {
+      setForm({ ...data, show_line_notes_client: data.show_line_notes_client ?? true });
+    }
+            id="br-line-notes"
+            label={t("admin.branding.show_line_notes_client")}
+            hint={t("admin.branding.show_line_notes_client_help")}
+            checked={form.show_line_notes_client}
+            onChange={(show_line_notes_client) => setForm({ ...form, show_line_notes_client })}
