@@ -302,6 +302,7 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
 
 #[tokio::test]
 async fn overdue_reminder_preview_and_client_opt_out() {
+    let _guard = OVERDUE_SETTINGS.lock().await;
     let (app, st) = app().await;
     let pool = &st.pool;
     let admin = sess(&app, &st, "admin").await;
