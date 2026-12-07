@@ -1,6 +1,7 @@
 //! Creator codes (module `creator_codes`): an affiliate's vanity code that
 //! buyers enter at checkout. Credits the order to the affiliate and may give
 //! an admin-set percent off the first invoice.
+use crate::clients::affiliates;
 use crate::db_err;
 use pelty_core::{AppError, AppResult};
 use rust_decimal::Decimal;
@@ -88,8 +89,39 @@ pub async fn set_code(pool: &PgPool, affiliate_id: Uuid, code: &str) -> AppResul
     }
 }
 
+async fn reject_own(pool: &PgPool, customer: Option<Uuid>, owner: Uuid) -> AppResult<()> {
+    let Some(cid) = customer else {
+        return Ok(());
+    };
+    let mine: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1 AND owner_user_id = $2)",
+    )
+    .bind(cid)
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    if mine {
+        return Err(AppError::Validation("error.creator_code_own"));
+    }
+    Ok(())
+}
+
+/// Checkout row for an affiliate: their vanity code, or their signup link code
+/// when they have not picked one yet.
+async fn for_checkout(
+    pool: &PgPool,
+    affiliate_id: Uuid,
+    link_code: &str,
+) -> AppResult<CreatorCode> {
+    if let Some(c) = for_affiliate(pool, affiliate_id).await? {
+        return Ok(c);
+    }
+    set_code(pool, affiliate_id, link_code).await
+}
+
 /// A usable code for this buyer: exists, enabled, affiliate active, and not
-/// the buyer's own.
+/// the buyer's own. Also accepts an affiliate's signup referral code at checkout.
 pub async fn check(pool: &PgPool, code: &str, customer: Option<Uuid>) -> AppResult<CreatorCode> {
     let code = normalize(code).ok_or(AppError::Validation("error.creator_code_invalid"))?;
     let row: Option<(Uuid, Uuid, String, Decimal, bool, OffsetDateTime, Uuid)> = sqlx::query_as(
@@ -101,29 +133,22 @@ pub async fn check(pool: &PgPool, code: &str, customer: Option<Uuid>) -> AppResu
     .fetch_optional(pool)
     .await
     .map_err(db_err)?;
-    let (id, affiliate_id, code, discount_percent, enabled, created_at, owner) =
-        row.ok_or(AppError::Validation("error.creator_code_invalid"))?;
-    if let Some(cid) = customer {
-        let mine: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1 AND owner_user_id = $2)",
-        )
-        .bind(cid)
-        .bind(owner)
-        .fetch_one(pool)
-        .await
-        .map_err(db_err)?;
-        if mine {
-            return Err(AppError::Validation("error.creator_code_own"));
-        }
+    if let Some((id, affiliate_id, code, discount_percent, enabled, created_at, owner)) = row {
+        reject_own(pool, customer, owner).await?;
+        return Ok(CreatorCode {
+            id,
+            affiliate_id,
+            code,
+            discount_percent,
+            enabled,
+            created_at,
+        });
     }
-    Ok(CreatorCode {
-        id,
-        affiliate_id,
-        code,
-        discount_percent,
-        enabled,
-        created_at,
-    })
+    let Some(a) = affiliates::by_active_code(pool, &code).await? else {
+        return Err(AppError::Validation("error.creator_code_invalid"));
+    };
+    reject_own(pool, customer, a.user_id).await?;
+    for_checkout(pool, a.id, &a.code).await
 }
 
 /// Remember which code an order used (credited when its invoice is paid).

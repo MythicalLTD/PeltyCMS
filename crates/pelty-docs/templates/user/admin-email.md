@@ -13,7 +13,7 @@ Admin → System & settings → **Email templates** edits the subject and body o
 ## Notifications and campaigns
 
 - Admin → System & settings → **Notifications** sends staff alerts to Slack, Discord and webhooks.
-- Admin → Marketing → **Campaigns** sends bulk email to client segments in batches (`campaign.send`). Clients can unsubscribe from marketing mail with the link in every campaign.
+- Admin → Marketing → **Campaigns** sends bulk email to client segments in batches (`campaign.send`). Clients can unsubscribe from marketing mail with the link in every campaign, or from **My details** / **Account** email preferences. Staff see and can change the marketing opt-out on the client profile; opted-out clients are excluded from campaign segments, mass mail and abandoned-cart recovery.
 
 ## Inbound support email
 
