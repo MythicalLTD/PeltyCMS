@@ -13,6 +13,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { Separator } from "@/components/ui/separator";
 import { useMe } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { ImpersonationBanner } from "@/components/account/ImpersonationBanner";
 import { ChatWidget } from "@/components/support/ChatWidget";
 import { GeneralRuntime } from "@/components/admin/GeneralRuntime";
 import { applyBrand, isInternal, safeHref, usePublicSite, type SiteLink } from "@/lib/admin/site";
@@ -147,6 +148,7 @@ export function SiteLayout() {
           </div>
         </div>
       </header>
+      <div className="sticky top-16 z-20"><ImpersonationBanner sticky /></div>
       <main className="flex-1"><PageErrorBoundary resetKey={loc.pathname}><Outlet /></PageErrorBoundary></main>
       <ChatWidget />
       {mode === "store" && discordHref && loc.pathname !== "/cart" && loc.pathname !== "/page/discord" && (

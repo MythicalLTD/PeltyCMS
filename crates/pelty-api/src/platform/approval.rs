@@ -4,7 +4,7 @@ use crate::AppState;
 use pelty_core::AppResult;
 use pelty_database::{audit, invoice_tools, order_approval, orders};
 use pelty_extensions::events::DomainEvent;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -101,9 +101,7 @@ pub async fn mail_due(s: &AppState, m: &invoice_tools::DueSoon) -> AppResult<()>
     else {
         return Ok(());
     };
-    let locale = locale
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::resolve_locale(s, locale);
     let link = format!("{}/invoices/{}", s.cfg.public_url, m.invoice_id);
     let total = format!("{} {}", m.balance.normalize(), m.currency);
     let (due, days) = (m.due_date.to_string(), m.days_left.to_string());
@@ -115,7 +113,21 @@ pub async fn mail_due(s: &AppState, m: &invoice_tools::DueSoon) -> AppResult<()>
         ("link", &link),
     ]);
     v.insert("name".into(), name);
-    crate::mail::enqueue(s, "invoice_due_soon", &locale, &to, v).await
+    crate::mail::enqueue(s, "invoice_due_soon", &locale, &to, v).await?;
+    let _ = crate::sms::notify_customer(
+        s,
+        m.customer_id,
+        "invoice_due_soon",
+        &[
+            ("invoice_number", &m.number),
+            ("total", &total),
+            ("due_date", &due),
+            ("days_left", &days),
+            ("link", &link),
+        ],
+    )
+    .await;
+    Ok(())
 }
 
 pub async fn run_due(s: &AppState, today: Date) -> AppResult<Value> {
