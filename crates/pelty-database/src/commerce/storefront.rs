@@ -32,8 +32,7 @@ pub struct Cart {
     pub updated_at: OffsetDateTime,
 }
 
-const CART_COLS: &str =
-    "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
+const CART_COLS: &str = "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
 
 #[derive(Debug, Clone)]
 pub struct CartInput {
@@ -388,7 +387,11 @@ pub async fn preview(
                 Err(e) => return Err(e),
             }
         }
-        None => None,
+        None => {
+            let products: Vec<Uuid> = items.iter().map(|i| i.product_id).collect();
+            coupons::best_auto_apply(pool, customer.unwrap_or(Uuid::nil()), &currency, &products)
+                .await?
+        }
     };
     let mut creator_error = None;
     let creator = match creator.map(str::trim).filter(|c| !c.is_empty()) {
@@ -958,13 +961,37 @@ pub async fn order_fraud(pool: &PgPool, order: Uuid) -> AppResult<Option<Value>>
 }
 
 /// Close a paid order after its invoice was credited (refund).
-pub async fn mark_order_refunded(pool: &PgPool, order: Uuid) -> AppResult<()> {
-    sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = $1 AND status <> 'fraud'")
-        .bind(order)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-    Ok(())
+pub async fn mark_order_refunded(
+    pool: &PgPool,
+    order: Uuid,
+    actor: impl Into<Option<Uuid>>,
+) -> AppResult<()> {
+    crate::orders::mark_refunded(pool, order, actor).await
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct OrderStatusEvent {
+    pub id: Uuid,
+    pub from_status: Option<String>,
+    pub to_status: String,
+    pub actor_id: Option<Uuid>,
+    pub actor: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+pub async fn order_status_history(pool: &PgPool, order: Uuid) -> AppResult<Vec<OrderStatusEvent>> {
+    sqlx::query_as(
+        "SELECT h.id, h.from_status, h.to_status, h.actor_id, u.display_name AS actor, h.created_at
+         FROM order_status_history h
+         LEFT JOIN users u ON u.id = h.actor_id
+         WHERE h.order_id = $1
+         ORDER BY h.created_at, h.id",
+    )
+    .bind(order)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 // client home widgets
@@ -976,6 +1003,7 @@ pub struct HomeScope {
     pub services: bool,
     pub invoices: bool,
     pub tickets: bool,
+    pub domains: bool,
 }
 
 async fn json_rows(pool: &PgPool, sql: &str, customer: Uuid, on: bool) -> AppResult<Value> {
@@ -991,8 +1019,9 @@ async fn json_rows(pool: &PgPool, sql: &str, customer: Uuid, on: bool) -> AppRes
     .map_err(db_err)
 }
 
-/// Client home: active services, unpaid invoices, open tickets, latest
-/// announcements and suggested knowledge-base articles (locale-aware).
+/// Client home: active services, unpaid invoices, open tickets, domains
+/// expiring within 60 days, latest announcements and suggested knowledge-base
+/// articles (locale-aware). Matches the WHMCS client-area home panels.
 pub async fn home(
     pool: &PgPool,
     customer: Uuid,
@@ -1010,8 +1039,8 @@ pub async fn home(
     .await?;
     let invoices = json_rows(
         pool,
-        "SELECT id, number, currency::text AS currency, total, amount_paid, due_at, (due_at < now()) AS overdue
-         FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at, id LIMIT 5",
+        "SELECT id, number, currency::text AS currency, total, amount_paid, due_at, (due_at IS NOT NULL AND due_at < now()) AS overdue
+         FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at NULLS LAST, id LIMIT 5",
         customer,
         scope.invoices,
     )
@@ -1019,9 +1048,21 @@ pub async fn home(
     let tickets = json_rows(
         pool,
         "SELECT id, number, subject, status, priority, last_reply_at FROM tickets
-         WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC, id LIMIT 5",
+         WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC NULLS LAST, id LIMIT 5",
         customer,
         scope.tickets,
+    )
+    .await?;
+    // WHMCS-style "Domains Expiring Soon": active domains within the next 60 days.
+    let domains = json_rows(
+        pool,
+        "SELECT id, name, expires_on, auto_renew, (expires_on - CURRENT_DATE) AS days_left
+         FROM domains
+         WHERE customer_id = $1 AND status = 'active' AND expires_on IS NOT NULL
+           AND expires_on >= CURRENT_DATE AND expires_on <= CURRENT_DATE + 60
+         ORDER BY expires_on, id LIMIT 5",
+        customer,
+        scope.domains,
     )
     .await?;
     let announcements: Value = sqlx::query_scalar(
@@ -1051,7 +1092,7 @@ pub async fn home(
     .await
     .map_err(db_err)?;
     Ok(serde_json::json!({
-        "services": services, "invoices": invoices, "tickets": tickets,
+        "services": services, "invoices": invoices, "tickets": tickets, "domains": domains,
         "announcements": announcements, "kb": kb,
     }))
 }

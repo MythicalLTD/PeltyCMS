@@ -1,11 +1,13 @@
 //! Admin productivity: global search (command palette), System Health,
-//! personal "My Notes" and staff notification rules (Slack/Discord/Teams/webhook).
+//! personal "My Notes", staff notification rules (Slack/Discord/Teams/webhook)
+//! and the in-app notification center / activity feed.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use pelty_database::admin_notifications::{self as ncenter};
 use pelty_database::admin_tools::{self as at, RuleBody};
 use pelty_database::audit;
 use serde::Deserialize;
@@ -23,6 +25,19 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/noticeboard/{id}",
             axum::routing::delete(delete_notice),
+        )
+        .route("/admin/notification-center", get(notification_center_feed))
+        .route(
+            "/admin/notification-center/badges",
+            get(notification_center_badges),
+        )
+        .route(
+            "/admin/notification-center/read",
+            post(notification_center_read),
+        )
+        .route(
+            "/admin/notification-center/read-all",
+            post(notification_center_read_all),
         )
         .route(
             "/admin/notification-rules",
@@ -319,6 +334,76 @@ pub async fn list_notices(
     Ok(Json(
         json!({ "items": pelty_database::noticeboard::list(&s.pool, 100).await? }),
     ))
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct FeedQ {
+    pub limit: Option<i64>,
+}
+
+/// Activity feed + unread badges (pending orders, tickets, cancellations).
+#[utoipa::path(get, path = "/api/v1/admin/notification-center", params(FeedQ), responses((status = 200), (status = 403)))]
+pub async fn notification_center_feed(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TodosManage>,
+    Query(q): Query<FeedQ>,
+) -> ApiResult<Json<Value>> {
+    let items = ncenter::feed(&s.pool, u.user_id, q.limit.unwrap_or(40)).await?;
+    let badges = ncenter::badges(&s.pool, u.user_id).await?;
+    Ok(Json(json!({ "items": items, "badges": badges })))
+}
+
+/// Compact unread counts for the admin header bell.
+#[utoipa::path(get, path = "/api/v1/admin/notification-center/badges", responses((status = 200), (status = 403)))]
+pub async fn notification_center_badges(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TodosManage>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({
+        "badges": ncenter::badges(&s.pool, u.user_id).await?
+    })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkReadBody {
+    pub kind: String,
+    pub entity_id: Uuid,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/notification-center/read", request_body = MarkReadBody, responses((status = 200), (status = 422)))]
+pub async fn notification_center_read(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TodosManage>,
+    Json(b): Json<MarkReadBody>,
+) -> ApiResult<Json<Value>> {
+    ncenter::mark_read(&s.pool, u.user_id, b.kind.trim(), b.entity_id).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "badges": ncenter::badges(&s.pool, u.user_id).await?
+    })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkAllReadBody {
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/notification-center/read-all", request_body = MarkAllReadBody, responses((status = 200), (status = 422)))]
+pub async fn notification_center_read_all(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TodosManage>,
+    Json(b): Json<MarkAllReadBody>,
+) -> ApiResult<Json<Value>> {
+    let kind = b.kind.as_deref().map(str::trim).filter(|k| !k.is_empty());
+    let marked = ncenter::mark_all_read(&s.pool, u.user_id, kind).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "marked": marked,
+        "badges": ncenter::badges(&s.pool, u.user_id).await?
+    })))
 }
 
 #[derive(Deserialize, serde::Serialize, utoipa::ToSchema)]
