@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { massBody } from "@/components/admin/MassBar";
 import { serviceMassActions, serviceMassBody } from "./serviceMass";
 
-describe("serviceMassActions", () => {
-  const t = (k: string) => `t:${k}`;
-  const tCode = (k: string) => `code:${k}`;
+const t = (k: string) => `t:${k}`;
+const tCode = (k: string) => `code:${k}`;
 
+describe("serviceMassActions", () => {
   it("lists suspend, unsuspend, terminate, cancel, and cancel at end of period", () => {
     const keys = serviceMassActions(t, tCode).map((a) => a.key);
     expect(keys).toEqual(["suspend", "unsuspend", "terminate", "cancel", "cancel_end_of_period"]);
