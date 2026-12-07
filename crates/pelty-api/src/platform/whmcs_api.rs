@@ -1199,3 +1199,24 @@ mod tests {
         );
     }
 }
+    "AddTicketTime",
+    "InvoiceTicketTime",
+                Some(
+                    json!({ "currency": need("currency")?.to_ascii_uppercase(), "amount": amt, "note": s(p, "description").unwrap_or("") }),
+        "GetToDoItems" => (Method::GET, "/api/v1/admin/todos".into(), None),
+        "AddProjectTime" => (
+            format!("/api/v1/admin/projects/{}/time", need("projectid")?),
+                json!({ "task_id": s(p, "taskid"), "minutes": need("minutes")?, "note": s(p, "notes").unwrap_or("") }),
+        "AddTicketTime" => {
+                format!("/api/v1/admin/tickets/{}/time", need("ticketid")?),
+        "InvoiceTicketTime" => {
+                    "/api/v1/admin/tickets/{}/invoice-time",
+                    need("ticketid")?
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove"})),
+                b.as_ref().unwrap()["currency"].as_str()
+            (Some("-5.00"), Some("EUR"))
+            "InvoiceTicketTime",
+            &m(json!({"ticketid": "t1", "hourlyrate": "25.00"})),
+        assert_eq!(path, "/api/v1/admin/tickets/t1/invoice-time");
+            "AddTicketTime",
+            &m(json!({"ticketid": "t1", "minutes": "30", "billable": "1", "hourlyrate": "80"})),

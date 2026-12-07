@@ -479,3 +479,35 @@ import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactFor
               <Switch id={`w-${s.id}`} checked={on} disabled={save.isPending} onCheckedChange={(v) => save.mutate(v ? [...cur, s.id] : cur.filter((x) => x !== s.id))} />
           );
         })}
+import { defaultPort, entryRate, formatAmount, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, unbilledTicketAmount, unbilledTicketMinutes, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TicketTimeSummary } from "@/lib/support/supportExt";
+  const [entryRateInput, setEntryRateInput] = useState("");
+  const [invoiceFallbackRate, setInvoiceFallbackRate] = useState("");
+      if (entryRateInput.trim()) body.hourly_rate = entryRateInput.trim();
+    onSuccess: () => { setMinutes(""); setNote(""); setEntryRateInput(""); setError(null); refresh(); },
+    mutationFn: () => api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
+      method: "POST",
+      body: invoiceFallbackRate.trim() ? { hourly_rate: invoiceFallbackRate.trim() } : {},
+    }),
+    onSuccess: (res) => {
+      if (res.invoice_id) void qc.invalidateQueries({ queryKey: ["admin", "invoice", res.invoice_id] });
+  const estimate = data ? unbilledTicketAmount(data.entries, invoiceFallbackRate) : 0;
+  const canInvoice = unbilled > 0 && !!customerId && estimate > 0;
+            <Input className="w-28" inputMode="decimal" aria-label={t("support_ext.entry_rate")} placeholder={t("support_ext.entry_rate")} value={entryRateInput} onChange={(e) => setEntryRateInput(e.target.value)} />
+          {data?.entries.map((e) => {
+            const rate = entryRate(e.hourly_rate);
+                  {rate > 0 && <span className="ml-2 text-xs font-normal text-muted-foreground">{t("support_ext.rate_label", { rate: formatAmount(rate) })}</span>}
+                <p className="truncate text-xs text-muted-foreground">
+                  {[e.staff_name, formatDateTime(e.created_at, lang), e.note].filter(Boolean).join(" · ")}
+                  {e.invoice_id && (
+                    <>
+                      {" · "}
+                      <Link className="underline" to={`/admin/invoices/${e.invoice_id}`}>{t("support_ext.open_invoice")}</Link>
+                    </>
+                  )}
+        <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+          <span>{t("support_ext.unbilled_amount", { time: formatMinutes(unbilled), amount: formatAmount(estimate) })}</span>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex min-w-[8rem] flex-col gap-1">
+              <Label htmlFor={`inv-rate-${ticketId}`}>{t("support_ext.invoice_fallback_rate")}</Label>
+              <Input id={`inv-rate-${ticketId}`} className="w-28" inputMode="decimal" value={invoiceFallbackRate} onChange={(e) => setInvoiceFallbackRate(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={!canInvoice || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>

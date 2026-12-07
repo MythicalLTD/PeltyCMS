@@ -55,6 +55,29 @@ export function unbilledTicketMinutes(entries: TimeEntry[]): number {
   return entries.filter((e) => e.billable && !e.invoice_id).reduce((a, e) => a + e.minutes, 0);
 }
 
+/** Entry hourly rate when set (> 0). */
+export function entryRate(rate: string | null | undefined): number {
+  const n = Number(rate ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Estimated unbilled amount from entry rates and an invoice fallback rate. */
+export function unbilledTicketAmount(entries: TimeEntry[], invoiceFallbackRate = ""): number {
+  const fallback = Number(invoiceFallbackRate);
+  const fb = Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+  return entries
+    .filter((e) => e.billable && !e.invoice_id)
+    .reduce((a, e) => {
+      const r = entryRate(e.hourly_rate) || fb;
+      return a + (r * e.minutes) / 60;
+    }, 0);
+}
+
+/** Format a money amount to two decimals. */
+export function formatAmount(n: number): string {
+  return Number.isFinite(n) && n > 0 ? n.toFixed(2) : "0.00";
+}
+
 export function validEmail(e: string): boolean {
   const v = e.trim();
   const at = v.indexOf("@");
