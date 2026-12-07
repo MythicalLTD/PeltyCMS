@@ -972,6 +972,8 @@ use utoipa::OpenApi;
         super::quotes::admin_update,
         super::quotes::admin_delete,
         super::quotes::admin_send,
+        super::quotes::admin_duplicate,
+        super::quotes::admin_accept,
         super::quotes::client_list,
         super::quotes::client_get,
         super::quotes::client_accept,

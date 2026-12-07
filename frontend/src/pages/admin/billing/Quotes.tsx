@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { FileTextIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon, TrashIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
+import { CopyIcon, FileTextIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon, ReceiptIcon, TrashIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ConfirmAction } from "@/components/ConfirmAction";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -163,6 +165,16 @@ export function AdminQuotesPage() {
   const onError = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const send = useMutation({ mutationFn: (id: string) => api(`/admin/quotes/${id}/send`, { method: "POST" }), onSuccess: refresh, onError });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/quotes/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
+  const dup = useMutation({
+    mutationFn: (id: string) => api<Quote>(`/admin/quotes/${id}/duplicate`, { method: "POST" }),
+    onSuccess: () => { toast.success(t("quotes.duplicated")); refresh(); },
+    onError,
+  });
+  const accept = useMutation({
+    mutationFn: (id: string) => api<{ invoice_id: string }>(`/admin/quotes/${id}/accept`, { method: "POST" }),
+    onSuccess: () => { toast.success(t("quotes.accepted_admin")); refresh(); },
+    onError,
+  });
   return (
     <div className="flex flex-col gap-3">
       <FormError message={error} />
@@ -184,6 +196,15 @@ export function AdminQuotesPage() {
             <div className="flex justify-end gap-1">
               <ViewQuote q={q} />
               <Button asChild size="icon" variant="ghost"><a href={`/api/v1/admin/quotes/${q.id}/pdf`} aria-label={t("quotes.download_pdf")}><DownloadSimpleIcon aria-hidden /></a></Button>
+              <Button size="icon" variant="ghost" aria-label={t("quotes.duplicate")} disabled={dup.isPending} onClick={() => dup.mutate(q.id)}><CopyIcon aria-hidden /></Button>
+              {q.status === "sent" && (
+                <ConfirmAction title={t("quotes.force_accept")} description={t("quotes.force_accept_confirm")} confirmLabel={t("quotes.force_accept")} onConfirm={() => accept.mutate(q.id)}>
+                  <Button size="sm" variant="secondary" disabled={accept.isPending}><ReceiptIcon aria-hidden />{t("quotes.force_accept")}</Button>
+                </ConfirmAction>
+              )}
+              {q.status === "accepted" && q.invoice_id && (
+                <Button asChild size="sm" variant="outline"><a href={`/admin/invoices/${q.invoice_id}`}>{t("quotes.view_invoice")}</a></Button>
+              )}
               {q.status === "draft" && <>
                 <QuoteDialog
                   initial={q}

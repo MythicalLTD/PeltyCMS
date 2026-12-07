@@ -6741,5 +6741,10 @@
   "billing.late_fee_for_title": "Taxă de întârziere pentru factură",
   "billing.late_fee_for_open": "Deschide factura originală {number}",
   "campaign.visual": "Editor vizual",
-  "campaign.html_code": "Cod HTML"
+  "campaign.html_code": "Cod HTML",
+  "quotes.duplicate": "Duplică",
+  "quotes.duplicated": "Ofertă ciornă creată din copie",
+  "quotes.force_accept": "Acceptă și facturează",
+  "quotes.force_accept_confirm": "Creează o factură finalizată din această ofertă fără a aștepta acceptul clientului. Ofertele expirate pot fi acceptate.",
+  "quotes.accepted_admin": "Ofertă acceptată; factură creată"
 }

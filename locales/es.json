@@ -6741,5 +6741,10 @@
   "billing.late_fee_for_title": "Recargo por mora de la factura",
   "billing.late_fee_for_open": "Abrir factura original {number}",
   "campaign.visual": "Visual editor",
-  "campaign.html_code": "HTML code"
+  "campaign.html_code": "HTML code",
+  "quotes.duplicate": "Duplicate",
+  "quotes.duplicated": "Draft quote created from copy",
+  "quotes.force_accept": "Accept & invoice",
+  "quotes.force_accept_confirm": "Create a finalized invoice from this quote without waiting for the customer to accept. Expired quotes can still be accepted.",
+  "quotes.accepted_admin": "Quote accepted; invoice created"
 }
