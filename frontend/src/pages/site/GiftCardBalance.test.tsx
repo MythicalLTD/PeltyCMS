@@ -56,16 +56,21 @@ describe("normalizeGiftCode", () => {
   });
 });
 
+function giftT(k: string) {
+  return k;
+}
+function giftTCode(c: string) {
+  return c;
+}
+
 describe("giftBalanceError", () => {
-  const t = (k: string) => k;
-  const tCode = (c: string) => c;
   it("maps 404 to invalid", () => {
-    expect(giftBalanceError(new ApiError(404, "error.not_found", "x"), t as never, tCode)).toBe(
+    expect(giftBalanceError(new ApiError(404, "error.not_found", "x"), giftT as never, giftTCode)).toBe(
       "error.gift_card_invalid",
     );
   });
   it("maps rate limits via code", () => {
-    expect(giftBalanceError(new ApiError(429, "error.rate_limited", "x"), t as never, tCode)).toBe(
+    expect(giftBalanceError(new ApiError(429, "error.rate_limited", "x"), giftT as never, giftTCode)).toBe(
       "error.rate_limited",
     );
   });
