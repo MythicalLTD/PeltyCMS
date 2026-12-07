@@ -21,4 +21,10 @@ Registrant verification emails (where a registry needs them) are sent by PeltyCM
 
 ## EPP message poll
 
-Some registrars (including the mock registrar used in demos) expose an EPP message queue. In Admin → Domains → **EPP poll**, pick a registrar and click **Poll** to fetch the next message. Review it, then **Acknowledge** so the registrar can dequeue it and the next message becomes available. Polled messages are kept for audit after acknowledgement.
+Some registrars (including the mock registrar used in demos) expose an EPP message queue (RFC 5730 `<msgQ>`). In Admin → Domains → **EPP poll**:
+
+- **Poll next** fetches one message and leaves it pending for staff review.
+- **Acknowledge** confirms that message at the registrar so the next queue item becomes available.
+- **Drain queue** polls and acknowledges up to 50 messages in one pass (WHMCS-style poll scripts).
+
+`domains.daily` also drains supporting registrar queues automatically; messages stay in the audit table after acknowledgement.

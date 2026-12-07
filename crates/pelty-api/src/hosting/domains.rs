@@ -34,6 +34,9 @@ pub struct DailyStats {
     pub sync_failed: u32,
     pub registrant_reminders: u32,
     pub registrant_overdue: u32,
+    /// EPP messages polled (and acknowledged) from supporting registrars.
+    pub epp_polled: u32,
+    pub epp_acked: u32,
 }
 
 fn today() -> time::Date {
@@ -221,6 +224,21 @@ pub async fn daily(s: &AppState, today: time::Date) -> AppResult<DailyStats> {
                 db::mark_error(&s.pool, d.id, &format!("sync: {}", e.0), false).await?;
                 st.sync_failed += 1;
             }
+        }
+    }
+    // WHMCS-style EPP poll: drain supporting registrar queues into the audit
+    // table (ack each message so the next becomes available).
+    for r in s.registrars.list() {
+        let Ok(Some(_)) = crate::addons::registrar(s, r.id).await else {
+            continue;
+        };
+        match crate::routes::domains::drain_epp_for_registrar(s, r.id, true, 50, None, None).await {
+            Ok((stats, _)) => {
+                st.epp_polled += stats.polled;
+                st.epp_acked += stats.acked;
+            }
+            Err(e) if e.0.code() == "error.epp_poll_unsupported" => {}
+            Err(_) => {}
         }
     }
     Ok(st)

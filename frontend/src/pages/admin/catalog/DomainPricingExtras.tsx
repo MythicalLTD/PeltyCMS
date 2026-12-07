@@ -15,6 +15,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { TldField } from "@/lib/store/domains";
+import { eppMessagesPath } from "./eppMessages";
 
 export interface EppStoredMessage {
   id: string;
@@ -29,6 +30,8 @@ export interface EppStoredMessage {
   polled_at: string;
   acked_at?: string | null;
 }
+
+export { eppMessagesPath };
 
 export interface MarginRule { tld: string; percent: string; fixed: string; min_margin: string; rounding: "cent" | "whole" | "ninety_nine" }
 interface SyncLine { tld: string; currency: string; action: string; old_register: string | null; new_register: string | null; old_renew: string | null; new_renew: string | null; old_transfer: string | null; new_transfer: string | null }
@@ -175,15 +178,18 @@ export function EppPollCard() {
   const listKey = ["admin", "epp-messages", registrar, status];
   const list = useQuery({
     queryKey: listKey,
-    queryFn: () => api<{ items: EppStoredMessage[] }>(`/admin/domains/epp-messages?registrar=${encodeURIComponent(registrar)}${status === "all" ? "" : `&status=${status}`}&limit=50`),
+    queryFn: () => api<{ items: EppStoredMessage[] }>(eppMessagesPath(registrar, status)),
     enabled: !!registrar,
   });
   const poll = useMutation({
-    mutationFn: () => api<{ empty: boolean; message: EppStoredMessage | null }>("/admin/domains/epp-messages/poll", { method: "POST", body: { registrar } }),
-    onSuccess: (r) => {
+    mutationFn: (drain: boolean) => api<{ empty: boolean; polled: number; drained: number; message: EppStoredMessage | null }>("/admin/domains/epp-messages/poll", { method: "POST", body: { registrar, drain, max: drain ? 50 : 1 } }),
+    onSuccess: (r, drain) => {
       setError(null);
-      setEmptyHint(!!r.empty);
-      if (!r.empty) toast.success(t("domains.epp_poll_got"));
+      setEmptyHint(!!r.empty && !drain);
+      if (drain) {
+        if (r.polled > 0) toast.success(t("domains.epp_drain_done", { n: r.polled }));
+        else toast.message(t("domains.epp_poll_empty"));
+      } else if (!r.empty) toast.success(t("domains.epp_poll_got"));
       qc.invalidateQueries({ queryKey: ["admin", "epp-messages"] });
     },
     onError: (e) => setError(err(e)),
@@ -193,6 +199,7 @@ export function EppPollCard() {
     onSuccess: () => { setError(null); toast.success(t("domains.epp_ack_done")); qc.invalidateQueries({ queryKey: ["admin", "epp-messages"] }); },
     onError: (e) => setError(err(e)),
   });
+  const busy = poll.isPending || ack.isPending;
   return (
     <Card>
       <CardHeader>
@@ -201,7 +208,7 @@ export function EppPollCard() {
       </CardHeader>
       <CardContent className="grid gap-3">
         <FormError message={error} />
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
           <div className="grid gap-1 sm:w-56">
             <Label>{t("domains.registrar")}</Label>
             <Select value={registrar} onValueChange={(v) => { setRegistrar(v); setEmptyHint(false); }}>
@@ -220,8 +227,11 @@ export function EppPollCard() {
               </SelectContent>
             </Select>
           </div>
-          <Button disabled={!registrar || poll.isPending} onClick={() => poll.mutate()}>
+          <Button disabled={!registrar || busy} onClick={() => poll.mutate(false)}>
             <ArrowsClockwiseIcon aria-hidden />{t("domains.epp_poll_action")}
+          </Button>
+          <Button variant="outline" disabled={!registrar || busy} onClick={() => poll.mutate(true)}>
+            <CheckIcon aria-hidden />{t("domains.epp_drain_action")}
           </Button>
         </div>
         {emptyHint && <p className="text-sm text-muted-foreground">{t("domains.epp_poll_empty")}</p>}
@@ -234,6 +244,7 @@ export function EppPollCard() {
             { header: t("domains.epp_msg_code"), cell: (m) => m.code || "—" },
             { header: t("domains.domain"), cell: (m) => m.domain || "—" },
             { header: t("domains.epp_msg_body"), cell: (m) => <span className="line-clamp-2 max-w-md text-sm">{m.msg}</span> },
+            { header: t("domains.epp_msg_qdate"), cell: (m) => m.q_date || "—" },
             { header: t("domains.epp_msg_queue"), cell: (m) => m.queue_count ?? "—" },
             { header: t("domains.epp_msg_polled"), cell: (m) => formatDate(m.polled_at, lang) },
             {
@@ -243,7 +254,7 @@ export function EppPollCard() {
             {
               header: t("common.actions"),
               cell: (m) => m.status === "pending" ? (
-                <Button type="button" size="sm" variant="outline" disabled={ack.isPending} onClick={() => ack.mutate(m.id)}>
+                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => ack.mutate(m.id)}>
                   <CheckIcon aria-hidden />{t("domains.epp_ack_action")}
                 </Button>
               ) : "—",

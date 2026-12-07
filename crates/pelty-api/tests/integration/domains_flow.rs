@@ -113,6 +113,46 @@ async fn epp_message_poll_ack() {
     .await;
     assert_eq!(r.body["empty"], true, "{:?}", r.body);
 
+    // Drain: register another name to enqueue a message, then poll+ack in one pass.
+    let name2 = format!("epp2-{tld}.{tld}");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains",
+        Some(json!({
+            "name": name2, "years": 1, "kind": "register",
+            "nameservers": ["ns1.example.com", "ns2.example.com"],
+            "contact": {"name": "Ada", "email": "ada@example.com", "country": "RO"}
+        })),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let iid = r.body["invoice_id"].as_str().unwrap().to_string();
+    let total = r.body["total"].clone();
+    pay(&app, &admin, &iid, &total).await;
+    assert!(
+        pelty_api::domains::process(&state)
+            .await
+            .unwrap()
+            .registered
+            >= 1
+    );
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/epp-messages/poll",
+        Some(json!({"registrar": "mock", "drain": true, "max": 10})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["polled"].as_u64().unwrap_or(0) >= 1, "{:?}", r.body);
+    assert_eq!(r.body["polled"], r.body["drained"], "{:?}", r.body);
+    assert_eq!(r.body["messages"][0]["status"], "acked");
+    assert_eq!(r.body["empty"], false);
+
     // Unsupported registrar id that is listed but not message-capable.
     let r = call(
         &app,
