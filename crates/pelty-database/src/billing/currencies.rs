@@ -124,6 +124,91 @@ pub fn convert(amount: Decimal, from: Decimal, to: Decimal, exp: u32) -> Decimal
     (amount * to / from).round_dp_with_strategy(exp, RoundingStrategy::MidpointAwayFromZero)
 }
 
+/// ISO 4217 code shape (uppercase A–Z × 3). Used by preference cookies and public APIs.
+pub fn valid_code(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+/// Pick a display currency: explicit pick (when enabled), else cookie, else default.
+pub fn prefer<'a>(
+    enabled: &'a [Currency],
+    pick: Option<&str>,
+    cookie: Option<&str>,
+) -> Option<&'a Currency> {
+    let find = |code: &str| {
+        enabled
+            .iter()
+            .find(|c| c.enabled && c.code.eq_ignore_ascii_case(code))
+    };
+    pick.and_then(find)
+        .or_else(|| cookie.and_then(find))
+        .or_else(|| enabled.iter().find(|c| c.enabled && c.is_default))
+        .or_else(|| enabled.iter().find(|c| c.enabled))
+}
+
+/// Format with the currency's own prefix/suffix and separators.
+pub fn format_currency(amount: Decimal, c: &Currency) -> String {
+    format_amount(
+        amount,
+        c.exponent.max(0) as u32,
+        &c.prefix,
+        &c.suffix,
+        &c.decimal_sep,
+        &c.thousands_sep,
+    )
+}
+
+/// One catalog price row used when filling missing currencies for display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayPrice {
+    pub currency: String,
+    pub cycle: String,
+    pub amount: Decimal,
+    pub setup_fee: Decimal,
+    /// True when the row was produced from the default currency via `rate`.
+    pub converted: bool,
+}
+
+/// Keep stored prices for `target`; for each default-currency cycle that is
+/// still missing, append a rate-converted display row (not written to the DB).
+pub fn display_prices(
+    prices: &[DisplayPrice],
+    default: &Currency,
+    target: &Currency,
+) -> Vec<DisplayPrice> {
+    let mut out: Vec<DisplayPrice> = prices
+        .iter()
+        .filter(|p| p.currency.eq_ignore_ascii_case(&target.code))
+        .cloned()
+        .map(|mut p| {
+            p.converted = false;
+            p.currency = target.code.clone();
+            p
+        })
+        .collect();
+    if default.code == target.code {
+        return out;
+    }
+    let have: std::collections::HashSet<String> = out.iter().map(|p| p.cycle.clone()).collect();
+    let exp = target.exponent.max(0) as u32;
+    for p in prices
+        .iter()
+        .filter(|p| p.currency.eq_ignore_ascii_case(&default.code))
+    {
+        if have.contains(&p.cycle) {
+            continue;
+        }
+        out.push(DisplayPrice {
+            currency: target.code.clone(),
+            cycle: p.cycle.clone(),
+            amount: convert(p.amount, default.rate, target.rate, exp),
+            setup_fee: convert(p.setup_fee, default.rate, target.rate, exp),
+            converted: true,
+        });
+    }
+    out
+}
+
 const COLS: &str = "code::text AS code, exponent, enabled, rate, is_default, prefix, suffix, updated_at, decimal_sep, thousands_sep, auto_update, rate_updated_at";
 
 pub async fn list(pool: &PgPool) -> AppResult<Vec<Currency>> {
@@ -349,5 +434,68 @@ mod tests {
             thousands_sep: c.thousands_sep.clone(),
             auto_update: c.auto_update,
         }
+    }
+
+    fn cur(code: &str, rate: &str, def: bool) -> Currency {
+        Currency {
+            code: code.into(),
+            exponent: 2,
+            enabled: true,
+            rate: d(rate),
+            is_default: def,
+            prefix: if code == "USD" { "$".into() } else { "".into() },
+            suffix: if code == "RON" {
+                " lei".into()
+            } else {
+                "".into()
+            },
+            updated_at: time::OffsetDateTime::UNIX_EPOCH,
+            decimal_sep: ".".into(),
+            thousands_sep: ",".into(),
+            auto_update: true,
+            rate_updated_at: None,
+        }
+    }
+
+    #[test]
+    fn prefers_pick_then_cookie_then_default() {
+        let list = vec![cur("EUR", "1", true), cur("USD", "1.1", false)];
+        assert_eq!(prefer(&list, Some("usd"), Some("EUR")).unwrap().code, "USD");
+        assert_eq!(prefer(&list, None, Some("USD")).unwrap().code, "USD");
+        assert_eq!(prefer(&list, Some("ZZZ"), None).unwrap().code, "EUR");
+        assert!(valid_code("EUR") && !valid_code("eu") && !valid_code("EURO"));
+    }
+
+    #[test]
+    fn fills_missing_display_prices() {
+        let eur = cur("EUR", "1", true);
+        let ron = cur("RON", "4.975", false);
+        let stored = vec![
+            DisplayPrice {
+                currency: "EUR".into(),
+                cycle: "monthly".into(),
+                amount: d("10.00"),
+                setup_fee: d("5.00"),
+                converted: false,
+            },
+            DisplayPrice {
+                currency: "RON".into(),
+                cycle: "annual".into(),
+                amount: d("400.00"),
+                setup_fee: d("0"),
+                converted: false,
+            },
+        ];
+        let out = display_prices(&stored, &eur, &ron);
+        assert_eq!(out.len(), 2);
+        let monthly = out.iter().find(|p| p.cycle == "monthly").unwrap();
+        assert!(monthly.converted);
+        assert_eq!(monthly.amount, d("49.75"));
+        assert_eq!(monthly.setup_fee, d("24.88"));
+        let annual = out.iter().find(|p| p.cycle == "annual").unwrap();
+        assert!(!annual.converted);
+        assert_eq!(annual.amount, d("400.00"));
+        assert_eq!(format_currency(d("49.75"), &ron), "49.75 lei");
+        assert_eq!(format_currency(d("10"), &eur), "10.00");
     }
 }
