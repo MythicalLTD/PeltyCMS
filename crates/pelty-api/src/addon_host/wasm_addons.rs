@@ -2,8 +2,8 @@
 //! enabled addon and register it with the matching host registry (gateways,
 //! provisioning, registrars) or keep it for captcha / SSO lookups.
 //! Disabling or uninstalling unregisters it again. See `make docs`.
-use crate::AppState;
 use crate::addons::{self, CatalogEntry};
+use crate::AppState;
 use pelty_core::{AppError, AppResult};
 use pelty_database::addon_registry as reg;
 use pelty_payments::{BoxFuture, HttpRequestSpec, HttpTransport};
@@ -389,4 +389,21 @@ pub async fn seed_bundled(s: &AppState) -> AppResult<usize> {
         }
     }
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StateHttp;
+    use pelty_payments::{HttpTransport, MockTransport, NoTransport};
+    use std::sync::{Arc, RwLock};
+
+    #[test]
+    fn state_http_forwards_offline() {
+        let mock = Arc::new(RwLock::new(
+            Arc::new(MockTransport::new()) as Arc<dyn HttpTransport>
+        ));
+        assert!(StateHttp(mock).offline());
+        let live = Arc::new(RwLock::new(Arc::new(NoTransport) as Arc<dyn HttpTransport>));
+        assert!(!StateHttp(live).offline());
+    }
 }

@@ -675,6 +675,59 @@ mod adyen {
     }
 }
 
+mod wise {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("wise", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_wise::wise::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quote_and_webhook_refetch() {
+        assert!(MockTransport::new().offline());
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "wise",
+            serde_json::json!({"sandbox": true, "profile_id": "12345"}),
+            &[("api_token", "wise_test_token")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"id":"quote-uuid-1","fee":0.5,"paymentOptions":[{"uri":"https://wise.com/pay/q1"}]}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("25.00", "EUR")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://wise.com/pay/q1".into(),
+                provider_ref: "quote-uuid-1".into()
+            }
+        );
+        assert!(
+            t.requests()[0].url.starts_with(SANDBOX_BASE),
+            "sandbox by default"
+        );
+        let wh = r#"{"event_type":"transfers#state-change","event_id":"evt_1","data":{"resource":{"id":555,"status":"processing","customerTransactionId":"pay_1"}}}"#;
+        t.push(
+            200,
+            r#"{"id":555,"status":"outgoing_payment_sent","customerTransactionId":"pay_1"}"#,
+        );
+        let e = gw
+            .handle_webhook(&Headers::new(), wh.as_bytes(), 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"))
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,
