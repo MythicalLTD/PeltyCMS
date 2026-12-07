@@ -7782,5 +7782,6 @@
   "affiliate.pay_to_credit": "Credit account on payout",
   "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit.",
   "domains.lock_unavailable": "Transfer lock cannot be changed until the domain is active and a registrar module is configured.",
-  "project.invoice_fallback_rate": "Fallback rate (when invoicing)"
+  "project.invoice_fallback_rate": "Fallback rate (when invoicing)",
+  "provisioning.field.installer_script": "Softaculous script SKU (from vendor catalog import)"
 }

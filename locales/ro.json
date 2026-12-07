@@ -7692,9 +7692,9 @@
   "support_ext.contact_metric_read": "Citite",
   "support_ext.contact_metric_honeypot": "Honeypot blocate",
   "support_ext.contact_metric_rate": "Limită de rată",
-  "provisioning.field.auto_installer": "Instalator automat (none|softaculous|installatron|both)",
-  "provisioning.field.installer_enabled": "Activează Softaculous / Installatron pentru clienți",
-  "provisioning.field.installer_apps": "Listă aplicații instalator permise (softnames separate prin virgulă)",
+  "provisioning.field.auto_installer": "Auto installer (none|softaculous|installatron|both)",
+  "provisioning.field.installer_enabled": "Enable Softaculous / Installatron for clients",
+  "provisioning.field.installer_apps": "Installer app allowlist (comma-separated softnames)",
   "provisioning.field.installer_default_app": "Cheie aplicație SSO instalator implicită (opțional)",
   "provisioning.field.softaculous_url": "URL Softaculous Remote",
   "provisioning.field.softaculous_api_key": "Cheie API Softaculous Remote",
@@ -7775,5 +7775,6 @@
   "affiliate.pay_to_credit": "Credit account on payout",
   "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit.",
   "domains.lock_unavailable": "Blocarea transferului nu poate fi modificată până când domeniul este activ și modulul registrar este configurat.",
-  "project.invoice_fallback_rate": "Tarif pe înregistrare"
+  "project.invoice_fallback_rate": "Tarif pe înregistrare",
+  "provisioning.field.installer_script": "Softaculous script SKU (from vendor catalog import)"
 }

@@ -7692,8 +7692,8 @@
   "support_ext.contact_metric_read": "Gelezen",
   "support_ext.contact_metric_honeypot": "Honeypot geblokkeerd",
   "support_ext.contact_metric_rate": "Snelheidslimiet",
-  "provisioning.field.auto_installer": "Auto-installer (none|softaculous|installatron|both)",
-  "provisioning.field.installer_enabled": "Softaculous / Installatron inschakelen voor klanten",
+  "provisioning.field.auto_installer": "Auto installer (none|softaculous|installatron|both)",
+  "provisioning.field.installer_enabled": "Enable Softaculous / Installatron for clients",
   "provisioning.field.installer_apps": "Installer app allowlist (comma-separated softnames)",
   "provisioning.field.installer_default_app": "Default installer SSO app key (optional)",
   "provisioning.field.softaculous_url": "Softaculous Remote URL",
@@ -7775,5 +7775,6 @@
   "affiliate.pay_to_credit": "Credit account on payout",
   "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit.",
   "domains.lock_unavailable": "Transfer lock cannot be changed until the domain is active and a registrar module is configured.",
-  "project.invoice_fallback_rate": "Uurtarief (regel)"
+  "project.invoice_fallback_rate": "Uurtarief (regel)",
+  "provisioning.field.installer_script": "Softaculous script SKU (from vendor catalog import)"
 }
