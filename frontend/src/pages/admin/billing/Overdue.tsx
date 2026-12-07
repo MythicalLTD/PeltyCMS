@@ -179,3 +179,69 @@ export function AdminOverduePage() {
     </div>
   );
 }
+import { Badge } from "@/components/ui/badge";
+  first_overdue_days: number;
+  second_overdue_days: number;
+  third_overdue_days: number;
+interface Form {
+  first_overdue_days: string;
+  second_overdue_days: string;
+  third_overdue_days: string;
+  late_fee_days: string;
+  suspend_days: string;
+  terminate_days: string;
+  cancel_unpaid_days: string;
+/** WHMCS-style overdue notice schedule for preview (0 = off, omitted). */
+export function overdueNoticeSchedule(s: Pick<OverdueSettings, "first_overdue_days" | "second_overdue_days" | "third_overdue_days">): { notice: 1 | 2 | 3; days: number }[] {
+  return ([
+    { notice: 1 as const, days: s.first_overdue_days },
+    { notice: 2 as const, days: s.second_overdue_days },
+    { notice: 3 as const, days: s.third_overdue_days },
+  ]).filter((x) => Number.isFinite(x.days) && x.days > 0);
+  first_overdue_days: String(s.first_overdue_days ?? s.reminder_days[0] ?? 0),
+  second_overdue_days: String(s.second_overdue_days ?? s.reminder_days[1] ?? 0),
+  third_overdue_days: String(s.third_overdue_days ?? s.reminder_days[2] ?? 0),
+    mutationFn: (f: Form) => {
+      const first = Number(f.first_overdue_days) || 0;
+      const second = Number(f.second_overdue_days) || 0;
+      const third = Number(f.third_overdue_days) || 0;
+      return api<OverdueSettings>("/admin/settings/overdue", {
+        method: "PUT",
+        body: {
+          enabled: f.enabled,
+          first_overdue_days: first,
+          second_overdue_days: second,
+          third_overdue_days: third,
+          reminder_days: [first, second, third].filter((d) => d > 0),
+          late_fee_days: Number(f.late_fee_days) || 0,
+          late_fee_fixed: f.late_fee_fixed.trim() || "0",
+          late_fee_percent: f.late_fee_percent.trim() || "0",
+          suspend_days: Number(f.suspend_days) || 0,
+          terminate_days: Number(f.terminate_days) || 0,
+          cancel_unpaid_days: Number(f.cancel_unpaid_days) || 0,
+        },
+      });
+    },
+  const schedule = form
+    ? overdueNoticeSchedule({
+        first_overdue_days: Number(form.first_overdue_days) || 0,
+        second_overdue_days: Number(form.second_overdue_days) || 0,
+        third_overdue_days: Number(form.third_overdue_days) || 0,
+      })
+    : [];
+  const noticeLabel = (n: 1 | 2 | 3) =>
+    n === 1 ? t("admin.overdue.first_notice_short") : n === 2 ? t("admin.overdue.second_notice_short") : t("admin.overdue.third_notice_short");
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{t("admin.overdue.reminders_heading")}</p>
+                <p className="text-sm text-muted-foreground">{t("admin.overdue.reminders_hint")}</p>
+                <div className="grid gap-3 *:min-w-0 sm:grid-cols-3">
+                  <Field id="od-first" label={t("admin.overdue.first_overdue_days")} hint={t("admin.overdue.zero_off")} type="number" min={0} max={365} {...text("first_overdue_days")} />
+                  <Field id="od-second" label={t("admin.overdue.second_overdue_days")} hint={t("admin.overdue.zero_off")} type="number" min={0} max={365} {...text("second_overdue_days")} />
+                  <Field id="od-third" label={t("admin.overdue.third_overdue_days")} hint={t("admin.overdue.zero_off")} type="number" min={0} max={365} {...text("third_overdue_days")} />
+                {schedule.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1" data-testid="overdue-reminder-schedule">
+                    {schedule.map((s) => (
+                      <Badge key={s.notice} variant="secondary">{noticeLabel(s.notice)}: {t("admin.overdue.schedule_day", { days: s.days })}</Badge>
+                    ))}
+                  </div>
+                )}

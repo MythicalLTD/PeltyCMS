@@ -14,7 +14,7 @@ import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
 import { ProductOptionsDialog } from "@/pages/admin/catalog/ConfigOptions";
 import { ProductCheckoutFieldsDialog } from "@/pages/admin/catalog/CheckoutFields";
 import { ProductModuleDialog, ServiceProvisioningDialog } from "@/pages/admin/infra/Servers";
-import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
+import { AdminCancellationDialog, AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/account/UserAvatar";
@@ -39,6 +39,7 @@ import { formatDateTime } from "@/lib/format";
 import { InvoiceLines } from "@/pages/client/billing/InvoiceDetail";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
+import { serviceMassActions } from "@/pages/admin/billing/serviceMass";
 import { MERGE_KEY } from "@/pages/admin/messaging/Campaigns";
 import { useNavigate } from "react-router";
 import { RefundDialog, RefundsCard } from "@/components/billing/RefundsCard";
@@ -107,6 +108,8 @@ export function AdminCustomersPage() {
       actions={[
         { key: "set_status", label: t("mass.set_status"), options: ["active", "inactive", "closed"].map((v) => ({ value: v, label: tCode(`status.${v}`) })) },
         { key: "set_group", label: t("mass.set_group"), options: [{ value: "__none", label: t("mass.no_group") }, ...(groups.data?.items ?? []).map((g) => ({ value: g.id, label: g.name }))] },
+        { key: "set_tax_exempt", label: t("mass.set_tax_exempt"), options: [{ value: "true", label: t("admin.tax.make_exempt") }, { value: "false", label: t("admin.tax.remove_exempt") }] },
+        { key: "password_reset", label: t("mass.password_reset") },
       ]} />
     <DataTable<Customer>
       title={t("billing.customers")} path={path} queryKey={["admin", "customers", q]}
@@ -303,7 +306,7 @@ export function AdminServicesPage() {
     <div className="flex flex-col gap-3">
       <FormError message={a.error} />
       <MassBar sel={sel} endpoint="/admin/mass/services" invalidate={["admin", "services"]}
-        actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />
+        actions={serviceMassActions(t, tCode)} />
       <DataTable<Service>
         title={t("billing.services")} path="/admin/services" queryKey={["admin", "services"]}
         columns={[
@@ -318,6 +321,7 @@ export function AdminServicesPage() {
                 <Button key={act} size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/services/${s.id}/action`, { action: act })}>{tCode(`action.${act}`)}</Button>
               ))}
               <AdminPlanChangeDialog service={s} />
+              <AdminCancellationDialog service={s} />
               <ServiceProvisioningDialog serviceId={s.id} />
               <ServiceUsageDialog service={s} admin />
               <RenewNowButton service={s} admin />
