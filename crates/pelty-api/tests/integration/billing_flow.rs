@@ -743,6 +743,8 @@ async fn dashboards_aggregate_per_customer_and_require_staff() {
         .body;
     assert_eq!(d["unpaid_invoices"], 2);
     assert_eq!(d["active_services"], 1);
+    assert_eq!(d["open_tickets"], 0);
+    assert_eq!(d["domains_expiring"], 0);
     assert_eq!(d["due"][0]["currency"], "EUR");
     assert_eq!(d["due"][0]["amount"], "32.5000");
     assert_eq!(d["upcoming"].as_array().unwrap().len(), 1);
@@ -769,5 +771,12 @@ async fn dashboards_aggregate_per_customer_and_require_staff() {
         a.body["revenue_month"].is_array()
             && a.body["failed_jobs"].is_i64()
             && a.body["revenue_series"].is_array()
+            && a.body["orders_today"].is_i64()
+            && a.body["open_tickets"].is_i64()
+            && a.body["expiring_domains"].is_i64()
+            && a.body["orders_today_items"].is_array()
+            && a.body["overdue_invoice_items"].is_array()
+            && a.body["open_ticket_items"].is_array()
+            && a.body["expiring_domain_items"].is_array()
     );
 }

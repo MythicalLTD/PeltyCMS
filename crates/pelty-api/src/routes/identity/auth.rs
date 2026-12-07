@@ -83,6 +83,8 @@ pub struct MeResponse {
     pub mfa_enabled: bool,
     /// Passkeys are enabled as a second factor (see `/auth/mfa/passkey`).
     pub passkey_2fa: bool,
+    /// Admin marked this account: change password before using the rest of the app.
+    pub must_change_password: bool,
     pub avatar_version: Option<i64>,
     pub roles: Vec<String>,
     pub permissions: Vec<String>,
@@ -372,6 +374,7 @@ async fn me_response(s: &AppState, id: Uuid, csrf: String) -> ApiResult<MeRespon
         email_verified: u.email_verified_at.is_some(),
         mfa_enabled: pelty_database::mfa::is_enabled(&s.pool, id).await?,
         passkey_2fa: pelty_database::mfa::passkey_2fa(&s.pool, id).await?,
+        must_change_password: pelty_database::users::force_password_change(&s.pool, id).await?,
         avatar_version: u.avatar_version,
         roles: pelty_database::users::roles(&s.pool, id).await?,
         permissions: pelty_database::users::permissions(&s.pool, id).await?,
