@@ -18,14 +18,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const HINT = "Provider calls are covered by offline mock HTTP tests only. Do not treat this gateway as production-ready until it has been verified against the provider sandbox or live account.";
 
-function gw(
-  id: string,
-  name: string,
-  maturity?: GatewayMaturity,
-  capabilities: Gateway["capabilities"] = { checkout: true },
-): Gateway {
+function gw(id: string, name: string, maturity?: GatewayMaturity): Gateway {
   return {
-    id, kind: id, name, custom: false, enabled: true, capabilities,
+    id, kind: "stripe", name, custom: false, enabled: true, capabilities: { charge: true },
     maturity, config: {}, secrets: {}, settings: [], currencies: ["EUR"], webhook_path: `/webhooks/${id}`,
   };
 }
@@ -78,20 +73,28 @@ describe("AdminGatewaysPage maturity", () => {
     expect(within(plainCard).queryByText(HINT)).toBeNull();
   });
 
+  it("renders PayU sandbox maturity from vendored addon.json", async () => {
+    mount([gw("payu", "PayU", "sandbox")]);
+    const card = await screen.findByTestId("gateway-payu");
+    expect(within(card).getByText("Sandbox-verified")).toBeTruthy();
+    expect(within(card).getByText(HINT)).toBeTruthy();
+  });
+});
+function gw(
+  id: string,
+  name: string,
+  maturity?: GatewayMaturity,
+  capabilities: Gateway["capabilities"] = { checkout: true },
+): Gateway {
+    id, kind: id, name, custom: false, enabled: true, capabilities,
   it("shows GoCardless sandbox maturity and payment capability badges", async () => {
-    mount([
       gw("gocardless", "GoCardless", "sandbox", {
         checkout: true,
         webhooks: true,
         refunds: true,
         recurring: true,
       }),
-    ]);
     const card = await screen.findByTestId("gateway-gocardless");
-    expect(within(card).getByText("Sandbox-verified")).toBeTruthy();
-    expect(within(card).getByText(HINT)).toBeTruthy();
     for (const label of ["Checkout", "Webhooks", "Refunds", "Recurring"]) {
       expect(within(card).getByText(label)).toBeTruthy();
     }
-  });
-});
