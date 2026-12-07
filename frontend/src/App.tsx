@@ -128,6 +128,7 @@ const CreatorPage = lazy(() => import("@/pages/client/Creator").then((m) => ({ d
 const GameAccountsPage = lazy(() => import("@/pages/client/GameAccounts").then((m) => ({ default: m.GameAccountsPage })));
 const AdminModulesPage = lazy(() => import("@/pages/admin/gaming/Modules").then((m) => ({ default: m.AdminModulesPage })));
 const AdminNoticeboardPage = lazy(() => import("@/pages/admin/support/Noticeboard").then((m) => ({ default: m.AdminNoticeboardPage })));
+const AdminClientAnnouncementsPage = lazy(() => import("@/pages/admin/support/ClientAnnouncements").then((m) => ({ default: m.AdminClientAnnouncementsPage })));
 const AdminKycPage = lazy(() => import("@/pages/admin/clients/Kyc").then((m) => ({ default: m.AdminKycPage })));
 const ClientVerificationPage = lazy(() => import("@/pages/client/account/Verification").then((m) => ({ default: m.ClientVerificationPage })));
 const AdminPremiumPage = lazy(() => import("@/pages/admin/premium/Premium").then((m) => ({ default: m.AdminPremiumPage })));
@@ -394,6 +395,7 @@ export function App() {
         <Route path="customers/:id" element={<AdminClientSummaryPage />} />
         <Route path="my-notes" element={<AdminMyNotesPage />} />
         <Route path="noticeboard" element={<AdminNoticeboardPage />} />
+        <Route path="client-announcements" element={<AdminClientAnnouncementsPage />} />
         <Route path="modules" element={<AdminModulesPage />} />
         <Route path="game-servers" element={<RequireModule id="game_profiles"><AdminGameServersPage /></RequireModule>} />
         <Route path="game-delivery" element={<RequireModule id="game_delivery"><AdminGameDeliveryPage /></RequireModule>} />
