@@ -182,6 +182,95 @@ pub async fn mark_reminded(pool: &PgPool, id: Uuid) -> AppResult<bool> {
     Ok(r.rows_affected() == 1)
 }
 
+/// Admin setting for the abandoned-cart reminder job.
+pub const CART_ABANDON_KEY: &str = "store.cart_abandon";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CartAbandonSettings {
+    pub enabled: bool,
+    /// Hours a cart must sit idle before a reminder is mailed (1..=168).
+    pub idle_hours: i32,
+}
+
+impl Default for CartAbandonSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            idle_hours: 2,
+        }
+    }
+}
+
+impl CartAbandonSettings {
+    pub fn normalized(self) -> AppResult<Self> {
+        if !(1..=168).contains(&self.idle_hours) {
+            return Err(AppError::Validation("error.invalid_idle_hours"));
+        }
+        Ok(self)
+    }
+
+    pub fn idle_minutes(&self) -> i64 {
+        i64::from(self.idle_hours) * 60
+    }
+}
+
+pub async fn cart_abandon_settings(pool: &PgPool) -> AppResult<CartAbandonSettings> {
+    Ok(crate::settings::get(pool, CART_ABANDON_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_cart_abandon_settings(
+    pool: &PgPool,
+    s: CartAbandonSettings,
+) -> AppResult<CartAbandonSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        CART_ABANDON_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
+#[cfg(test)]
+mod cart_abandon_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_legacy_two_hour_idle() {
+        let s = CartAbandonSettings::default();
+        assert!(s.enabled);
+        assert_eq!(s.idle_hours, 2);
+        assert_eq!(s.idle_minutes(), 120);
+    }
+
+    #[test]
+    fn rejects_out_of_range_hours() {
+        assert!(CartAbandonSettings {
+            enabled: true,
+            idle_hours: 0
+        }
+        .normalized()
+        .is_err());
+        assert!(CartAbandonSettings {
+            enabled: false,
+            idle_hours: 169
+        }
+        .normalized()
+        .is_err());
+        assert!(CartAbandonSettings {
+            enabled: false,
+            idle_hours: 24
+        }
+        .normalized()
+        .is_ok());
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PreviewAddon {
     pub addon_id: Uuid,

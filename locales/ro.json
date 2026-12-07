@@ -7021,5 +7021,14 @@
   "recs.count_upsell": "{n} upsell",
   "recs.count_cross": "{n} cross-sell",
   "recs.section_hint": "Leagă produse aferente pentru formularul de comandă, pagina pachetului și coș.",
-  "recs.links": "Legături"
+  "recs.links": "Legături",
+  "cart_abandon.title": "Emailuri pentru coșuri abandonate",
+  "cart_abandon.hint": "Trimite email clienților care au lăsat produse într-un coș neterminat după un timp de inactivitate. Fiecare coș este reamintit o singură dată.",
+  "cart_abandon.enabled": "Trimite reamintiri pentru coșuri abandonate",
+  "cart_abandon.idle_hours": "Ore de inactivitate înainte de reamintire",
+  "cart_abandon.idle_hours_hint": "1–168 ore. Coșurile fără email sau cu marketing dezactivat sunt omise.",
+  "cart_abandon.run_now": "Trimite reamintirile datorate acum",
+  "cart_abandon.ran": "Au fost reamintite {n} coș(uri)",
+  "cart_abandon.disabled_ran": "Reamintirile sunt dezactivate; nu s-a trimis nimic",
+  "error.invalid_idle_hours": "Orele de inactivitate trebuie să fie între 1 și 168"
 }

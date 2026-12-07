@@ -7021,5 +7021,14 @@
   "recs.count_upsell": "{n} upsell",
   "recs.count_cross": "{n} cross-sell",
   "recs.section_hint": "Link related products for the order form, package page, and cart.",
-  "recs.links": "Links"
+  "recs.links": "Links",
+  "cart_abandon.title": "Abandoned cart emails",
+  "cart_abandon.hint": "Email shoppers who left items in an unfinished store cart after a set idle time. Each cart is reminded once.",
+  "cart_abandon.enabled": "Send abandoned cart reminders",
+  "cart_abandon.idle_hours": "Idle hours before reminder",
+  "cart_abandon.idle_hours_hint": "1–168 hours. Carts with no email or with marketing emails off are skipped.",
+  "cart_abandon.run_now": "Send due reminders now",
+  "cart_abandon.ran": "Reminded {n} cart(s)",
+  "cart_abandon.disabled_ran": "Reminders are off; nothing was sent",
+  "error.invalid_idle_hours": "Idle hours must be between 1 and 168"
 }

@@ -1542,3 +1542,7 @@ mod coverage {
         super::bundles::admin_rec_counts,
         super::usage::RecordBody, super::sso::ConsumeBody, pelty_database::bundles::BundleInput, pelty_database::bundles::ItemInput, pelty_database::bundles::RecommendationCounts, pelty_database::bundles::Recommendations, pelty_database::ticket_statuses::StatusInput, pelty_database::ticket_statuses::TicketStatus, pelty_database::usage::MetricInput,
             super::domains::OrderBody, super::domains::NsBody, super::domains::ContactBody, super::domains::AutoRenewBody, super::domains::RenewBody, super::domains::AdminUpdate,
+        super::store::cart_abandon_get,
+        super::store::cart_abandon_put,
+        super::store::cart_abandon_run,
+        pelty_database::storefront::CartAbandonSettings,
