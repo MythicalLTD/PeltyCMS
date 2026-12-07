@@ -6,7 +6,7 @@ use pelty_extensions::events::DomainEvent;
 use serde_json::Value;
 use uuid::Uuid;
 
-/// Template sent for an event name, if any.
+/// Primary customer template for an event name, if any.
 pub fn template_for(event: &str) -> Option<&'static str> {
     Some(match event {
         "user.registered" => "client_signup",
@@ -19,6 +19,7 @@ pub fn template_for(event: &str) -> Option<&'static str> {
         "service.terminated" => "service_terminated",
         "service.cancelled" => "cancellation_confirmation",
         "ticket.created" => "ticket_opened",
+        "ticket.closed" => "ticket_feedback_request",
         _ => return None,
     })
 }
@@ -28,11 +29,16 @@ fn id(p: &Value, k: &str) -> Option<Uuid> {
 }
 
 pub async fn on_event(s: &AppState, e: &DomainEvent) {
-    let Some(tpl) = template_for(e.name) else {
-        return;
-    };
-    if let Err(err) = send(s, tpl, &e.payload).await {
-        tracing::warn!(event = e.name, error = %err, "event mail failed");
+    if let Some(tpl) = template_for(e.name) {
+        if let Err(err) = send(s, tpl, &e.payload).await {
+            tracing::warn!(event = e.name, error = %err, "event mail failed");
+        }
+    }
+    // WHMCS also mails staff on new orders.
+    if e.name == "order.created" {
+        if let Err(err) = notify_admins_new_order(s, &e.payload).await {
+            tracing::warn!(error = %err, "admin_new_order mail failed");
+        }
     }
 }
 
@@ -68,11 +74,25 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
                 return Ok(());
             };
             let r = q::order(pool, oid).await?;
-            r.map(|(c, n, t)| {
+            r.map(|(c, n, t, _)| {
                 extra = vec![
                     ("order_number".into(), n.to_string()),
                     ("total".into(), money(&t)),
                     ("link".into(), format!("{base}/client/orders")),
+                ];
+                c
+            })
+        }
+        "ticket_feedback_request" => {
+            let Some(tid) = id(p, "ticket_id") else {
+                return Ok(());
+            };
+            let r = q::ticket(pool, tid).await?;
+            r.map(|(c, n, sub)| {
+                extra = vec![
+                    ("ticket_number".into(), n.to_string()),
+                    ("subject".into(), sub),
+                    ("link".into(), format!("{base}/client/tickets/{tid}")),
                 ];
                 c
             })
@@ -147,6 +167,39 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
     crate::mail::enqueue(s, tpl, &locale, &to, v).await
 }
 
+async fn notify_admins_new_order(s: &AppState, p: &Value) -> pelty_core::AppResult<()> {
+    let Some(oid) = id(p, "order_id") else {
+        return Ok(());
+    };
+    let Some((_cid, number, total, customer)) =
+        pelty_database::event_mail::order(&s.pool, oid).await?
+    else {
+        return Ok(());
+    };
+    let link = format!("{}/admin/orders/{}", s.cfg.public_url, oid);
+    let total = money(&total);
+    for (to, locale) in pelty_database::affiliates::staff_recipients(&s.pool, "orders.read").await?
+    {
+        let locale = locale
+            .filter(|l| s.i18n.has(l))
+            .unwrap_or_else(|| s.cfg.default_locale.clone());
+        crate::mail::enqueue(
+            s,
+            "admin_new_order",
+            &locale,
+            &to,
+            crate::mail::vars(&[
+                ("order_number", &number.to_string()),
+                ("customer", &customer),
+                ("total", &total),
+                ("link", &link),
+            ]),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// "49.0000 EUR" -> "49.00 EUR".
 fn money(t: &str) -> String {
     let (n, cur) = t.split_once(' ').unwrap_or((t, ""));
@@ -167,12 +220,17 @@ mod tests {
             Some("invoice_payment_confirmation")
         );
         assert_eq!(template_for("invoice.overdue"), None);
+        assert_eq!(
+            template_for("ticket.closed"),
+            Some("ticket_feedback_request")
+        );
         assert_eq!(money("49.5000 EUR"), "49.50 EUR");
         for e in [
             "user.registered",
             "order.created",
             "service.cancelled",
             "ticket.created",
+            "ticket.closed",
         ] {
             assert!(pelty_notifications::template::def(template_for(e).unwrap()).is_some());
         }
