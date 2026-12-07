@@ -13,9 +13,10 @@ import { ListCard } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
-import type { Affiliate, Payout } from "@/lib/p2";
+import type { Affiliate, AffiliateField, Payout } from "@/lib/p2";
 import { useI18n } from "@/lib/i18n";
 import { AffiliateExtrasAdmin } from "@/pages/admin/clients/AffiliateExtras";
+import { FieldInputs } from "@/pages/admin/clients/ClientExtras";
 
 function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
   const { t, tCode } = useI18n();
@@ -23,15 +24,25 @@ function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
   const [rate, setRate] = useState(a.commission_percent);
   const [active, setActive] = useState(a.status === "active");
   const [error, setError] = useState<string | null>(null);
+  const [vals, setVals] = useState<Record<string, string> | null>(null);
+  const fields = useQuery({
+    queryKey: ["admin", "affiliates", a.id, "fields"],
+    enabled: open,
+    queryFn: () => api<{ fields: AffiliateField[]; values: Record<string, string> }>(`/admin/affiliates/${a.id}/fields`),
+  });
   const save = useMutation({
-    mutationFn: () => api(`/admin/affiliates/${a.id}`, { method: "PUT", body: { commission_percent: rate, status: active ? "active" : "suspended" } }),
-    onSuccess: () => { setOpen(false); onDone(); },
+    mutationFn: async () => {
+      await api(`/admin/affiliates/${a.id}`, { method: "PUT", body: { commission_percent: rate, status: active ? "active" : "suspended" } });
+      if (vals) await api(`/admin/affiliates/${a.id}/fields`, { method: "PUT", body: { values: vals } });
+    },
+    onSuccess: () => { setOpen(false); setVals(null); onDone(); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
+  const current = vals ?? fields.data?.values ?? {};
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setRate(a.commission_percent); setActive(a.status === "active"); setVals(null); setError(null); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline">{t("common.edit")}</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{a.email}</DialogTitle></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <FormError message={error} />
@@ -39,6 +50,12 @@ function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
             <Input id="a-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></div>
           <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="a-act">{t("coupons.active")}</Label>
             <Switch id="a-act" checked={active} onCheckedChange={setActive} /></div>
+          {(fields.data?.fields?.length ?? 0) > 0 && (
+            <div className="grid gap-3">
+              <Label>{t("affiliate.signup_fields")}</Label>
+              <FieldInputs fields={fields.data!.fields} values={current} onChange={setVals} />
+            </div>
+          )}
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>

@@ -41,6 +41,7 @@ mod admin_ops_flow;
 mod admin_security_flow;
 mod admin_tools_flow;
 mod affiliate_extras_flow;
+mod affiliate_signup_fields_flow;
 mod affiliates_flow;
 mod api_gaps_flow;
 mod api_keys_flow;
