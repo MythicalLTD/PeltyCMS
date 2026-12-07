@@ -253,7 +253,7 @@ export function AdminBundlesPage() {
           </div>
           <div className="relative w-full sm:max-w-xs">
             <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("recs.search")} className="pl-8" aria-label={t("recs.search")} />
+            <Input value={filter} onChange={(ev) => setFilter(ev.target.value)} placeholder={t("recs.search")} className="pl-8" aria-label={t("recs.search")} />
           </div>
         </CardHeader>
       </Card>
