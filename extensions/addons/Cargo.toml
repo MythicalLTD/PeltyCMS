@@ -118,3 +118,4 @@ panic = "abort"
     "wechatpay",
     "alipay",
     "amazon-pay",
+    "wise",

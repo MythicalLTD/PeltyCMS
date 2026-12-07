@@ -1435,6 +1435,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-wise"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-google-analytics"
 version = "0.1.0"
 dependencies = [

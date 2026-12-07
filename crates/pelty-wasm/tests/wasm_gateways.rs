@@ -1436,3 +1436,18 @@ mod amazon_pay {
             (WebhookKind::PaymentSucceeded, Some("charge_1"))
             r#"{"refundId":"refund_1","statusDetails":{"state":"Refunded"}}"#,
             .refund("charge_1", money("5.00", "USD"), "rk")
+mod wise {
+        crate::test_util::wasm_factory("wise", c)
+    use pelty_addon_gateway_wise::wise::*;
+    async fn quote_and_webhook_refetch() {
+        assert!(MockTransport::new().offline());
+            "wise",
+            serde_json::json!({"sandbox": true, "profile_id": "12345"}),
+            &[("api_token", "wise_test_token")],
+            r#"{"id":"quote-uuid-1","fee":0.5,"paymentOptions":[{"uri":"https://wise.com/pay/q1"}]}"#,
+            gw.create_payment(&req("25.00", "EUR")).await.unwrap(),
+                url: "https://wise.com/pay/q1".into(),
+                provider_ref: "quote-uuid-1".into()
+        let wh = r#"{"event_type":"transfers#state-change","event_id":"evt_1","data":{"resource":{"id":555,"status":"processing","customerTransactionId":"pay_1"}}}"#;
+            r#"{"id":555,"status":"outgoing_payment_sent","customerTransactionId":"pay_1"}"#,
+            .handle_webhook(&Headers::new(), wh.as_bytes(), 0)

@@ -3271,6 +3271,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-wise"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-registrar-centralnic"
 version = "0.1.0"
 dependencies = [
@@ -3445,6 +3457,7 @@ dependencies = [
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-wise",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
@@ -3752,6 +3765,7 @@ dependencies = [
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-wise",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
  "pelty-extensions",
