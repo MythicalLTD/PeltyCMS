@@ -44,12 +44,14 @@ async fn push_privacy(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> 
     reg_ok(reg.set_id_protection(&d.name, enabled).await).await
 }
 
-async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiResult<()> {
+/// Push the local zone to the registrar. Returns whether the registrar accepted
+/// the zone. `Unsupported` (or a missing module) still leaves the local cache.
+async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiResult<bool> {
     if d.status != "active" || !d.dns_management {
-        return Ok(());
+        return Ok(false);
     }
     let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let zone: Vec<DnsZoneRecord> = records
         .iter()
@@ -61,7 +63,68 @@ async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiRes
             priority: r.priority.map(|p| p.max(0) as u32),
         })
         .collect();
-    reg_ok(reg.replace_dns(&d.name, &zone).await).await
+    match reg.replace_dns(&d.name, &zone).await {
+        Ok(()) => Ok(true),
+        Err(RegistrarError::Unsupported) => Ok(false),
+        Err(_) => Err(AppError::Validation("error.registrar_rejected").into()),
+    }
+}
+
+/// Whether the registrar/DNS host implements zone get/replace (not the trait default).
+/// `Unsupported` → local-only cache; any other outcome means the module has DNS hooks.
+async fn dns_registrar_supported(s: &AppState, d: &Domain) -> ApiResult<bool> {
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(false);
+    };
+    match reg.get_dns(&d.name).await {
+        Err(RegistrarError::Unsupported) => Ok(false),
+        _ => Ok(true),
+    }
+}
+
+fn dns_payload(items: Vec<db::DnsRecord>, supported: bool, pushed: Option<bool>) -> Value {
+    let mut v = json!({
+        "items": items,
+        "types": db::DNS_TYPES,
+        "registrar_supported": supported,
+        "syncable": supported,
+    });
+    if let Some(p) = pushed {
+        v["pushed"] = json!(p);
+    }
+    v
+}
+
+/// Pull the remote zone into `domain_dns_records`. Clear `error.dns_unsupported`
+/// when the registrar has no DNS hooks.
+async fn pull_dns(s: &AppState, d: &Domain) -> ApiResult<Vec<db::DnsRecord>> {
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Err(AppError::Validation("error.dns_unsupported").into());
+    };
+    let remote = match reg.get_dns(&d.name).await {
+        Ok(v) => v,
+        Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Validation("error.dns_unsupported").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    };
+    let mapped: Vec<db::DnsRecord> = remote
+        .into_iter()
+        .filter(|r| {
+            db::DNS_TYPES
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&r.rtype))
+        })
+        .map(|r| db::DnsRecord {
+            id: Uuid::nil(),
+            rtype: r.rtype,
+            host: r.host,
+            value: r.value,
+            ttl: r.ttl as i32,
+            priority: r.priority.map(|p| p as i32),
+        })
+        .collect();
+    Ok(s.domains().replace_dns(d.id, &mapped).await?)
 }
 
 pub fn router() -> Router<AppState> {
@@ -94,9 +157,11 @@ pub fn router() -> Router<AppState> {
             "/client/domains/{id}/dns",
             get(client_dns).put(client_dns_put),
         )
+        .route("/client/domains/{id}/dns/sync", post(client_dns_sync))
         .route("/client/domains/{id}/addons", put(client_addons))
         .route("/client/domains/bulk", post(client_bulk))
         .route("/admin/domains/{id}/dns", get(admin_dns).put(admin_dns_put))
+        .route("/admin/domains/{id}/dns/sync", post(admin_dns_sync))
         .route("/admin/domains/bulk", post(admin_bulk))
         .route("/admin/tlds/bulk-adjust", post(admin_tld_adjust))
         .route("/admin/tlds/copy-currency", post(admin_tld_copy))
@@ -879,9 +944,12 @@ pub async fn client_dns(
     if !d.dns_management {
         return Err(AppError::Conflict("error.dns_management_disabled").into());
     }
-    Ok(Json(
-        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
-    ))
+    let supported = dns_registrar_supported(&s, &d).await?;
+    Ok(Json(dns_payload(
+        s.domains().dns_records(id).await?,
+        supported,
+        None,
+    )))
 }
 
 #[utoipa::path(put, path = "/api/v1/client/domains/{id}/dns", request_body = DnsBody, responses((status = 200), (status = 409), (status = 422)))]
@@ -900,21 +968,22 @@ pub async fn client_dns_put(
         return Err(AppError::Validation("error.domain_not_active").into());
     }
     let items = s.domains().replace_dns(id, &b.records).await?;
-    push_dns(&s, &d, &items).await?;
+    let pushed = push_dns(&s, &d, &items).await?;
+    let supported = pushed || dns_registrar_supported(&s, &d).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "domain.dns_changed",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "records": items.len() }),
+        json!({ "records": items.len(), "pushed": pushed }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "domain.dns_changed",
-        json!({ "domain_id": id, "records": items.len(), "by_staff": false }),
+        json!({ "domain_id": id, "records": items.len(), "by_staff": false, "pushed": pushed }),
     ));
-    Ok(Json(json!({ "items": items })))
+    Ok(Json(dns_payload(items, supported, Some(pushed))))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/domains/{id}/dns", responses((status = 200)))]
@@ -923,10 +992,13 @@ pub async fn admin_dns(
     _p: RequirePermission<perms::ServicesManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(
-        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
-    ))
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    let supported = dns_registrar_supported(&s, &d).await?;
+    Ok(Json(dns_payload(
+        s.domains().dns_records(id).await?,
+        supported,
+        None,
+    )))
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/domains/{id}/dns", request_body = DnsBody, responses((status = 200), (status = 422)))]
@@ -938,21 +1010,77 @@ pub async fn admin_dns_put(
 ) -> ApiResult<Json<Value>> {
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
     let items = s.domains().replace_dns(id, &b.records).await?;
-    push_dns(&s, &d, &items).await?;
+    let pushed = push_dns(&s, &d, &items).await?;
+    let supported = pushed || dns_registrar_supported(&s, &d).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "domain.dns_changed",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "records": items.len(), "by": "admin" }),
+        json!({ "records": items.len(), "by": "admin", "pushed": pushed }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "domain.dns_changed",
+        json!({ "domain_id": id, "records": items.len(), "by_staff": true, "pushed": pushed }),
+    ));
+    Ok(Json(dns_payload(items, supported, Some(pushed))))
+}
+
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/dns/sync", responses((status = 200), (status = 409), (status = 422)))]
+pub async fn client_dns_sync(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    if !d.dns_management {
+        return Err(AppError::Conflict("error.dns_management_disabled").into());
+    }
+    if !matches!(d.status.as_str(), "active" | "grace") {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    let items = pull_dns(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.dns_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "records": items.len() }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.dns_synced",
+        json!({ "domain_id": id, "records": items.len(), "by_staff": false }),
+    ));
+    Ok(Json(dns_payload(items, true, None)))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/dns/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_dns_sync(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    let items = pull_dns(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.dns_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "records": items.len(), "by": "admin" }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.dns_synced",
         json!({ "domain_id": id, "records": items.len(), "by_staff": true }),
     ));
-    Ok(Json(json!({ "items": items })))
+    Ok(Json(dns_payload(items, true, None)))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
