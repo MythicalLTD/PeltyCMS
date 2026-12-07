@@ -510,8 +510,11 @@ pub fn translate(
             Some(json!({})),
         ),
         "DomainGetWhoisInfo" => (
-            Method::GET,
-            format!("/api/v1/admin/domains/{}", need("domainid")?),
+            Method::POST,
+            format!(
+                "/api/v1/admin/domains/{}/contact/sync",
+                need("domainid")?
+            ),
             None,
         ),
         "UpdateClientProduct" => match s(p, "status").map(str::to_ascii_lowercase).as_deref() {

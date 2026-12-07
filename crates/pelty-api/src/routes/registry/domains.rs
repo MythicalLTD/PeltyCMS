@@ -581,19 +581,7 @@ pub async fn client_contact_sync(
     let c = customer_for(&s, &u, "domains").await?;
     let d = s.domains().get_owned(id, c).await?;
     sync_contact_one(&s, &d).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "domain.contact_synced",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({}),
-    )
-    .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "domain.contact_synced",
-        json!({ "domain_id": id, "by_staff": false }),
-    ));
+    record_contact_synced(&s, id, Some(u.user_id), u.ip.as_deref(), false).await?;
     detail(&s, s.domains().get_owned(id, c).await?).await
 }
 
@@ -899,30 +887,7 @@ pub async fn admin_sync(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    let reg = crate::addons::registrar(&s, &d.registrar)
-        .await?
-        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
-    let info = reg
-        .info(&d.name)
-        .await
-        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let exp = time::Date::parse(
-        &info.expires_on,
-        &time::format_description::well_known::Iso8601::DATE,
-    )
-    .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let status = if db::STATUSES.contains(&info.status.as_str()) {
-        Some(info.status.as_str())
-    } else {
-        None
-    };
-    s.domains().mark_synced(id, exp, status, None).await?;
-    if !info.nameservers.is_empty() {
-        s.domains().set_nameservers(id, &info.nameservers).await?;
-    }
-    if let Ok(c) = reg.get_contact(&d.name).await {
-        let _ = apply_remote_contact(&s, &d, &c, false).await;
-    }
+    sync_one(&s, &d).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -948,19 +913,7 @@ pub async fn admin_contact_sync(
 ) -> ApiResult<Json<Value>> {
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
     sync_contact_one(&s, &d).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "domain.contact_synced",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({ "by": "admin" }),
-    )
-    .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "domain.contact_synced",
-        json!({ "domain_id": id, "by_staff": true }),
-    ));
+    record_contact_synced(&s, id, Some(u.user_id), u.ip.as_deref(), true).await?;
     detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
 
@@ -1278,6 +1231,9 @@ pub async fn client_bulk(
         ds.push(s.domains().get_owned(*id, c).await?);
     }
     let out = bulk(&s, ds, &b, false).await?;
+    if b.action == "sync_contacts" {
+        bulk_record_contact_syncs(&s, &out, Some(u.user_id), u.ip.as_deref(), false).await;
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1302,6 +1258,9 @@ pub async fn admin_bulk(
         ds.push(s.domains().get(*id).await?.ok_or(AppError::NotFound)?);
     }
     let out = bulk(&s, ds, &b, true).await?;
+    if b.action == "sync_contacts" {
+        bulk_record_contact_syncs(&s, &out, Some(u.user_id), u.ip.as_deref(), true).await;
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1312,6 +1271,66 @@ pub async fn admin_bulk(
     )
     .await?;
     Ok(out)
+}
+
+/// Registrar-backed WHOIS refresh is only meaningful once the name exists remotely.
+fn contact_sync_allowed(status: &str) -> bool {
+    matches!(
+        status,
+        "active" | "grace" | "redemption" | "expired" | "transferring"
+    )
+}
+
+async fn record_contact_synced(
+    s: &AppState,
+    domain_id: Uuid,
+    user_id: Option<Uuid>,
+    ip: Option<&str>,
+    by_staff: bool,
+) -> ApiResult<()> {
+    audit::record(
+        &s.pool,
+        user_id,
+        "domain.contact_synced",
+        Some(&domain_id.to_string()),
+        ip,
+        if by_staff {
+            json!({ "by": "admin" })
+        } else {
+            json!({})
+        },
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.contact_synced",
+        json!({ "domain_id": domain_id, "by_staff": by_staff }),
+    ));
+    Ok(())
+}
+
+async fn bulk_record_contact_syncs(
+    s: &AppState,
+    out: &Json<Value>,
+    user_id: Option<Uuid>,
+    ip: Option<&str>,
+    by_staff: bool,
+) {
+    let Some(results) = out.0.get("results").and_then(|v| v.as_array()) else {
+        return;
+    };
+    for r in results {
+        if r.get("ok") != Some(&Value::Bool(true)) {
+            continue;
+        }
+        let Some(id) = r
+            .get("id")
+            .and_then(|v| v.as_str())
+            .and_then(|s| Uuid::parse_str(s).ok())
+        else {
+            continue;
+        };
+        let _ = record_contact_synced(s, id, user_id, ip, by_staff).await;
+    }
 }
 
 /// Apply a registrar WHOIS contact locally. When `strict`, invalid contacts
@@ -1342,6 +1361,9 @@ async fn apply_remote_contact(
 
 /// Pull only the registrar's WHOIS / registrant contact into the database.
 pub async fn sync_contact_one(s: &AppState, d: &Domain) -> ApiResult<()> {
+    if !contact_sync_allowed(&d.status) {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
         .ok_or(AppError::Validation("error.registrar_unavailable"))?;

@@ -319,6 +319,51 @@ async fn domains_end_to_end() {
     )
     .await;
     assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM audit_log WHERE action = 'domain.contact_synced' AND target = $1",
+    )
+    .bind(&did)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert!(
+        audits >= 4,
+        "client, admin, and bulk WHOIS sync each audit per domain ({audits})"
+    );
+    sqlx::query("UPDATE domains SET status = 'pending' WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/client/domains/{did}/contact/sync"),
+            None,
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/domains/bulk",
+            Some(json!({"ids": [did], "action": "sync_contacts"})),
+            &cust.h()
+        )
+        .await
+        .body["failed"],
+        1
+    );
+    sqlx::query("UPDATE domains SET status = 'active' WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
     assert_eq!(
         call(
             &app,
