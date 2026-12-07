@@ -4,6 +4,8 @@ import { CoinsIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Field, FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -23,6 +25,7 @@ export function CreditDialog({ customerId, currency, size = "sm", trigger }: { c
   const [error, setError] = useState<string | null>(null);
   const key = ["admin", "credit", customerId];
   const { data } = useQuery({ queryKey: key, enabled: open, queryFn: () => api<CreditState>(`/admin/customers/${customerId}/credit`) });
+  const set = (r: CreditState) => qc.setQueryData(key, r);
   const save = useMutation({
     mutationFn: () => api<unknown>(`/admin/customers/${customerId}/credit`, { method: "POST", body: { currency: cur, amount: amount.trim(), note } }),
     onSuccess: async () => {
@@ -35,6 +38,11 @@ export function CreditDialog({ customerId, currency, size = "sm", trigger }: { c
     },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => api<CreditState>(`/admin/customers/${customerId}/credit/auto-apply`, { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => { set(r); toast.success(t("common.saved")); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger ?? <Button size={size} variant="outline"><CoinsIcon aria-hidden />{t("credit.title")}</Button>}</DialogTrigger>
@@ -44,6 +52,15 @@ export function CreditDialog({ customerId, currency, size = "sm", trigger }: { c
           {data?.balances.length ? data.balances.map((b) => <span key={b.currency} className="text-lg font-semibold tabular-nums">{formatMoney(b.amount, b.currency, lang)}</span>)
             : <span className="text-muted-foreground">{t("credit.none")}</span>}
         </div>
+        {data && (
+          <div className="flex items-start justify-between gap-4" data-testid="credit-auto-apply">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="admin-credit-auto">{t("credit.auto_apply_pref")}</Label>
+              <p className="text-sm text-muted-foreground">{t("credit.auto_apply_pref_hint")}</p>
+            </div>
+            <Switch id="admin-credit-auto" checked={!!data.auto_apply_credit} disabled={toggle.isPending} onCheckedChange={(v) => toggle.mutate(v)} />
+          </div>
+        )}
         <form id="credit-adjust" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!isAdjustment(amount)) { setError(t("credit.invalid_amount")); return; } save.mutate(); }}>
           <FormError message={error} />
           <div className="grid grid-cols-[6rem_1fr] gap-2">

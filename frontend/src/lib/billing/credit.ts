@@ -1,7 +1,19 @@
 /** Customer credit balance helpers. Amounts are decimal strings; never parsed to floats for comparison. */
 export interface CreditBalance { currency: string; amount: string }
 export interface CreditEntry { id: string; currency: string; amount: string; kind: string; invoice_id: string | null; note: string; created_at: string }
-export interface CreditState { balances: CreditBalance[]; entries: CreditEntry[] }
+export interface CreditState {
+  balances: CreditBalance[]
+  entries: CreditEntry[]
+  /** Client preference (own toggle). */
+  auto_apply_credit?: boolean
+  /** Preference or global Automatic Credit Use. */
+  auto_apply_effective?: boolean
+}
+
+/** Whether the pay form should default the apply-credit checkbox on. */
+export function applyCreditDefault(available: string, balance: string, prefer: boolean): boolean {
+  return prefer && cmpDec(available, "0") > 0 && cmpDec(balance, "0") > 0
+}
 
 const DEC = /^-?\d+(\.\d+)?$/;
 

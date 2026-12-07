@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applicable, cmpDec, creditIn, isAdjustment, pdfUrl } from "./credit";
+import { applicable, applyCreditDefault, cmpDec, creditIn, isAdjustment, pdfUrl } from "./credit";
 
 describe("credit helpers", () => {
   it("compares decimals exactly", () => {
@@ -22,6 +22,12 @@ describe("credit helpers", () => {
     expect(applicable("50", "30.00")).toBe("30.00");
     expect(applicable("0", "30")).toBe("0");
     expect(applicable("5", "0.00")).toBe("0");
+  });
+  it("defaults apply-credit from preference and balances", () => {
+    expect(applyCreditDefault("10", "5", true)).toBe(true);
+    expect(applyCreditDefault("10", "5", false)).toBe(false);
+    expect(applyCreditDefault("0", "5", true)).toBe(false);
+    expect(applyCreditDefault("10", "0", true)).toBe(false);
   });
   it("validates adjustments", () => {
     expect(isAdjustment("5")).toBe(true);
