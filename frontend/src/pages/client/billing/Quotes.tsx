@@ -22,11 +22,6 @@ export function quoteExpired(q: Pick<Quote, "status" | "valid_until">, now = Dat
   return Number.isFinite(end) && end < now;
 }
 
-/** Client SPA path to pay the invoice created when a quote is accepted. */
-export function quoteCheckoutPath(invoiceId: string) {
-  return `/invoices/${invoiceId}/pay`;
-}
-
 export function QuoteStatus({ status, expired }: { status: string; expired?: boolean }) {
   const { tCode } = useI18n();
   if (expired) return <Badge variant="destructive">{tCode("quotes.status.expired")}</Badge>;
@@ -103,11 +98,8 @@ export function ClientQuotePage() {
   const [error, setError] = useState<string | null>(null);
   const { data: q, isLoading } = useQuery({ queryKey: ["client", "quote", id], queryFn: () => api<Quote>(`/client/quotes/${id}`) });
   const decide = useMutation({
-    mutationFn: (accept: boolean) => api<{ invoice_id?: string; checkout_path?: string }>(`/client/quotes/${id}/${accept ? "accept" : "decline"}`, { method: "POST" }),
-    onSuccess: (r) => {
-      void qc.invalidateQueries({ queryKey: ["client"] });
-      if (r.invoice_id) void nav(r.checkout_path ?? quoteCheckoutPath(r.invoice_id));
-    },
+    mutationFn: (accept: boolean) => api<{ invoice_id?: string }>(`/client/quotes/${id}/${accept ? "accept" : "decline"}`, { method: "POST" }),
+    onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ["client"] }); if (r.invoice_id) void nav(`/invoices/${r.invoice_id}`); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   if (isLoading || !q) return <PageSkeleton />;
@@ -127,12 +119,22 @@ export function ClientQuotePage() {
         <QuoteBody q={q} />
       </Card>
       <Button asChild variant="outline" className="self-start"><a href={`/api/v1/client/quotes/${q.id}/pdf`}><DownloadSimpleIcon aria-hidden />{t("quotes.download_pdf")}</a></Button>
+      {q.invoice_id && <Button asChild variant="outline" className="self-start"><Link to={`/invoices/${q.invoice_id}`}>{t("quotes.view_invoice")}</Link></Button>}
+      {q.order_id && <Button asChild variant="outline" className="self-start"><Link to={`/orders/${q.order_id}`}>{t("quotes.view_order")}</Link></Button>}
+    </div>
+  );
+}
+/** Client SPA path to pay the invoice created when a quote is accepted. */
+export function quoteCheckoutPath(invoiceId: string) {
+  return `/invoices/${invoiceId}/pay`;
+    mutationFn: (accept: boolean) => api<{ invoice_id?: string; checkout_path?: string }>(`/client/quotes/${id}/${accept ? "accept" : "decline"}`, { method: "POST" }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["client"] });
+      if (r.invoice_id) void nav(r.checkout_path ?? quoteCheckoutPath(r.invoice_id));
+    },
       {q.invoice_id && (
         <div className="flex flex-wrap gap-2 self-start">
           <Button asChild data-testid="quote-pay-link"><Link to={quoteCheckoutPath(q.invoice_id)}>{t("quotes.pay_invoice")}</Link></Button>
           <Button asChild variant="outline"><Link to={`/invoices/${q.invoice_id}`}>{t("quotes.view_invoice")}</Link></Button>
         </div>
       )}
-    </div>
-  );
-}
