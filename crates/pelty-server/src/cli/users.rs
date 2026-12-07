@@ -393,16 +393,15 @@ pub async fn exec(
                 false,
             )?;
             let u = find_email(&pool, &email).await?;
-            pelty_auth::policy::load(&pool)
-                .await?
-                .check_password(&password, &u.email)
+            pelty_auth::policy::check_password_for_user(&pool, u.id, &password, &u.email)
+                .await
                 .map_err(|e| format!("{e} ({})", e.code()))?;
             let hash = pelty_auth::password::hash(&password)?;
             // Password update, session/API-key revokes, and audit stay atomic so a
             // failed audit cannot hide a committed password change from the operator.
             let mut tx = pool.begin().await?;
             sqlx::query(
-                "UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1",
+                "UPDATE users SET password_hash = $2, password_changed_at = now(), force_password_change = false WHERE id = $1",
             )
             .bind(u.id)
             .bind(&hash)

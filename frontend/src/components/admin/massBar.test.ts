@@ -25,3 +25,16 @@ import { massBody } from "./MassBar";
   it("attaches optional reason as value when set", () => {
     expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "")).toEqual({ ids: ["a"], action: "suspend" });
     expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "billing")).toEqual({ ids: ["a"], action: "suspend", value: "billing" });
+    expect(massBody({ key: "sync_contacts", label: "" }, ["a"], null)).toEqual({ ids: ["a"], action: "sync_contacts" });
+    expect(massEndpoint({ key: "sync_contacts", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");
+  it("builds domain bulk lock bodies", () => {
+    expect(massBody({ key: "lock", label: "", body: (ids, value) => ({ ids, action: "lock", value: value === "true" }) }, ["a"], "true")).toEqual({ ids: ["a"], action: "lock", value: true });
+    expect(massBody({ key: "lock", label: "", body: (ids, value) => ({ ids, action: "lock", value: value === "true" }) }, ["a", "b"], "false")).toEqual({ ids: ["a", "b"], action: "lock", value: false });
+    expect(massEndpoint({ key: "lock", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");
+  it("builds domain bulk renew bodies with years", () => {
+    expect(massBody({
+      key: "renew",
+      label: "",
+      body: (ids, value) => ({ ids, action: "renew", years: Number(value ?? 1) }),
+    }, ["a", "b"], "2")).toEqual({ ids: ["a", "b"], action: "renew", years: 2 });
+    expect(massEndpoint({ key: "renew", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");

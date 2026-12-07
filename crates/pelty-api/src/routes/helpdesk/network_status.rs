@@ -191,3 +191,152 @@ pub async fn public_status(
     }
         json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),
         json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),
+//! Public visitors can double-opt-in to email updates for new incidents.
+use pelty_core::AppError;
+use pelty_database::network_status_subs as subs;
+use serde::Deserialize;
+        .route("/public/network-status/subscribe", post(subscribe))
+        .route(
+            "/public/network-status/confirm/{token}",
+            get(confirm_lookup).post(confirm_apply),
+        )
+        .route(
+            "/public/network-status/unsubscribe/{token}",
+            get(unsub_lookup).post(unsub_apply),
+        )
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct SubscribeBody {
+    pub email: String,
+    #[serde(default)]
+    pub locale: Option<String>,
+    /// Honeypot: real browsers leave this empty.
+    #[serde(default)]
+    pub website: String,
+/// Request a status-page subscription. Always returns ok (anti-enumeration);
+/// confirmation mail is only sent for real addresses that need confirming.
+#[utoipa::path(
+    post,
+    path = "/api/v1/public/network-status/subscribe",
+    request_body = SubscribeBody,
+    responses((status = 200), (status = 422), (status = 429))
+)]
+pub async fn subscribe(
+    ext: axum::http::Extensions,
+    Json(b): Json<SubscribeBody>,
+    let ip = ip_of(&ext);
+    if !s.auth_limiter.check(&format!("status-sub:{ip}")) {
+        return Err(AppError::RateLimited.into());
+    if !b.website.trim().is_empty() {
+        return Ok(Json(json!({ "ok": true })));
+    let locale = b
+        .locale
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && s.i18n.has(l))
+        .unwrap_or(s.cfg.default_locale.as_str());
+    let row = match subs::request(&s.pool, &b.email, locale).await {
+        Ok(r) => r,
+        Err(AppError::Validation(_)) => {
+            return Err(AppError::Validation("error.invalid_email").into())
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if row.confirmed_at.is_none() {
+        let link = format!(
+            "{}/status/confirm/{}",
+            s.cfg.public_url.trim_end_matches('/'),
+            row.confirm_token
+        );
+        let mut v = crate::mail::vars(&[("email", &row.email), ("link", &link)]);
+        v.insert(
+            "company".into(),
+            s.i18n.t(&row.locale, "app.name").to_string(),
+        );
+        crate::mail::enqueue(&s, "status_subscribe_confirm", &row.locale, &row.email, v).await?;
+#[utoipa::path(get, path = "/api/v1/public/network-status/confirm/{token}", responses((status = 200), (status = 404)))]
+pub async fn confirm_lookup(
+    Path(token): Path<Uuid>,
+    let row = subs::by_confirm_token(&s.pool, token)
+        .await?
+        .ok_or(AppError::NotFound)?;
+        json!({ "email": row.email, "confirmed": row.confirmed_at.is_some() }),
+#[utoipa::path(post, path = "/api/v1/public/network-status/confirm/{token}", responses((status = 200), (status = 404)))]
+pub async fn confirm_apply(
+    Path(token): Path<Uuid>,
+    let row = subs::confirm(&s.pool, token).await?;
+    Ok(Json(json!({ "email": row.email, "confirmed": true })))
+#[utoipa::path(get, path = "/api/v1/public/network-status/unsubscribe/{token}", responses((status = 200), (status = 404)))]
+pub async fn unsub_lookup(
+    Path(token): Path<Uuid>,
+    let email = subs::lookup_unsub(&s.pool, token)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Json(json!({ "email": email })))
+#[utoipa::path(post, path = "/api/v1/public/network-status/unsubscribe/{token}", responses((status = 200), (status = 404)))]
+pub async fn unsub_apply(
+    Path(token): Path<Uuid>,
+    let email = subs::unsubscribe(&s.pool, token).await?;
+    Ok(Json(json!({ "email": email, "unsubscribed": true })))
+    let subscribers = subs::confirmed_count(&s.pool).await?;
+    Ok(Json(json!({
+        "items": ns::list(&s.pool, false, 200).await?,
+        "subscribers": subscribers,
+    })))
+    notify_subscribers(
+        &s,
+        &b.title,
+        &b.component,
+        &b.kind,
+        &b.status,
+        b.description.trim(),
+    .await;
+    if let Some((title, component, kind)) = issue_meta(&s, id).await {
+        notify_subscribers(&s, &title, &component, &kind, &b.status, b.message.trim()).await;
+fn ip_of(ext: &axum::http::Extensions) -> String {
+    ext.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".into())
+async fn issue_meta(s: &AppState, id: Uuid) -> Option<(String, String, String)> {
+    sqlx::query_as::<_, (String, String, String)>(
+        "SELECT title, component, kind FROM network_issues WHERE id = $1",
+    .bind(id)
+    .fetch_optional(&s.pool)
+    .ok()?
+async fn notify_subscribers(
+    s: &AppState,
+    title: &str,
+    component: &str,
+    kind: &str,
+    status: &str,
+    message: &str,
+) {
+    let Ok(list) = subs::confirmed(&s.pool).await else {
+        return;
+    };
+    let base = s.cfg.public_url.trim_end_matches('/');
+    let page = format!("{base}/status");
+    for sub in list {
+        let unsub = format!("{base}/status/unsubscribe/{}", sub.unsub_token);
+        let api_unsub = format!(
+            "{base}/api/v1/public/network-status/unsubscribe/{}",
+            sub.unsub_token
+        );
+        let mut v = crate::mail::vars(&[
+            ("title", title),
+            ("component", component),
+            ("kind", kind),
+            ("status", status),
+            ("message", message),
+            ("link", &page),
+            ("unsubscribe_url", &unsub),
+            ("list_unsubscribe", &api_unsub),
+        ]);
+        v.insert(
+            "company".into(),
+            s.i18n.t(&sub.locale, "app.name").to_string(),
+        );
+        let _ = crate::mail::enqueue(s, "status_issue_update", &sub.locale, &sub.email, v).await;
+//! clients whose services match (WHMCS-style "affects you"). Public visitors
+//! can double-opt-in to email updates for new incidents and timeline posts.
+    let operational = ns::public_operational(&items, time::OffsetDateTime::now_utc());
+    Ok(Json(json!({ "operational": operational, "items": items })))

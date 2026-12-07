@@ -91,6 +91,8 @@ pub struct ArticleBody {
     pub locale: Option<String>,
     #[serde(default)]
     pub is_published: bool,
+    #[serde(default)]
+    pub is_featured: bool,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -149,6 +151,19 @@ fn body(s: &str, max: usize) -> Result<(), AppError> {
     Ok(())
 }
 
+fn list_item(a: &content::Article) -> Value {
+    json!({
+        "id": a.id,
+        "category_id": a.category_id,
+        "slug": a.slug,
+        "title": a.title,
+        "excerpt": excerpt(&a.body),
+        "views": a.views,
+        "is_featured": a.is_featured,
+        "updated_at": a.updated_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
+    })
+}
+
 #[utoipa::path(get, path = "/api/v1/public/kb", params(KbQuery), responses((status = 200)))]
 pub async fn public_kb(
     State(s): State<AppState>,
@@ -161,13 +176,18 @@ pub async fn public_kb(
             .map(str::trim)
             .filter(|v| !v.is_empty() && v.len() <= 200);
     let arts = content::articles(&s.pool, true, loc, q.category, search, 100).await?;
-    let arts: Vec<Value> = arts
-        .into_iter()
-        .map(|a| json!({ "id": a.id, "category_id": a.category_id, "slug": a.slug, "title": a.title, "excerpt": excerpt(&a.body), "views": a.views, "updated_at": a.updated_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default() }))
-        .collect();
-    Ok(Json(
-        json!({ "categories": cats.into_iter().filter(|c| c.article_count > 0).collect::<Vec<_>>(), "articles": arts }),
-    ))
+    let arts: Vec<Value> = arts.iter().map(list_item).collect();
+    // Featured strip for home browsing and empty-search suggestions.
+    let featured = content::featured_articles(&s.pool, loc, 8)
+        .await?
+        .iter()
+        .map(list_item)
+        .collect::<Vec<_>>();
+    Ok(Json(json!({
+        "categories": cats.into_iter().filter(|c| c.article_count > 0).collect::<Vec<_>>(),
+        "articles": arts,
+        "featured": featured,
+    })))
 }
 
 /// Up to 5 published articles related to `q` (used while opening a ticket).
@@ -408,6 +428,7 @@ pub async fn create_article(
             meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
+            is_featured: b.is_featured,
         },
     )
     .await?;
@@ -442,6 +463,7 @@ pub async fn update_article(
             meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
+            is_featured: b.is_featured,
         },
     )
     .await?
@@ -452,7 +474,7 @@ pub async fn update_article(
         "kb.article_updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "published": a.is_published }),
+        json!({ "published": a.is_published, "featured": a.is_featured }),
     )
     .await?;
     Ok(Json(json!({ "article": a })))
@@ -584,3 +606,43 @@ pub async fn delete_announcement(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+//! frontend renders them as text, never as raw HTML.
+    /// Manual related article IDs (order preserved). Omitted = leave unchanged
+    /// on update; empty list clears. Create defaults to none.
+    pub related_ids: Option<Vec<Uuid>>,
+    let related = content::related_articles(&s.pool, &a, public_locale(&s, &q.locale), 8).await?;
+    Ok(Json(json!({ "article": a, "related": related })))
+    let a = content::article(&s.pool, id)
+    let related_ids = content::related_ids(&s.pool, id).await?;
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+fn check_related_ids(ids: &Option<Vec<Uuid>>) -> Result<Option<Vec<Uuid>>, AppError> {
+    match ids {
+        Some(ids) if ids.len() > 20 => Err(AppError::Validation("error.validation")),
+        Some(ids) => Ok(Some(ids.clone())),
+fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
+    let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, a.id, ids).await?;
+    let related_ids = content::related_ids(&s.pool, a.id).await?;
+        json!({ "slug": a.slug, "related": related_ids.len() }),
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+    let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, id, ids).await?;
+    let related_ids = content::related_ids(&s.pool, id).await?;
+        json!({ "published": a.is_published, "related": related_ids.len() }),
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+    // Popular-by-views strip for home browsing and empty-search suggestions
+    // (WHMCS "Most Popular Articles"). Filtered by the active category when set.
+    let popular = content::popular_articles(&s.pool, loc, q.category, 8)
+        "popular": popular,
+        "q": search.unwrap_or_default(),
+        json!({ "published": a.is_published }),
+        .map(|a| json!({ "id": a.id, "category_id": a.category_id, "slug": a.slug, "title": a.title, "excerpt": excerpt(&a.body), "views": a.views, "updated_at": a.updated_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default() }))
+        json!({ "categories": cats.into_iter().filter(|c| c.article_count > 0).collect::<Vec<_>>(), "articles": arts }),
+    content::body_excerpt(b, 180)
+    let seo_description = content::article_seo_description(&a.meta_description, &a.body);
+    Ok(Json(json!({ "article": a, "seo_description": seo_description })))
+fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, String, Option<String>), AppError> {

@@ -494,9 +494,7 @@ async fn reset_password(s: &AppState, email: &str, password: &str) -> pelty_core
     let u = users::find_by_email(&s.pool, &email)
         .await?
         .ok_or(pelty_core::AppError::NotFound)?;
-    pelty_auth::policy::load(&s.pool)
-        .await?
-        .check_password(password, &email)?;
+    pelty_auth::policy::check_password_for_user(&s.pool, u.id, password, &email).await?;
     users::set_password(&s.pool, u.id, &pelty_auth::password::hash(password)?).await?;
     let revoked = sessions::revoke_all(&s.pool, u.id).await?;
     pelty_database::api_keys::revoke_all(&s.pool, u.id).await?;

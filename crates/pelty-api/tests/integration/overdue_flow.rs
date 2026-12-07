@@ -346,3 +346,154 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         "only the job run mails (the day-7 second notice)"
         mails.iter().any(|m| m.subject.contains("Second notice")),
         "second overdue template: {:?}",
+use tokio::sync::Mutex;
+/// Shared overdue settings key — serialize tests that mutate it.
+static OVERDUE_SETTINGS: Mutex<()> = Mutex::const_new(());
+    let _guard = OVERDUE_SETTINGS.lock().await;
+        "late_fee_minimum": "0", "late_fee_interval_days": 0, "suspend_days": 10
+    assert_eq!(r.body["late_fee_interval_days"], 0);
+    let bad_interval = call(
+        Some(json!({"enabled": true, "late_fee_interval_days": 800})),
+    assert_eq!(bad_interval.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Re-apply settings: parallel suites may reset the shared overdue key.
+    let set = call(&app, "PUT", "/api/v1/admin/settings/overdue", Some(json!({
+        "late_fee_minimum": "0", "late_fee_interval_days": 0, "suspend_days": 10
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.body);
+async fn recurring_percentage_interest_on_interval() {
+    let _guard = OVERDUE_SETTINGS.lock().await;
+            "PUT",
+            "/api/v1/client/profile",
+            Some(json!({"country": "DE", "first_name": "Alice"})),
+            &alice.h(),
+        StatusCode::OK
+        Some(json!({
+            "enabled": true,
+            "reminder_days": [1],
+            "late_fee_days": 5,
+            "late_fee_fixed": "5.00",
+            "late_fee_percent": "10",
+            "late_fee_minimum": "0",
+            "late_fee_interval_days": 30,
+            "suspend_days": 0
+        })),
+    assert_eq!(r.body["late_fee_interval_days"], 30);
+    let cid: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1",
+    .bind(&alice.email)
+    .fetch_one(pool)
+        description: "Hosting".into(),
+        unit_price: "100.00".parse().unwrap(),
+        service_id: None,
+    // Day 5: first fee = fixed + percent.
+    let r = run(5).await.unwrap();
+    let first: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
+    assert_eq!(first.len(), 1);
+    let first_amt = pelty_billing::math::round(Decimal::from(5) + total / Decimal::from(10), 2);
+    assert_eq!(first[0].amount, first_amt);
+    assert!(!first[0].interest);
+    assert_eq!(first[0].days_overdue, 5);
+    let fee1 = first[0].fee_invoice_id;
+    // Day 34: still only the first fee scheduled (next at day 35).
+    assert!(!run(34)
+    // Day 35: recurring interest = percent only on open balance.
+    let r = run(35).await.unwrap();
+    let second: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
+    assert_eq!(second.len(), 1);
+    let interest = pelty_billing::math::round(total / Decimal::from(10), 2);
+    assert_eq!(second[0].amount, interest);
+    assert!(second[0].interest);
+    assert_eq!(second[0].days_overdue, 35);
+    let fee2 = second[0].fee_invoice_id;
+    assert_ne!(fee1, fee2);
+    let (kind, credit_for, reason): (String, Option<Uuid>, Option<String>) =
+        sqlx::query_as("SELECT kind, credit_for, note_reason FROM invoices WHERE id = $1")
+            .bind(fee2)
+    assert_eq!(kind, "debit_note");
+    assert_eq!(credit_for, Some(inv));
+        reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("Late fee interest"),
+        "{reason:?}"
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM overdue_actions WHERE invoice_id = $1 AND (action = 'late_fee' OR action LIKE 'late_fee:%') ORDER BY action",
+    .bind(inv)
+    .fetch_all(pool)
+        actions,
+        vec!["late_fee".to_string(), "late_fee:35".to_string()]
+    // Idempotent on the same day.
+    assert!(!run(35)
+    // Catch-up: a later run charges the next interval without redoing prior ones.
+    let r = run(65).await.unwrap();
+    let third: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
+    assert_eq!(third.len(), 1);
+    assert_eq!(third[0].amount, interest);
+    let off = call(
+    assert_eq!(off.status, StatusCode::OK, "{:?}", off.body);
+async fn overdue_reminder_preview_and_client_opt_out() {
+            "reminder_days": [1, 7],
+            "late_fee_days": 0,
+            "late_fee_fixed": "0",
+            "late_fee_percent": "0",
+    invoices::add_items(
+        &mut tx,
+        inv,
+        "EUR",
+        &[invoices::NewItem {
+            description: "Preview renewal".into(),
+            quantity: Decimal::ONE,
+            unit_price: "20.00".parse().unwrap(),
+            tax_rate: Decimal::ZERO,
+            service_id: None,
+            period: None,
+            auto_tax: false,
+        }],
+    invoices::finalize(&mut tx, inv, 7).await.unwrap();
+    // Backdate so day-1 notice is due "today" for the HTTP preview (uses wall clock).
+    let today = OffsetDateTime::now_utc().date();
+    let backdated = today - Duration::days(1);
+    sqlx::query("UPDATE invoices SET due_at = $2::date WHERE id = $1")
+        .bind(backdated)
+        .execute(pool)
+    let _ = due;
+    let forbidden = call(
+        "/api/v1/admin/overdue/reminder-preview?days=7",
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+    let preview = call(
+        "/api/v1/admin/overdue/reminder-preview?days=14",
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["enabled"], true);
+    let items = preview.body["items"].as_array().unwrap();
+        items.iter().any(|i| i["invoice_id"] == inv.to_string()
+            && i["threshold_days"] == 1
+            && i["skipped_opt_out"] == false),
+        "{items:?}"
+    let patch = call(
+        "PATCH",
+        &format!("/api/v1/admin/customers/{cid}"),
+        Some(json!({"overdue_reminders_opt_out": true})),
+    assert_eq!(patch.status, StatusCode::OK, "{:?}", patch.body);
+    assert_eq!(patch.body["overdue_reminders_opt_out"], true);
+    let preview2 = call(
+        "/api/v1/admin/overdue/reminder-preview?days=14",
+    assert_eq!(preview2.status, StatusCode::OK, "{:?}", preview2.body);
+        preview2.body["items"]
+            .as_array()
+            .unwrap()
+            .any(|i| { i["invoice_id"] == inv.to_string() && i["skipped_opt_out"] == true }),
+        preview2.body["items"]
+    let ran = pelty_database::overdue::run_overdue(pool, today)
+        !ran.reminders.iter().any(|m| m.invoice_id == inv),
+        "opted-out client must not be reminded"
+    let marks: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM overdue_actions WHERE invoice_id = $1 AND action LIKE 'reminder:%'",
+        marks, 0,
+        "opt-out skips reminder marks so re-enable can catch up"
+    let reenable = call(
+        "PATCH",
+        &format!("/api/v1/admin/customers/{cid}"),
+        Some(json!({"overdue_reminders_opt_out": false})),
+    assert_eq!(reenable.status, StatusCode::OK, "{:?}", reenable.body);
+    let ran2 = pelty_database::overdue::run_overdue(pool, today)
+        ran2.reminders.iter().any(|m| m.invoice_id == inv),
+        "re-enabled client receives due reminders"

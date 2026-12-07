@@ -14,6 +14,10 @@ pub struct Summary {
     /// Share of 4-5 ratings, percent (two decimals).
     pub csat: Option<String>,
     pub rated_tickets_share: Option<String>,
+    /// Closed tickets that were mailed a feedback request in the period.
+    pub feedback_requests: i64,
+    /// Mailed feedback requests still without a rating.
+    pub awaiting_rating: i64,
     pub r1: i64,
     pub r2: i64,
     pub r3: i64,
@@ -63,10 +67,13 @@ pub async fn report(
     only_low: bool,
 ) -> AppResult<Report> {
     let filter = "t.rating IS NOT NULL AND t.rated_at >= $1 AND ($2::uuid IS NULL OR t.department_id = $2) AND t.merged_into IS NULL";
+    let eligible_closed = "x.status = 'closed' AND x.first_response_at IS NOT NULL AND COALESCE(x.closed_at, x.last_reply_at) >= $1 AND ($2::uuid IS NULL OR x.department_id = $2) AND x.merged_into IS NULL";
     let summary: Summary = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {AGG},
             (SELECT CASE WHEN count(*) = 0 THEN NULL ELSE to_char(round(100.0 * count(rating) / count(*), 2), 'FM990.00') END
-               FROM tickets x WHERE x.first_response_at IS NOT NULL AND x.created_at >= $1 AND ($2::uuid IS NULL OR x.department_id = $2) AND x.merged_into IS NULL) AS rated_tickets_share,
+               FROM tickets x WHERE {eligible_closed}) AS rated_tickets_share,
+            (SELECT count(*) FROM tickets x WHERE x.feedback_requested_at IS NOT NULL AND x.feedback_requested_at >= $1 AND ($2::uuid IS NULL OR x.department_id = $2) AND x.merged_into IS NULL) AS feedback_requests,
+            (SELECT count(*) FROM tickets x WHERE x.feedback_requested_at IS NOT NULL AND x.rating IS NULL AND x.feedback_requested_at >= $1 AND ($2::uuid IS NULL OR x.department_id = $2) AND x.merged_into IS NULL) AS awaiting_rating,
             count(*) FILTER (WHERE t.rating = 1) AS r1, count(*) FILTER (WHERE t.rating = 2) AS r2, count(*) FILTER (WHERE t.rating = 3) AS r3,
             count(*) FILTER (WHERE t.rating = 4) AS r4, count(*) FILTER (WHERE t.rating = 5) AS r5
          FROM tickets t WHERE {filter}"

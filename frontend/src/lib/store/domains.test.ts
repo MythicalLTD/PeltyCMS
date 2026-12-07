@@ -24,6 +24,8 @@ describe("domains", () => {
     expect(daysUntil("2026-11-05", "2026-10-29")).toBe(7);
     expect(daysUntil(null, "2026-10-29")).toBeNull();
     expect(statusVariant("expired")).toBe("destructive");
+    expect(statusVariant("redemption")).toBe("destructive");
+    expect(statusVariant("grace")).toBe("outline");
     expect(statusVariant("active")).toBe("default");
   });
 });
@@ -70,3 +72,38 @@ describe("premium + extra fields", () => {
     expect(parseTldRowKey(":EUR")).toBeNull();
   });
 });
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, showTransferStatus, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+    expect(statusVariant("transferring")).toBe("outline");
+    expect(statusVariant("completed")).toBe("default");
+    expect(showTransferStatus({ kind: "transfer", status: "transferring", transfer_status: "pending" })).toBe(true);
+    expect(showTransferStatus({ kind: "register", status: "active", transfer_status: null })).toBe(false);
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField, domainSyncFreshness, domainSyncFreshnessVariant } from "./domains";
+describe("domainSyncFreshness", () => {
+  const now = Date.parse("2026-05-01T12:00:00Z");
+  it("classifies never / due / ok against stale hours", () => {
+    expect(domainSyncFreshness(null, 20, now)).toBe("never");
+    expect(domainSyncFreshness("2026-05-01T00:00:00Z", 20, now)).toBe("ok");
+    expect(domainSyncFreshness("2026-04-30T12:00:00Z", 20, now)).toBe("due");
+    expect(domainSyncFreshness("not-a-date", 20, now)).toBe("never");
+  it("maps freshness to badge variants", () => {
+    expect(domainSyncFreshnessVariant("ok")).toBe("default");
+    expect(domainSyncFreshnessVariant("due")).toBe("secondary");
+    expect(domainSyncFreshnessVariant("never")).toBe("outline");
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, displayRegisterPrice, missingFields, type TldField } from "./domains";
+  it("bills premium multi-year as register + (n-1)*renew", () => {
+    expect(orderPrice(p, "register", 1, true)).toBe("275.00");
+    expect(orderPrice(p, "register", 3, true)).toBe("341.00");
+    expect(orderTotal(p, "register", 3, false, false, true)).toBe("341.00");
+    expect(orderTotal(p, "register", 2, true, false, true)).toBe(addDecimal("308.00", mulDecimal(p.id_protection_price, 2)));
+  it("shows premium sell price on public lookup rows", () => {
+    const row = { available: true, pricing: base, premium: { register_price: "275.00", renew_price: "33.00" } };
+    expect(displayRegisterPrice(row)).toEqual({ amount: "275.00", currency: "EUR" });
+    expect(displayRegisterPrice({ available: false, pricing: base, premium: null })).toEqual({ amount: "8.00", currency: "EUR" });
+    expect(displayRegisterPrice({ available: true, pricing: null })).toBeNull();
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, renewTotal, effectivePricing, missingFields, type TldField } from "./domains";
+describe("renewTotal", () => {
+  it("adds privacy and DNS prices when enabled", () => {
+    expect(renewTotal("12.00", "2.50", "1.00", true, false)).toBe("14.50");
+    expect(renewTotal("12.00", "2.50", "1.00", true, true)).toBe("15.50");
+    expect(renewTotal("12.00", "0.00", "1.00", true, true)).toBe("13.00");
+    expect(renewTotal("12.00", "2.50", "1.00", false, false)).toBe("12.00");

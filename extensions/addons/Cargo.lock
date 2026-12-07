@@ -1107,6 +1107,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-checkout"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
@@ -1231,6 +1246,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-nuvei"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-paddle"
 version = "0.1.0"
 dependencies = [
@@ -1275,23 +1305,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelty-addon-gateway-payu"
-version = "0.1.0"
-dependencies = [
- "axum",
- "hex",
- "md5",
- "pelty-addon-sdk",
- "pelty-core",
- "pelty-payments",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
-]
-
-[[package]]
 name = "pelty-addon-gateway-razorpay"
 version = "0.1.0"
 dependencies = [
@@ -1310,6 +1323,22 @@ dependencies = [
  "sha2",
  "subtle",
  "time",
+ "tokio",
+]
+
+[[package]]
+name = "pelty-addon-gateway-skrill"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

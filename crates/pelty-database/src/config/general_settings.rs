@@ -299,3 +299,46 @@ mod tests {
         assert!(validate(&s).is_ok());
     }
 }
+    /// WHMCS-style: block orders and new support tickets until the account email is verified.
+    pub require_email_verification: bool,
+            require_email_verification: false,
+        assert!(!s.ordering.require_email_verification);
+    /// WHMCS-style virus/malware scan before accepting ticket uploads.
+    pub attachment_scan_enabled: bool,
+    /// Optional HTTPS/HTTP webhook; POSTs the raw file bytes (see attachment_scan).
+    pub attachment_scan_webhook: String,
+    /// Optional local scanner command (e.g. clamscan). Use `{file}` or append the path.
+    pub attachment_scan_command: String,
+            attachment_scan_enabled: false,
+            attachment_scan_webhook: String::new(),
+            attachment_scan_command: String::new(),
+/// Hook URLs may be http (local scanners) or https; empty is fine.
+fn hook_url_ok(u: &str) -> bool {
+        || ((u.starts_with("https://") || u.starts_with("http://"))
+            && u.len() <= 500
+            && !u.contains(char::is_whitespace))
+/// Local scanner argv template: no shell metacharacters.
+fn scan_command_ok(c: &str) -> bool {
+    c.len() <= 500
+        && !c.chars().any(|ch| {
+            matches!(
+                ch,
+                ';' | '|' | '&' | '`' | '$' | '<' | '>' | '\n' | '\r' | '\0'
+            )
+        && (1..=20).contains(&s.support.attachments_per_message)
+        && hook_url_ok(&s.support.attachment_scan_webhook)
+        && scan_command_ok(&s.support.attachment_scan_command);
+    let mut s = s.clone();
+    s.support.attachment_scan_webhook = s.support.attachment_scan_webhook.trim().to_string();
+    s.support.attachment_scan_command = s.support.attachment_scan_command.trim().to_string();
+    validate(&s)?;
+        serde_json::to_value(&s).map_err(|e| AppError::Internal(e.to_string()))?,
+        assert!(!s.support.attachment_scan_enabled);
+        assert!(s.support.attachment_scan_webhook.is_empty());
+        s.support.attachment_scan_webhook = "http://scanner.test/scan".into();
+        s.support.attachment_scan_command = "clamscan; rm -rf /".into();
+    /// Max cross-sell offers on the order form / cart / checkout (1..=10).
+    /// Drop products the signed-in client already owns from cross-sells.
+    pub hide_owned_recommendations: bool,
+            hide_owned_recommendations: true,
+        assert!(s.ordering.hide_owned_recommendations);

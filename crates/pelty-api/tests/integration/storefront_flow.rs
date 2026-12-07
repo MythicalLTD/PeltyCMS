@@ -260,8 +260,59 @@ async fn public_cart_preview_checkout_status_and_recovery() {
     assert_eq!(got.len(), 1, "one reminder");
     assert!(got[0].text.contains(&idle), "link restores the cart");
     assert!(
+        got[0].list_unsubscribe.is_some(),
+        "cart recovery includes List-Unsubscribe"
+    );
+    let cart_id = uuid::Uuid::parse_str(&idle).unwrap();
+    let token_row: (uuid::Uuid,) =
+        sqlx::query_as("SELECT recovery_unsub_token FROM carts WHERE id = $1")
+            .bind(cart_id)
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+    assert!(
+        got[0]
+            .list_unsubscribe
+            .as_ref()
+            .unwrap()
+            .contains(&token_row.0.to_string())
+    );
+    assert!(
         mails_to(&st, &mail2).await.is_empty(),
         "empty carts are skipped"
+    );
+    // Unsubscribe blocks another idle cart to the same address.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/unsubscribe/{}", token_row.0),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let idle2 = uuid4();
+    call(
+        &app,
+        "PUT",
+        &format!("/api/v1/store/carts/{idle2}"),
+        Some(json!({"currency": "EUR", "items": [item], "email": mail})),
+        &[],
+    )
+    .await;
+    pelty_database::raw_execute(
+        &st.pool,
+        &format!("UPDATE carts SET updated_at = now() - interval '3 hours', reminded_at = NULL WHERE id = '{idle2}'"),
+    )
+    .await
+    .unwrap();
+    pelty_api::routes::store::run_recovery(&st, 120)
+        .await
+        .unwrap();
+    assert_eq!(
+        mails_to(&st, &mail).await.len(),
+        1,
+        "opt-out prevents another reminder"
     );
     pelty_api::routes::store::run_recovery(&st, 120)
         .await
@@ -274,6 +325,126 @@ async fn public_cart_preview_checkout_status_and_recovery() {
     pelty_database::raw_execute(&st.pool, "DELETE FROM tax_rules WHERE country = 'XQ'")
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn cart_abandon_settings_and_disabled_skip() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let ah = admin.h();
+
+    let g = call(
+        &app,
+        "GET",
+        "/api/v1/admin/settings/cart-abandon",
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(g.status, StatusCode::OK, "{:?}", g.body);
+    assert_eq!(g.body["enabled"], json!(true));
+    assert_eq!(g.body["idle_hours"], json!(2));
+
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/cart-abandon",
+            Some(json!({"enabled": true, "idle_hours": 0})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/cart-abandon",
+            Some(json!({"enabled": true, "idle_hours": 169})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": false, "idle_hours": 6})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body, json!({"enabled": false, "idle_hours": 6}));
+
+    let (pid, _, _) = seed_product(&app, &admin).await;
+    let idle = uuid4();
+    let mail = email();
+    let item = json!({"product_id": pid, "cycle": "monthly", "config": {}});
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/store/carts/{idle}"),
+            Some(json!({"currency": "EUR", "items": [item], "email": mail, "locale": "en"})),
+            &[],
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    pelty_database::raw_execute(
+        &st.pool,
+        &format!("UPDATE carts SET updated_at = now() - interval '10 hours' WHERE id = '{idle}'"),
+    )
+    .await
+    .unwrap();
+
+    assert!(pelty_api::routes::store::schedule_recovery(&st)
+        .await
+        .unwrap()
+        .is_none());
+    let (n, cfg) = pelty_api::routes::store::run_recovery_configured(&st)
+        .await
+        .unwrap();
+    assert!(!cfg.enabled);
+    assert_eq!(n, 0);
+    assert!(mails_to(&st, &mail).await.is_empty());
+
+    let run = call(&app, "POST", "/api/v1/admin/cart-abandon/run", None, &ah).await;
+    assert_eq!(run.status, StatusCode::OK, "{:?}", run.body);
+    assert_eq!(run.body["reminded"], json!(0));
+    assert_eq!(run.body["enabled"], json!(false));
+
+    let on = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": true, "idle_hours": 4})),
+        &ah,
+    )
+    .await;
+    assert_eq!(on.status, StatusCode::OK);
+    let (n, cfg) = pelty_api::routes::store::run_recovery_configured(&st)
+        .await
+        .unwrap();
+    assert!(cfg.enabled);
+    assert_eq!(cfg.idle_hours, 4);
+    assert_eq!(n, 1);
+    assert_eq!(mails_to(&st, &mail).await.len(), 1);
+
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": true, "idle_hours": 2})),
+        &ah,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -294,6 +465,9 @@ async fn contacts_permissions_prefs_history_and_home() {
         h.body["services"].is_array()
             && h.body["kb"].is_array()
             && h.body["announcements"].is_array()
+            && h.body["domains"].is_array()
+            && h.body["tickets"].is_array()
+            && h.body["invoices"].is_array()
     );
     assert_eq!(h.body["owner"], json!(true));
 
@@ -378,7 +552,10 @@ async fn contacts_permissions_prefs_history_and_home() {
     );
     let hc = call(&app, "GET", "/api/v1/client/home", None, &ch).await;
     assert!(
-        hc.body["services"].is_null() && hc.body["invoices"].is_array(),
+        hc.body["services"].is_null()
+            && hc.body["invoices"].is_array()
+            && hc.body["domains"].is_null()
+            && hc.body["tickets"].is_null(),
         "{:?}",
         hc.body
     );
@@ -479,8 +656,26 @@ async fn contacts_permissions_prefs_history_and_home() {
         .body["marketing"],
         json!(false)
     );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/client/marketing", None, &owner.h())
+            .await
+            .body["opt_out"],
+        true,
+        "email-preferences.marketing=false must set marketing_opt_out"
+    );
 
-    // Login history shows the sign-in and a failed attempt.
+    // Successful sign-ins are recorded; failed attempts are not.
+    let before = call(
+        &app,
+        "GET",
+        "/api/v1/client/login-history",
+        None,
+        &owner.h(),
+    )
+    .await;
+    let n = before.body["items"].as_array().unwrap().len();
+    assert!(n >= 1, "{:?}", before.body);
+    assert!(before.body["items"][0]["created_at"].is_string());
     call(
         &app,
         "POST",
@@ -497,15 +692,11 @@ async fn contacts_permissions_prefs_history_and_home() {
         &owner.h(),
     )
     .await;
-    let acts: Vec<&str> = hist.body["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["action"].as_str().unwrap())
-        .collect();
-    assert!(
-        acts.contains(&"auth.login") && acts.contains(&"auth.login_failed"),
-        "{acts:?}"
+    assert_eq!(
+        hist.body["items"].as_array().unwrap().len(),
+        n,
+        "{:?}",
+        hist.body
     );
 }
 
@@ -663,6 +854,30 @@ async fn admin_manual_order_detail_notes_and_refund() {
         .map(|e| e["to_status"].as_str().unwrap())
         .collect();
     assert!(hist.contains(&"pending"), "{hist:?}");
+
+    let client_view = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/orders/{order}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(client_view.status, StatusCode::OK, "{:?}", client_view.body);
+    assert!(
+        client_view.body.get("notes").is_none(),
+        "staff notes must not leak to the client: {:?}",
+        client_view.body
+    );
+
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'order.note_added' AND target = $1",
+    )
+    .bind(&order)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 2);
 
     let client_view = call(
         &app,

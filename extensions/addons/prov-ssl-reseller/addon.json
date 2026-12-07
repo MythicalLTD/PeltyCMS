@@ -1,7 +1,7 @@
 {
   "id": "provisioning-ssl-reseller",
   "name": "SSL reseller",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "kind": "provisioning",
   "engine": "wasm",
   "provides": "ssl_reseller",

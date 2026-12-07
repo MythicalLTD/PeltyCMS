@@ -1080,3 +1080,24 @@ mod registrars {
         assert!(!t.requests()[2].body.contains("attr-name"));
     }
 }
+            r#"<ApiResponse Status="OK"><DomainDNSSetHostsResult IsSuccess="true"/></ApiResponse>"#,
+                ttl: 300,
+            t.requests().last().unwrap().query("Command").as_deref(),
+            Some("namecheap.domains.dns.setHosts")
+            r.set_dnssec("pelty.com", true).await,
+            Err(RegistrarError::Remote(m)) if m.contains("DNSSEC")
+            r#"[{"type":"A","name":"pelty.io","data":"1.2.3.4","ttl":600}]"#,
+        let zone = r.get_dns("pelty.io").await.unwrap();
+        assert_eq!(zone[0].host, "@");
+        assert_eq!(zone[0].value, "1.2.3.4");
+    async fn godaddy_dnssec_flow() {
+            "godaddy",
+                "api_key": "K",
+                "api_secret": "S",
+                "customer_id": "cust-1",
+                "dnssec_records": [{"keyTag": 1, "algorithm": "RSASHA256", "digestType": "SHA256", "digest": "ab"}]
+        r.set_dnssec("pelty.io", true).await.unwrap();
+            .contains("/v2/customers/cust-1/domains/pelty.io/dnssecRecords"));
+        t.push(200, r#"{"dnssecRecords":[{"keyTag":1,"algorithm":"RSASHA256","digestType":"SHA256","digest":"ab"}]}"#);
+        r.set_dnssec("pelty.io", false).await.unwrap();
+        assert_eq!(t.requests().last().unwrap().method, "DELETE");

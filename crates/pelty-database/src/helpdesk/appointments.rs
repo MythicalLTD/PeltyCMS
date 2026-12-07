@@ -152,3 +152,156 @@ pub async fn delete(pool: &PgPool, id: Uuid) -> AppResult<()> {
     }
     Ok(())
 }
+//! Staff appointments: scheduled support callbacks (date/time, client,
+//! optional ticket, assignee, notes, lifecycle status).
+use time::{Date, Duration, OffsetDateTime};
+pub const STATUSES: &[&str] = &["scheduled", "completed", "cancelled"];
+    pub starts_at: OffsetDateTime,
+    pub assigned_to: Option<Uuid>,
+    pub assigned_email: Option<String>,
+    pub status: String,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub completed_at: Option<OffsetDateTime>,
+    /// YYYY-MM-DD (derived from `starts_at` when omitted).
+    pub scheduled_on: Option<Date>,
+    /// RFC 3339 start time; when set, drives `scheduled_on`.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub starts_at: Option<OffsetDateTime>,
+    /// Alternate to `ticket_id`: resolve by ticket number for this client.
+    pub assigned_to: Option<Uuid>,
+    #[serde(default = "scheduled")]
+    pub status: String,
+fn scheduled() -> String {
+    "scheduled".into()
+struct Resolved {
+    scheduled_on: Date,
+    starts_at: OffsetDateTime,
+    ticket_id: Option<Uuid>,
+    if input.notes.chars().count() > 5000 || !STATUSES.contains(&input.status.as_str()) {
+    if input.starts_at.is_none() && input.scheduled_on.is_none() {
+fn resolve_when(input: &AppointmentInput) -> AppResult<(Date, OffsetDateTime)> {
+    if let Some(starts) = input.starts_at {
+        Ok((starts.date(), starts))
+    } else if let Some(day) = input.scheduled_on {
+        // Default callback slot when only a calendar day is supplied.
+        Ok((day, day.midnight().assume_utc() + Duration::hours(9)))
+    } else {
+        Err(v())
+async fn resolve_ticket(
+    ticket_id: Option<Uuid>,
+    ticket_number: Option<i64>,
+    customer: Uuid,
+) -> AppResult<Option<Uuid>> {
+    let id = match (ticket_id, ticket_number) {
+        (Some(id), _) => id,
+        (None, Some(n)) => {
+            let found: Option<Uuid> =
+                sqlx::query_scalar("SELECT id FROM tickets WHERE number = $1 AND customer_id = $2")
+                    .bind(n)
+                    .bind(customer)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(db_err)?;
+            found.ok_or(AppError::NotFound)?
+        }
+        (None, None) => return Ok(None),
+        Some(true) => Ok(Some(id)),
+async fn check_assignee(pool: &PgPool, id: Option<Uuid>) -> AppResult<()> {
+    let Some(id) = id else {
+    let staff: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM user_roles ur
+            JOIN role_permissions rp ON rp.role_id = ur.role_id
+            JOIN permissions p ON p.id = rp.permission_id
+            WHERE ur.user_id = $1 AND p.name = 'admin.access'
+         )",
+    if !staff {
+        return Err(AppError::Validation("error.todo_assignee"));
+async fn prepare(pool: &PgPool, input: &AppointmentInput) -> AppResult<Resolved> {
+    check_assignee(pool, input.assigned_to).await?;
+    let (scheduled_on, starts_at) = resolve_when(input)?;
+    let ticket_id = resolve_ticket(
+        pool,
+        input.ticket_id,
+        input.ticket_number,
+        input.customer_id,
+    .await?;
+    Ok(Resolved {
+        scheduled_on,
+        starts_at,
+        ticket_id,
+    })
+fn completed_at(status: &str) -> Option<OffsetDateTime> {
+    if status == "completed" || status == "cancelled" {
+        Some(OffsetDateTime::now_utc())
+    } else {
+        None
+/// Optional `from`/`to` (inclusive YYYY-MM-DD), status (`scheduled` default /
+/// `open` alias / any status / `all`), and assignee filter.
+    status: Option<&str>,
+    assigned_to: Option<Uuid>,
+    let status_filter = match status {
+        None | Some("open") | Some("scheduled") => Some("scheduled"),
+        Some("all") => None,
+        Some(s) if STATUSES.contains(&s) => Some(s),
+        Some(_) => return Err(v()),
+        "SELECT a.id, a.scheduled_on, a.starts_at, a.customer_id, c.email::text AS customer_email,
+                a.ticket_id, t.number AS ticket_number, a.assigned_to, u.email::text AS assigned_email,
+                a.notes, a.status, a.created_by, a.completed_at, a.created_at, a.updated_at
+         LEFT JOIN users u ON u.id = a.assigned_to
+           AND ($3::text IS NULL OR a.status = $3)
+           AND ($4::uuid IS NULL OR a.assigned_to = $4)
+         ORDER BY a.starts_at, a.created_at, a.id
+    .bind(status_filter)
+    .bind(assigned_to)
+    let r = prepare(pool, input).await?;
+    let done = completed_at(&input.status);
+        "INSERT INTO staff_appointments
+            (scheduled_on, starts_at, customer_id, ticket_id, assigned_to, notes, status, created_by, completed_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+    .bind(r.scheduled_on)
+    .bind(r.starts_at)
+    .bind(r.ticket_id)
+    .bind(input.assigned_to)
+    .bind(&input.status)
+    .bind(done)
+    let r = prepare(pool, input).await?;
+    let done = completed_at(&input.status);
+    let n = sqlx::query(
+         SET scheduled_on=$2, starts_at=$3, customer_id=$4, ticket_id=$5, assigned_to=$6,
+             notes=$7, status=$8,
+             completed_at = CASE
+               WHEN $8 IN ('completed','cancelled') THEN COALESCE(completed_at, $9)
+               ELSE NULL
+             END,
+             updated_at=now()
+    .bind(r.scheduled_on)
+    .bind(r.starts_at)
+    .bind(r.ticket_id)
+    .bind(input.assigned_to)
+    .bind(&input.status)
+    .bind(done)
+    if n.rows_affected() == 0 {
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resolve_when_prefers_starts_at() {
+        let starts = OffsetDateTime::parse(
+            "2030-06-15T14:30:00Z",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        let input = AppointmentInput {
+            scheduled_on: Some(Date::from_calendar_date(2030, time::Month::June, 1).unwrap()),
+            starts_at: Some(starts),
+            customer_id: Uuid::nil(),
+            ticket_id: None,
+            ticket_number: None,
+            assigned_to: None,
+            notes: String::new(),
+            status: "scheduled".into(),
+        };
+        let (day, at) = resolve_when(&input).unwrap();
+        assert_eq!(day.to_string(), "2030-06-15");
+        assert_eq!(at, starts);

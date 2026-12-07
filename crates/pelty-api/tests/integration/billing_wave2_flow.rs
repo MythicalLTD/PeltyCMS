@@ -299,6 +299,67 @@ async fn merge_split_duplicate_notes_and_client_merge() {
     .await;
     assert_eq!(nt.body["admin_notes"], "called client");
     assert_eq!(nt.body["client_notes"], "Thanks!");
+
+    // Per-line description + client-visible note remain editable after issue.
+    let detail = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{fin}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(detail.status, StatusCode::OK, "{:?}", detail.body);
+    let item_id = detail.body["items"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/invoices/{fin}/items/{item_id}"),
+            Some(json!({"description": "Hosting (corrected)", "notes": "Includes backup"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let staff = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{fin}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(staff.body["items"][0]["description"], "Hosting (corrected)");
+    assert_eq!(staff.body["items"][0]["notes"], "Includes backup");
+    // Amounts stay locked.
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/invoices/{fin}/items/{item_id}"),
+            Some(json!({"description": ""})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let client = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/invoices/{fin}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(client.status, StatusCode::OK, "{:?}", client.body);
+    assert_eq!(
+        client.body["items"][0]["description"],
+        "Hosting (corrected)"
+    );
+    assert_eq!(client.body["items"][0]["notes"], "Includes backup");
 }
 
 #[tokio::test]

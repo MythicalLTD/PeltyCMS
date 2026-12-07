@@ -176,3 +176,12 @@ async fn service(
     assert_eq!(ap.status, StatusCode::OK, "{:?}", ap.body);
     ap.body["services"][0].as_str().unwrap().to_string()
 }
+        // Catalog label is snapshotted into `reason` when the client leaves the note empty.
+        assert_eq!(no_note.body["cancellation"]["reason"], items[0]["label"]);
+    let patched = call(
+        Some(json!({"label": "Renamed reason", "requires_note": false, "enabled": true})),
+    assert_eq!(patched.status, StatusCode::OK);
+    let moved = call(
+        &format!("/api/v1/admin/cancellation-reasons/{new_id}/move"),
+        Some(json!({"delta": -1})),
+    assert_eq!(moved.status, StatusCode::OK);
