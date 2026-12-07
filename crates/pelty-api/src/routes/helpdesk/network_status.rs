@@ -1,5 +1,7 @@
 //! Network / service status issues: public status page and staff editor
-//! (`status.manage`). Every status change is recorded as a timeline update.
+//! (`status.manage`). Every status change is recorded as a timeline update
+//! and emitted as a `network_issue.*` domain event so outgoing webhooks
+//! (and plugins) can react to the public status page.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
@@ -8,6 +10,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_database::audit;
 use pelty_database::network_status::{self as ns, IssueBody, UpdateBody};
+use pelty_extensions::events::DomainEvent;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -60,6 +63,18 @@ pub async fn create(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.created",
+        json!({
+            "issue_id": id,
+            "title": b.title.trim(),
+            "kind": b.kind,
+            "priority": b.priority,
+            "status": b.status,
+            "component": b.component.trim(),
+            "by": u.user_id,
+        }),
+    ));
     Ok(Json(json!({ "id": id })))
 }
 
@@ -80,6 +95,18 @@ pub async fn update(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.updated",
+        json!({
+            "issue_id": id,
+            "title": b.title.trim(),
+            "kind": b.kind,
+            "priority": b.priority,
+            "status": b.status,
+            "component": b.component.trim(),
+            "by": u.user_id,
+        }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -100,6 +127,15 @@ pub async fn add_update(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.update_posted",
+        json!({
+            "issue_id": id,
+            "status": b.status,
+            "message": b.message.trim(),
+            "by": u.user_id,
+        }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -119,5 +155,39 @@ pub async fn remove(
         json!({}),
     )
     .await?;
+    s.emit(DomainEvent::new(
+        "network_issue.deleted",
+        json!({ "issue_id": id, "by": u.user_id }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
+//! (`status.manage`). Every status change is recorded as a timeline update.
+//! Optional `server_id` / `product_id` links highlight issues for signed-in
+//! clients whose services match (WHMCS-style "affects you").
+use axum::http::HeaderMap;
+/// Optional customer for the public page (same pattern as the storefront).
+async fn maybe_customer(s: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+    let tok = crate::extract::cookie(headers, crate::extract::SESSION_COOKIE)?;
+    let ctx = pelty_database::sessions::resolve(
+        &pelty_auth::token::hash(&tok),
+        s.auth.idle,
+        time::Duration::seconds(60),
+    .await
+    .ok()??;
+    if pelty_database::storefront::contact_for_user(&s.pool, ctx.user_id)
+        .await
+        .ok()?
+        .is_some()
+    {
+        return None;
+    }
+    s.clients().id_for_user(ctx.user_id).await.ok()
+/// When a client session is present, matching server/product links set `affects_me`.
+pub async fn public_status(
+    headers: HeaderMap,
+    let mut items = ns::list(&s.pool, true, 100).await?;
+    if let Some(cid) = maybe_customer(&s, &headers).await {
+        ns::annotate_affects_me(&s.pool, &mut items, cid).await?;
+    }
+        json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),
+        json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),

@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftIcon, HardDrivesIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, DownloadSimpleIcon, HardDrivesIcon, LinkSimpleIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -12,6 +12,8 @@ import { isUuid } from "@/lib/ids";
 import { api } from "@/lib/api";
 import { formatDate, formatMoney, type Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
+import { fileSize } from "@/lib/p2";
+import type { ProductDownload } from "@/lib/productDownloads";
 import { ServiceManageDialog } from "./ServiceManage";
 import { ServiceModuleCard, ServiceModuleDialog } from "./ServiceModule";
 import { ServiceSsoButton } from "./ServiceSso";
@@ -32,9 +34,16 @@ export function ClientServicePage() {
     enabled: ok,
     retry: false,
   });
+  const downloads = useQuery({
+    queryKey: ["client", "service", id, "downloads"],
+    queryFn: () => api<{ items: ProductDownload[] }>(`/client/services/${id}/downloads`),
+    enabled: ok && data?.status === "active",
+    retry: false,
+  });
   if (!ok || isError) return <p className="text-sm text-muted-foreground">{t("common.not_found")}</p>;
   if (!data) return <PageSkeleton />;
   const addons = data.addons ?? [];
+  const downloadItems = downloads.data?.items ?? [];
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -105,6 +114,48 @@ export function ClientServicePage() {
             </CardContent>
           </Card>
           <div className="lg:col-span-2"><ServiceModuleCard service={data} /></div>
+          {data.status === "active" && (
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2"><DownloadSimpleIcon aria-hidden />{t("pdownloads.service_title")}</CardTitle>
+                <CardDescription>{t("pdownloads.service_hint")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {downloads.isLoading ? (
+                  <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+                ) : downloadItems.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t("pdownloads.service_empty")}</p>
+                ) : (
+                  <ul className="grid gap-2">
+                    {downloadItems.map((d) => (
+                      <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{d.title}</p>
+                          {d.description ? <p className="truncate text-muted-foreground">{d.description}</p> : null}
+                          {d.kind === "file" && d.size_bytes != null ? (
+                            <p className="text-xs text-muted-foreground">{fileSize(d.size_bytes)}</p>
+                          ) : null}
+                        </div>
+                        {d.kind === "link" ? (
+                          <Button asChild size="sm" variant="outline">
+                            <a href={`/api/v1/client/product-downloads/${d.id}`} target="_blank" rel="noreferrer">
+                              <LinkSimpleIcon aria-hidden />{t("pdownloads.open_link")}
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button asChild size="sm" variant="outline">
+                            <a href={`/api/v1/client/product-downloads/${d.id}`} download={d.filename ?? undefined}>
+                              <DownloadSimpleIcon aria-hidden />{t("downloads.download")}
+                            </a>
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       </Replaceable>
       <PluginSlot slot="client.service.detail" ctx={{ service_id: id }} />

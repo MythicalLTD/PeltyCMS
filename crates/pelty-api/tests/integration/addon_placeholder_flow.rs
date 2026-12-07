@@ -11,6 +11,8 @@ use pelty_database::addon_registry as reg;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+static PLACEHOLDER_SUITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 const MIGRATION: &str =
     include_str!("../../../../migrations/0371_drop_fresh_builtin_placeholders.sql");
 
@@ -39,6 +41,7 @@ async fn upload(app: &Router, admin: &Sess, bytes: Vec<u8>) -> (StatusCode, Valu
 /// placeholder rows, so nothing blocks installing the packages.
 #[tokio::test]
 async fn fresh_database_has_no_builtin_placeholders() {
+    let _gate = PLACEHOLDER_SUITE.lock().await;
     let (_, s) = app().await;
     let db = "peltycms_fresh_418";
     let drop = format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)");
@@ -90,13 +93,13 @@ async fn fresh_database_has_no_builtin_placeholders() {
         .await
         .unwrap();
 
-    // An installation with products keeps its addon ids untouched.
-    // Ignore source/hash/enabled: parallel suites may upload zips or flip toggles
-    // on the shared pool while this migration re-seeds builtins.
-    let before: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
-        .fetch_all(&s.pool)
-        .await
-        .unwrap();
+    // An installation with products keeps its rows untouched by the DELETE.
+    // Ignore `enabled`: parallel suite tests may toggle addons on the shared pool.
+    let before: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT id, source, manifest_hash FROM installed_addons ORDER BY id")
+            .fetch_all(&s.pool)
+            .await
+            .unwrap();
     let products: i64 = sqlx::query_scalar("SELECT count(*) FROM products")
         .fetch_one(&s.pool)
         .await
@@ -106,10 +109,11 @@ async fn fresh_database_has_no_builtin_placeholders() {
             .execute(&s.pool)
             .await
             .unwrap();
-        let after: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
-            .fetch_all(&s.pool)
-            .await
-            .unwrap();
+        let after: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id, source, manifest_hash FROM installed_addons ORDER BY id")
+                .fetch_all(&s.pool)
+                .await
+                .unwrap();
         assert_eq!(before, after);
     }
 }
@@ -118,6 +122,7 @@ async fn fresh_database_has_no_builtin_placeholders() {
 /// uploading the packaged addon, then installed and enabled like a fresh one.
 #[tokio::test]
 async fn upload_replaces_builtin_placeholder() {
+    let _gate = PLACEHOLDER_SUITE.lock().await;
     let (app, s) = app().await;
     let admin = sess(&app, &s, "admin").await;
     for id in ["provisioning-featherpanel", "gateway-manual"] {
@@ -225,3 +230,11 @@ async fn upload_replaces_builtin_placeholder() {
         }
     }
 }
+    // An installation with products keeps its addon ids untouched.
+    // Ignore source/hash/enabled: parallel suites may upload zips or flip toggles
+    // on the shared pool while this migration re-seeds builtins.
+    let before: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
+        .fetch_all(&s.pool)
+        let after: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
+    // An installation with products keeps its rows untouched.
+    // Ignore `enabled`: other parallel suites may flip addon toggles on the shared pool.
