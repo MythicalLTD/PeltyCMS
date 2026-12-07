@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { Announcement, KbArticle, KbCategory } from "@/lib/support/content";
+import { articlePayload, feedbackSummary, helpfulRate, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
 import { ConfirmAction } from "@/components/ConfirmAction";
 
 type Draft = Record<string, string | boolean>;
@@ -131,6 +131,21 @@ function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => 
   );
 }
 
+function FeedbackCell({ yes, no }: { yes: number; no: number }) {
+  const { t } = useI18n();
+  const rate = helpfulRate(yes, no);
+  return (
+    <span className="tabular-nums" data-testid="kb-feedback-cell">
+      {yes} / {no}
+      {rate == null ? (
+        <span className="ml-1 text-muted-foreground">· {t("content.feedback_none")}</span>
+      ) : (
+        <span className="ml-1 text-muted-foreground">· {t("content.feedback_rate", { rate })}</span>
+      )}
+    </span>
+  );
+}
+
 function KbTab() {
   const { t, lang } = useI18n();
   const cats = useQuery({ queryKey: ["admin", "kb", "categories"], queryFn: () => api<{ items: KbCategory[] }>("/admin/kb/categories") });
@@ -140,12 +155,25 @@ function KbTab() {
   const saveCat = useSave(["admin", "kb"], () => setCat(null));
   const saveArt = useSave(["admin", "kb"], () => setArt(null));
   const catName = (id: string) => cats.data?.items.find((c) => c.id === id)?.name ?? "-";
-  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
+  const stats = feedbackSummary(arts.data?.items ?? []);
+  const overall = helpfulRate(stats.yes, stats.no);
+  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", meta_description: a?.meta_description ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
   const openCat = (c?: KbCategory) => { saveCat.reset(); setCat({ id: c?.id, d: { slug: c?.slug ?? "", name: c?.name ?? "", description: c?.description ?? "" } }); };
   const setA = (k: string, v: string | boolean) => setArt((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
   const setC = (k: string, v: string) => setCat((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
   return (
     <div className="flex flex-col gap-6">
+      <Card data-testid="kb-feedback-stats">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("content.feedback_stats")}</CardTitle>
+          <span className="text-sm text-muted-foreground">{overall == null ? t("content.feedback_none") : t("content.feedback_rate", { rate: overall })}</span>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-3">
+          <div><div className="text-muted-foreground">{t("content.total_views")}</div><div className="text-lg font-medium tabular-nums">{stats.views}</div></div>
+          <div><div className="text-muted-foreground">{t("content.total_yes")}</div><div className="text-lg font-medium tabular-nums">{stats.yes}</div></div>
+          <div><div className="text-muted-foreground">{t("content.total_no")}</div><div className="text-lg font-medium tabular-nums">{stats.no}</div></div>
+        </CardContent>
+      </Card>
       <div className="flex flex-col gap-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2">
@@ -178,7 +206,7 @@ function KbTab() {
             { header: t("content.category"), cell: (a) => catName(a.category_id) },
             { header: t("content.status"), cell: (a) => <Published value={a.is_published} /> },
             { header: t("content.views"), cell: (a) => a.views },
-            { header: t("content.helpful"), cell: (a) => `${a.helpful_yes} / ${a.helpful_no}` },
+            { header: t("content.helpful"), cell: (a) => <FeedbackCell yes={a.helpful_yes} no={a.helpful_no} /> },
             { header: t("content.updated"), cell: (a) => formatDate(a.updated_at, lang) },
             { header: "", cell: (a) => <RowActions onEdit={() => openArt(a)} onDelete={() => saveArt.run(`/admin/kb/articles/${a.id}`, "DELETE")} />, className: "text-right" },
           ]}
@@ -202,7 +230,7 @@ function KbTab() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader><DialogTitle>{art?.id ? t("content.edit_article") : t("content.new_article")}</DialogTitle></DialogHeader>
           {art && (
-            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", { ...art.d, locale: art.d.locale || null }); }}>
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", articlePayload({ category_id: String(art.d.category_id), slug: String(art.d.slug), title: String(art.d.title), body: String(art.d.body), meta_description: String(art.d.meta_description ?? ""), locale: String(art.d.locale ?? ""), is_published: Boolean(art.d.is_published) })); }}>
               <Field id="art-title" label={t("content.title")} value={String(art.d.title)} onChange={(e) => setA("title", e.target.value)} required maxLength={200} />
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <Field id="art-slug" label={t("content.slug")} hint={t("content.slug_hint")} value={String(art.d.slug)} onChange={(e) => setA("slug", e.target.value)} required />
@@ -217,6 +245,11 @@ function KbTab() {
               <div className="flex flex-col gap-2">
                 <Label htmlFor="art-body">{t("content.body")}</Label>
                 <Textarea id="art-body" rows={12} value={String(art.d.body)} onChange={(e) => setA("body", e.target.value)} required />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="art-meta">{t("content.meta_description")}</Label>
+                <Textarea id="art-meta" rows={3} maxLength={300} value={String(art.d.meta_description ?? "")} onChange={(e) => setA("meta_description", e.target.value)} data-testid="art-meta-description" />
+                <p className="text-xs text-muted-foreground">{t("content.meta_description_hint")}</p>
               </div>
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <LocaleSelect value={String(art.d.locale)} onChange={(v) => setA("locale", v)} />
