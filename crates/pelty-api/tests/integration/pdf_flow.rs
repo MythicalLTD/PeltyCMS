@@ -124,28 +124,10 @@ async fn invoice_pdf_branding_and_ownership() {
         StatusCode::FORBIDDEN
     );
     std::fs::write("/tmp/wtax-invoice.pdf", &pdf).ok();
-}
 
-#[tokio::test]
-async fn quote_pdf_letterhead_lines_and_accept_link() {
-    let (app, st) = app().await;
-    let admin = sess(&app, &st, "admin").await;
-    let alice = sess(&app, &st, "customer").await;
-    let bob = sess(&app, &st, "customer").await;
-    let r = call(
-        &app,
-        "PUT",
-        "/api/v1/client/profile",
-        Some(
-            json!({"country": "DE", "first_name": "Alice", "last_name": "Host", "city": "Berlin"}),
-        ),
-        &alice.h(),
-    )
-    .await;
-    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    let cid = r.body["id"].as_str().unwrap().to_string();
-
-    let br = "/api/v1/admin/settings/invoice-branding";
+    // Quote PDF shares invoice-branding settings with the invoice path above.
+    // Keep both scenarios in one test so parallel workers cannot clobber the
+    // shared DB row between PUT branding and PDF download.
     let r = call(
         &app,
         "PUT",
@@ -167,7 +149,7 @@ async fn quote_pdf_letterhead_lines_and_accept_link() {
         "POST",
         "/api/v1/admin/quotes",
         Some(json!({
-            "customer_id": cid,
+            "customer_id": aid,
             "currency": "EUR",
             "subject": "Dedicated setup",
             "notes": "Includes rack mount",
@@ -182,7 +164,7 @@ async fn quote_pdf_letterhead_lines_and_accept_link() {
     .await;
     assert_eq!(q.status, StatusCode::OK, "{:?}", q.body);
     let qid = q.body["id"].as_str().unwrap().to_string();
-    let number = q.body["number"].as_str().unwrap().to_string();
+    let qnumber = q.body["number"].as_str().unwrap().to_string();
     assert_eq!(
         call(
             &app,
@@ -196,20 +178,20 @@ async fn quote_pdf_letterhead_lines_and_accept_link() {
         StatusCode::OK
     );
 
-    let url = format!("/api/v1/client/quotes/{qid}/pdf");
-    let (s, ct, pdf) = get_raw(&app, &url, &alice.h()).await;
+    let qurl = format!("/api/v1/client/quotes/{qid}/pdf");
+    let (s, ct, qpdf) = get_raw(&app, &qurl, &alice.h()).await;
     assert_eq!((s, ct.as_str()), (StatusCode::OK, "application/pdf"));
-    assert!(pdf.starts_with(b"%PDF-"));
-    let raw = String::from_utf8_lossy(&pdf);
+    assert!(qpdf.starts_with(b"%PDF-"));
+    let qraw = String::from_utf8_lossy(&qpdf);
     assert!(
-        raw.contains("/Subtype /Link") && raw.contains("/S /URI"),
+        qraw.contains("/Subtype /Link") && qraw.contains("/S /URI"),
         "accept link annotation missing"
     );
     assert!(
-        raw.contains(&qid) || raw.contains(&format!("/quotes/{qid}")),
+        qraw.contains(&qid) || qraw.contains(&format!("/quotes/{qid}")),
         "quote id missing from URI"
     );
-    let text = pdf_text(&pdf);
+    let qtext = pdf_text(&qpdf);
     for needle in [
         "Pelty Quote SRL",
         "Str. Quote 9",
@@ -220,18 +202,21 @@ async fn quote_pdf_letterhead_lines_and_accept_link() {
         "Setup fee",
         "Includes rack mount",
         "Quote footer bank",
-        &number,
+        &qnumber,
         "Accept quote",
     ] {
-        assert!(text.contains(needle), "missing {needle} in {text}");
+        assert!(qtext.contains(needle), "missing {needle} in {qtext}");
     }
     assert!(
-        text.contains(&format!("/quotes/{qid}")) || raw.contains(&format!("/quotes/{qid}")),
+        qtext.contains(&format!("/quotes/{qid}")) || qraw.contains(&format!("/quotes/{qid}")),
         "accept URL missing from PDF"
     );
-    assert_eq!(get_raw(&app, &url, &bob.h()).await.0, StatusCode::NOT_FOUND);
-    let (s, _, admin_pdf) =
+    assert_eq!(
+        get_raw(&app, &qurl, &bob.h()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (s, _, admin_qpdf) =
         get_raw(&app, &format!("/api/v1/admin/quotes/{qid}/pdf"), &admin.h()).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(admin_pdf.starts_with(b"%PDF-"));
+    assert!(admin_qpdf.starts_with(b"%PDF-"));
 }
