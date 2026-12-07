@@ -90,7 +90,8 @@ async fn mass_cancel_end_of_period(
         .filter(|r| r.len() <= 2000)
         .map(str::to_string)
         .unwrap_or_else(|| reason.to_string());
-    let r = cancellations::request_cancel(&s.pool, id, "end_of_period", &reason, Some(u.user_id)).await?;
+    let r = cancellations::request_cancel(&s.pool, id, "end_of_period", &reason, Some(u.user_id))
+        .await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -214,7 +215,10 @@ pub async fn services(
         "cancel_end_of_period" => {
             let reason = service_reason(&b.value, 2000);
             for id in list {
-                out.push(row(id, mass_cancel_end_of_period(&s, &u, id, &reason).await));
+                out.push(row(
+                    id,
+                    mass_cancel_end_of_period(&s, &u, id, &reason).await,
+                ));
             }
         }
         "suspend" | "unsuspend" | "terminate" | "cancel" => {
