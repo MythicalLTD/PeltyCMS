@@ -3,12 +3,16 @@
 //! An address confirmed once is trusted for later domains. Reminders go out
 //! 10 and 5 days before the deadline; past it the request is `overdue`
 //! (the registrar suspends such names on its side; staff see it here).
+//! When a registrar module exposes contact-verification ops, PeltyCMS also
+//! pushes confirm/resend and pulls status on domain sync.
 use crate::{mail, AppState};
 use pelty_core::AppResult;
 use pelty_database::domains::Domain;
 use pelty_database::registrant_verify as db;
+use pelty_provisioning::registrar::RegistrarError;
 use serde_json::json;
 use time::{Date, Duration};
+use uuid::Uuid;
 
 pub const DEADLINE_DAYS: i64 = 15;
 pub const REMIND_AT: &[i64] = &[10, 5];
@@ -157,6 +161,7 @@ pub async fn resend(
         return Ok(None);
     };
     send(s, d, &v.email, &locale, &name, &token, v.deadline).await?;
+    let _ = push_resend(s, d).await;
     Ok(Some(v))
 }
 
@@ -205,6 +210,82 @@ pub async fn verify(s: &AppState, token: &str) -> AppResult<usize> {
             json!({}),
         )
         .await?;
+        if let Some(d) = pelty_database::domains::get(&s.pool, *id).await? {
+            let _ = push_confirm(s, &d).await;
+        }
     }
     Ok(ids.len())
+}
+
+/// Tell the registrar the contact is verified (staff or e-mail link).
+pub async fn push_confirm(s: &AppState, d: &Domain) -> AppResult<()> {
+    if d.status != "active" {
+        return Ok(());
+    }
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(());
+    };
+    match reg.confirm_contact_verification(&d.name).await {
+        Ok(()) | Err(RegistrarError::Unsupported) => Ok(()),
+        Err(_) => Ok(()), // local verification still stands
+    }
+}
+
+/// Ask the registrar to resend its own verification mail (if it has one).
+pub async fn push_resend(s: &AppState, d: &Domain) -> AppResult<()> {
+    if d.status != "active" {
+        return Ok(());
+    }
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(());
+    };
+    match reg.resend_contact_verification(&d.name).await {
+        Ok(()) | Err(RegistrarError::Unsupported) => Ok(()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Pull registrar contact-verification into the local row (domain sync).
+pub async fn pull_from_registrar(s: &AppState, d: &Domain) -> AppResult<()> {
+    if d.status != "active" {
+        return Ok(());
+    }
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(());
+    };
+    let cv = match reg.get_contact_verification(&d.name).await {
+        Ok(v) => v,
+        Err(RegistrarError::Unsupported) | Err(_) => return Ok(()),
+    };
+    let deadline = cv.deadline.as_deref().and_then(|s| {
+        time::Date::parse(s, &time::format_description::well_known::Iso8601::DATE).ok()
+    });
+    // Ensure a row exists so sync can update status even before our mail flow.
+    if db::get(&s.pool, d.id).await?.is_none() {
+        let email = registrant_email(s, d)
+            .await?
+            .map(|x| x.0)
+            .unwrap_or_else(|| "unknown@invalid".into());
+        let today = time::OffsetDateTime::now_utc().date();
+        let dl = deadline.unwrap_or(today + Duration::days(DEADLINE_DAYS));
+        let _ = db::start(
+            &s.pool,
+            d.id,
+            &email,
+            &pelty_auth::token::hash(&pelty_auth::token::generate()),
+            dl,
+        )
+        .await?;
+    }
+    let _ = db::apply_registrar(&s.pool, d.id, &cv.status, deadline, cv.pending_suspension).await?;
+    Ok(())
+}
+
+/// Staff mark-verified: local row + registrar confirm when present.
+pub async fn admin_verify(s: &AppState, id: Uuid) -> AppResult<()> {
+    db::admin_verify(&s.pool, id).await?;
+    if let Some(d) = pelty_database::domains::get(&s.pool, id).await? {
+        push_confirm(s, &d).await?;
+    }
+    Ok(())
 }

@@ -15,11 +15,27 @@ describe("cart", () => {
   });
   it("filters cross-sells", () => {
     expect(crossSells({ upsell: [], cross_sell: ["a", "b", "c", "d", "e"] }, [line("a", "monthly")], "b")).toEqual(["c", "d", "e"]);
-    expect(crossSells({ upsell: [], cross_sell: ["a", "b", "c"] }, [line("a", "monthly")], "b", 1)).toEqual(["c"]);
+    expect(crossSells({ upsell: [], cross_sell: ["a", "b", "c", "d"] }, [line("a", "monthly")], null, 2)).toEqual(["b", "c"]);
   });
+  it("builds recommendation source ids with current first", () => {
+    expect(recommendationSources([line("a", "monthly"), line("b", "monthly")], "c")).toEqual(["c", "a", "b"]);
+    expect(recommendationSources([line("a", "monthly"), line("a", "annual")], null)).toEqual(["a"]);
+    expect(recommendationSources([], "x")).toEqual(["x"]);
+  });
+});
+import { bundleDiscount, crossSells, matchBundle, mergeCrossSells, moveRec, type Bundle } from "./cart";
+  it("reorders recommendation ids", () => {
+    expect(moveRec(["a", "b", "c"], 1, -1)).toEqual(["b", "a", "c"]);
+    expect(moveRec(["a", "b", "c"], 0, -1)).toEqual(["a", "b", "c"]);
+    expect(moveRec(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
+  it("merges cross-sells across products", () => {
+    expect(mergeCrossSells(
+      [{ upsell: ["x"], cross_sell: ["b", "c"] }, { upsell: [], cross_sell: ["c", "d", "a"] }],
+      ["a"],
+      3,
+    )).toEqual(["b", "c", "d"]);
+    expect(crossSells({ upsell: [], cross_sell: ["a", "b", "c"] }, [line("a", "monthly")], "b", 1)).toEqual(["c"]);
   it("builds recommendation sources", () => {
     expect(recommendationSources([line("a", "monthly"), line("b", "monthly"), line("a", "annual")], "c")).toEqual(["c", "a", "b"]);
     expect(recommendationSources([line("a", "monthly")], null)).toEqual(["a"]);
     expect(recommendationSources([], null)).toEqual([]);
-  });
-});

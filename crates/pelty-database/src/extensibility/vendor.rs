@@ -180,6 +180,7 @@ pub async fn import(
         module_config: Some(config.clone()),
         sort_order: None,
         image_url: None,
+        featured: None,
     };
     let p = crate::catalog::create_product(pool, &input).await?;
     crate::provisioning::set_product_module(
