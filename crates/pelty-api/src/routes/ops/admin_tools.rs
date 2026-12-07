@@ -532,3 +532,20 @@ pub async fn delete_notice(
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+    /// Restrict to one kind: `order`, `ticket`, or `cancellation`.
+    /// When true, only return unread rows for this staff member.
+    pub unread: Option<bool>,
+#[utoipa::path(get, path = "/api/v1/admin/notification-center", params(FeedQ), responses((status = 200), (status = 403), (status = 422)))]
+    let kind = q
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(str::to_owned);
+    let items = ncenter::feed(
+        u.user_id,
+        q.limit.unwrap_or(40),
+        ncenter::FeedFilter {
+            kind,
+            unread_only: q.unread.unwrap_or(false),
+        },

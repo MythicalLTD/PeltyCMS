@@ -184,3 +184,26 @@ mod tests {
         assert!(!valid_kind(""));
     }
 }
+/// Optional kind + unread filters for the activity feed.
+#[derive(Debug, Clone, Default)]
+pub struct FeedFilter {
+    pub kind: Option<String>,
+    pub unread_only: bool,
+///
+/// `filter.kind` restricts to one kind; `filter.unread_only` drops already-read rows.
+pub async fn feed(
+    pool: &PgPool,
+    user: Uuid,
+    limit: i64,
+    filter: FeedFilter,
+) -> AppResult<Vec<FeedItem>> {
+    if let Some(ref k) = filter.kind {
+    // Customer label: name → organization → email (same expression in each arm).
+                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, '') AS summary,
+                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
+                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
+         WHERE ($2::text IS NULL OR kind = $2)
+           AND (NOT $3::bool OR unread)
+         LIMIT $4",
+    .bind(filter.kind.as_deref())
+    .bind(filter.unread_only)

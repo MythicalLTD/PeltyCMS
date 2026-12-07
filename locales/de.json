@@ -7615,5 +7615,9 @@
   "admin_orders.fraud_reject": "Reject as fraud",
   "admin_orders.decision_approved": "Hold cleared",
   "admin_orders.decision_rejected": "Rejected as fraud",
-  "error.fraud_override_reason": "Enter a reason when clearing a fraud hold."
+  "error.fraud_override_reason": "Enter a reason when clearing a fraud hold.",
+  "notif_center.filter_all": "All",
+  "notif_center.filter_unread": "Unread only",
+  "notif_center.empty_filtered": "No matching notifications.",
+  "notif_center.clear_filters": "Clear filters"
 }
