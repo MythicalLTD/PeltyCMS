@@ -406,14 +406,7 @@ async fn privacy_toggle_and_renewal_billing() {
     let base = json!({"tld": tld, "currency": "EUR", "register_price": "10.00", "renew_price": "12.00", "transfer_price": "8.00", "min_years": 1, "max_years": 5,
         "registrar": "mock", "active": true, "grace_days": 10, "grace_fee": "5.00", "redemption_days": 20, "redemption_fee": "80.00",
         "id_protection_price": "2.50", "dns_management_price": "1.00", "epp_required": true, "tld_group": "", "sort_order": 0});
-    let r = call(
-        &app,
-        "PUT",
-        "/api/v1/admin/tlds",
-        Some(base),
-        &admin.h(),
-    )
-    .await;
+    let r = call(&app, "PUT", "/api/v1/admin/tlds", Some(base), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
 
     let name = format!(
