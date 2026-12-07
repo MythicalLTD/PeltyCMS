@@ -1101,6 +1101,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-checkout"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
@@ -1221,6 +1236,21 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "tokio",
+]
+
+[[package]]
+name = "pelty-addon-gateway-nuvei"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

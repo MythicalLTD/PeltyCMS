@@ -675,6 +675,134 @@ mod adyen {
     }
 }
 
+mod checkout {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("checkout", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_checkout::checkout::*;
+    use pelty_payments::http::hmac_sha256;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hpp_webhook_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "checkout",
+            serde_json::json!({}),
+            &[
+                ("secret_key", "sk_sbox_x"),
+                ("webhook_signature_key", "whsec_x"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            201,
+            r#"{"id":"hpp_1","_links":{"redirect":{"href":"https://pay.sandbox.checkout.com/page/hpp_1"}}}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("10.00", "GBP")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://pay.sandbox.checkout.com/page/hpp_1".into(),
+                provider_ref: "hpp_1".into()
+            }
+        );
+        let body = r#"{"id":"evt_1","type":"payment_approved","data":{"id":"pay_1","metadata":{"pelty_payment_id":"pay_1"}}}"#;
+        let sig = hex::encode(hmac_sha256(b"whsec_x", body.as_bytes()));
+        let h = hdrs(&[("cko-signature", &sig)]);
+        let e = gw.parse_webhook(&h, body.as_bytes(), 0).unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"), Some("pay_1"))
+        );
+        t.push(
+            200,
+            r#"{"id":"hpp_1","status":"Payment Received","payment_id":"pay_1"}"#,
+        );
+        t.push(202, r#"{"action_id":"act_1"}"#);
+        assert_eq!(
+            gw.refund("hpp_1", money("4.00", "GBP"), "rk")
+                .await
+                .unwrap()
+                .status,
+            "pending"
+        );
+    }
+}
+
+mod nuvei {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("nuvei", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_nuvei::nuvei::*;
+    use pelty_payments::http::sha256;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn open_order_dmn_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "nuvei",
+            serde_json::json!({
+                "merchant_id": "mid_1",
+                "merchant_site_id": "site_1",
+            }),
+            &[("merchant_secret_key", "sekret")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"status":"SUCCESS","errCode":0,"sessionToken":"sess_1","orderId":"ord_1"}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("20.00", "USD")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://ppp-test.nuvei.com/ppp/purchase.do?sessionToken=sess_1".into(),
+                provider_ref: "ord_1".into()
+            }
+        );
+        let total = "20.00";
+        let currency = "USD";
+        let ts = "2020-03-14.16:22:34";
+        let ppp = "3453459";
+        let status = "APPROVED";
+        let product = "Hosting";
+        let adv = hex::encode(sha256(
+            format!("sekret{total}{currency}{ts}{ppp}{status}{product}").as_bytes(),
+        ));
+        let body = format!(
+            "totalAmount={total}&currency={currency}&responseTimeStamp={ts}&ppp_TransactionID={ppp}&Status={status}&productId={product}&TransactionID=tx_9&merchant_unique_id=pay_1&advanceResponseChecksum={adv}"
+        );
+        let e = gw
+            .parse_webhook(&Headers::new(), body.as_bytes(), 0)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("tx_9"), Some("pay_1"))
+        );
+        t.push(
+            200,
+            r#"{"status":"SUCCESS","transactionStatus":"APPROVED","transactionId":"rf_1"}"#,
+        );
+        assert_eq!(
+            gw.refund("tx_9", money("5.00", "USD"), "rk")
+                .await
+                .unwrap()
+                .status,
+            "succeeded"
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

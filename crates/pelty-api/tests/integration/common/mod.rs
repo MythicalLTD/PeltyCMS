@@ -607,6 +607,14 @@ pub fn gateways(mut r: pelty_payments::GatewayRegistry) -> pelty_payments::Gatew
         pelty_addon_gateway_adyen::adyen::factory,
     );
     r.register(
+        pelty_addon_gateway_checkout::checkout::descriptor(),
+        pelty_addon_gateway_checkout::checkout::factory,
+    );
+    r.register(
+        pelty_addon_gateway_nuvei::nuvei::descriptor(),
+        pelty_addon_gateway_nuvei::nuvei::factory,
+    );
+    r.register(
         pelty_addon_gateway_manual::manual::descriptor(),
         pelty_addon_gateway_manual::manual::factory,
     );
