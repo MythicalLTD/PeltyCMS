@@ -390,3 +390,20 @@ pub async fn seed_bundled(s: &AppState) -> AppResult<usize> {
     }
     Ok(n)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::StateHttp;
+    use pelty_payments::{HttpTransport, MockTransport, NoTransport};
+    use std::sync::{Arc, RwLock};
+
+    #[test]
+    fn state_http_forwards_offline() {
+        let mock = Arc::new(RwLock::new(
+            Arc::new(MockTransport::new()) as Arc<dyn HttpTransport>
+        ));
+        assert!(StateHttp(mock).offline());
+        let live = Arc::new(RwLock::new(Arc::new(NoTransport) as Arc<dyn HttpTransport>));
+        assert!(!StateHttp(live).offline());
+    }
+}

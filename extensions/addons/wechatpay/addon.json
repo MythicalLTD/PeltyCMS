@@ -1,0 +1,31 @@
+{
+  "id": "gateway-wechatpay",
+  "name": "WeChat Pay",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "wechatpay",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.wechatpay",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.mch.weixin.qq.com",
+      "apihk.mch.weixin.qq.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "app_id",
+      "mch_id",
+      "api_v3_key",
+      "serial_no"
+    ]
+  },
+  "settings": [],
+  "maturity": "sandbox"
+}

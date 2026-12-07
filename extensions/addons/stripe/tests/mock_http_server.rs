@@ -141,3 +141,7 @@ fn partial_charge_refunded_ignored_refund_updated_succeeds() {
         (WebhookKind::Refunded, Some("re_async"))
     );
 }
+fn radar_early_fraud_warning_maps_to_disputed() {
+    let body = r#"{"id":"evt_efw","type":"radar.early_fraud_warning.created","data":{"object":{"id":"issfr_t","actionable":true,"charge":"ch_t","payment_intent":"pi_t1","fraud_type":"misc"}}}"#;
+        (WebhookKind::Disputed, Some("pi_t1"))
+    let body = r#"{"id":"evt_efw2","type":"radar.early_fraud_warning.updated","data":{"object":{"id":"issfr_u","actionable":false,"charge":"ch_t","payment_intent":"pi_t1"}}}"#;
