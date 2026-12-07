@@ -253,7 +253,8 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("quote.created", "Staff created a quote.", &[f("quote_id", "uuid", "Quote"), f("by", "uuid", "Staff user")]),
     domain("quote.updated", "Staff edited a quote.", &[f("quote_id", "uuid", "Quote"), f("by", "uuid", "Staff user")]),
     domain("quote.deleted", "Staff deleted a quote.", &[f("quote_id", "uuid", "Quote"), f("by", "uuid", "Staff user")]),
-    domain("quote.accepted", "The customer accepted a quote (an invoice is issued).", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), o("invoice_id", "uuid", "Invoice issued for it")]),
+    domain("quote.duplicated", "Staff duplicated a quote as a new draft.", &[f("quote_id", "uuid", "New draft"), f("from", "uuid", "Source quote"), f("by", "uuid", "Staff user")]),
+    domain("quote.accepted", "A quote was accepted (an invoice is issued).", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), o("invoice_id", "uuid", "Invoice issued for it"), o("by_staff", "bool", "Accepted by staff, not the customer")]),
     domain("quote.declined", "The customer declined a quote.", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer")]),
     domain("affiliate.payout_requested", "An affiliate asked for a payout.", &[f("affiliate_id", "uuid", "Affiliate"), f("payout_id", "uuid", "Payout"), f("amount", "decimal", "Amount"), f("currency", "string", "ISO 4217 code")]),
     // ---- pre-events (addon hooks) ----
