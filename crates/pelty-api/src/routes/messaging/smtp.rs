@@ -141,8 +141,8 @@ fn build(s: &AppState, st: &Stored, timeout: u64) -> Result<SmtpMailer, String> 
     SmtpMailer::from_parts(&st.host, st.port, sec, creds, &from_header(st), timeout)
 }
 
-/// Rebuild the runtime mailer from stored settings.
-pub async fn reload(s: &AppState) -> AppResult<()> {
+/// Rebuild the runtime mailer from SMTP settings only (no HTTP providers).
+pub async fn reload_smtp_only(s: &AppState) -> AppResult<()> {
     let st = load(s).await?;
     let m: Option<Arc<dyn Mailer>> = if st.enabled {
         match build(s, &st, 30) {
@@ -159,6 +159,11 @@ pub async fn reload(s: &AppState) -> AppResult<()> {
         *g = m;
     }
     Ok(())
+}
+
+/// Rebuild the runtime mailer (HTTP provider if configured, else SMTP).
+pub async fn reload(s: &AppState) -> AppResult<()> {
+    super::mail_providers::reload(s).await
 }
 
 fn view(s: &AppState, st: Stored) -> SmtpView {
@@ -262,7 +267,7 @@ pub async fn put_smtp(
         serde_json::json!({ "enabled": st.enabled, "host": st.host }),
     )
     .await?;
-    reload(&s).await?;
+    super::mail_providers::reload(&s).await?;
     Ok(Json(view(&s, st)))
 }
 

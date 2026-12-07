@@ -27,6 +27,8 @@ Admin → Security → **Security** sets the policy below. Empty values mean "of
 
 {{fields:crates/pelty-auth/src/policy.rs:SecurityPolicy}}
 
+With `password_max_age_days` set, staff admin access is refused once the password is older than that (`error.password_expired`). The daily `security.password_expiry` task can also mail **password expiry reminders** (Admin → Security → **Password expiry reminders**) before and on the expiry day to staff and/or client login users. Each threshold fires once per password change cycle. Client reminders are soft notices only; the hard gate still applies to staff.
+
 ## Step-up (sudo mode)
 
 With `admin_reauth_minutes` set, staff must re-enter their password (or use a passkey) before a change guarded by one of these permissions when their last full sign-in is older than that:
@@ -46,7 +48,7 @@ Behind a reverse proxy, make sure the real client address reaches PeltyCMS, or e
 
 ## Sessions, sign-in history and audit
 
-**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
+**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. With `client_login_alerts` on, every client gets the same alert; otherwise each client can opt in under **Sessions**. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
 
 The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
 

@@ -54,7 +54,7 @@ Bundled gateways:
 
 ## Credit and gift cards
 
-Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**.
+Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**. Staff add or remove credit with a required reason (WHMCS description). **Automatic Credit Use** (Add funds settings) applies available credit when invoices are created and by default when a client pays; each client can also opt in from **Credit & payment methods** (or staff from the customer credit dialog). Apply credit to unpaid invoices from the invoice toolbar (partial amounts supported).
 
 Staff can still create codes by hand. To **sell** gift cards on the store, open the **Store products** tab and attach face value (and optional expiry) to a catalog product. When that product is paid and approved, the buyer gets a sealed code under **My gift cards**; unused codes are voided on refund, and redeemed ones claw the credit back.
 
