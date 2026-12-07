@@ -276,3 +276,4 @@ export function renewTotal(renewPrice: string, idProtectionPrice: string, dnsMan
 /** True when the domain is in a post-expiry renew window. */
 export function isLapsedStatus(s: string): boolean {
   return s === "grace" || s === "redemption" || s === "expired";
+  transfer_lock?: { can_sync: boolean };

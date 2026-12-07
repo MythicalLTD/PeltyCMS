@@ -423,3 +423,8 @@ export function DomainStatus({ status, endsOn }: { status: string; endsOn?: stri
                 {d.redemption_period_ends && <p className="text-sm font-medium text-destructive">{t("domains.redemption_ends_on", { date: formatDate(d.redemption_period_ends, lang) })}</p>}
                 <Button variant="destructive" onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.redemption_renew_cta")}</Button>
             {RENEWABLE.includes(d.status) && d.status !== "grace" && d.status !== "redemption" && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
+import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
+              { header: t("domains.registrar_lock"), cell: (x) => (x.status === "active" ? (x.registrar_lock ? t("domains.locked") : t("domains.unlocked")) : "—") },
+  const lockSync = data.transfer_lock?.can_sync ?? d.status === "active";
+                    <Switch id="d-lock" checked={!!d.registrar_lock} disabled={!lockSync || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+                  <p className="text-xs text-muted-foreground">{lockSync ? t("domains.lock_hint") : t("domains.lock_unavailable")}</p>

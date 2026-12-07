@@ -706,3 +706,6 @@ function NsTemplatesCard() {
 import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.dnssec")}</span><span>{d.dnssec ? t("domains.dnssec_on") : t("domains.dnssec_off")}</span></div>
           <CardContent><DnssecEditor base={`/admin/domains/${id}`} showSync domainQueryKey={key} /></CardContent>
+  const lockSync = data.transfer_lock?.can_sync ?? d.status === "active";
+                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={!lockSync || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{lockSync ? t("domains.lock_hint") : t("domains.lock_unavailable")}</p>

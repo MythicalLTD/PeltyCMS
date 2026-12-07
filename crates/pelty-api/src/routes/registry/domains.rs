@@ -2561,3 +2561,47 @@ async fn sync_dnssec_from_registrar(
     Ok(sync_dnssec_from_registrar(s, d)
         .map(|(_, items)| items))
     Ok(Json(dnssec_payload(&s, &d, enabled, items).await))
+/// Whether staff/clients can push transfer-lock changes for this domain.
+async fn lock_can_sync(s: &AppState, d: &Domain) -> bool {
+        return false;
+async fn record_lock_changed(
+    user_id: Option<Uuid>,
+    domain_id: Uuid,
+    locked: bool,
+    audit_extra: Value,
+        user_id,
+        Some(&domain_id.to_string()),
+        audit_extra,
+        json!({ "domain_id": domain_id, "locked": locked, "by_staff": by_staff }),
+    let can_sync = lock_can_sync(s, &d).await;
+        "transfer_lock": { "can_sync": can_sync },
+    record_lock_changed(
+        id,
+        b.locked,
+        false,
+    record_lock_changed(
+        id,
+        b.locked,
+        true,
+    let mut d = s
+        apply_lock(&s, &d, locked).await?;
+        record_lock_changed(
+            id,
+            locked,
+            true,
+            json!({ "locked": locked, "by": "admin", "via": "patch" }),
+        d = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
+    if b.dns_management.is_some() || b.privacy.is_some() {
+            .set_flags(id, b.dns_management, None, b.privacy)
+        apply_lock(&s, &d, locked).await?;
+        record_lock_changed(
+            id,
+            locked,
+            false,
+            json!({ "locked": locked, "via": "addons" }),
+    if b.dns_management.is_some() || b.privacy.is_some() {
+            .set_flags(id, b.dns_management, None, b.privacy)
+        "domain.addons_changed",
+        json!({ "dns_management": b.dns_management, "privacy": b.privacy }),
+            apply_lock(s, d, locked).await?;
+            Ok(json!(null))

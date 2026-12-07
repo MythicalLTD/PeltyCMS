@@ -305,7 +305,16 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
         &app,
         "PUT",
         &format!("/api/v1/client/domains/{did}/addons"),
-        Some(json!({"dns_management": false, "registrar_lock": false})),
+        Some(json!({"dns_management": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["dns_management"], false);
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/lock"),
+        Some(json!({"locked": false})),
         &cust.h(),
     )
     .await;
@@ -544,6 +553,7 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["admin_notes"], "VIP");
+    assert_eq!(r.body["domain"]["registrar_lock"], true);
 
     // Registrar addon in use can't be uninstalled; an unconfigured real
     // registrar refuses to work (no network call is made).

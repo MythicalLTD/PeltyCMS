@@ -7773,5 +7773,6 @@
   "fraud.rule.http:risk_score": "MaxMind risk score",
   "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided.",
   "affiliate.pay_to_credit": "Credit account on payout",
-  "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit."
+  "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit.",
+  "domains.lock_unavailable": "Blocarea transferului nu poate fi modificată până când domeniul este activ și modulul registrar este configurat."
 }
