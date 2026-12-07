@@ -8,5 +8,6 @@ pub mod order_approval;
 pub mod order_forms;
 pub mod orders;
 pub mod orders_service;
+pub mod product_downloads;
 pub mod storefront;
 pub use orders_service::OrderService;

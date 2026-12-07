@@ -393,13 +393,16 @@ Every image field in the store (store banner and server logo, product and packag
 
 Part of the **Commerce** pack. Run a time-limited percentage discount on
 chosen products or whole product groups, such as a weekend sale or a launch
-discount, without making a coupon.
+discount, without making a coupon. This is the WHMCS-style *scheduled promo*
+path for catalog discounts; coupons with a start/end window (and optional
+auto-apply) cover code-based or coupon-shaped promos.
 
 - **Admin → Sales** (`/admin/sales`, needs *Manage catalog*): name, percent
   (above 0 and up to 95), start and end time, and the products and/or groups
-  it covers (1–500 in total). A sale can be switched off without deleting it.
-  Every change is written to the audit log (`sale.created`, `sale.updated`,
-  `sale.deleted`).
+  it covers (1–500 in total). Filter by running / scheduled / ended / off,
+  duplicate a sale into a new window, and search products when picking targets.
+  A sale can be switched off without deleting it. Every change is written to
+  the audit log (`sale.created`, `sale.updated`, `sale.deleted`).
 - **Only running sales apply**: enabled, already started and not yet ended.
   Scheduled sales show nothing until their start time.
 - **No stacking between sales**: when several sales cover one product, the
@@ -409,7 +412,8 @@ discount, without making a coupon.
   renewals are charged the normal price.
 - **Store**: the game store shows the old price struck through, a −X% badge
   and a banner with a countdown to the end of the sale. The cart and checkout
-  show a separate *Sale* row.
+  show a separate *Sale* row. The admin list also shows a live countdown on
+  running sales.
 - Turning the module off stops every sale at once. Saved sales are kept and
   apply again when it is turned back on.
 
@@ -519,9 +523,12 @@ what they bought, such as a VIP role for a VIP rank, and takes them away again.
   - Enter the server (guild) ID and the bot token. The token is stored
     encrypted with the encryption key and is never shown again. Leave the field
     empty to keep it.
-- **Rules**: up to 10 role IDs per product, and whether roles are removed when
-  the service expires (suspended, terminated or cancelled). Refunds and
-  chargebacks always remove them.
+- **Rules**: up to 10 role IDs per product, or a **group default** for every
+  product in a catalog group that does not have its own rule (product rules
+  override group defaults). Choose whether roles are removed when the service
+  expires (suspended, terminated or cancelled). Refunds and chargebacks always
+  remove them. Roles are granted when a service is created or staff activates it
+  (`service.activated`).
 - **Who gets roles**: buyers are matched by the Discord account linked to
   their login (Discord sign-in). A buyer who hasn't linked one sees their
   changes as *Waiting*; these continue on their own once the account is linked.
