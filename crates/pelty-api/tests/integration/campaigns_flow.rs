@@ -63,7 +63,7 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         true
     );
 
-    let seg = json!({"client_group_id": gid});
+    let seg = json!({"client_group_ids": [gid]});
     assert_eq!(
         call(
             &app,
@@ -76,17 +76,43 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         .status,
         StatusCode::FORBIDDEN
     );
+    let preview = call(
+        &app,
+        "POST",
+        "/api/v1/admin/campaigns/preview",
+        Some(seg.clone()),
+        &ah,
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["recipients"], 2);
+    assert_eq!(preview.body["dry_run"], true);
+    assert_eq!(preview.body["by_status"]["active"], 2);
+    assert_eq!(preview.body["opted_out"], 1);
+    // Legacy single-group filter still works.
     assert_eq!(
         call(
             &app,
             "POST",
             "/api/v1/admin/campaigns/preview",
-            Some(seg.clone()),
+            Some(json!({"client_group_id": gid})),
             &ah
         )
         .await
         .body["recipients"],
         2
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/campaigns/preview",
+            Some(json!({"statuses": ["weird"]})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
         call(
@@ -103,6 +129,18 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
     let r = call(&app, "POST", "/api/v1/admin/campaigns", Some(json!({"name": "News", "subject": "Hello {{first_name}}", "body": "Big news for {{email}}", "segment": seg})), &ah).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let id = r.body["id"].as_str().unwrap().to_string();
+
+    let dry = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/campaigns/{id}/dry-run"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(dry.status, StatusCode::OK, "{:?}", dry.body);
+    assert_eq!(dry.body["recipients"], 2);
+    assert_eq!(dry.body["dry_run"], true);
 
     // Queue: snapshot 2 recipients; b opts out before the worker runs → skipped at send time.
     let q = call(

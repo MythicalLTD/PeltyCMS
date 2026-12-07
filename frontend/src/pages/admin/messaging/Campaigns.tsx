@@ -11,23 +11,44 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
-export interface Segment { statuses: string[]; client_group_id: string | null; product_ids: string[]; country: string | null; currency: string | null; with_active_service: boolean; customer_ids?: string[] }
+export interface SegmentStatusCounts { active: number; inactive: number; closed: number }
+export interface SegmentPreview { recipients: number; by_status: SegmentStatusCounts; opted_out: number; dry_run: boolean }
+export interface Segment { statuses: string[]; client_group_id: string | null; client_group_ids: string[]; product_ids: string[]; country: string | null; currency: string | null; with_active_service: boolean; customer_ids?: string[] }
 export interface Campaign { id: string; name: string; subject: string; body: string; segment: Partial<Segment>; status: "draft" | "scheduled" | "sending" | "sent" | "cancelled"; created_at: string; scheduled_at?: string | null; queued_at: string | null; finished_at: string | null; total: number; sent: number; failed: number; skipped: number }
 
-export const emptySegment = (): Segment => ({ statuses: ["active"], client_group_id: null, product_ids: [], country: null, currency: null, with_active_service: false });
+export const emptySegment = (): Segment => ({ statuses: ["active"], client_group_id: null, client_group_ids: [], product_ids: [], country: null, currency: null, with_active_service: false });
 
 const segmentCodeOrNull = (v: string | null) => (v && v.trim() ? v.trim().toUpperCase() : null);
 
-/** Normalise a segment for the API: blank strings → null, upper-cased codes. */
+/** Merge legacy single group into `client_group_ids` and drop duplicates. */
+export function normalizeGroupIds(s: Pick<Segment, "client_group_id" | "client_group_ids">): string[] {
+  const ids = [...(s.client_group_ids ?? [])];
+  if (s.client_group_id && !ids.includes(s.client_group_id)) ids.push(s.client_group_id);
+  return ids;
+}
+
+/** Normalise a segment for the API: blank strings → null, upper-cased codes, multi-group. */
 export function cleanSegment(s: Segment): Segment {
-  return { ...s, country: segmentCodeOrNull(s.country), currency: segmentCodeOrNull(s.currency) };
+  const client_group_ids = normalizeGroupIds(s);
+  return {
+    ...s,
+    client_group_ids,
+    client_group_id: null,
+    country: segmentCodeOrNull(s.country),
+    currency: segmentCodeOrNull(s.currency),
+  };
+}
+
+/** Confirm copy for send / schedule with a dry-run recipient count. */
+export function confirmSendMessage(base: string, preview: Pick<SegmentPreview, "recipients" | "opted_out"> | null | undefined): string {
+  if (!preview) return base;
+  return `${base} (${preview.recipients}${preview.opted_out ? ` · ${preview.opted_out}` : ""})`;
 }
 
 /** Percentage of recipients processed (sent+failed+skipped). */
@@ -65,18 +86,20 @@ function ScheduleDialog({ c }: { c: Campaign }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState("");
+  const dry = useMutation({ mutationFn: () => api<SegmentPreview>(`/admin/campaigns/${c.id}/dry-run`, { method: "POST" }) });
   const go = useMutation({
     mutationFn: () => api(`/admin/campaigns/${c.id}/schedule`, { method: "POST", body: { send_at: localToIso(at) ?? "" } }),
     onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setAt(""); go.reset(); } }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setAt(""); go.reset(); dry.reset(); dry.mutate(); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><CalendarBlankIcon aria-hidden />{t("campaign.schedule")}</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("campaign.schedule")}</DialogTitle><DialogDescription>{t("campaign.schedule_help")}</DialogDescription></DialogHeader>
         <div className="grid gap-1.5"><Label htmlFor="cmp-at">{t("campaign.send_at")}</Label><Input id="cmp-at" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></div>
-        <FormError message={errMsg(go.error, tCode)} />
-        <DialogFooter><Button disabled={!localToIso(at) || go.isPending} onClick={() => go.mutate()}>{t("campaign.schedule")}</Button></DialogFooter>
+        <p className="text-sm text-muted-foreground">{dry.data ? t("campaign.recipients_count", { n: String(dry.data.recipients) }) : "…"}</p>
+        <FormError message={errMsg(go.error ?? dry.error, tCode)} />
+        <DialogFooter><Button disabled={!localToIso(at) || go.isPending || (dry.data?.recipients ?? 0) < 1} onClick={() => go.mutate()}>{t("campaign.schedule")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -91,15 +114,20 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
   const [body, setBody] = useState("");
   const [seg, setSeg] = useState<Segment>(mergeIds?.length ? { ...emptySegment(), statuses: [], customer_ids: mergeIds } : emptySegment());
   const groups = useQuery({ queryKey: ["admin", "client-groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/client-groups"), enabled: open });
-  const count = useMutation({ mutationFn: (s: Segment) => api<{ recipients: number }>("/admin/campaigns/preview", { method: "POST", body: cleanSegment(s) }) });
+  const count = useMutation({ mutationFn: (s: Segment) => api<SegmentPreview>("/admin/campaigns/preview", { method: "POST", body: cleanSegment(s) }) });
   const { mutate: recount } = count;
   useEffect(() => { if (open) recount(seg); }, [open, seg, recount]);
+  const groupIds = normalizeGroupIds(seg);
+  const toggleGroup = (id: string) => {
+    const next = groupIds.includes(id) ? groupIds.filter((x) => x !== id) : [...groupIds, id];
+    setSeg({ ...seg, client_group_ids: next, client_group_id: null });
+  };
   const save = useMutation({
     mutationFn: () => api(c ? `/admin/campaigns/${c.id}` : "/admin/campaigns", { method: c ? "PUT" : "POST", body: { name, subject, body, segment: cleanSegment(seg) } }),
     onSuccess: () => { setOpen(false); onDone?.(); void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone?.(); if (o) { setName(c?.name ?? ""); setSubject(c?.subject ?? ""); setBody(c?.body ?? ""); setSeg({ ...emptySegment(), ...c?.segment }); save.reset(); } }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone?.(); if (o) { setName(c?.name ?? ""); setSubject(c?.subject ?? ""); setBody(c?.body ?? ""); const raw = { ...emptySegment(), ...c?.segment }; setSeg({ ...raw, client_group_ids: normalizeGroupIds(raw) }); save.reset(); } }}>
       {!mergeIds?.length && <DialogTrigger asChild>{c ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><NotePencilIcon aria-hidden /></Button> : <Button><PlusIcon aria-hidden />{t("campaign.new")}</Button>}</DialogTrigger>}
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{c ? c.name : t("campaign.new")}</DialogTitle><DialogDescription>{t("campaign.vars_help")}</DialogDescription></DialogHeader>
@@ -115,24 +143,39 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
                 <Button size="sm" variant="ghost" onClick={() => setSeg({ ...seg, customer_ids: [], statuses: seg.statuses.length ? seg.statuses : ["active"] })}>{t("campaign.clear_selection")}</Button>
               </div>
             )}
-            <div className="flex flex-wrap gap-4">
-              {STATUS.map((s) => (
-                <Label key={s} className="flex items-center gap-2 font-normal"><Checkbox checked={seg.statuses.includes(s)} onCheckedChange={() => setSeg({ ...seg, statuses: seg.statuses.includes(s) ? seg.statuses.filter((x) => x !== s) : [...seg.statuses, s] })} />{tCode(`status.${s}`)}</Label>
-              ))}
-            </div>
-            <div className="grid gap-3 *:min-w-0 sm:grid-cols-3">
-              <div className="grid gap-1.5">
-                <Label>{t("campaign.group")}</Label>
-                <Select value={seg.client_group_id ?? "any"} onValueChange={(v) => setSeg({ ...seg, client_group_id: v === "any" ? null : v })}>
-                  <SelectTrigger aria-label={t("campaign.group")}><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="any">{t("campaign.any")}</SelectItem>{(groups.data?.items ?? []).map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
-                </Select>
+            <div className="grid gap-1.5">
+              <Label>{t("campaign.status_filter")}</Label>
+              <div className="flex flex-wrap gap-4">
+                {STATUS.map((s) => (
+                  <Label key={s} className="flex items-center gap-2 font-normal"><Checkbox checked={seg.statuses.includes(s)} onCheckedChange={() => setSeg({ ...seg, statuses: seg.statuses.includes(s) ? seg.statuses.filter((x) => x !== s) : [...seg.statuses, s] })} />{tCode(`status.${s}`)}</Label>
+                ))}
               </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>{t("campaign.group")}</Label>
+              <div className="flex flex-wrap gap-4">
+                <Label className="flex items-center gap-2 font-normal"><Checkbox checked={groupIds.length === 0} onCheckedChange={() => setSeg({ ...seg, client_group_ids: [], client_group_id: null })} />{t("campaign.any")}</Label>
+                {(groups.data?.items ?? []).map((g) => (
+                  <Label key={g.id} className="flex items-center gap-2 font-normal"><Checkbox checked={groupIds.includes(g.id)} onCheckedChange={() => toggleGroup(g.id)} />{g.name}</Label>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label htmlFor="cmp-country">{t("campaign.country")}</Label><Input id="cmp-country" maxLength={2} placeholder="RO" value={seg.country ?? ""} onChange={(e) => setSeg({ ...seg, country: e.target.value })} /></div>
               <div className="grid gap-1.5"><Label htmlFor="cmp-cur">{t("campaign.currency")}</Label><Input id="cmp-cur" maxLength={3} placeholder="EUR" value={seg.currency ?? ""} onChange={(e) => setSeg({ ...seg, currency: e.target.value })} /></div>
             </div>
             <Label className="flex items-center gap-2 font-normal"><Switch checked={seg.with_active_service} onCheckedChange={(v) => setSeg({ ...seg, with_active_service: v })} />{t("campaign.with_active_service")}</Label>
-            <p className="text-sm text-muted-foreground">{count.data ? t("campaign.recipients_count", { n: String(count.data.recipients) }) : "…"}</p>
+            <div className="grid gap-1 text-sm text-muted-foreground">
+              <p>{count.data ? t("campaign.recipients_count", { n: String(count.data.recipients) }) : "…"}</p>
+              {count.data && (
+                <p>{t("campaign.preview_breakdown", {
+                  active: String(count.data.by_status.active),
+                  inactive: String(count.data.by_status.inactive),
+                  closed: String(count.data.by_status.closed),
+                  opted_out: String(count.data.opted_out),
+                })}</p>
+              )}
+            </div>
           </fieldset>
         </div>
         <FormError message={errMsg(save.error ?? count.error, tCode)} />
@@ -152,6 +195,15 @@ export function AdminCampaignsPage() {
   const [mergeIds, setMergeIds] = useState<string[]>(() => takeMergeIds());
   const unschedule = useMutation({ mutationFn: (id: string) => api(`/admin/campaigns/${id}/schedule`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }) });
   const act = useMutation({ mutationFn: ({ id, op }: { id: string; op: "send" | "cancel" | "delete" }) => api(op === "delete" ? `/admin/campaigns/${id}` : `/admin/campaigns/${id}/${op}`, { method: op === "delete" ? "DELETE" : "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }) });
+  const sendNow = useMutation({
+    mutationFn: async (id: string) => {
+      const preview = await api<SegmentPreview>(`/admin/campaigns/${id}/dry-run`, { method: "POST" });
+      const msg = t("campaign.confirm_send_count", { n: String(preview.recipients), opted_out: String(preview.opted_out) });
+      if (!window.confirm(msg)) return null;
+      return api(`/admin/campaigns/${id}/send`, { method: "POST" });
+    },
+    onSuccess: (r) => { if (r) void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
+  });
   return (
     <ListPage<Campaign>
       title={t("campaign.title")} description={t("campaign.subtitle")} actions={<CampaignDialog />}
@@ -163,7 +215,7 @@ export function AdminCampaignsPage() {
         { header: t("campaign.created"), cell: (c) => <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(c.created_at, lang)}</span> },
         { header: "", cell: (c) => (
           <div className="flex justify-end gap-1">
-            {c.status === "draft" && <><CampaignDialog c={c} /><Button size="sm" disabled={act.isPending} onClick={() => { if (window.confirm(t("campaign.confirm_send"))) act.mutate({ id: c.id, op: "send" }); }}><PaperPlaneTiltIcon aria-hidden />{t("campaign.send")}</Button><ScheduleDialog c={c} /></>}
+            {c.status === "draft" && <><CampaignDialog c={c} /><Button size="sm" disabled={act.isPending || sendNow.isPending} onClick={() => sendNow.mutate(c.id)}><PaperPlaneTiltIcon aria-hidden />{t("campaign.send")}</Button><ScheduleDialog c={c} /></>}
             {c.status === "scheduled" && <Button size="sm" variant="outline" disabled={unschedule.isPending} onClick={() => unschedule.mutate(c.id)}>{t("campaign.unschedule")}</Button>}
             {(c.status === "draft" || c.status === "scheduled" || c.status === "sending") && <Button size="icon" variant="ghost" aria-label={t("campaign.cancel")} disabled={act.isPending} onClick={() => act.mutate({ id: c.id, op: "cancel" })}><XCircleIcon aria-hidden /></Button>}
             {c.status !== "sending" && c.status !== "scheduled" && <Button size="icon" variant="ghost" aria-label={t("common.delete")} disabled={act.isPending} onClick={() => act.mutate({ id: c.id, op: "delete" })}><TrashIcon aria-hidden /></Button>}
@@ -172,7 +224,7 @@ export function AdminCampaignsPage() {
       ]}
     >
       {mergeIds.length > 0 && <CampaignDialog mergeIds={mergeIds} onDone={() => setMergeIds([])} />}
-      <FormError message={errMsg(act.error, tCode)} />
+      <FormError message={errMsg(act.error ?? sendNow.error, tCode)} />
     </ListPage>
   );
 }

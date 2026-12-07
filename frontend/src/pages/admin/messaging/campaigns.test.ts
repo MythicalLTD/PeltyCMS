@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { cleanSegment, emptySegment, localToIso, MERGE_KEY, progress, takeMergeIds } from "./Campaigns";
+import { cleanSegment, confirmSendMessage, emptySegment, localToIso, MERGE_KEY, normalizeGroupIds, progress, takeMergeIds } from "./Campaigns";
 
 describe("campaign helpers", () => {
   it("cleans segments", () => {
-    expect(cleanSegment({ ...emptySegment(), country: " ro ", currency: "" })).toMatchObject({ country: "RO", currency: null, statuses: ["active"] });
+    expect(cleanSegment({ ...emptySegment(), country: " ro ", currency: "", client_group_id: "g1", client_group_ids: ["g2"] })).toMatchObject({
+      country: "RO",
+      currency: null,
+      statuses: ["active"],
+      client_group_id: null,
+      client_group_ids: ["g2", "g1"],
+    });
+  });
+  it("merges legacy client_group_id", () => {
+    expect(normalizeGroupIds({ client_group_id: "a", client_group_ids: [] })).toEqual(["a"]);
+    expect(normalizeGroupIds({ client_group_id: "a", client_group_ids: ["a", "b"] })).toEqual(["a", "b"]);
+  });
+  it("builds send confirm text with dry-run counts", () => {
+    expect(confirmSendMessage("Send?", null)).toBe("Send?");
+    expect(confirmSendMessage("Send?", { recipients: 12, opted_out: 0 })).toBe("Send? (12)");
+    expect(confirmSendMessage("Send?", { recipients: 12, opted_out: 3 })).toBe("Send? (12 · 3)");
   });
   it("computes progress", () => {
     expect(progress({ total: 0, sent: 0, failed: 0, skipped: 0 })).toBe(0);

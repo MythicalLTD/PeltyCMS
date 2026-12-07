@@ -26,6 +26,7 @@ pub fn router() -> Router<AppState> {
             "/admin/campaigns/{id}",
             get(detail).put(update).delete(remove),
         )
+        .route("/admin/campaigns/{id}/dry-run", post(dry_run))
         .route("/admin/campaigns/{id}/send", post(send))
         .route("/admin/campaigns/{id}/cancel", post(cancel))
         .route(
@@ -43,15 +44,25 @@ pub async fn list(State(s): State<AppState>, _p: Cm) -> ApiResult<Json<Value>> {
     Ok(Json(json!({ "items": cp::list(&s.pool).await? })))
 }
 
-#[utoipa::path(post, path = "/api/v1/admin/campaigns/preview", request_body = Segment, responses((status = 200)))]
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/preview", request_body = Segment, responses((status = 200), (status = 422)))]
 pub async fn preview(
     State(s): State<AppState>,
     _p: Cm,
     Json(seg): Json<Segment>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "recipients": cp::count_segment(&s.pool, &seg).await? }),
-    ))
+    Ok(Json(json!(cp::preview_segment(&s.pool, &seg).await?)))
+}
+
+/// Dry-run count for a saved campaign's segment (no queue / no send).
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/{id}/dry-run", responses((status = 200), (status = 404), (status = 422)))]
+pub async fn dry_run(
+    State(s): State<AppState>,
+    _p: Cm,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = cp::get(&s.pool, id).await?;
+    let seg: Segment = serde_json::from_value(c.segment).unwrap_or_default();
+    Ok(Json(json!(cp::preview_segment(&s.pool, &seg).await?)))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/campaigns", request_body = CampaignInput, responses((status = 200), (status = 422)))]

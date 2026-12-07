@@ -13,8 +13,12 @@ pub struct Segment {
     /// Customer statuses (default: active).
     #[serde(default)]
     pub statuses: Vec<String>,
+    /// Legacy single-group filter; merged into `client_group_ids` when set.
     #[serde(default)]
     pub client_group_id: Option<Uuid>,
+    /// One or more client groups (WHMCS-style multi-select). Empty = any.
+    #[serde(default)]
+    pub client_group_ids: Vec<Uuid>,
     /// Customers with an active service of any of these products.
     #[serde(default)]
     pub product_ids: Vec<Uuid>,
@@ -27,6 +31,24 @@ pub struct Segment {
     /// Mail merge to an explicit selection (e.g. from the clients list).
     #[serde(default)]
     pub customer_ids: Vec<Uuid>,
+}
+
+/// Dry-run recipient estimate for a segment (no mail is queued).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct SegmentPreview {
+    pub recipients: i64,
+    /// Matching recipients broken down by customer status.
+    pub by_status: SegmentStatusCounts,
+    /// Would match the same filters but are marketing-opted-out.
+    pub opted_out: i64,
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct SegmentStatusCounts {
+    pub active: i64,
+    pub inactive: i64,
+    pub closed: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -75,23 +97,16 @@ pub struct Recipient {
 
 const STATUSES: [&str; 3] = ["active", "inactive", "closed"];
 
-pub fn check(i: &CampaignInput) -> AppResult<()> {
-    let n = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
-    if !n(&i.name, 200)
-        || !n(&i.subject, 300)
-        || !n(&i.body, 50000)
-        || i.subject.contains(['\r', '\n'])
-    {
-        return Err(AppError::Validation("error.invalid_campaign"));
-    }
-    if i.segment
+/// Validate segment filters (statuses, country code). Used by preview + create/update.
+pub fn check_segment(seg: &Segment) -> AppResult<()> {
+    if seg
         .statuses
         .iter()
         .any(|s| !STATUSES.contains(&s.as_str()))
     {
         return Err(AppError::Validation("error.invalid_segment"));
     }
-    if i.segment
+    if seg
         .country
         .as_deref()
         .is_some_and(|c| !(c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())))
@@ -101,10 +116,23 @@ pub fn check(i: &CampaignInput) -> AppResult<()> {
     Ok(())
 }
 
-/// WHERE clause over `customers c` for a segment; binds $1..$6 (see `bind_seg`).
-const SEG_WHERE: &str = "c.marketing_opt_out = false AND c.email <> '' \
-    AND c.status = ANY($1) \
-    AND ($2::uuid IS NULL OR c.client_group_id = $2) \
+pub fn check(i: &CampaignInput) -> AppResult<()> {
+    let n = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
+    if !n(&i.name, 200)
+        || !n(&i.subject, 300)
+        || !n(&i.body, 50000)
+        || i.subject.contains(['\r', '\n'])
+    {
+        return Err(AppError::Validation("error.invalid_campaign"));
+    }
+    check_segment(&i.segment)
+}
+
+/// Filters over `customers c` excluding opt-out/email/status (those are applied
+/// in SELECT aggregates so preview can report opted-out + by-status).
+/// Binds: $1 statuses, $2 group ids, $3 products, $4 country, $5 currency,
+/// $6 with_active_service, $7 customer_ids.
+const SEG_FILTER: &str = "(cardinality($2::uuid[]) = 0 OR c.client_group_id = ANY($2)) \
     AND (cardinality($3::uuid[]) = 0 OR EXISTS (SELECT 1 FROM services s WHERE s.customer_id = c.id AND s.status = 'active' AND s.product_id = ANY($3))) \
     AND ($4::text IS NULL OR c.country = $4) \
     AND ($5::text IS NULL OR c.currency = $5) \
@@ -121,12 +149,45 @@ fn statuses(seg: &Segment) -> Vec<String> {
     }
 }
 
+/// Merge legacy `client_group_id` into `client_group_ids`.
+fn group_ids(seg: &Segment) -> Vec<Uuid> {
+    let mut ids = seg.client_group_ids.clone();
+    if let Some(id) = seg.client_group_id {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
 pub async fn count_segment(pool: &PgPool, seg: &Segment) -> AppResult<i64> {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM customers c WHERE {SEG_WHERE}"
+    Ok(preview_segment(pool, seg).await?.recipients)
+}
+
+/// Dry-run estimate: matching recipients, status breakdown, and opted-out skip count.
+pub async fn preview_segment(pool: &PgPool, seg: &Segment) -> AppResult<SegmentPreview> {
+    check_segment(seg)?;
+    let groups = group_ids(seg);
+    let st = statuses(seg);
+    #[derive(FromRow)]
+    struct Row {
+        recipients: i64,
+        active: i64,
+        inactive: i64,
+        closed: i64,
+        opted_out: i64,
+    }
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS recipients, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'active')::bigint AS active, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'inactive')::bigint AS inactive, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'closed')::bigint AS closed, \
+            count(*) FILTER (WHERE c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS opted_out \
+         FROM customers c WHERE {SEG_FILTER}"
     )))
-    .bind(statuses(seg))
-    .bind(seg.client_group_id)
+    .bind(&st)
+    .bind(&groups)
     .bind(&seg.product_ids)
     .bind(&seg.country)
     .bind(seg.currency.as_deref().map(str::to_ascii_uppercase))
@@ -134,7 +195,17 @@ pub async fn count_segment(pool: &PgPool, seg: &Segment) -> AppResult<i64> {
     .bind(&seg.customer_ids)
     .fetch_one(pool)
     .await
-    .map_err(db_err)
+    .map_err(db_err)?;
+    Ok(SegmentPreview {
+        recipients: row.recipients,
+        by_status: SegmentStatusCounts {
+            active: row.active,
+            inactive: row.inactive,
+            closed: row.closed,
+        },
+        opted_out: row.opted_out,
+        dry_run: true,
+    })
 }
 
 const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
@@ -252,12 +323,15 @@ pub async fn queue(pool: &PgPool, id: Uuid) -> AppResult<i64> {
         return Err(AppError::Conflict("error.campaign_not_draft"));
     };
     let seg: Segment = serde_json::from_value(seg).unwrap_or_default();
+    let groups = group_ids(&seg);
+    let st = statuses(&seg);
     let n = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO mail_campaign_recipients (campaign_id, customer_id, email, unsub_token) \
-         SELECT $8, c.id, c.email, gen_random_uuid() FROM customers c WHERE {SEG_WHERE}"
+         SELECT $8, c.id, c.email, gen_random_uuid() FROM customers c \
+         WHERE c.marketing_opt_out = false AND c.email <> '' AND c.status = ANY($1) AND {SEG_FILTER}"
     )))
-    .bind(statuses(&seg))
-    .bind(seg.client_group_id)
+    .bind(&st)
+    .bind(&groups)
     .bind(&seg.product_ids)
     .bind(&seg.country)
     .bind(seg.currency.as_deref().map(str::to_ascii_uppercase))
@@ -433,5 +507,19 @@ mod tests {
     fn masks() {
         assert_eq!(mask("john@example.com"), "j***@example.com");
         assert_eq!(mask("bad"), "***");
+    }
+    #[test]
+    fn merges_legacy_group_id() {
+        let id = Uuid::nil();
+        let mut seg = Segment {
+            client_group_id: Some(id),
+            ..Segment::default()
+        };
+        assert_eq!(group_ids(&seg), vec![id]);
+        seg.client_group_ids = vec![id];
+        assert_eq!(group_ids(&seg), vec![id]);
+        let other = Uuid::from_u128(1);
+        seg.client_group_ids = vec![other];
+        assert_eq!(group_ids(&seg), vec![other, id]);
     }
 }
