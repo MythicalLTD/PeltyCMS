@@ -438,6 +438,147 @@ async fn cpanel_whm_lifecycle_sso_and_errors() {
 }
 
 #[tokio::test]
+async fn cpanel_softaculous_installatron_parity() {
+    use pelty_addon_provisioning_cpanel::installer::{
+        kind_enabled, parse_installatron_catalog, parse_softaculous_catalog,
+    };
+
+    let soft_home = json!({
+        "iscripts": {
+            "26": {"name": "WordPress", "softname": "wp", "desc": "Blog"},
+            "18": {"name": "Joomla", "softname": "joomla"}
+        }
+    });
+    let inst_browser = json!({
+        "data": {
+            "wordpress": {"name": "WordPress"},
+            "drupal": {"name": "Drupal", "id": "drupal"}
+        }
+    });
+    let sess = json!({
+        "metadata": {"result": 1},
+        "data": {"url": "https://h:2083/cpsess9/login/?session=x&app=Softaculous"}
+    });
+
+    // Softaculous Remote + Installatron Server on separate listeners.
+    let (soft_m, soft_url) = start(vec![("GET", "/index.php", 200, soft_home)]).await;
+    let (inst_m, inst_url) = start(vec![("POST", "/", 200, inst_browser)]).await;
+    let (whm_m, whm_url) = start(vec![
+        ("GET", "/json-api/create_user_session", 200, sess),
+        (
+            "GET",
+            "/json-api/version",
+            200,
+            json!({"metadata": {"result": 1}, "data": {}}),
+        ),
+    ])
+    .await;
+
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("cpanel").unwrap();
+    let info = p.info();
+    assert!(info
+        .product_fields
+        .iter()
+        .any(|f| f.key == "auto_installer"));
+    assert!(info
+        .product_fields
+        .iter()
+        .any(|f| f.key == "installer_enabled"));
+    assert!(info
+        .server_fields
+        .iter()
+        .any(|f| f.key == "softaculous_url"));
+    assert!(p.custom_actions().contains(&"softaculous"));
+    assert!(p.custom_actions().contains(&"installatron"));
+    assert!(p
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "softaculous" && a.label.contains("Softaculous")));
+
+    // Catalog sync merges Softaculous + Installatron when both are configured.
+    let catalog_conn = conn(
+        &whm_url,
+        "TOKEN",
+        json!({
+            "username": "root",
+            "softaculous_url": soft_url,
+            "softaculous_api_key": "k",
+            "softaculous_api_pass": "p",
+            "installatron_url": inst_url,
+            "installatron_key": "ik"
+        }),
+    );
+    let catalog = p.catalog(&catalog_conn).await.unwrap().unwrap();
+    assert!(catalog.iter().any(|r| r.sku == "wp"));
+    assert!(catalog.iter().any(|r| r.sku == "drupal"));
+    assert!(reqs(&soft_m).iter().any(|r| r.path.contains("api_key=k")));
+    assert!(reqs(&inst_m)
+        .iter()
+        .any(|r| r.method == "POST" && r.body.contains("cmd=browser")));
+
+    // Unit parsers stay stable.
+    assert_eq!(
+        parse_softaculous_catalog(&json!({"iscripts":{"1":{"softname":"wp","name":"WP"}}})).len(),
+        1
+    );
+    assert_eq!(
+        parse_installatron_catalog(&json!({"data":{"wordpress":{"name":"WP"}}})).len(),
+        1
+    );
+
+    // Client SSO deep-link + product enable gates.
+    let disabled =
+        json!({"package": "starter", "auto_installer": "softaculous", "installer_enabled": false});
+    assert!(!kind_enabled(&disabled, "softaculous"));
+    let svc_off = svc(disabled, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let whm = conn(&whm_url, "TOKEN", json!({"username": "root"}));
+    assert!(
+        run_custom(p.as_ref(), "softaculous", &whm, &svc_off, &json!({}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("disabled")
+    );
+
+    let enabled =
+        json!({"package": "starter", "auto_installer": "softaculous", "installer_enabled": true});
+    let svc_on = svc(enabled, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let out = run_custom(p.as_ref(), "softaculous", &whm, &svc_on, &json!({}))
+        .await
+        .unwrap();
+    assert!(out["url"].as_str().unwrap().contains("cpsess9"));
+    assert_eq!(out["installer"], "softaculous");
+    let whm_reqs = reqs(&whm_m);
+    let hit = whm_reqs
+        .iter()
+        .find(|r| r.path.starts_with("/json-api/create_user_session"))
+        .unwrap();
+    assert!(
+        hit.path.contains("app=Softaculous") && hit.path.contains("user=alic0b7a"),
+        "{}",
+        hit.path
+    );
+
+    // Installatron deep-link uses overridable app key.
+    let both = json!({"package": "starter", "auto_installer": "both"});
+    let svc_both = svc(both, Some("alic0b7a"), json!({"username": "alic0b7a"}));
+    let whm_app = conn(
+        &whm_url,
+        "TOKEN",
+        json!({"username": "root", "installatron_app": "InstallatronPlugin"}),
+    );
+    let inst = run_custom(p.as_ref(), "installatron", &whm_app, &svc_both, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(inst["app"], "InstallatronPlugin");
+    assert!(reqs(&whm_m)
+        .iter()
+        .any(|r| r.path.contains("app=InstallatronPlugin")));
+}
+
+#[tokio::test]
 async fn plesk_creates_client_and_subscription() {
     let (m, url) = start(vec![
         ("GET", "/api/v2/server", 200, json!({"platform": "Unix"})),

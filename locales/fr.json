@@ -7691,5 +7691,16 @@
   "support_ext.contact_metric_spam": "Spam",
   "support_ext.contact_metric_read": "Lus",
   "support_ext.contact_metric_honeypot": "Honeypot bloqués",
-  "support_ext.contact_metric_rate": "Limite de débit"
+  "support_ext.contact_metric_rate": "Limite de débit",
+  "provisioning.field.auto_installer": "Installateur auto (none|softaculous|installatron|both)",
+  "provisioning.field.installer_enabled": "Activer Softaculous / Installatron pour les clients",
+  "provisioning.field.installer_apps": "Installer app allowlist (comma-separated softnames)",
+  "provisioning.field.installer_default_app": "Default installer SSO app key (optional)",
+  "provisioning.field.softaculous_url": "Softaculous Remote URL",
+  "provisioning.field.softaculous_api_key": "Softaculous Remote API key",
+  "provisioning.field.softaculous_api_pass": "Softaculous Remote API pass",
+  "provisioning.field.softaculous_app": "Softaculous cPanel SSO app key",
+  "provisioning.field.installatron_url": "Installatron Server URL",
+  "provisioning.field.installatron_key": "Installatron Server API key",
+  "provisioning.field.installatron_app": "Installatron cPanel SSO app key"
 }

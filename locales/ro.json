@@ -7691,5 +7691,16 @@
   "support_ext.contact_metric_spam": "Spam",
   "support_ext.contact_metric_read": "Citite",
   "support_ext.contact_metric_honeypot": "Honeypot blocate",
-  "support_ext.contact_metric_rate": "Limită de rată"
+  "support_ext.contact_metric_rate": "Limită de rată",
+  "provisioning.field.auto_installer": "Instalator automat (none|softaculous|installatron|both)",
+  "provisioning.field.installer_enabled": "Activează Softaculous / Installatron pentru clienți",
+  "provisioning.field.installer_apps": "Listă aplicații instalator permise (softnames separate prin virgulă)",
+  "provisioning.field.installer_default_app": "Cheie aplicație SSO instalator implicită (opțional)",
+  "provisioning.field.softaculous_url": "URL Softaculous Remote",
+  "provisioning.field.softaculous_api_key": "Cheie API Softaculous Remote",
+  "provisioning.field.softaculous_api_pass": "Parolă API Softaculous Remote",
+  "provisioning.field.softaculous_app": "Cheie aplicație SSO Softaculous cPanel",
+  "provisioning.field.installatron_url": "URL server Installatron",
+  "provisioning.field.installatron_key": "Cheie API server Installatron",
+  "provisioning.field.installatron_app": "Cheie aplicație SSO Installatron cPanel"
 }
