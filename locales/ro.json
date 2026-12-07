@@ -6969,5 +6969,19 @@
   "domains.ds_algorithm": "Algoritm",
   "domains.ds_digest_type": "Tip digest",
   "domains.ds_digest": "Digest",
-  "error.invalid_ds_record": "Înregistrare DS invalidă"
+  "error.invalid_ds_record": "Înregistrare DS invalidă",
+  "home.domains_expiring": "Domenii care expiră curând",
+  "home.auto_renew": "Reînnoire automată",
+  "home.days_left": "{n} zile",
+  "home.due": "Scadent {date}",
+  "dashboard.open_tickets": "Tichete deschise",
+  "dashboard.domains_expiring": "Domenii care expiră",
+  "site.admin.client_widgets": "Widget-uri acasă client",
+  "site.admin.client_widgets_hint": "Alege ce panouri apar pe tabloul de bord din zona de client.",
+  "site.admin.widget.services": "Servicii active",
+  "site.admin.widget.invoices": "Facturi neplătite",
+  "site.admin.widget.tickets": "Tichete deschise",
+  "site.admin.widget.domains": "Domenii care expiră",
+  "site.admin.widget.announcements": "Anunțuri",
+  "site.admin.widget.kb": "Bază de cunoștințe"
 }

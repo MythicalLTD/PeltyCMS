@@ -6969,5 +6969,19 @@
   "domains.ds_algorithm": "Algorithm",
   "domains.ds_digest_type": "Digest type",
   "domains.ds_digest": "Digest",
-  "error.invalid_ds_record": "Invalid DS record"
+  "error.invalid_ds_record": "Invalid DS record",
+  "home.domains_expiring": "Domains expiring soon",
+  "home.auto_renew": "Auto-renew",
+  "home.days_left": "{n} days",
+  "home.due": "Due {date}",
+  "dashboard.open_tickets": "Open tickets",
+  "dashboard.domains_expiring": "Domains expiring",
+  "site.admin.client_widgets": "Client home widgets",
+  "site.admin.client_widgets_hint": "Choose which panels appear on the client dashboard and drag their order with the arrows.",
+  "site.admin.widget.services": "Active services",
+  "site.admin.widget.invoices": "Unpaid invoices",
+  "site.admin.widget.tickets": "Open tickets",
+  "site.admin.widget.domains": "Domains expiring",
+  "site.admin.widget.announcements": "Announcements",
+  "site.admin.widget.kb": "Knowledgebase"
 }
