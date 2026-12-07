@@ -268,9 +268,15 @@ async fn kb_related_articles_manual_and_category_fallback() {
         .map(|a| a["slug"].as_str().unwrap())
         .collect();
     assert!(slugs.contains(&format!("peer-{tag}").as_str()), "{slugs:?}");
-    assert!(slugs.contains(&format!("other-{tag}").as_str()), "{slugs:?}");
+    assert!(
+        slugs.contains(&format!("other-{tag}").as_str()),
+        "{slugs:?}"
+    );
     assert!(!slugs.iter().any(|s| s.contains("draft")), "{slugs:?}");
-    assert!(!slugs.iter().any(|s| *s == format!("main-{tag}")), "{slugs:?}");
+    assert!(
+        !slugs.iter().any(|s| *s == format!("main-{tag}")),
+        "{slugs:?}"
+    );
 
     // Manual links win (draft excluded from public related).
     let r = call(
@@ -289,10 +295,7 @@ async fn kb_related_articles_manual_and_category_fallback() {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    assert_eq!(
-        r.body["related_ids"],
-        json!([other_id, draft_id, peer_id])
-    );
+    assert_eq!(r.body["related_ids"], json!([other_id, draft_id, peer_id]));
 
     let r = call(
         &app,
@@ -302,10 +305,7 @@ async fn kb_related_articles_manual_and_category_fallback() {
         &admin.h(),
     )
     .await;
-    assert_eq!(
-        r.body["related_ids"],
-        json!([other_id, draft_id, peer_id])
-    );
+    assert_eq!(r.body["related_ids"], json!([other_id, draft_id, peer_id]));
 
     let r = call(
         &app,
