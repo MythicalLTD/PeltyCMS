@@ -52,12 +52,7 @@ pub fn descriptor() -> GatewayDescriptor {
             refunds: true,
             recurring: false,
         },
-        secrets: &[
-            "pay_to_email",
-            "merchant_id",
-            "secret_word",
-            "api_password",
-        ],
+        secrets: &["pay_to_email", "merchant_id", "secret_word", "api_password"],
         settings: SETTINGS,
         currencies: &[
             "AED", "AUD", "BGN", "CAD", "CHF", "CZK", "DKK", "EEK", "EUR", "GBP", "HKD", "HRK",
@@ -110,9 +105,8 @@ pub fn status_md5sig(
     status: &str,
 ) -> String {
     let secret_hash = md5_hex_upper(secret_word.as_bytes());
-    let concat = format!(
-        "{merchant_id}{transaction_id}{secret_hash}{mb_amount}{mb_currency}{status}"
-    );
+    let concat =
+        format!("{merchant_id}{transaction_id}{secret_hash}{mb_amount}{mb_currency}{status}");
     md5_hex_upper(concat.as_bytes())
 }
 
@@ -296,18 +290,17 @@ impl PaymentGateway for SkrillGateway {
     ) -> BoxFuture<'a, Result<RefundResult, GatewayError>> {
         Box::pin(async move {
             let password = md5_hex_lower(self.api_password.as_bytes());
-            let prepare = self
-                .form_spec(
-                    self.refund_base.clone(),
-                    &[
-                        ("action", "prepare".into()),
-                        ("email", self.pay_to_email.clone()),
-                        ("password", password),
-                        ("transaction_id", provider_ref.into()),
-                        ("amount", decimal_str(amount)?),
-                        ("refund_note", idem.into()),
-                    ],
-                );
+            let prepare = self.form_spec(
+                self.refund_base.clone(),
+                &[
+                    ("action", "prepare".into()),
+                    ("email", self.pay_to_email.clone()),
+                    ("password", password),
+                    ("transaction_id", provider_ref.into()),
+                    ("amount", decimal_str(amount)?),
+                    ("refund_note", idem.into()),
+                ],
+            );
             let (_, prep_body) = self.send_text(prepare).await?;
             if let Some(err) = xml_tag(&prep_body, "error_msg") {
                 return Err(GatewayError::Provider(err));
@@ -434,7 +427,9 @@ mod tests {
             "unit-test-only",
             "pay_1",
         );
-        let e = gw.parse_webhook(&Headers::new(), body.as_bytes(), 0).unwrap();
+        let e = gw
+            .parse_webhook(&Headers::new(), body.as_bytes(), 0)
+            .unwrap();
         assert_eq!(
             (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
             (
@@ -508,7 +503,9 @@ mod tests {
             "unit-test-only",
             "pay_1",
         );
-        let e = gw.parse_webhook(&Headers::new(), body.as_bytes(), 0).unwrap();
+        let e = gw
+            .parse_webhook(&Headers::new(), body.as_bytes(), 0)
+            .unwrap();
         assert_eq!(e.kind, WebhookKind::PaymentFailed);
     }
 }

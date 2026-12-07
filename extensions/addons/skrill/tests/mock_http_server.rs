@@ -2,7 +2,7 @@
 //! Real HTTP (reqwest) against a local axum mock server on 127.0.0.1; no
 //! Skrill host is ever contacted.
 use axum::routing::post;
-use axum::{Router, body::Bytes};
+use axum::{body::Bytes, Router};
 use pelty_payments::*;
 use serde_json::json;
 use std::sync::Arc;
