@@ -76,14 +76,30 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         "stripe",
         "paypal",
         "mollie",
+        "payu",
         "razorpay",
         "crypto",
         "paddle",
         "adyen",
+        "klarna",
         "gocardless",
     ] {
         assert!(ids(&r.body).contains(&id.to_string()), "{id} listed");
     }
+    let checkout = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "checkout")
+        .unwrap();
+    assert_eq!(checkout["maturity"].as_str(), Some("sandbox"));
+    let nuvei = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "nuvei")
+        .unwrap();
+    assert_eq!(nuvei["maturity"].as_str(), Some("sandbox"));
     assert!(!r.body.to_string().contains("sk_test_123"));
     let stripe = r.body["items"]
         .as_array()
@@ -97,6 +113,22 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .unwrap()
         .iter()
         .any(|s| s["key"] == "min_amount"));
+    let payu = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "payu")
+        .expect("payu gateway listed");
+    assert_eq!(
+        payu["maturity"].as_str(),
+        Some("sandbox"),
+        "PayU addon.json declares sandbox maturity for admin honesty badges"
+    );
+    assert!(payu["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["key"] == "customer_ip"));
 
     let mollie = r.body["items"]
         .as_array()
@@ -491,3 +523,9 @@ async fn custom_gateway_lifecycle() {
         StatusCode::NOT_FOUND
     );
 }
+        "paystack",
+        "worldpay",
+        "twocheckout",
+        "skrill",
+        "checkout",
+        "nuvei",

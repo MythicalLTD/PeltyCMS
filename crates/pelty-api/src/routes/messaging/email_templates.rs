@@ -87,7 +87,13 @@ fn sample(d: &pelty_notifications::TemplateDef, s: &AppState) -> mail::Vars {
             let val = match *v {
                 "link" => format!("{}/example", s.cfg.public_url),
                 "name" => "Ana Popescu".into(),
+                "email" => "ana@example.com".into(),
                 "invoice_number" => "INV-000123".into(),
+                "order_number" => "1001".into(),
+                "items" => {
+                    "- VPS S (monthly): 10.00 EUR + 5.00 EUR setup\n- Backup (monthly): 2.00 EUR"
+                        .into()
+                }
                 "total" => "49.00 EUR".into(),
                 "due_date" => "2026-11-30".into(),
                 "expires_minutes" => "60".into(),
@@ -95,6 +101,15 @@ fn sample(d: &pelty_notifications::TemplateDef, s: &AppState) -> mail::Vars {
                 "ticket_number" => "T-1042".into(),
                 "reason" => "insufficient_funds".into(),
                 "next_retry" => "2026-12-03".into(),
+                // Login-alert merge fields (admin_login_alert / client_login_alert).
+                "ip" => "203.0.113.42".into(),
+                "location" => "Bucharest, Romania".into(),
+                "city" => "Bucharest".into(),
+                "region" => "B".into(),
+                "country" => "RO".into(),
+                "country_name" => "Romania".into(),
+                "user_agent" => "Mozilla/5.0 (example browser)".into(),
+                "time" => "2026-12-07T12:00:00Z".into(),
                 other => format!("[{other}]"),
             };
             (v.to_string(), val)
@@ -215,7 +230,7 @@ pub async fn send_test(
     let me = pelty_database::users::find(&s.pool, u.user_id)
         .await?
         .ok_or(AppError::Unauthenticated)?;
-    mail::enqueue_always(&s, name.as_str(), &locale, &me.email, sample(d, &s)).await?;
+    mail::enqueue_always(&s, name.as_str(), &locale, &me.email, sample(d, &s), None).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -257,3 +272,9 @@ pub async fn set_enabled(
     .await?;
     Ok(Json(json!({ "name": name, "enabled": b.enabled })))
 }
+                "invoice_date" => "2026-11-01".into(),
+                "date_paid" => "2026-11-15".into(),
+                "amount_paid" => "49.00 EUR".into(),
+                "payment_method" => "stripe".into(),
+                "transaction_id" => "ch_example_123".into(),
+                "amount_due" => "0.00 EUR".into(),

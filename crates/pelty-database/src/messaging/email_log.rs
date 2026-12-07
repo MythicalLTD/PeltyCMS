@@ -3,6 +3,7 @@ use crate::db_err;
 use pelty_core::AppResult;
 use serde::Serialize;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -17,7 +18,7 @@ pub struct EmailLogEntry {
     pub error: Option<String>,
     pub mailer: String,
     #[serde(with = "time::serde::rfc3339")]
-    pub created_at: time::OffsetDateTime,
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -37,6 +38,24 @@ pub struct NewEntry<'a> {
     pub status: &'a str,
     pub error: Option<&'a str>,
     pub mailer: &'a str,
+}
+
+/// Admin / client list filters. Blank fields are ignored.
+#[derive(Debug, Default, Clone)]
+pub struct EmailLogFilter {
+    pub user_id: Option<Uuid>,
+    /// Free-text over recipient or subject (legacy `q=`).
+    pub q: Option<String>,
+    /// Recipient ("To") substring.
+    pub to: Option<String>,
+    /// Subject substring.
+    pub subject: Option<String>,
+    /// Exact status (`sent` / `failed`).
+    pub status: Option<String>,
+    /// `created_at >= from`.
+    pub from: Option<OffsetDateTime>,
+    /// `created_at < until`.
+    pub until: Option<OffsetDateTime>,
 }
 
 /// Record one delivery attempt; the user is matched by e-mail address.
@@ -63,36 +82,83 @@ pub async fn record(pool: &PgPool, e: &NewEntry<'_>) -> AppResult<Uuid> {
 const COLS: &str =
     "id, user_id, recipient, template, locale, subject, status, error, mailer, created_at";
 
-/// Newest first; optional user filter and free-text search on recipient/subject.
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+fn like_pat(s: Option<&str>) -> Option<String> {
+    s.map(|v| format!("%{}%", like_escape(v)))
+}
+
+const WHERE: &str = "($1::uuid IS NULL OR user_id = $1) \
+     AND ($2::text IS NULL OR recipient ILIKE $2 OR subject ILIKE $2) \
+     AND ($3::text IS NULL OR recipient ILIKE $3) \
+     AND ($4::text IS NULL OR subject ILIKE $4) \
+     AND ($5::text IS NULL OR status = $5) \
+     AND ($6::timestamptz IS NULL OR created_at >= $6) \
+     AND ($7::timestamptz IS NULL OR created_at < $7)";
+
+type Binds = (
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+);
+
+fn binds(f: &EmailLogFilter) -> Binds {
+    (
+        f.user_id,
+        like_pat(f.q.as_deref()),
+        like_pat(f.to.as_deref()),
+        like_pat(f.subject.as_deref()),
+        f.status.clone(),
+        f.from,
+        f.until,
+    )
+}
+
+macro_rules! bind_all {
+    ($q:expr, $b:expr) => {
+        $q.bind($b.0)
+            .bind($b.1.as_deref())
+            .bind($b.2.as_deref())
+            .bind($b.3.as_deref())
+            .bind($b.4.as_deref())
+            .bind($b.5)
+            .bind($b.6)
+    };
+}
+
+/// Newest first; optional user + WHMCS-style filters (to / subject / status / date).
 pub async fn list(
     pool: &PgPool,
-    user_id: Option<Uuid>,
-    q: Option<&str>,
+    f: &EmailLogFilter,
     limit: i64,
     offset: i64,
 ) -> AppResult<(Vec<EmailLogEntry>, i64)> {
-    let q = q.map(|s| {
-        format!(
-            "%{}%",
-            s.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        )
-    });
-    let filter = "($1::uuid IS NULL OR user_id = $1) AND ($2::text IS NULL OR recipient ILIKE $2 OR subject ILIKE $2)";
-    let rows = sqlx::query_as::<_, EmailLogEntry>(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM email_log WHERE {filter} ORDER BY created_at DESC, id LIMIT $3 OFFSET $4")))
-        .bind(user_id)
-        .bind(q.as_deref())
-        .bind(limit.clamp(1, 200))
-        .bind(offset.max(0))
-        .fetch_all(pool)
-        .await
+    let b = binds(f);
+    let rows = bind_all!(
+        sqlx::query_as::<_, EmailLogEntry>(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLS} FROM email_log WHERE {WHERE} ORDER BY created_at DESC, id LIMIT $8 OFFSET $9"
+        ))),
+        b
+    )
+    .bind(limit.clamp(1, 200))
+    .bind(offset.max(0))
+    .fetch_all(pool)
+    .await
     .map_err(db_err)?;
-    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM email_log WHERE {filter}"
-    )))
-    .bind(user_id)
-    .bind(q.as_deref())
+    let total: i64 = bind_all!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM email_log WHERE {WHERE}"
+        ))),
+        b
+    )
     .fetch_one(pool)
     .await
     .map_err(db_err)?;
