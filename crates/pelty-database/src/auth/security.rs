@@ -3,6 +3,7 @@
 //! WHMCS-compatible API credentials, versioned ToS, client close/merge.
 use crate::db_err;
 use pelty_core::{AppError, AppResult};
+use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -497,11 +498,84 @@ pub async fn close_customer(pool: &PgPool, id: Uuid) -> AppResult<Option<Option<
     Ok(owner)
 }
 
-/// Re-point every row that references customer `from` to `into`, then close
-/// `from` with `merged_into` set. Runs in one transaction. Returns the number
-/// of re-pointed rows. Tables with a UNIQUE customer reference keep the
-/// target's row (the source row is left on the closed account).
-pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult<i64> {
+/// Credit moved from the duplicate onto the survivor (append-only ledger).
+#[derive(Debug, Clone, Serialize)]
+pub struct MergeCreditMoved {
+    pub currency: String,
+    pub amount: Decimal,
+}
+
+/// Result of merging `from` into `into`.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergeResult {
+    pub moved_rows: i64,
+    pub credit_moved: Vec<MergeCreditMoved>,
+}
+
+fn is_credit_ledger(table: &str) -> bool {
+    table.trim_start_matches("public.") == "credit_ledger"
+}
+
+/// Move net credit balances via append-only adjustments. Historical ledger
+/// rows stay on the closed account; the survivor receives matching credits.
+async fn transfer_credit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    from: Uuid,
+    into: Uuid,
+) -> AppResult<(i64, Vec<MergeCreditMoved>)> {
+    let bals: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT currency::text, sum(amount)
+           FROM credit_ledger WHERE customer_id = $1
+          GROUP BY currency HAVING sum(amount) <> 0
+          ORDER BY currency",
+    )
+    .bind(from)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    let mut rows = 0i64;
+    let mut moved = Vec::with_capacity(bals.len());
+    for (currency, amount) in bals {
+        let note_from = format!("Merged into {into}");
+        let note_into = format!("Merged from {from}");
+        sqlx::query(
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'adjustment',$5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(from)
+        .bind(&currency)
+        .bind(-amount)
+        .bind(&note_from)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        sqlx::query(
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'adjustment',$5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(into)
+        .bind(&currency)
+        .bind(amount)
+        .bind(&note_into)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        rows += 2;
+        moved.push(MergeCreditMoved { currency, amount });
+    }
+    Ok((rows, moved))
+}
+
+/// Re-point every row that references customer `from` to `into`, transfer
+/// credit balances, then close `from` with `merged_into` set and revoke the
+/// duplicate owner's sessions. Runs in one transaction.
+///
+/// Tables with a UNIQUE customer reference keep the target's row (the source
+/// row is left on the closed account). `credit_ledger` is append-only, so net
+/// balances are moved with adjustment rows instead of UPDATEs.
+pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult<MergeResult> {
     if from == into {
         return Err(AppError::Validation("error.merge_same"));
     }
@@ -517,6 +591,12 @@ pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult
     if ok.len() != 2 {
         return Err(AppError::NotFound);
     }
+    let (credit_rows, credit_moved) = transfer_credit(&mut tx, from, into).await?;
+    // Allow invoices_guard to re-point finalized invoices during this merge only.
+    sqlx::query("SELECT set_config('pelty.allow_invoice_customer_reassign', '1', true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     // Every FK column pointing at customers(id), discovered from the catalog.
     let refs: Vec<(String, String)> = sqlx::query_as(
         "SELECT c.conrelid::regclass::text, a.attname::text
@@ -528,8 +608,11 @@ pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult
     .fetch_all(&mut *tx)
     .await
     .map_err(db_err)?;
-    let mut moved = 0i64;
+    let mut moved = credit_rows;
     for (table, col) in refs {
+        if is_credit_ledger(&table) {
+            continue;
+        }
         // Identifiers come from pg_catalog (not user input); quote anyway.
         let q = format!(
             "UPDATE {} SET \"{}\" = $2 WHERE \"{}\" = $1",
@@ -563,14 +646,40 @@ pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult
             Err(e) => return Err(db_err(e)),
         }
     }
-    sqlx::query(
-        "UPDATE customers SET status = 'closed', closed_at = now(), merged_into = $2 WHERE id = $1",
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE customers SET status = 'closed', closed_at = now(), merged_into = $2
+          WHERE id = $1 RETURNING owner_user_id",
     )
     .bind(from)
     .bind(into)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(db_err)?;
+    if let Some(u) = owner {
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(u)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
-    Ok(moved)
+    Ok(MergeResult {
+        moved_rows: moved,
+        credit_moved,
+    })
+}
+
+#[cfg(test)]
+mod merge_transfer_tests {
+    use super::is_credit_ledger;
+
+    #[test]
+    fn credit_ledger_table_names() {
+        assert!(is_credit_ledger("credit_ledger"));
+        assert!(is_credit_ledger("public.credit_ledger"));
+        assert!(!is_credit_ledger("services"));
+        assert!(!is_credit_ledger("credit_ledger_archive"));
+    }
 }

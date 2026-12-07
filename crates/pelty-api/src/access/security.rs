@@ -609,19 +609,38 @@ pub async fn merge_customer(
     Path(id): Path<Uuid>,
     Json(b): Json<MergeBody>,
 ) -> ApiResult<Json<Value>> {
-    let moved = db::merge_customers(&s.pool, id, b.into).await?;
+    let result = db::merge_customers(&s.pool, id, b.into).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "customer.merged",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "into": b.into, "rows": moved }),
+        json!({
+            "into": b.into,
+            "rows": result.moved_rows,
+            "credit_moved": result.credit_moved,
+        }),
     )
     .await?;
-    Ok(Json(
-        json!({ "from": id, "into": b.into, "moved_rows": moved }),
-    ))
+    // WHMCS-parity AfterClientMerge hook surface for addons/plugins.
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "customer.merged",
+        json!({
+            "from": id,
+            "into": b.into,
+            "moved_rows": result.moved_rows,
+            "credit_moved": result.credit_moved,
+            "by": u.user_id,
+        }),
+    ));
+    Ok(Json(json!({
+        "from": id,
+        "into": b.into,
+        "moved_rows": result.moved_rows,
+        "credit_moved": result.credit_moved,
+        "status": "closed",
+    })))
 }
 
 #[cfg(test)]

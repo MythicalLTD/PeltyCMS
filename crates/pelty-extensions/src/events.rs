@@ -119,6 +119,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("user.logged_in", "A user signed in successfully.", &[f("user_id", "uuid", "User")]),
     domain("user.login_alert", "Sign-in from a new IP for an account with login alerts on.", &[f("user_id", "uuid", "User"), f("ip", "string", "Client IP"), f("user_agent", "string", "Browser user agent"), f("location", "string", "Resolved place, or a placeholder when GeoIP has none"), o("country", "string", "ISO country code"), o("city", "string", "City"), o("region", "string", "Region")]),
     domain("customer.closed", "A customer account was closed (GDPR erasure or admin close).", &[f("customer_id", "uuid", "Customer")]),
+    domain("customer.merged", "Staff merged a duplicate client into a surviving client (services, invoices, tickets, domains, and credit move; the duplicate is closed).", &[f("from", "uuid", "Closed duplicate customer"), f("into", "uuid", "Surviving customer"), f("moved_rows", "int", "Rows re-pointed or credit adjustments written"), f("credit_moved", "array", "Per-currency credit balances transferred"), f("by", "uuid", "Staff user")]),
     // ---- orders ----
     domain("order.created", "A customer placed an order.", &[f("order_id", "uuid", "Order"), f("customer_id", "uuid", "Customer"), f("total", "decimal", "Order total"), f("currency", "string", "ISO 4217 code")]),
     domain("order.approved", "An order was accepted and its services created.", &[f("order_id", "uuid", "Order"), f("services", "array", "Created service ids"), o("auto", "bool", "Approved automatically on payment")]),
