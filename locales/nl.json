@@ -6625,5 +6625,12 @@
   "client_announcements.learn_more": "Learn more",
   "error.client_announcement_invalid": "Check the title, message, tone and schedule window.",
   "provisioning.field.ui_url": "Container-UI-URL ({base_url}, {remote_id})",
-  "provisioning.field.enduser_url": "Eindgebruikerspaneel-URL (SSO-omleidingen)"
+  "provisioning.field.enduser_url": "Eindgebruikerspaneel-URL (SSO-omleidingen)",
+  "usage.filter_product": "Filteren op product",
+  "usage.all_products": "Alle producten",
+  "usage.sampled_detail": "{recorded} samples van {services} diensten ({unavailable} niet beschikbaar)",
+  "usage.view_invoice": "Factuur bekijken",
+  "usage.open_estimate": "Schatting",
+  "usage.no_product_metrics": "Dit product heeft nog geen gebruiksmeters.",
+  "usage.key_locked": "Sleutel en product liggen vast na aanmaken; pas prijs, inbegrepen hoeveelheid of bron aan."
 }

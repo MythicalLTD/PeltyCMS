@@ -6625,5 +6625,12 @@
   "client_announcements.learn_more": "Learn more",
   "error.client_announcement_invalid": "Check the title, message, tone and schedule window.",
   "provisioning.field.ui_url": "URL de l'UI conteneur ({base_url}, {remote_id})",
-  "provisioning.field.enduser_url": "URL du panneau utilisateur (redirections SSO)"
+  "provisioning.field.enduser_url": "URL du panneau utilisateur (redirections SSO)",
+  "usage.filter_product": "Filtrer par produit",
+  "usage.all_products": "Tous les produits",
+  "usage.sampled_detail": "{recorded} échantillons sur {services} services ({unavailable} indisponibles)",
+  "usage.view_invoice": "Voir la facture",
+  "usage.open_estimate": "Estimation",
+  "usage.no_product_metrics": "Ce produit n'a pas encore de métriques d'usage.",
+  "usage.key_locked": "La clé et le produit sont fixes après création ; modifiez le prix, l'inclusion ou la source."
 }

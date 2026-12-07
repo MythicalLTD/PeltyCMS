@@ -6625,5 +6625,12 @@
   "client_announcements.learn_more": "Află mai multe",
   "error.client_announcement_invalid": "Verifică titlul, mesajul, tonul și intervalul.",
   "provisioning.field.ui_url": "URL UI container ({base_url}, {remote_id})",
-  "provisioning.field.enduser_url": "URL panou utilizator final (redirecționări SSO)"
+  "provisioning.field.enduser_url": "URL panou utilizator final (redirecționări SSO)",
+  "usage.filter_product": "Filtrează după produs",
+  "usage.all_products": "Toate produsele",
+  "usage.sampled_detail": "{recorded} eșantioane din {services} servicii ({unavailable} indisponibile)",
+  "usage.view_invoice": "Vezi factura",
+  "usage.open_estimate": "Estimare",
+  "usage.no_product_metrics": "Acest produs nu are încă metrici de utilizare.",
+  "usage.key_locked": "Cheia și produsul sunt fixe după creare; actualizează prețul, cantitatea inclusă sau sursa."
 }

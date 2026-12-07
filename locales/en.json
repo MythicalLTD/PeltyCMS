@@ -6625,5 +6625,12 @@
   "client_announcements.learn_more": "Learn more",
   "error.client_announcement_invalid": "Check the title, message, tone and schedule window.",
   "provisioning.field.ui_url": "Container UI URL ({base_url}, {remote_id})",
-  "provisioning.field.enduser_url": "End-user panel URL (SSO redirects)"
+  "provisioning.field.enduser_url": "End-user panel URL (SSO redirects)",
+  "usage.filter_product": "Filter by product",
+  "usage.all_products": "All products",
+  "usage.sampled_detail": "{recorded} samples from {services} services ({unavailable} unavailable)",
+  "usage.view_invoice": "View invoice",
+  "usage.open_estimate": "Estimate",
+  "usage.no_product_metrics": "This product has no usage metrics yet.",
+  "usage.key_locked": "Key and product are fixed after creation; update pricing, inclusion, or source instead."
 }
