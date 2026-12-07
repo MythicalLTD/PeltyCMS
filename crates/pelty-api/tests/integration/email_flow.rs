@@ -247,6 +247,163 @@ async fn registration_sends_verification_and_verify_marks_user() {
 }
 
 #[tokio::test]
+async fn require_email_verification_blocks_orders_and_tickets_until_confirmed() {
+    // One sequential case: parallel suite mates also flip general_settings.
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let admin_me = call(&app, "GET", "/api/v1/auth/me", None, &admin.h()).await;
+    let aid = admin_me.body["id"].as_str().unwrap().to_string();
+    let _ = sqlx::query(
+        "INSERT INTO user_mfa (user_id, secret_enc, enabled_at) VALUES ($1::uuid, '\\x00', now())
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&aid)
+    .execute(&state.pool)
+    .await;
+    let cust = sess(&app, &state, "customer").await;
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    const SUPPORT: &str = "00000000-0000-0000-0002-000000000001";
+    let order = || {
+        json!({
+            "currency": "EUR",
+            "items": [{"product_id": pid, "cycle": "monthly", "config": {oid.clone(): ch[0]}}]
+        })
+    };
+    let open = || {
+        json!({
+            "department_id": SUPPORT,
+            "subject": "Need help",
+            "body": "Please look into this",
+            "priority": "low"
+        })
+    };
+
+    let mut g = pelty_database::general_settings::load(&state.pool)
+        .await
+        .unwrap();
+    g.ordering.require_email_verification = false;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/orders",
+            Some(order()),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/tickets",
+            Some(open()),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    g.ordering.require_email_verification = true;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+
+    let pubg = call(&app, "GET", "/api/v1/public/general", None, &[]).await;
+    assert_eq!(pubg.body["ordering"]["require_email_verification"], true);
+
+    for (path, body) in [
+        ("/api/v1/client/orders", order()),
+        ("/api/v1/client/tickets", open()),
+    ] {
+        let blocked = call(&app, "POST", path, Some(body), &cust.h()).await;
+        assert_eq!(
+            (blocked.status, blocked.body["error"]["code"].as_str()),
+            (
+                StatusCode::CONFLICT,
+                Some("error.email_verification_required")
+            ),
+            "{path} {:?}",
+            blocked.body
+        );
+    }
+
+    // Client resend still works while gated.
+    assert_eq!(
+        call(&app, "POST", "/api/v1/auth/email/resend", None, &cust.h())
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+
+    // Admin force-verify unlocks without the mailbox link.
+    let me = call(&app, "GET", "/api/v1/auth/me", None, &cust.h()).await;
+    let uid = me.body["id"].as_str().unwrap();
+    let url = format!("/api/v1/admin/users/{uid}/verify-email");
+    assert_eq!(
+        call(&app, "POST", &url, None, &admin.h()).await.status,
+        StatusCode::OK
+    );
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/orders",
+            Some(order()),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/tickets",
+            Some(open()),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    // Workspace exposes owner + verification for the force-verify control.
+    let cust_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1::citext",
+    )
+    .bind(&cust.email)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    let ws = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/customers/{cust_id}/workspace"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(ws.status, StatusCode::OK, "{:?}", ws.body);
+    assert_eq!(ws.body["customer"]["owner_user_id"], json!(uid));
+    assert!(ws.body["customer"]["email_verified_at"].as_str().is_some());
+
+    g.ordering.require_email_verification = false;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn admin_edits_templates_per_locale_with_validation() {
     let (app, state) = app().await;
     let admin = sess(&app, &state, "admin").await;

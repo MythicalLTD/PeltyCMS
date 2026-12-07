@@ -24,6 +24,7 @@ export interface QueueItem { id: string; number: number; customer_id: string; cu
 export interface BulkResult { id: string; ok: boolean; error?: string; result?: unknown }
 export interface BulkResponse { ok: number; failed: number; results: BulkResult[] }
 export interface DueReminders { enabled: boolean; days_before: number[] }
+export type QuoteExpiryReminders = DueReminders
 
 /** Parse "7, 3,3" into sorted unique positive days (invalid parts dropped). */
 export function parseDays(s: string): number[] {
@@ -235,6 +236,52 @@ function RemindersTab() {
         <div className="space-y-1">
           <Label htmlFor="d-days">{t("reminders.days_before")}</Label>
           <Input id="d-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7, 3, 1" />
+          {parseDays(days).length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1" data-testid="reminder-schedule-preview">
+              {parseDays(days).map((d) => (
+                <Badge key={d} variant="secondary">{d}</Badge>
+              ))}
+            </div>
+          )}
+        </div>
+        <FormError message={errMsg(m.error, tCode)} />
+        <Button disabled={m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function QuoteExpiryRemindersTab() {
+  const { t, tCode } = useI18n();
+  const q = useQuery({ queryKey: ["admin", "quote-expiry-reminders"], queryFn: () => api<QuoteExpiryReminders>("/admin/settings/quote-expiry-reminders") });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? false);
+  const [days, setDays] = useState(q.data ? q.data.days_before.join(", ") : "");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setDays(q.data.days_before.join(", "));
+    }
+  }
+  const m = useMutation({
+    mutationFn: () => api<QuoteExpiryReminders>("/admin/settings/quote-expiry-reminders", { method: "PUT", body: { enabled, days_before: parseDays(days) } }),
+    onSuccess: (v) => setDays(v.days_before.join(", ")),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("quote_reminders.title")}</CardTitle>
+        <CardDescription>{t("quote_reminders.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="q-on">{t("quote_reminders.enabled")}</Label>
+          <Switch id="q-on" checked={enabled} onCheckedChange={setEnabled} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="q-days">{t("quote_reminders.days_before")}</Label>
+          <Input id="q-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7, 3, 1" />
         </div>
         <FormError message={errMsg(m.error, tCode)} />
         <Button disabled={m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button>
@@ -254,12 +301,47 @@ export function AdminBillingToolsPage() {
           <TabsTrigger value="rules">{t("approval.rules")}</TabsTrigger>
           <TabsTrigger value="invoices">{t("bulk.invoices")}</TabsTrigger>
           <TabsTrigger value="reminders">{t("reminders.title")}</TabsTrigger>
+          <TabsTrigger value="quote-reminders">{t("quote_reminders.title")}</TabsTrigger>
         </TabsList>
         <TabsContent value="queue"><QueueTab /></TabsContent>
         <TabsContent value="rules"><RulesTab /></TabsContent>
         <TabsContent value="invoices"><InvoicesTab /></TabsContent>
         <TabsContent value="reminders"><RemindersTab /></TabsContent>
+        <TabsContent value="quote-reminders"><QuoteExpiryRemindersTab /></TabsContent>
       </Tabs>
     </div>
   );
 }
+                <Badge key={d} variant="secondary">{t("reminders.schedule_day", { days: d })}</Badge>
+/** Client: pay several unpaid invoices from account credit. */
+export function MassPayButton() {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ["client", "invoices", "unpaid"], queryFn: () => api<{ items: Invoice[] }>("/client/invoices?status=unpaid&per_page=100"), enabled: open });
+  const [res, setRes] = useState<{ paid: number; results: BulkResult[] } | null>(null);
+    mutationFn: () => api<{ paid: number; results: BulkResult[] }>("/client/invoices/mass-pay", { method: "POST", body: { ids: sel } }),
+    onSuccess: (r) => { setRes(r); setSel([]); qc.invalidateQueries({ queryKey: ["client"] }); },
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setRes(null); }}>
+      <DialogTrigger asChild><Button size="sm" variant="outline"><CoinsIcon /> {t("masspay.button")}</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("masspay.title")}</DialogTitle>
+          <DialogDescription>{t("masspay.hint")}</DialogDescription>
+        </DialogHeader>
+        <div className="max-h-72 space-y-2 overflow-y-auto">
+          {items.length === 0 && <p className="text-sm text-muted-foreground">{t("billing.no_invoices")}</p>}
+          {items.map((i) => (
+            <label key={i.id} className="flex items-center gap-3 rounded-md border p-2 text-sm">
+              <Checkbox checked={sel.includes(i.id)} onCheckedChange={(v) => setSel((s) => toggle(s, i.id, !!v))} />
+              <span className="font-mono text-xs">{i.number}</span>
+              <span className="ml-auto">{formatMoney(i.total, i.currency, lang)}</span>
+            </label>
+          ))}
+        {res && (
+          <output className="block space-y-1 text-sm">
+            <p>{t("masspay.done").replace("{n}", String(res.paid))}</p>
+            {res.results.filter((r) => !r.ok).map((r) => <p key={r.id} className="text-xs text-muted-foreground">{r.id.slice(0, 8)} · {tCode(r.error ?? "error.unknown")}</p>)}
+          </output>
+        )}
+        <DialogFooter><Button disabled={!sel.length || m.isPending} onClick={() => m.mutate()}>{t("masspay.pay")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
