@@ -551,6 +551,19 @@ async fn load_pay_many(s: &AppState, cid: Uuid, ids: &[Uuid]) -> ApiResult<Vec<i
             .ok_or(AppError::NotFound)?;
         invs.push(inv);
     }
+    let first = &invs[0];
+    for inv in &invs {
+        if inv.currency != first.currency {
+            return Err(AppError::Validation("error.merge_mixed").into());
+        }
+        if inv.status != "unpaid"
+            || inv.amount_paid > Decimal::ZERO
+            || inv.kind != "invoice"
+            || inv.balance() <= Decimal::ZERO
+        {
+            return Err(AppError::Conflict("error.invoice_not_payable").into());
+        }
+    }
     Ok(invs)
 }
 
@@ -630,11 +643,26 @@ pub async fn client_pay_many_gateways(
     let currency = invs[0].currency.clone();
     let amount = invs.iter().fold(Decimal::ZERO, |a, i| a + i.balance());
     let items = crate::routes::gateways::eligible_for(&s, &currency, amount).await?;
+    let invoices = invs
+        .iter()
+        .map(|i| {
+            json!({
+                "id": i.id,
+                "number": i.number,
+                "total": i.total,
+                "amount_paid": i.amount_paid,
+                "balance": i.balance(),
+                "currency": i.currency,
+                "due_at": i.due_at,
+            })
+        })
+        .collect::<Vec<_>>();
     Ok(Json(json!({
         "items": items,
         "currency": currency,
         "amount": amount,
         "invoice_ids": invs.iter().map(|i| i.id).collect::<Vec<_>>(),
+        "invoices": invoices,
         "count": invs.len(),
     })))
 }

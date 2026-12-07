@@ -4856,7 +4856,7 @@
   "client_pay.select_all": "Select all",
   "client_pay.selected_n": "{n} selected ({currency})",
   "client_pay.credit_avail": "Credit {amount}",
-  "client_pay.mixed_currency": "Merge needs one currency. Deselect mixed invoices or pay with credit instead.",
+  "client_pay.mixed_currency": "Card or merge needs one currency. Deselect mixed invoices, or pay with credit instead.",
   "client_pay.merge_pay": "Merge & pay",
   "billing.invoices_hint": "All invoices. Use the unpaid list above to pay several at once.",
   "credit.client_hint": "Balances and recent credit activity.",

@@ -4856,7 +4856,7 @@
   "client_pay.select_all": "Selectează tot",
   "client_pay.selected_n": "{n} selectate ({currency})",
   "client_pay.credit_avail": "Credit {amount}",
-  "client_pay.mixed_currency": "Unificarea cere o singură monedă. Deselectează facturile amestecate sau plătește din credit.",
+  "client_pay.mixed_currency": "Cardul sau unificarea cer o singură monedă. Deselectează facturile amestecate, sau plătește din credit.",
   "client_pay.merge_pay": "Unește și plătește",
   "billing.invoices_hint": "Toate facturile. Folosește lista de mai sus pentru plăți multiple.",
   "credit.client_hint": "Solduri și activitate recentă pe credit.",
