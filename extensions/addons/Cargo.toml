@@ -41,6 +41,8 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "wechatpay",
+    "alipay",
     "manual",
     "custom",
     "prov-pterodactyl",

@@ -675,6 +675,154 @@ mod adyen {
     }
 }
 
+mod alipay {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("alipay", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_alipay::alipay::*;
+    use pelty_payments::http::hmac_sha256;
+    use pelty_payments::*;
+    use std::collections::BTreeMap;
+
+    fn sign_body(secret: &str, pairs: &[(&str, &str)]) -> String {
+        let mut m: BTreeMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect();
+        let canonical = m
+            .iter()
+            .filter(|(k, v)| k.as_str() != "sign" && !v.is_empty())
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let sign = hex::encode(hmac_sha256(secret.as_bytes(), canonical.as_bytes()));
+        m.insert("sign".into(), sign);
+        m.iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn page_pay_and_notify() {
+        let t = MockTransport::new();
+        assert!(t.offline());
+        let gw = factory(&cfg(
+            "alipay",
+            serde_json::json!({}),
+            &[("app_id", "2021000000000000"), ("app_secret", "sekrit")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"alipay_trade_page_pay_response":{"code":"10000","out_trade_no":"pay_1","payment_url":"https://openapi-sandbox.dl.alipaydev.com/cashier?out_trade_no=pay_1"}}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("10.00", "CNY")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://openapi-sandbox.dl.alipaydev.com/cashier?out_trade_no=pay_1".into(),
+                provider_ref: "pay_1".into()
+            }
+        );
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://openapi-sandbox.dl.alipaydev.com"));
+        let body = sign_body(
+            "sekrit",
+            &[
+                ("out_trade_no", "pay_1"),
+                ("trade_no", "2023120100001"),
+                ("trade_status", "TRADE_SUCCESS"),
+            ],
+        );
+        t.push(
+            200,
+            r#"{"alipay_trade_query_response":{"code":"10000","out_trade_no":"pay_1","trade_no":"2023120100001","trade_status":"TRADE_SUCCESS"}}"#,
+        );
+        let e = gw
+            .handle_webhook(&Headers::new(), body.as_bytes(), 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"))
+        );
+    }
+}
+
+mod wechatpay {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("wechatpay", c)
+    }
+
+    use crate::test_util::*;
+    use base64::Engine;
+    use pelty_addon_gateway_wechatpay::wechatpay::*;
+    use pelty_payments::http::hmac_sha256;
+    use pelty_payments::*;
+
+    fn sig(secret: &str, body: &str) -> String {
+        base64::engine::general_purpose::STANDARD
+            .encode(hmac_sha256(secret.as_bytes(), body.as_bytes()))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn h5_and_notify() {
+        let t = MockTransport::new();
+        assert!(t.offline());
+        let gw = factory(&cfg(
+            "wechatpay",
+            serde_json::json!({}),
+            &[
+                ("app_id", "wx123"),
+                ("mch_id", "1900000000"),
+                ("api_v3_key", "v3key"),
+                ("serial_no", "SERIAL1"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1"}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("10.00", "CNY")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1".into(),
+                provider_ref: "pay_1".into()
+            }
+        );
+        assert!(t.requests()[0]
+            .url
+            .starts_with("https://api.mch.weixin.qq.com"));
+        let body = r#"{"event_type":"TRANSACTION.SUCCESS","out_trade_no":"pay_1"}"#;
+        t.push(
+            200,
+            r#"{"out_trade_no":"pay_1","trade_state":"SUCCESS","transaction_id":"4200001"}"#,
+        );
+        let e = gw
+            .handle_webhook(
+                &hdrs(&[("wechatpay-signature", &sig("v3key", body))]),
+                body.as_bytes(),
+                0,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"))
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

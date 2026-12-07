@@ -3038,6 +3038,21 @@ dependencies = [
  "time",
 ]
 
+
+[[package]]
+name = "pelty-addon-gateway-alipay"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+]
+
 [[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
@@ -3215,6 +3230,22 @@ dependencies = [
  "time",
 ]
 
+
+[[package]]
+name = "pelty-addon-gateway-wechatpay"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+]
+
 [[package]]
 name = "pelty-addon-registrar-centralnic"
 version = "0.1.0"
@@ -3367,6 +3398,7 @@ dependencies = [
  "maxminddb",
  "pdf-writer",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-alipay",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
@@ -3376,6 +3408,7 @@ dependencies = [
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-wechatpay",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
@@ -3668,6 +3701,7 @@ dependencies = [
  "hex",
  "hmac",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-alipay",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
@@ -3677,6 +3711,7 @@ dependencies = [
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-wechatpay",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
  "pelty-extensions",
