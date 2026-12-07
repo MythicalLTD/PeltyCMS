@@ -41,6 +41,8 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "worldpay",
+    "twocheckout",
     "manual",
     "custom",
     "prov-pterodactyl",
