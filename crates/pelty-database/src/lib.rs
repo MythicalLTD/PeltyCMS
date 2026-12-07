@@ -80,6 +80,7 @@ pub use commerce::orders;
 pub use commerce::storefront;
 pub use commerce::OrderService;
 pub mod hosting;
+pub use hosting::cancellation_reasons;
 pub use hosting::module_ext;
 pub use hosting::provisioning;
 pub use hosting::server_import;
