@@ -82,6 +82,7 @@ pub use commerce::catalog;
 pub use commerce::order_approval;
 pub use commerce::order_forms;
 pub use commerce::orders;
+pub use commerce::product_downloads;
 pub use commerce::storefront;
 pub use commerce::OrderService;
 pub mod hosting;

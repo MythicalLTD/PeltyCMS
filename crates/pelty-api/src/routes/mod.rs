@@ -28,6 +28,7 @@ pub use commerce::bundles;
 pub use commerce::catalog;
 pub use commerce::data_feeds;
 pub use commerce::order_forms;
+pub use commerce::product_downloads;
 pub use commerce::store;
 pub mod hosting;
 pub use hosting::cancellation_reasons;
@@ -191,6 +192,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(customers::router())
         .merge(customer_workspace::router())
         .merge(catalog::router())
+        .merge(product_downloads::router())
         .merge(coupons::router())
         .merge(provisioning::router())
         .merge(modules_ext::router())

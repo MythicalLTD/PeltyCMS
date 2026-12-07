@@ -7,4 +7,5 @@ export * from "./OrderDetail";
 export * from "./OrderForms";
 export * from "./ProductAddons";
 export * from "./ProductDialog";
+export * from "./ProductDownloads";
 export * from "./ServicePlan";
