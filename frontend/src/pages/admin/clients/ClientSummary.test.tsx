@@ -19,7 +19,7 @@ Element.prototype.scrollIntoView ??= () => {};
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
 
 function workspace(id = "c1", manage = false): CustomerWorkspace {
-  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z" };
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", vat_number: "", tax_exempt: false, created_at: "2026-01-01T00:00:00Z" };
   return {
     customer, access: { finance: false, services: false, support: false, operations: false, audit: false, manage_customer: manage },
     counts: { services_active: null, services_total: null, domains_total: null, tickets_open: null },
@@ -226,5 +226,28 @@ describe("unified customer workspace", () => {
     expect(screen.getAllByText("12.34 EUR").length).toBeGreaterThan(0);
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getAllByRole("link").some(link => link.getAttribute("href") === "/admin/invoices/i")).toBe(true);
+  });
+  it("shows a tax-exempt switch on the profile tab for managers and a badge in the header when set", async () => {
+    const data = workspace("c1", true);
+    data.customer.tax_exempt = true;
+    data.customer.vat_number = "RO1234567890";
+    const { fetcher } = mount(data, ["customers.manage"], "/admin/customers/c1?tab=summary");
+    await screen.findByText("Ada Customer");
+    expect(screen.getAllByText("Tax exempt").length).toBeGreaterThan(0);
+    expect(screen.getByText("RO1234567890")).toBeTruthy();
+    const toggle = screen.getByRole("switch", { name: "Tax exempt" });
+    expect(toggle.getAttribute("data-state")).toBe("checked");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetcher.mock.calls.some(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH")).toBe(true));
+    const patch = fetcher.mock.calls.find(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ tax_exempt: false });
+  });
+  it("does not offer the tax-exempt toggle without manage permission", async () => {
+    const data = workspace();
+    data.customer.tax_exempt = true;
+    mount(data, ["customers.read"], "/admin/customers/c1?tab=summary");
+    await screen.findByText("Ada Customer");
+    expect(screen.getAllByText("Tax exempt").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("switch", { name: "Tax exempt" })).toBeNull();
   });
 });

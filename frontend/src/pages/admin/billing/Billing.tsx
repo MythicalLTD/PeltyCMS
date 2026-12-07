@@ -369,3 +369,12 @@ export function AdminJobsPage() {
     </div>
   );
 }
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
+import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
+import { formatDate, formatMoney, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { TaxExemptToggle } from "@/components/billing/TaxExemptToggle";
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}</span> },
+        { header: t("billing.tax_exempt"), cell: (c) => <TaxExemptToggle customerId={c.id} exempt={!!c.tax_exempt} compact /> },
+        { header: "", cell: (c) => <div className="flex flex-wrap justify-end gap-2"><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /></div> },
+        actions={<InvoiceActions inv={inv} items={data.items} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
+        actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />

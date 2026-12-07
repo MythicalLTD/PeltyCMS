@@ -297,3 +297,20 @@ function SubAccountsCard({ customerId }: { customerId: string }) {
     </Card>
   );
 }
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { TaxExemptBadge, TaxExemptToggle } from "@/components/billing/TaxExemptToggle";
+        <PageHeader title={displayName(c)} description={<span className="flex flex-wrap items-center gap-2"><span className="break-all">{c.email}</span><StatusBadge status={c.status} /><TaxExemptBadge exempt={c.tax_exempt} />{!manage && <Badge variant="secondary">{tCode("workspace.read_only")}</Badge>}</span>} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={q.isFetching} onClick={() => void refresh()}><ArrowClockwiseIcon className={q.isFetching ? "animate-spin" : ""} />{tCode("workspace.refresh")}</Button>{manage && <><ClientAccountActions customerId={c.id} closed={c.status === "closed"} /><CustomerKycDialog customerId={c.id} label={tCode("workspace.kyc")} /></>}{access.finance && access.manage_customer && <CreditDialog customerId={c.id} currency={c.currency} />}</div>} />
+            <CardContent className="grid gap-3 text-sm">
+              <div className="grid gap-1">
+                {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone, c.tax_id].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
+                {c.vat_number ? <div><span className="text-muted-foreground">{t("billing.vat_number")}: </span><span className="font-mono text-xs">{c.vat_number}</span></div> : null}
+                <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
+              {manage ? <TaxExemptToggle customerId={c.id} exempt={!!c.tax_exempt} /> : (
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground">{t("billing.tax_exempt")}</span>
+                  {c.tax_exempt ? <TaxExemptBadge exempt /> : <span>{t("content.no")}</span>}
+                </div>
+              )}
+            { header: t("client.note"), cell: (x) => x.note || x.kind },
+            <Card key={n.id}><CardContent className="pt-6 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-2 text-xs text-muted-foreground">{n.author ?? "-"} · {formatDateTime(n.created_at, lang)}</p></CardContent></Card>

@@ -257,6 +257,24 @@ async fn tax_rules_vat_reverse_charge_exempt_inclusive_and_compound() {
         "{:?}",
         r.body
     );
+    let ws = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/customers/{ex}/workspace"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (
+            ws.status,
+            ws.body["customer"]["tax_exempt"].as_bool(),
+            ws.body["customer"]["vat_number"].as_str()
+        ),
+        (StatusCode::OK, Some(true), Some("")),
+        "{:?}",
+        ws.body["customer"]
+    );
     assert_eq!(
         n(&invoice(
             &app,
