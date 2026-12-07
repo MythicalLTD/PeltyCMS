@@ -1,9 +1,10 @@
 //! In-memory registrar for tests and demos.
 use pelty_provisioning::registrar::{
-    Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
+    Contact, EppMessage, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult,
+    RemoteDomain, TldCost,
 };
 use pelty_provisioning::BoxFuture;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -22,11 +23,23 @@ struct MockEntry {
     dns: Vec<pelty_provisioning::registrar::DnsZoneRecord>,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+struct MockState {
+    #[serde(default)]
+    domains: HashMap<String, MockEntry>,
+    #[serde(default)]
+    messages: Vec<EppMessage>,
+    #[serde(default)]
+    next_msg: u64,
+}
+
 /// In-memory registrar: names starting with `taken` are unavailable and the
 /// transfer auth code `BAD` is rejected. `calls` records every operation.
 #[derive(Default)]
 pub struct MockRegistrar {
     domains: Mutex<HashMap<String, MockEntry>>,
+    messages: Mutex<VecDeque<EppMessage>>,
+    next_msg: Mutex<u64>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -46,16 +59,67 @@ impl MockRegistrar {
             .map_err(|_| RegistrarError::Remote("poisoned".into()))?;
         f(&mut g)
     }
-    /// Domain table as JSON, so a stateless host (a WASM addon instance is
-    /// fresh per call) can persist it between calls.
+    fn push_msg(&self, code: &str, domain: &str, msg: String) {
+        let id = {
+            let Ok(mut n) = self.next_msg.lock() else {
+                return;
+            };
+            *n += 1;
+            format!("MOCK-{n}")
+        };
+        let Ok(mut q) = self.messages.lock() else {
+            return;
+        };
+        let count = (q.len() as u32).saturating_add(1);
+        q.push_back(EppMessage {
+            id,
+            msg,
+            queue_count: Some(count),
+            q_date: Some(chrono_date()),
+            domain: Some(domain.to_ascii_lowercase()),
+            code: Some(code.into()),
+        });
+        // Refresh counts so the head always reports remaining depth.
+        let total = q.len() as u32;
+        for (i, m) in q.iter_mut().enumerate() {
+            m.queue_count = Some(total.saturating_sub(i as u32));
+        }
+    }
+    /// Domain table (+ EPP inbox) as JSON, so a stateless host (a WASM addon
+    /// instance is fresh per call) can persist it between calls.
     pub fn snapshot(&self) -> String {
-        self.with(|m| Ok(serde_json::to_string(m).unwrap_or_else(|_| "{}".into())))
-            .unwrap_or_else(|_| "{}".into())
+        let domains = self.domains.lock().map(|g| g.clone()).unwrap_or_default();
+        let messages = self
+            .messages
+            .lock()
+            .map(|q| q.iter().cloned().collect())
+            .unwrap_or_default();
+        let next_msg = self.next_msg.lock().map(|n| *n).unwrap_or(0);
+        serde_json::to_string(&MockState {
+            domains,
+            messages,
+            next_msg,
+        })
+        .unwrap_or_else(|_| "{}".into())
     }
     /// Rebuild from [`Self::snapshot`]; unreadable input starts empty.
+    /// Accepts the legacy domains-only map for older addon kv values.
     pub fn from_snapshot(s: &str) -> Self {
+        let v: serde_json::Value = serde_json::from_str(s).unwrap_or(serde_json::Value::Null);
+        if v.get("domains").is_some() || v.get("messages").is_some() || v.get("next_msg").is_some()
+        {
+            let st: MockState = serde_json::from_value(v).unwrap_or_default();
+            return MockRegistrar {
+                domains: Mutex::new(st.domains),
+                messages: Mutex::new(st.messages.into()),
+                next_msg: Mutex::new(st.next_msg),
+                calls: Mutex::new(Vec::new()),
+            };
+        }
         MockRegistrar {
             domains: Mutex::new(serde_json::from_str(s).unwrap_or_default()),
+            messages: Mutex::new(VecDeque::new()),
+            next_msg: Mutex::new(0),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -68,6 +132,28 @@ impl MockRegistrar {
             }
             Ok(())
         });
+    }
+    /// Test hook: enqueue a registrar message.
+    pub fn enqueue(&self, code: &str, domain: &str, msg: impl Into<String>) {
+        self.push_msg(code, domain, msg.into());
+    }
+}
+
+fn chrono_date() -> String {
+    // Stable demo date; real registrars send registry queue timestamps.
+    "2026-05-07".into()
+}
+
+fn blank_entry(expires_on: &str, nameservers: Vec<String>, contact: Contact) -> MockEntry {
+    MockEntry {
+        expires_on: expires_on.into(),
+        nameservers,
+        contact,
+        status: "active".into(),
+        locked: true,
+        privacy: false,
+        dnssec: false,
+        dns: vec![],
     }
 }
 
@@ -126,19 +212,17 @@ impl RegistrarModule for MockRegistrar {
             }
             m.insert(
                 domain.into(),
-                MockEntry {
-                    expires_on: expires_on.into(),
-                    nameservers: nameservers.to_vec(),
-                    contact: registrant.clone(),
-                    status: "active".into(),
-                    locked: true,
-                    privacy: false,
-                    dnssec: false,
-                    dns: vec![],
-                },
+                blank_entry(expires_on, nameservers.to_vec(), registrant.clone()),
             );
             Ok(())
         });
+        if r.is_ok() {
+            self.push_msg(
+                "register",
+                domain,
+                format!("Domain {domain} registered for {years} year(s)."),
+            );
+        }
         Box::pin(async move { r })
     }
     fn renew<'a>(
@@ -154,6 +238,13 @@ impl RegistrarModule for MockRegistrar {
             e.status = "active".into();
             Ok(())
         });
+        if r.is_ok() {
+            self.push_msg(
+                "renew",
+                domain,
+                format!("Domain {domain} renewed for {years} year(s)."),
+            );
+        }
         Box::pin(async move { r })
     }
     fn transfer<'a>(
@@ -169,19 +260,17 @@ impl RegistrarModule for MockRegistrar {
             }
             m.insert(
                 domain.into(),
-                MockEntry {
-                    expires_on: expires_on.into(),
-                    nameservers: Vec::new(),
-                    contact: Contact::default(),
-                    status: "active".into(),
-                    locked: true,
-                    privacy: false,
-                    dnssec: false,
-                    dns: vec![],
-                },
+                blank_entry(expires_on, Vec::new(), Contact::default()),
             );
             Ok(())
         });
+        if r.is_ok() {
+            self.push_msg(
+                "transfer",
+                domain,
+                format!("Domain {domain} transfer completed."),
+            );
+        }
         Box::pin(async move { r })
     }
     fn set_nameservers<'a>(
@@ -298,6 +387,40 @@ impl RegistrarModule for MockRegistrar {
         });
         Box::pin(async move { r })
     }
+    fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<EppMessage>>> {
+        self.log("poll".into());
+        let r = self
+            .messages
+            .lock()
+            .map_err(|_| RegistrarError::Remote("poisoned".into()))
+            .map(|q| q.front().cloned());
+        Box::pin(async move { r })
+    }
+    fn ack_message<'a>(&'a self, msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
+        self.log(format!("ack {msg_id}"));
+        let r = (|| {
+            let mut q = self
+                .messages
+                .lock()
+                .map_err(|_| RegistrarError::Remote("poisoned".into()))?;
+            let head = q
+                .front()
+                .ok_or_else(|| RegistrarError::Remote("no message to acknowledge".into()))?;
+            if head.id != msg_id {
+                return Err(RegistrarError::Remote(format!(
+                    "ack id mismatch: expected {}, got {msg_id}",
+                    head.id
+                )));
+            }
+            q.pop_front();
+            let total = q.len() as u32;
+            for (i, m) in q.iter_mut().enumerate() {
+                m.queue_count = Some(total.saturating_sub(i as u32));
+            }
+            Ok(())
+        })();
+        Box::pin(async move { r })
+    }
 }
 
 #[cfg(test)]
@@ -333,5 +456,42 @@ mod tests {
             m.renew("nope.com", 1, "2027-01-01").await,
             Err(RegistrarError::UnknownDomain)
         ));
+    }
+
+    #[tokio::test]
+    async fn epp_poll_ack_queue() {
+        let m = MockRegistrar::default();
+        let c = Contact {
+            name: "A".into(),
+            email: "a@x.io".into(),
+            ..Default::default()
+        };
+        m.register("poll.test", 1, "2027-01-01", &c, &[])
+            .await
+            .unwrap();
+        m.enqueue("notice", "poll.test", "Extra notice");
+        let first = m.poll_message().await.unwrap().expect("queued");
+        assert_eq!(first.code.as_deref(), Some("register"));
+        assert_eq!(first.domain.as_deref(), Some("poll.test"));
+        assert_eq!(first.queue_count, Some(2));
+        // Peek again: same head until ack.
+        assert_eq!(m.poll_message().await.unwrap().unwrap().id, first.id);
+        m.ack_message(&first.id).await.unwrap();
+        let second = m.poll_message().await.unwrap().unwrap();
+        assert_eq!(second.msg, "Extra notice");
+        assert_eq!(second.queue_count, Some(1));
+        m.ack_message(&second.id).await.unwrap();
+        assert!(m.poll_message().await.unwrap().is_none());
+        // Snapshot round-trip keeps the empty queue and next id.
+        let m2 = MockRegistrar::from_snapshot(&m.snapshot());
+        assert!(m2.poll_message().await.unwrap().is_none());
+        m2.enqueue("ping", "poll.test", "after");
+        assert_eq!(
+            m2.poll_message().await.unwrap().unwrap().id,
+            format!("MOCK-{}", {
+                // next_msg was advanced by register+enqueue above
+                3
+            })
+        );
     }
 }

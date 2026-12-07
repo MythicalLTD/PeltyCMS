@@ -615,6 +615,26 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<registrar::EppMessage>>> {
+        // `null` = empty queue; unknown op = unsupported (older addons).
+        Box::pin(async move {
+            match self.op("poll_message", json!({})).await {
+                Ok(v) if v.is_null() => Ok(None),
+                Ok(v) => serde_json::from_value(v).map(Some).map_err(|e| {
+                    registrar::RegistrarError::Remote(format!("addon: bad reply {e}"))
+                }),
+                Err(registrar::RegistrarError::Remote(m)) if m.starts_with("unknown op") => {
+                    Err(registrar::RegistrarError::Unsupported)
+                }
+                Err(e) => Err(e),
+            }
+        })
+    }
+    fn ack_message<'a>(&'a self, msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(
+            async move { optional_unit(self.op("ack_message", json!({ "msg_id": msg_id })).await) },
+        )
+    }
 }
 
 /// Optional registrar ops: older addons answer "unknown op" (= unsupported).

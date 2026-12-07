@@ -87,6 +87,9 @@ pub fn router() -> Router<AppState> {
         .route("/admin/registrars", get(admin_registrars))
         .route("/admin/domains", get(admin_list))
         .route("/admin/domains/run", post(admin_run))
+        .route("/admin/domains/epp-messages", get(admin_epp_messages))
+        .route("/admin/domains/epp-messages/poll", post(admin_epp_poll))
+        .route("/admin/domains/epp-messages/{id}/ack", post(admin_epp_ack))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
         .route("/admin/domains/{id}/epp", post(admin_epp))
@@ -1496,4 +1499,142 @@ pub async fn admin_rv_settings_put(
     )
     .await?;
     admin_rv_settings(State(s), RequirePermission(u, p)).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EppMsgQuery {
+    pub registrar: Option<String>,
+    pub status: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/domains/epp-messages", responses((status = 200)))]
+pub async fn admin_epp_messages(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Query(q): Query<EppMsgQuery>,
+) -> ApiResult<Json<Value>> {
+    let status = q
+        .status
+        .as_deref()
+        .filter(|s| *s == "pending" || *s == "acked");
+    let items = pelty_database::epp_messages::list(
+        &s.pool,
+        q.registrar.as_deref().filter(|r| !r.is_empty()),
+        status,
+        q.limit.unwrap_or(50),
+    )
+    .await?;
+    Ok(Json(json!({ "items": items })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct EppPollBody {
+    pub registrar: String,
+}
+
+/// Poll the next EPP message from a registrar and store it for staff review.
+#[utoipa::path(post, path = "/api/v1/admin/domains/epp-messages/poll", request_body = EppPollBody, responses((status = 200), (status = 409), (status = 422)))]
+pub async fn admin_epp_poll(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Json(b): Json<EppPollBody>,
+) -> ApiResult<Json<Value>> {
+    let registrar = b.registrar.trim();
+    if registrar.is_empty() || registrar.len() > 64 {
+        return Err(AppError::Validation("error.registrar_unavailable").into());
+    }
+    let reg = crate::addons::registrar(&s, registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    let msg = match reg.poll_message().await {
+        Ok(m) => m,
+        Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Conflict("error.epp_poll_unsupported").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    };
+    let Some(msg) = msg else {
+        return Ok(Json(json!({ "empty": true, "message": Value::Null })));
+    };
+    if msg.id.trim().is_empty() || msg.id.len() > 128 {
+        return Err(AppError::Validation("error.registrar_rejected").into());
+    }
+    let stored = pelty_database::epp_messages::upsert_polled(
+        &s.pool,
+        registrar,
+        &msg.id,
+        &msg.msg.chars().take(4000).collect::<String>(),
+        msg.domain.as_deref(),
+        msg.code.as_deref(),
+        msg.q_date.as_deref(),
+        msg.queue_count.map(|c| c as i32),
+    )
+    .await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.epp_polled",
+        Some(&stored.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "registrar": registrar, "remote_id": msg.id }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.epp_polled",
+        json!({
+            "message_id": stored.id,
+            "registrar": registrar,
+            "remote_id": msg.id,
+            "by": u.user_id
+        }),
+    ));
+    Ok(Json(json!({ "empty": false, "message": stored })))
+}
+
+/// Acknowledge a stored EPP message at the registrar and mark it acked locally.
+#[utoipa::path(post, path = "/api/v1/admin/domains/epp-messages/{id}/ack", responses((status = 200), (status = 404), (status = 409), (status = 422)))]
+pub async fn admin_epp_ack(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let row = pelty_database::epp_messages::get(&s.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if row.status == "acked" {
+        return Ok(Json(json!({ "message": row })));
+    }
+    let reg = crate::addons::registrar(&s, &row.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    match reg.ack_message(&row.remote_id).await {
+        Ok(()) => {}
+        Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Conflict("error.epp_poll_unsupported").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    }
+    let stored = pelty_database::epp_messages::mark_acked(&s.pool, id)
+        .await?
+        .unwrap_or(row);
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.epp_acked",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "registrar": stored.registrar, "remote_id": stored.remote_id }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.epp_acked",
+        json!({
+            "message_id": id,
+            "registrar": stored.registrar,
+            "remote_id": stored.remote_id,
+            "by": u.user_id
+        }),
+    ));
+    Ok(Json(json!({ "message": stored })))
 }

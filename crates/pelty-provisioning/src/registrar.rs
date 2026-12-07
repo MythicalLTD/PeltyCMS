@@ -67,6 +67,27 @@ pub struct RemoteDomain {
     pub nameservers: Vec<String>,
 }
 
+/// One message from a registrar EPP poll queue (RFC 5730 `<msgQ>`).
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct EppMessage {
+    /// Registrar message id (`msgID`).
+    pub id: String,
+    /// Human-readable message body.
+    pub msg: String,
+    /// Remaining queue depth including this message, when the registrar reports it.
+    #[serde(default)]
+    pub queue_count: Option<u32>,
+    /// Queue date from the registrar (ISO date or RFC3339), when present.
+    #[serde(default)]
+    pub q_date: Option<String>,
+    /// Related domain name, when the message is about one name.
+    #[serde(default)]
+    pub domain: Option<String>,
+    /// Registrar-specific message type / code.
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
 /// One DNS record pushed to a registrar or DNS host (Cloudflare, etc.).
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct DnsZoneRecord {
@@ -252,6 +273,16 @@ pub trait RegistrarModule: Send + Sync {
         _domain: &'a str,
         _enabled: bool,
     ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Poll the next message from the registrar EPP message queue (RFC 5730).
+    /// `Ok(None)` = empty queue. Default: unsupported.
+    fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<EppMessage>>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Acknowledge (dequeue) a previously polled EPP message by id.
+    /// Default: unsupported.
+    fn ack_message<'a>(&'a self, _msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
     /// A copy configured with the registrar addon's settings (API keys…).

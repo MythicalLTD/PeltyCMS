@@ -210,6 +210,8 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("domain.contact_changed", "A domain's registrant contact changed.", &[f("domain_id", "uuid", "Domain")]),
     domain("domain.auto_renew_changed", "Auto-renew was switched on or off.", &[f("domain_id", "uuid", "Domain"), f("auto_renew", "bool", "New value")]),
     domain("domain.epp_revealed", "A domain's transfer (EPP) code was shown.", &[f("domain_id", "uuid", "Domain"), f("by", "uuid", "User who revealed it")]),
+    domain("domain.epp_polled", "Staff polled a registrar EPP message queue.", &[f("message_id", "uuid", "Stored message"), f("registrar", "string", "Registrar id"), f("remote_id", "string", "Registrar msgID"), f("by", "uuid", "Staff user")]),
+    domain("domain.epp_acked", "Staff acknowledged a registrar EPP message.", &[f("message_id", "uuid", "Stored message"), f("registrar", "string", "Registrar id"), f("remote_id", "string", "Registrar msgID"), f("by", "uuid", "Staff user")]),
     domain("domain.renewal_requested", "A client requested an early renewal (invoiced).", &[f("domain_id", "uuid", "Domain"), f("invoice_id", "uuid", "Renewal invoice"), f("years", "int", "Years")]),
     domain("domain.updated", "Staff edited a domain's status or expiry.", &[f("domain_id", "uuid", "Domain"), o("status", "string", "New status"), f("by", "uuid", "Staff user")]),
     domain("domain.synced", "Staff synced a domain with its registrar.", &[f("domain_id", "uuid", "Domain")]),

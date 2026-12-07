@@ -28,7 +28,7 @@ import { AdminSslList } from "@/components/domains/SslStatus";
 import { Textarea } from "@/components/ui/textarea";
 import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
 import { DomainStatus } from "@/pages/client/services/Domains";
-import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
+import { EppPollCard, PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
 
 const EMPTY: Tld = { tld: "", currency: "EUR", register_price: "0.00", renew_price: "0.00", transfer_price: "0.00", min_years: 1, max_years: 10, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -271,6 +271,7 @@ export function AdminDomainsPage() {
           <TabsTrigger value="domains">{t("domains.title")}</TabsTrigger>
           <TabsTrigger value="pricing">{t("domains.pricing")}</TabsTrigger>
           <TabsTrigger value="sync">{t("domains.tab_sync")}</TabsTrigger>
+          <TabsTrigger value="epp">{t("domains.tab_epp")}</TabsTrigger>
           <TabsTrigger value="fields">{t("domains.tab_fields")}</TabsTrigger>
           <TabsTrigger value="defaults">{t("domains.defaults")}</TabsTrigger>
           <TabsTrigger value="ssl">{t("ssl.title")}</TabsTrigger>
@@ -278,6 +279,7 @@ export function AdminDomainsPage() {
         <TabsContent value="ssl"><AdminSslList /></TabsContent>
         <TabsContent value="defaults"><DomainDefaultsCard /></TabsContent>
         <TabsContent value="sync"><PriceSyncCard /></TabsContent>
+        <TabsContent value="epp"><EppPollCard /></TabsContent>
         <TabsContent value="fields"><TldFieldsCard /></TabsContent>
         <TabsContent value="domains"><DomainList /></TabsContent>
         <TabsContent value="pricing"><TldPricing /></TabsContent>

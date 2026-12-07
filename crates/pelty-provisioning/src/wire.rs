@@ -307,6 +307,15 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "poll_message" => block_on(Box::pin(async move {
+            m.poll_message().await.map(|m| json!(m)).map_err(e)
+        }))?,
+        "ack_message" => {
+            let msg_id = s("msg_id");
+            block_on(Box::pin(async move {
+                m.ack_message(&msg_id).await.map(|_| Value::Null).map_err(e)
+            }))?
+        }
         other => return Err(format!("remote:unknown op {other}")),
     };
     Ok(out.to_string())

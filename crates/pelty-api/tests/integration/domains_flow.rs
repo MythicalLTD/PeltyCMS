@@ -9,6 +9,132 @@ async fn pay(app: &axum::Router, admin: &Sess, iid: &str, amount: &Value) {
 }
 
 #[tokio::test]
+async fn epp_message_poll_ack() {
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let cust = sess(&app, &state, "customer").await;
+    let tld = format!("e{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let base = json!({"tld": tld, "currency": "EUR", "register_price": "9.00", "renew_price": "9.00", "transfer_price": "9.00", "min_years": 1, "max_years": 5, "registrar": "mock", "active": true});
+    assert_eq!(
+        call(&app, "PUT", "/api/v1/admin/tlds", Some(base), &admin.h())
+            .await
+            .status,
+        StatusCode::OK
+    );
+    // Empty queue before any lifecycle ops.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/epp-messages/poll",
+        Some(json!({"registrar": "mock"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["empty"], true);
+
+    let name = format!("epp-{tld}.{tld}");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains",
+        Some(json!({
+            "name": name, "years": 1, "kind": "register",
+            "nameservers": ["ns1.example.com", "ns2.example.com"],
+            "contact": {"name": "Ada", "email": "ada@example.com", "country": "RO"}
+        })),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let iid = r.body["invoice_id"].as_str().unwrap().to_string();
+    let total = r.body["total"].clone();
+    pay(&app, &admin, &iid, &total).await;
+    assert!(
+        pelty_api::domains::process(&state)
+            .await
+            .unwrap()
+            .registered
+            >= 1
+    );
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/epp-messages/poll",
+        Some(json!({"registrar": "mock"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["empty"], false, "{:?}", r.body);
+    let mid = r.body["message"]["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["message"]["status"], "pending");
+    assert_eq!(r.body["message"]["code"], "register");
+    assert_eq!(r.body["message"]["domain"], name.to_ascii_lowercase());
+
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/admin/domains/epp-messages?registrar=mock&status=pending",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert!(
+        r.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == mid),
+        "{:?}",
+        r.body
+    );
+
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/epp-messages/{mid}/ack"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["message"]["status"], "acked");
+
+    // Second poll after ack: queue empty again (one register message).
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/epp-messages/poll",
+        Some(json!({"registrar": "mock"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["empty"], true, "{:?}", r.body);
+
+    // Unsupported registrar id that is listed but not message-capable.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/epp-messages/poll",
+        Some(json!({"registrar": "godaddy"})),
+        &admin.h(),
+    )
+    .await;
+    // Unconfigured real registrar → unavailable; if somehow enabled without
+    // poll hooks, conflict. Either way not OK with a message.
+    assert!(
+        matches!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY | StatusCode::CONFLICT
+        ),
+        "{:?}",
+        r.body
+    );
+}
+
+#[tokio::test]
 async fn domains_end_to_end() {
     let (app, state) = app().await;
     let admin = sess(&app, &state, "admin").await;

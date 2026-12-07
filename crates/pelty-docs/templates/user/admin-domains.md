@@ -18,3 +18,7 @@ Registrars are addons of kind `registrar`. Install, then configure their API cre
 {{addons:registrar}}
 
 Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`.
+
+## EPP message poll
+
+Some registrars (including the mock registrar used in demos) expose an EPP message queue. In Admin → Domains → **EPP poll**, pick a registrar and click **Poll** to fetch the next message. Review it, then **Acknowledge** so the registrar can dequeue it and the next message becomes available. Polled messages are kept for audit after acknowledgement.
