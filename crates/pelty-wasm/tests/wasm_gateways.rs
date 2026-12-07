@@ -1330,3 +1330,91 @@ mod nuvei {
                 Some("1000037"),
             r#"{"status":"SUCCESS","transactionStatus":"APPROVED"}"#,
             gw.complete_payment("ord_1", &HashMap::new()).await.unwrap(),
+mod paysafecard {
+        crate::test_util::wasm_factory("paysafecard", c)
+    use pelty_addon_gateway_paysafecard::paysafecard::*;
+    async fn create_and_webhook_capture() {
+            "paysafecard",
+            &[("api_key", "psc_test_key")],
+        t.push(201, r#"{"id":"pay_test_EUR","status":"INITIATED","redirect":{"auth_url":"https://customer.paysafecard.com/pay/pay_test_EUR"}}"#);
+                url: "https://customer.paysafecard.com/pay/pay_test_EUR".into(),
+                provider_ref: "pay_test_EUR".into()
+        let body = b"mtid=pay_test_EUR&eventType=ASSIGN_CARDS";
+            r#"{"id":"pay_test_EUR","status":"AUTHORIZED","customer":{"id":"p1"}}"#,
+            r#"{"id":"pay_test_EUR","status":"SUCCESS","customer":{"id":"p1"}}"#,
+            (WebhookKind::PaymentSucceeded, Some("p1"))
+mod bitpay {
+        crate::test_util::wasm_factory("bitpay", c)
+    use pelty_addon_gateway_bitpay::bitpay::*;
+    async fn invoice_webhook_refund() {
+            "bitpay",
+            &[("api_token", "tok"), ("webhook_secret", "whs")],
+            r#"{"data":{"id":"inv_1","url":"https://test.bitpay.com/invoice?id=inv_1","status":"new"}}"#,
+                url: "https://test.bitpay.com/invoice?id=inv_1".into(),
+                provider_ref: "inv_1".into()
+        let body = r#"{"data":{"id":"inv_1","status":"confirmed","orderId":"p1","price":25,"currency":"USD"}}"#;
+        let sig = "2c803d0ee5ee22cfa5f903eeb084cbd9e25fd611c29c02abf2f5d3ed3a877804";
+            .parse_webhook(&hdrs(&[("x-signature", sig)]), body.as_bytes(), 0)
+            (WebhookKind::PaymentSucceeded, Some("inv_1"))
+        t.push(200, r#"{"data":{"id":"rf_1","status":"success"}}"#);
+        let r = gw.refund("inv_1", money("5", "USD"), "k").await.unwrap();
+mod coinbase {
+        crate::test_util::wasm_factory("coinbase", c)
+    use pelty_addon_gateway_coinbase::coinbase::*;
+            "coinbase",
+mod alipay {
+        crate::test_util::wasm_factory("alipay", c)
+    use pelty_addon_gateway_alipay::alipay::*;
+    use std::collections::BTreeMap;
+    fn sign_body(secret: &str, pairs: &[(&str, &str)]) -> String {
+        let mut m: BTreeMap<String, String> = pairs
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect();
+        let canonical = m
+            .filter(|(k, v)| k.as_str() != "sign" && !v.is_empty())
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let sign = hex::encode(hmac_sha256(secret.as_bytes(), canonical.as_bytes()));
+        m.insert("sign".into(), sign);
+        m.iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&")
+    async fn page_pay_and_notify() {
+        assert!(t.offline());
+            "alipay",
+            &[("app_id", "2021000000000000"), ("app_secret", "sekrit")],
+            r#"{"alipay_trade_page_pay_response":{"code":"10000","out_trade_no":"pay_1","payment_url":"https://openapi-sandbox.dl.alipaydev.com/cashier?out_trade_no=pay_1"}}"#,
+            gw.create_payment(&req("10.00", "CNY")).await.unwrap(),
+                url: "https://openapi-sandbox.dl.alipaydev.com/cashier?out_trade_no=pay_1".into(),
+            .starts_with("https://openapi-sandbox.dl.alipaydev.com"));
+        let body = sign_body(
+            "sekrit",
+                ("out_trade_no", "pay_1"),
+                ("trade_no", "2023120100001"),
+                ("trade_status", "TRADE_SUCCESS"),
+            r#"{"alipay_trade_query_response":{"code":"10000","out_trade_no":"pay_1","trade_no":"2023120100001","trade_status":"TRADE_SUCCESS"}}"#,
+            .handle_webhook(&Headers::new(), body.as_bytes(), 0)
+mod wechatpay {
+        crate::test_util::wasm_factory("wechatpay", c)
+    use base64::Engine;
+    use pelty_addon_gateway_wechatpay::wechatpay::*;
+    fn sig(secret: &str, body: &str) -> String {
+        base64::engine::general_purpose::STANDARD
+            .encode(hmac_sha256(secret.as_bytes(), body.as_bytes()))
+    async fn h5_and_notify() {
+        assert!(t.offline());
+            "wechatpay",
+                ("app_id", "wx123"),
+                ("mch_id", "1900000000"),
+                ("api_v3_key", "v3key"),
+                ("serial_no", "SERIAL1"),
+            r#"{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1"}"#,
+            gw.create_payment(&req("10.00", "CNY")).await.unwrap(),
+                url: "https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1".into(),
+            .starts_with("https://api.mch.weixin.qq.com"));
+        let body = r#"{"event_type":"TRANSACTION.SUCCESS","out_trade_no":"pay_1"}"#;
+            r#"{"out_trade_no":"pay_1","trade_state":"SUCCESS","transaction_id":"4200001"}"#,
+            .handle_webhook(
+                &hdrs(&[("wechatpay-signature", &sig("v3key", body))]),

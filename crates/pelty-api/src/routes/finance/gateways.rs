@@ -714,6 +714,8 @@ mod tests {
         assert_eq!(maturity("manual"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
+        assert_eq!(maturity("square"), "mock");
+        assert_eq!(maturity("braintree"), "mock");
     }
 
     #[test]

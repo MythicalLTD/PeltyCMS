@@ -222,7 +222,7 @@ pub struct ItemTextBody {
     pub notes: String,
 }
 
-/// Edit a line's description and client-visible note after issue (amounts stay locked).
+/// Edit a line's description and optional staff note after issue (amounts stay locked).
 #[utoipa::path(
     patch,
     path = "/api/v1/admin/invoices/{id}/items/{item_id}",

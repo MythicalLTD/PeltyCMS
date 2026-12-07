@@ -1,0 +1,29 @@
+{
+  "id": "gateway-alipay",
+  "name": "Alipay",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "alipay",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.alipay",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "openapi-sandbox.dl.alipaydev.com",
+      "openapi.alipay.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "app_id",
+      "app_secret"
+    ]
+  },
+  "settings": [],
+  "maturity": "sandbox"
+}

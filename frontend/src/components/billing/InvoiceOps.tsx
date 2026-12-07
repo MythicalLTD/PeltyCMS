@@ -324,7 +324,7 @@ export function InvoiceOpsBar({ inv, items }: { inv: Invoice; items: InvoiceItem
   return <InvoiceActions inv={inv} items={items} pending={false} onRun={() => undefined} />;
 }
 
-/** Edit a line description and client-visible note (allowed after issue). */
+/** Edit a line description and optional staff note (allowed after issue). */
 export function InvoiceItemEditButton({
   invoiceId,
   item,

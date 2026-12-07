@@ -515,3 +515,8 @@ async fn custom_gateway_lifecycle() {
         "skrill",
         "checkout",
         "nuvei",
+        "paysafecard",
+        "bitpay",
+        "coinbase",
+        "alipay",
+        "wechatpay",

@@ -1089,6 +1089,23 @@ dependencies = [
  "tokio",
 ]
 
+
+[[package]]
+name = "pelty-addon-gateway-alipay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
 [[package]]
 name = "pelty-addon-gateway-authorizenet"
 version = "0.1.0"
@@ -1305,6 +1322,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-paysafecard"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-razorpay"
 version = "0.1.0"
 dependencies = [
@@ -1360,6 +1393,24 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "time",
+ "tokio",
+]
+
+
+[[package]]
+name = "pelty-addon-gateway-wechatpay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
  "time",
  "tokio",
 ]
@@ -3682,3 +3733,5 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+name = "pelty-addon-gateway-bitpay"
+name = "pelty-addon-gateway-coinbase"
