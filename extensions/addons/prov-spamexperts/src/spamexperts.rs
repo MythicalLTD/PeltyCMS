@@ -207,7 +207,7 @@ impl ProvisioningModule for SpamExperts {
             // Optional product toggles for incoming/outgoing (best-effort).
             let incoming = str_or(&svc.product_config, "incoming", "1");
             let outgoing = str_or(&svc.product_config, "outgoing", "0");
-            let _ = api(
+            api(
                 server,
                 &format!(
                     "/api/domain/setproducts/domain/{}/incoming/{}/outgoing/{}/archiving/0/format/json/",
@@ -216,7 +216,7 @@ impl ProvisioningModule for SpamExperts {
                     enc(outgoing)
                 ),
             )
-            .await;
+            .await?;
             Ok(Created {
                 remote_id: d.clone(),
                 module_data: json!({

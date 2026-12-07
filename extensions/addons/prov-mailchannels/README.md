@@ -21,7 +21,7 @@ MailChannels account.
 
 ## Server setup
 
-- **Base URL**: `https://api.mailchannels.net/inbound/v1` (or a mock)
+- **Base URL** (server `base_url`): `https://api.mailchannels.net/inbound/v1` (or a mock)
 - **API key**: Host Console API key (`X-API-Key`)
 - Product field `subscription_handle` (required)
 - Product field `downstream_host` (default destination; checkout `domain` + optional override)

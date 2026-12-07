@@ -38,6 +38,31 @@ fn headers<'a>(key: &'a str) -> [(&'a str, &'a str); 2] {
     [("accept", J), ("x-api-key", key)]
 }
 
+fn reject_payload_errors(r: &Value) -> ProvisionResult<()> {
+    let Some(errs) = r.get("errors") else {
+        return Ok(());
+    };
+    let message = match errs {
+        Value::Array(a) if a.is_empty() => return Ok(()),
+        Value::Array(a) => a
+            .first()
+            .and_then(|e| {
+                e.get("detail")
+                    .or_else(|| e.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .or_else(|| a.first().and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_else(|| "MailChannels API rejected the request".into()),
+        Value::String(s) if !s.is_empty() => s.clone(),
+        _ => return Ok(()),
+    };
+    Err(ProvisionError::Rejected {
+        status: 422,
+        message,
+    })
+}
+
 async fn api(
     server: &ServerConn,
     method: Method,
@@ -47,7 +72,9 @@ async fn api(
     let key = api_key(server)?;
     let hs = headers(key);
     let raw = body.map(|b| ("application/json", b.to_string()));
-    call_raw(server, method, path, &hs, raw).await
+    let r = call_raw(server, method, path, &hs, raw).await?;
+    reject_payload_errors(&r)?;
+    Ok(r)
 }
 
 fn subscription(svc: &ServiceCtx) -> ProvisionResult<String> {
@@ -74,6 +101,18 @@ fn downstream_target(svc: &ServiceCtx) -> String {
         .unwrap_or_else(|| {
             str_or(&svc.product_config, "downstream_host", "mail.example.com").to_string()
         })
+}
+
+fn downstream_port(svc: &ServiceCtx) -> u64 {
+    svc.custom_fields
+        .get("downstream_port")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            svc.product_config
+                .get("downstream_port")
+                .and_then(Value::as_u64)
+        })
+        .unwrap_or(25)
 }
 
 fn normalize_target(host: &str) -> String {
@@ -165,11 +204,7 @@ impl ProvisioningModule for MailChannels {
             let d = domain(svc)?;
             let sub = subscription(svc)?;
             let host = downstream_target(svc);
-            let port = svc
-                .product_config
-                .get("downstream_port")
-                .and_then(Value::as_u64)
-                .unwrap_or(25);
+            let port = downstream_port(svc);
             let policy = str_or(&svc.product_config, "abuse_policy", "quarantine");
             let body = json!({
                 "domain": d,
@@ -236,11 +271,7 @@ impl ProvisioningModule for MailChannels {
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
                 .unwrap_or_else(|| downstream_target(svc));
-            let port = svc
-                .product_config
-                .get("downstream_port")
-                .and_then(Value::as_u64)
-                .unwrap_or(25);
+            let port = downstream_port(svc);
             let body = downstream_records(&host, port);
             api(
                 server,
