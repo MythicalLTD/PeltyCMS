@@ -740,3 +740,7 @@ pub async fn call_from(
 }
         pelty_addon_gateway_paystack::paystack::descriptor(),
         pelty_addon_gateway_paystack::paystack::factory,
+        pelty_addon_gateway_worldpay::worldpay::descriptor(),
+        pelty_addon_gateway_worldpay::worldpay::factory,
+        pelty_addon_gateway_twocheckout::twocheckout::descriptor(),
+        pelty_addon_gateway_twocheckout::twocheckout::factory,

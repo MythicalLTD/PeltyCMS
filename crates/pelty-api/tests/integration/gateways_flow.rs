@@ -479,3 +479,5 @@ async fn custom_gateway_lifecycle() {
     );
 }
         "paystack",
+        "worldpay",
+        "twocheckout",

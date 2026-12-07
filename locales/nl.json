@@ -6721,5 +6721,7 @@
   "addons.registrar.setting.registrant": "Registrant-contacthandle",
   "addons.registrar.setting.entity": "ISPAPI-entity (1234 OT&E / 54cd live)",
   "addons.desc.gateway.klarna": "Klarna pay-later and pay-now Hosted Payment Page checkout.",
-  "addons.desc.gateway.paystack": "Accept Paystack card and local-method payments in checkout"
+  "addons.desc.gateway.paystack": "Accept Paystack card and local-method payments in checkout",
+  "addons.desc.gateway.worldpay": "Accept Access Worldpay hosted payment pages in checkout.",
+  "addons.desc.gateway.twocheckout": "Accept 2Checkout (Verifone) REST checkout and IPN settlement."
 }
