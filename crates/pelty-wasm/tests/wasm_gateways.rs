@@ -730,6 +730,55 @@ mod klarna {
             (WebhookKind::PaymentSucceeded, Some("pay_1"))
         );
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn complete_payment_and_refund() {
+        use sha2::{Digest, Sha256};
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "payu",
+            serde_json::json!({}),
+            &[
+                ("client_id", "300746"),
+                ("client_secret", "sec_test"),
+                ("second_key", "second_test"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(200, r#"{"access_token":"tok_1","token_type":"bearer","expires_in":43199}"#)
+            .push(
+                200,
+                r#"{"orders":[{"orderId":"ORD1","status":"COMPLETED","extOrderId":"pay_1"}]}"#,
+            );
+        assert_eq!(
+            gw.complete_payment("ORD1", &Default::default())
+                .await
+                .unwrap(),
+            CompleteStatus::Succeeded
+        );
+        t.push(200, r#"{"access_token":"tok_2","token_type":"bearer","expires_in":43199}"#)
+            .push(
+                200,
+                r#"{"orderId":"ORD1","refund":{"refundId":"WR1","status":"FINALIZED"}}"#,
+            );
+        let r = gw
+            .refund("ORD1", money("10.50", "RON"), "wasm-idem")
+            .await
+            .unwrap();
+        assert_eq!(r.provider_ref.as_deref(), Some("WR1"));
+        assert_eq!(r.status, "succeeded");
+
+        let body = br#"{"orderId":"ORD1","extOrderId":"pay_1","refund":{"refundId":"WR9","status":"FINALIZED"}}"#;
+        let dig = hex::encode(Sha256::digest([body.as_slice(), b"second_test"].concat()));
+        let mut h = Headers::new();
+        h.insert(
+            "openpayu-signature".into(),
+            format!("sender=checkout;signature={dig};algorithm=SHA-256;content=DOCUMENT"),
+        );
+        let e = gw.handle_webhook(&h, body, 0).await.unwrap();
+        assert_eq!(e.kind, WebhookKind::Refunded);
+    }
 }
 
 mod manual {
@@ -1279,3 +1328,5 @@ mod nuvei {
                 e.kind,
                 e.payment_id.as_deref()
                 Some("1000037"),
+            r#"{"status":"SUCCESS","transactionStatus":"APPROVED"}"#,
+            gw.complete_payment("ord_1", &HashMap::new()).await.unwrap(),

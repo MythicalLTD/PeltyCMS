@@ -1,45 +1,35 @@
 import { describe, expect, it } from "vitest";
-
-/** Mirrors API validation for invoice generation settings. */
-function valid(s: {
-  days_before: number;
-  domain_days_before: number;
-  generate_services: boolean;
-  generate_domains: boolean;
-  continuous: boolean;
-}) {
-  return (
-    Number.isInteger(s.days_before) &&
-    Number.isInteger(s.domain_days_before) &&
-    s.days_before >= 0 &&
-    s.days_before <= 365 &&
-    s.domain_days_before >= 0 &&
-    s.domain_days_before <= 365
-  );
-}
+import {
+  INVOICE_GEN_DEFAULTS,
+  invoiceGenDirty,
+  parseInvoiceGenDay,
+  validateInvoiceGen,
+} from "@/lib/billing/invoiceGeneration";
 
 describe("invoice generation settings", () => {
   it("accepts WHMCS-style defaults", () => {
-    expect(
-      valid({
-        days_before: 7,
-        domain_days_before: 14,
-        generate_services: true,
-        generate_domains: true,
-        continuous: true,
-      }),
-    ).toBe(true);
+    expect(validateInvoiceGen(INVOICE_GEN_DEFAULTS)).toBe(true);
   });
 
   it("rejects out-of-range days", () => {
     expect(
-      valid({
+      validateInvoiceGen({
+        ...INVOICE_GEN_DEFAULTS,
         days_before: 400,
-        domain_days_before: 14,
-        generate_services: true,
-        generate_domains: true,
-        continuous: false,
       }),
     ).toBe(false);
+  });
+
+  it("detects dirty state", () => {
+    const a = INVOICE_GEN_DEFAULTS;
+    const b = { ...a, continuous: false };
+    expect(invoiceGenDirty(a, b)).toBe(true);
+    expect(invoiceGenDirty(a, a)).toBe(false);
+  });
+
+  it("parses numeric day fields", () => {
+    expect(parseInvoiceGenDay("21", 7)).toBe(21);
+    expect(parseInvoiceGenDay("  ", 7)).toBe(7);
+    expect(parseInvoiceGenDay("bad", 14)).toBe(14);
   });
 });

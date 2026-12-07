@@ -335,3 +335,10 @@ export function ClientEmailLog({ customerId }: { customerId: string }) {
     ]} />
   );
 }
+import { DEFAULT_WIDGETS, formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, WIDGET_GROUPS, WIDGETS, type Backup, type CalendarItem, type EmailLogEntry, type LoginEntry, type OnlineStaff, type Prefs, type QuickLink, type Widget } from "@/lib/admin/adminOps";
+  const widgetGroup = (x: Widget) => WIDGET_GROUPS.find((g) => g.widgets.includes(x))?.key ?? "tools";
+        <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setW([...DEFAULT_WIDGETS])}>{t("ops.reset_dashboard")}</Button>
+                <Label htmlFor={`w-${x}`} className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span>{tCode(`ops.widget.${x}`)}</span>
+                  <span className="text-xs font-normal text-muted-foreground">{tCode(`ops.widget_group.${widgetGroup(x)}`)}</span>
+                </Label>

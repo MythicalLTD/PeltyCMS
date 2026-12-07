@@ -331,3 +331,15 @@ import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type T
                 {(tagCatalog?.items ?? []).map((x) => (
                   <SelectItem key={x.tag} value={x.tag} className="min-h-11 md:min-h-8">{x.name || x.tag}</SelectItem>
                 ))}
+import { TicketCannedPicker } from "@/pages/admin/support/TicketCannedPicker";
+import { appendCannedBody } from "@/lib/support/support";
+  const { data: canned } = useQuery({
+    queryKey: ["admin", "ticket-canned", dep, "reply"],
+    queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}&for_reply=true`),
+    enabled: !!dep,
+                  <TicketCannedPicker
+                    ticketId={id}
+                    items={canned?.items ?? []}
+                    onInsert={(text) => { setBody((b) => appendCannedBody(b, text)); setError(null); }}
+                    onError={onErr}
+                  />

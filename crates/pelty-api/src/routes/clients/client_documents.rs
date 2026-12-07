@@ -12,6 +12,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
+use super::client_document_scan;
 use pelty_database::client_documents::{self as docs, ClientDocument, NewDocument};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -97,6 +98,10 @@ async fn store(
     let ct = sniff(body).map_err(map_sniff)?;
     let name = clean_name(&q.filename);
     let hash = Sha256::digest(body);
+    let scan_status =
+        client_document_scan::normalize_status(client_document_scan::stub_status(
+            &name, ct, body,
+        ));
     let d = docs::create(
         &s.pool,
         NewDocument {
@@ -109,6 +114,7 @@ async fn store(
             sha256: hash.as_slice(),
             data: body,
             admin_only,
+            scan_status,
         },
     )
     .await?;

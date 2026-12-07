@@ -149,3 +149,8 @@ type Scope = "admin" | "client";
             </Button>
           )}
           <Button type="submit" form={`apply-credit-${scope}`} data-testid="apply-credit-submit" disabled={save.isPending || available === "0"}>
+  const creditKey = scope === "admin" ? ["admin", "credit", customerId] : ["client", "credit"];
+  const submitLabel = scope === "admin" ? t("credit.apply_admin") : t("credit.apply", { amount: money(available) });
+            <CoinsIcon aria-hidden />{submitLabel}
+          <DialogTitle>{submitLabel}</DialogTitle>
+            {submitLabel}

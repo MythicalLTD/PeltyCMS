@@ -207,3 +207,4 @@ pub async fn feed(
          LIMIT $4",
     .bind(filter.kind.as_deref())
     .bind(filter.unread_only)
+                   '/admin/cancellations?status=pending',

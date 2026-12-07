@@ -209,7 +209,7 @@ pub async fn add_time(
     Ok(Json(json!({ "id": entry })))
 }
 
-#[utoipa::path(delete, path = "/api/v1/admin/projects/{id}/time/{entry}", responses((status = 200), (status = 409)))]
+#[utoipa::path(delete, path = "/api/v1/admin/projects/{id}/time/{entry}", responses((status = 200), (status = 404), (status = 409)))]
 pub async fn delete_time(
     State(s): State<AppState>,
     RequirePermission(u, _): Tm,
@@ -275,7 +275,7 @@ pub async fn unlink(
     Ok(Json(json!({ "ok": true })))
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 pub struct InvoiceTimeBody {
     /// Fallback hourly rate when an entry and the project both have rate 0.
     #[serde(default)]
@@ -294,17 +294,25 @@ pub async fn invoice_time(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
     Path(id): Path<Uuid>,
-    Json(b): Json<InvoiceTimeBody>,
+    b: Option<Json<InvoiceTimeBody>>,
 ) -> ApiResult<Json<Value>> {
-    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let rate = b
+        .map(|j| j.0)
+        .unwrap_or_default()
+        .hourly_rate
+        .unwrap_or(Decimal::ZERO);
     let inv = pj::invoice_time(&s.pool, id, rate, DUE_DAYS).await?;
+    let mut audit_meta = json!({ "invoice_id": inv });
+    if !rate.is_zero() {
+        audit_meta["hourly_rate"] = json!(rate.to_string());
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
         "project.time_invoiced",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "invoice_id": inv }),
+        audit_meta,
     )
     .await?;
     s.emit(DomainEvent::new(

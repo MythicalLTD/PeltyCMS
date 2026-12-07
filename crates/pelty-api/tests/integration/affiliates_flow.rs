@@ -219,6 +219,14 @@ async fn referral_cookie_attributes_signup_and_paid_invoice_accrues_commission()
     )
     .await;
     assert_eq!(pr.status, StatusCode::OK, "{:?}", pr.body);
+    let paid_mail: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'affiliate_payout_paid' AND payload->>'to' = $1",
+    )
+    .bind(&aff.email)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(paid_mail, 1);
     let twice = call(
         &app,
         "POST",
@@ -442,9 +450,268 @@ async fn minimum_payout_setting_blocks_small_requests() {
         &app,
         "PUT",
         "/api/v1/admin/affiliates/settings",
-        Some(json!({"min_payout": "0"})),
+        Some(json!({"min_payout": "0", "pay_to_credit": false})),
         &admin.h(),
     )
     .await;
     assert_eq!(reset.status, StatusCode::OK, "{:?}", reset.body);
+}
+
+#[tokio::test]
+async fn pay_to_credit_on_paid_and_reject_mails_affiliate() {
+    let _guard = AFFILIATE_SETTINGS.lock().await;
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    let aff = sess(&app, &st, "customer").await;
+
+    let set = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/affiliates/settings",
+        Some(json!({"min_payout": "0", "pay_to_credit": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.body);
+
+    call(&app, "POST", "/api/v1/client/affiliate", None, &aff.h()).await;
+    let code = call(&app, "GET", "/api/v1/client/affiliate", None, &aff.h())
+        .await
+        .body["affiliate"]["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = call(
+        &app,
+        "GET",
+        &format!("/api/v1/affiliates/r/{code}"),
+        None,
+        &[],
+    )
+    .await;
+    let ck = t
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("pelty_ref="))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let e = email();
+    let reg = call(
+        &app,
+        "POST",
+        "/api/v1/auth/register",
+        Some(json!({"email": e, "password": "Very-Long-Pass-123", "display_name": "R"})),
+        &[("cookie", ck.as_str())],
+    )
+    .await;
+    assert_eq!(reg.status, StatusCode::CREATED, "{:?}", reg.body);
+    let l = call(
+        &app,
+        "POST",
+        "/api/v1/auth/login",
+        Some(json!({"email": e, "password": "Very-Long-Pass-123"})),
+        &[],
+    )
+    .await;
+    let cookie = l
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("pelty_session="))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let csrf = l.body["csrf_token"].as_str().unwrap().to_string();
+    let rh = [("cookie", cookie.as_str()), ("x-csrf-token", csrf.as_str())];
+    let o = call(
+        &app,
+        "POST",
+        "/api/v1/client/orders",
+        Some(json!({"currency": "EUR", "items": [{"product_id": pid, "cycle": "monthly", "config": {oid: ch[0]}}]})),
+        &rh,
+    )
+    .await;
+    let iid = o.body["invoice"]["id"].as_str().unwrap().to_string();
+    let total = o.body["invoice"]["total"].as_str().unwrap().to_string();
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{iid}/payments"),
+        Some(json!({"amount": total, "idempotency_key": format!("aff-cred-{iid}")})),
+        &admin.h(),
+    )
+    .await;
+
+    let bal_before = call(
+        &app,
+        "GET",
+        "/api/v1/client/credit",
+        None,
+        &aff.h(),
+    )
+    .await;
+    let eur_before = bal_before.body["balances"]
+        .as_array()
+        .and_then(|a| a.iter().find(|b| b["currency"] == "EUR"))
+        .and_then(|b| b["amount"].as_str())
+        .unwrap_or("0")
+        .to_string();
+
+    let req = call(
+        &app,
+        "POST",
+        "/api/v1/client/affiliate/payouts",
+        Some(json!({"currency": "EUR", "amount": "1.50"})),
+        &aff.h(),
+    )
+    .await;
+    assert_eq!(req.status, StatusCode::OK, "{:?}", req.body);
+    let po_id = req.body["id"].as_str().unwrap();
+
+    let paid = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/affiliates/payouts/{po_id}"),
+        Some(json!({"status": "paid"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(paid.status, StatusCode::OK, "{:?}", paid.body);
+
+    let bal_after = call(
+        &app,
+        "GET",
+        "/api/v1/client/credit",
+        None,
+        &aff.h(),
+    )
+    .await;
+    let eur_after = bal_after.body["balances"]
+        .as_array()
+        .and_then(|a| a.iter().find(|b| b["currency"] == "EUR"))
+        .and_then(|b| b["amount"].as_str())
+        .unwrap_or("0")
+        .parse::<rust_decimal::Decimal>()
+        .unwrap();
+    let before = eur_before.parse::<rust_decimal::Decimal>().unwrap();
+    assert_eq!(eur_after - before, rust_decimal::Decimal::new(150, 2));
+
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/affiliates/settings",
+        Some(json!({"min_payout": "0", "pay_to_credit": false})),
+        &admin.h(),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn reject_payout_mails_affiliate() {
+    let _guard = AFFILIATE_SETTINGS.lock().await;
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    let aff = sess(&app, &st, "customer").await;
+    call(&app, "POST", "/api/v1/client/affiliate", None, &aff.h()).await;
+    let code = call(&app, "GET", "/api/v1/client/affiliate", None, &aff.h())
+        .await
+        .body["affiliate"]["code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ck = call(
+        &app,
+        "GET",
+        &format!("/api/v1/affiliates/r/{code}"),
+        None,
+        &[],
+    )
+    .await
+    .cookies
+    .iter()
+    .find(|c| c.starts_with("pelty_ref="))
+    .unwrap()
+    .split(';')
+    .next()
+    .unwrap()
+    .to_string();
+    let e = email();
+    call(
+        &app,
+        "POST",
+        "/api/v1/auth/register",
+        Some(json!({"email": e, "password": "Very-Long-Pass-123", "display_name": "R"})),
+        &[("cookie", ck.as_str())],
+    )
+    .await;
+    let l = call(
+        &app,
+        "POST",
+        "/api/v1/auth/login",
+        Some(json!({"email": e, "password": "Very-Long-Pass-123"})),
+        &[],
+    )
+    .await;
+    let cookie = l
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("pelty_session="))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let csrf = l.body["csrf_token"].as_str().unwrap().to_string();
+    let rh = [("cookie", cookie.as_str()), ("x-csrf-token", csrf.as_str())];
+    let o = call(
+        &app,
+        "POST",
+        "/api/v1/client/orders",
+        Some(json!({"currency": "EUR", "items": [{"product_id": pid, "cycle": "monthly", "config": {oid: ch[0]}}]})),
+        &rh,
+    )
+    .await;
+    let iid = o.body["invoice"]["id"].as_str().unwrap();
+    let total = o.body["invoice"]["total"].as_str().unwrap();
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{iid}/payments"),
+        Some(json!({"amount": total, "idempotency_key": format!("aff-rej-{iid}")})),
+        &admin.h(),
+    )
+    .await;
+    let req = call(
+        &app,
+        "POST",
+        "/api/v1/client/affiliate/payouts",
+        Some(json!({"currency": "EUR", "amount": "1.50"})),
+        &aff.h(),
+    )
+    .await;
+    assert_eq!(req.status, StatusCode::OK, "{:?}", req.body);
+    let po = req.body["id"].as_str().unwrap();
+    let rej = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/affiliates/payouts/{po}"),
+        Some(json!({"status": "rejected", "note": "nope"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(rej.status, StatusCode::OK, "{:?}", rej.body);
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'affiliate_payout_rejected' AND payload->>'to' = $1",
+    )
+    .bind(&aff.email)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
 }

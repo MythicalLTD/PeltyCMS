@@ -341,3 +341,30 @@ export type FraudHttpProvider = "custom" | "maxmind" | "fraudlabs";
                         ? t("fraud.http_hook_key_fraudlabs_hint")
                         : undefined
                   }
+interface HttpHookSignals {
+  fraudlabspro_status?: string;
+  fraudlabspro_id?: string;
+interface Signals {
+  billing_country?: string;
+  geo_country?: string | null;
+  proxy_headers?: string[];
+  vpn_range?: string | null;
+  email_domain?: string;
+  http_hook?: HttpHookSignals;
+  const summary = useQuery({
+    queryKey: ["admin", "fraud-summary"],
+    queryFn: () => api<{ http_hook_active?: boolean; http_hook_provider?: string | null }>("/admin/fraud/summary"),
+                {(c.signals?.geo_country || c.signals?.proxy_headers?.length || c.signals?.vpn_range || c.signals?.http_hook?.fraudlabspro_status) && (
+                    {c.signals.http_hook?.fraudlabspro_status ? ` · ${t("fraud.signal_fraudlabs_status", { status: c.signals.http_hook.fraudlabspro_status })}` : ""}
+                    {c.signals.http_hook?.fraudlabspro_id ? ` · ${t("fraud.signal_fraudlabs_id", { id: c.signals.http_hook.fraudlabspro_id })}` : ""}
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {t("fraud.settings")}
+              {summary.data?.http_hook_active && (
+                <Badge variant="outline" className="text-xs font-normal">
+                  {t("fraud.http_hook_active", { provider: t(`fraud.http_hook_provider_${fraudHttpProvider(summary.data.http_hook_provider ?? f.http_hook_provider)}`) })}
+                </Badge>
+              )}
+            </CardTitle>
+            <CardDescription>{t("fraud.settings_hint")}</CardDescription>
+          </CardHeader>

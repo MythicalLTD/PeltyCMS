@@ -96,6 +96,7 @@ export function AdminProjectDetailPage() {
   const [mins, setMins] = useState("");
   const [note, setNote] = useState("");
   const [entryRate, setEntryRate] = useState("");
+  const [invoiceFallbackRate, setInvoiceFallbackRate] = useState("");
   const [billable, setBillable] = useState(true);
   const [linkKind, setLinkKind] = useState<"ticket" | "invoice">("ticket");
   const [linkId, setLinkId] = useState("");
@@ -114,7 +115,7 @@ export function AdminProjectDetailPage() {
   const bill = useMutation({
     mutationFn: () => api<{ invoice_id: string }>(`${base}/invoice-time`, {
       method: "POST",
-      body: entryRate.trim() ? { hourly_rate: entryRate.trim() } : {},
+      body: invoiceFallbackRate.trim() ? { hourly_rate: invoiceFallbackRate.trim() } : {},
     }),
     onSuccess: () => {
       refresh();
@@ -129,8 +130,8 @@ export function AdminProjectDetailPage() {
   const { project: p, tasks, time, links } = q.data;
   const put = (patch: Partial<typeof p>) => { const n = { ...p, ...patch }; save.mutate({ title: n.title, customer_id: n.customer_id, description: n.description, status: n.status, due_date: n.due_date, client_visible: n.client_visible, hourly_rate: n.hourly_rate }); };
   const unbilled = unbilledMinutes(time);
-  const estimate = unbilledAmount(time, p.hourly_rate);
-  const canInvoice = unbilled > 0 && !!p.customer_id && (estimate > 0 || Number(entryRate) > 0 || Number(p.hourly_rate) > 0);
+  const estimate = unbilledAmount(time, p.hourly_rate, invoiceFallbackRate);
+  const canInvoice = unbilled > 0 && !!p.customer_id && (estimate > 0 || Number(p.hourly_rate) > 0);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={p.title} description={p.customer_email ?? t("project.no_client")} actions={<ProjectStatusBadge status={p.status} />} />
@@ -193,9 +194,15 @@ export function AdminProjectDetailPage() {
               </div>
               );
             })}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+            <div className="flex flex-col gap-2 border-t pt-3 text-sm">
               <span>{t("project.unbilled_amount", { time: duration(unbilled), amount: formatAmount(estimate) })}</span>
-              <Button variant="outline" disabled={!canInvoice || bill.isPending} onClick={() => bill.mutate()}>{t("project.invoice_time")}</Button>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="flex min-w-[8rem] flex-col gap-1">
+                  <Label htmlFor="pj-inv-rate">{t("project.invoice_fallback_rate")}</Label>
+                  <Input id="pj-inv-rate" inputMode="decimal" placeholder={t("project.hourly_rate")} value={invoiceFallbackRate} onChange={(e) => setInvoiceFallbackRate(e.target.value)} />
+                </div>
+                <Button variant="outline" disabled={!canInvoice || bill.isPending} onClick={() => bill.mutate()}>{t("project.invoice_time")}</Button>
+              </div>
             </div>
           </CardContent>
         </Card>

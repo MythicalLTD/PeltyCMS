@@ -16,7 +16,7 @@
 use crate::catalog::{self, ConfigValue};
 use crate::db_err;
 use crate::invoices::{self, Invoice, NewItem};
-use pelty_billing::{cycle, lifecycle, proration};
+use pelty_billing::{cycle, lifecycle, math, proration};
 use pelty_core::{AppError, AppResult};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -107,12 +107,14 @@ pub struct PlanQuote {
     pub from_product_name: String,
     pub to_product_id: Uuid,
     pub to_product_name: String,
+    pub currency: String,
     pub old_amount: Decimal,
     pub new_amount: Decimal,
     pub due_now: Decimal,
     pub proration: Option<proration::Proration>,
     pub effective_date: Option<Date>,
     /// Invoice lines for an upgrade; empty for a scheduled downgrade.
+    /// Amounts are rounded to the currency exponent (same as invoice lines).
     pub lines: Vec<PlanQuoteLine>,
 }
 
@@ -251,32 +253,35 @@ pub async fn options(pool: &PgPool, sid: Uuid, today: Date) -> AppResult<Vec<Cha
     };
     Ok(rows
         .into_iter()
-        .map(|(product_id, name, base)| {
+        .filter_map(|(product_id, name, base)| {
             let amount = base + addons;
             if amount > s.amount {
+                // Mid-cycle upgrades need a billable period to prorate; skip
+                // options that cannot produce a confirmable quote/invoice.
                 let p = period
-                    .and_then(|(a, b)| proration::prorate(s.amount, amount, a, b, today, exp));
-                let due = p.as_ref().map(|p| p.net).unwrap_or_default()
-                    + (amount - s.amount) * Decimal::from(ahead);
-                ChangeOption {
+                    .and_then(|(a, b)| proration::prorate(s.amount, amount, a, b, today, exp))?;
+                Some(ChangeOption {
                     product_id,
                     name,
                     amount,
                     kind: "upgrade",
-                    due_now: due,
-                    proration: p,
+                    due_now: upgrade_due_now(&p, s.amount, amount, ahead, exp),
+                    proration: Some(p),
                     effective_date: None,
-                }
-            } else {
-                ChangeOption {
+                })
+            } else if amount < s.amount {
+                let eff = s.next_due?;
+                Some(ChangeOption {
                     product_id,
                     name,
                     amount,
                     kind: "downgrade",
                     due_now: Decimal::ZERO,
                     proration: None,
-                    effective_date: s.next_due,
-                }
+                    effective_date: Some(eff),
+                })
+            } else {
+                None
             }
         })
         .collect())
@@ -291,6 +296,17 @@ struct UpgradeBill<'a> {
     today: Date,
     end: Date,
     ahead: i64,
+}
+
+/// Net due for an upgrade: prorated net plus currency-rounded billed-ahead delta.
+fn upgrade_due_now(
+    p: &proration::Proration,
+    old_amount: Decimal,
+    new_amount: Decimal,
+    ahead: i64,
+    exp: u32,
+) -> Decimal {
+    p.net + math::round((new_amount - old_amount) * Decimal::from(ahead), exp)
 }
 
 fn upgrade_invoice_items(b: &UpgradeBill<'_>) -> Vec<NewItem> {
@@ -331,25 +347,31 @@ fn upgrade_invoice_items(b: &UpgradeBill<'_>) -> Vec<NewItem> {
     items
 }
 
-fn quote_lines_from_items(items: &[NewItem]) -> Vec<PlanQuoteLine> {
+fn quote_lines_from_items(items: &[NewItem], exp: u32) -> Vec<PlanQuoteLine> {
     items
         .iter()
         .map(|i| PlanQuoteLine {
             description: i.description.clone(),
-            amount: i.unit_price * i.quantity,
+            // Match invoice `math::line` amount rounding (qty × unit_price).
+            amount: math::round(i.unit_price * i.quantity, exp),
         })
         .collect()
+}
+
+fn lines_due(lines: &[PlanQuoteLine]) -> Decimal {
+    lines.iter().fold(Decimal::ZERO, |s, l| s + l.amount)
 }
 
 /// Prorated upgrade/downgrade quote for one target product (no side effects).
 pub async fn quote_change(pool: &PgPool, sid: Uuid, to: Uuid, today: Date) -> AppResult<PlanQuote> {
     let s = load(pool, sid).await?;
+    let exp = exponent(pool, &s.currency).await?;
     let opt = options(pool, sid, today)
         .await?
         .into_iter()
         .find(|o| o.product_id == to)
         .ok_or(AppError::Validation("error.invalid_product"))?;
-    let lines = if opt.kind == "upgrade" {
+    let (lines, due_now) = if opt.kind == "upgrade" {
         let p = opt
             .proration
             .as_ref()
@@ -358,18 +380,24 @@ pub async fn quote_change(pool: &PgPool, sid: Uuid, to: Uuid, today: Date) -> Ap
             .await?
             .ok_or(AppError::Conflict("error.service_not_changeable"))?;
         let ahead = billed_ahead(pool, sid, end).await?;
-        quote_lines_from_items(&upgrade_invoice_items(&UpgradeBill {
-            from_name: &s.name,
-            to_name: &opt.name,
-            old_amount: s.amount,
-            new_amount: opt.amount,
-            proration: p,
-            today,
-            end,
-            ahead,
-        }))
+        let lines = quote_lines_from_items(
+            &upgrade_invoice_items(&UpgradeBill {
+                from_name: &s.name,
+                to_name: &opt.name,
+                old_amount: s.amount,
+                new_amount: opt.amount,
+                proration: p,
+                today,
+                end,
+                ahead,
+            }),
+            exp,
+        );
+        // Preview due matches the sum of rounded invoice lines (pre-tax).
+        let due = lines_due(&lines);
+        (lines, due)
     } else {
-        Vec::new()
+        (Vec::new(), Decimal::ZERO)
     };
     Ok(PlanQuote {
         kind: opt.kind,
@@ -377,9 +405,10 @@ pub async fn quote_change(pool: &PgPool, sid: Uuid, to: Uuid, today: Date) -> Ap
         from_product_name: s.name,
         to_product_id: opt.product_id,
         to_product_name: opt.name,
+        currency: s.currency,
         old_amount: s.amount,
         new_amount: opt.amount,
-        due_now: opt.due_now,
+        due_now,
         proration: opt.proration,
         effective_date: opt.effective_date,
         lines,
@@ -1244,4 +1273,63 @@ pub async fn after_payment_options(pool: &PgPool, invoice_id: Uuid) -> AppResult
     .await
     .map_err(db_err)?;
     apply_all_options(pool, ids).await
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+    use std::str::FromStr;
+    use time::macros::date;
+
+    fn d(s: &str) -> Decimal {
+        Decimal::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn upgrade_due_rounds_billed_ahead_to_currency() {
+        let p = proration::Proration {
+            days_total: 30,
+            days_remaining: 15,
+            credit: d("5.00"),
+            charge: d("10.00"),
+            net: d("5.00"),
+        };
+        // 3 ahead × 10.005 would leave a third decimal without rounding.
+        assert_eq!(
+            upgrade_due_now(&p, d("10.00"), d("20.005"), 3, 2),
+            d("5.00") + d("30.02")
+        );
+        assert_eq!(upgrade_due_now(&p, d("10.00"), d("20.00"), 0, 2), d("5.00"));
+    }
+
+    #[test]
+    fn quote_lines_match_invoice_rounding_and_sum_to_due() {
+        let p = proration::prorate(
+            d("9.99"),
+            d("19.99"),
+            date!(2026 - 11 - 01),
+            date!(2026 - 12 - 01),
+            date!(2026 - 11 - 16),
+            2,
+        )
+        .unwrap();
+        let items = upgrade_invoice_items(&UpgradeBill {
+            from_name: "Basic",
+            to_name: "Pro",
+            old_amount: d("9.99"),
+            new_amount: d("19.99"),
+            proration: &p,
+            today: date!(2026 - 11 - 16),
+            end: date!(2026 - 12 - 01),
+            ahead: 2,
+        });
+        let lines = quote_lines_from_items(&items, 2);
+        assert_eq!(lines.len(), 3);
+        for line in &lines {
+            assert!(line.amount.scale() <= 2, "{}", line.amount);
+        }
+        let due = lines_due(&lines);
+        assert_eq!(due, upgrade_due_now(&p, d("9.99"), d("19.99"), 2, 2));
+        assert_eq!(due, p.net + math::round(d("10.00") * d("2"), 2));
+    }
 }

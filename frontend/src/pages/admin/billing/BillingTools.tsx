@@ -493,3 +493,6 @@ export function groupQuotePreviewByRunDate(items: QuoteExpiryPreviewItem[]): { r
               </ul>
         </CardContent>
       </Card>
+import { InvoiceBillingSettingsSection } from "@/pages/admin/settings/Automation";
+          <TabsTrigger value="generation">{t("invoice_gen.billing_tools_tab")}</TabsTrigger>
+        <TabsContent value="generation"><InvoiceBillingSettingsSection showTitle={false} /></TabsContent>

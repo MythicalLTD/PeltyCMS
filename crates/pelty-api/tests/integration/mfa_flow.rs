@@ -294,6 +294,43 @@ async fn totp_enrol_login_backup_disable() {
 }
 
 #[tokio::test]
+async fn expired_backup_reveal_purged_and_pending_false() {
+    let (app, state) = app().await;
+    let s = sess(&app, &state, "customer").await;
+    call(&app, "POST", "/api/v1/auth/mfa/setup", None, &s.h()).await;
+    let enc = secret_enc(&state, &s.email).await;
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/auth/mfa/enable",
+        Some(json!({"code": code(&state, &enc, 0)})),
+        &s.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    sqlx::query("UPDATE user_mfa_backup_reveal SET expires_at = now() - interval '1 minute' WHERE user_id = (SELECT id FROM users WHERE email = $1)")
+        .bind(&s.email)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(pelty_database::mfa::purge_expired(&state.pool).await.unwrap(), 1);
+    let st = call(&app, "GET", "/api/v1/auth/mfa", None, &s.h()).await;
+    assert_eq!(st.body["backup_download_pending"], false);
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/auth/mfa/recovery-codes/download",
+            None,
+            &s.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn mfa_requires_auth_and_csrf() {
     let (app, state) = app().await;
     assert_eq!(

@@ -35,6 +35,7 @@ pub fn router() -> Router<AppState> {
             "/admin/users/{id}/api-keys/revoke-all",
             post(admin_revoke_all),
         )
+        .route("/admin/users/{id}/api-key-scopes", get(admin_owner_scopes))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -375,6 +376,21 @@ pub async fn admin_revoke(
         json!({ "api_key_id": id, "user_id": owner, "by_staff": true }),
     ));
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Scopes a user's keys may be assigned (owner permissions minus key-only dead weight).
+#[utoipa::path(get, path = "/api/v1/admin/users/{id}/api-key-scopes", responses((status = 200), (status = 403)))]
+pub async fn admin_owner_scopes(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ApiKeysManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    session_only(&u)?;
+    let mut holder = users::permissions(&s.pool, id).await?;
+    expand_implied(&mut holder);
+    Ok(Json(
+        json!({ "available_scopes": available_scopes(&holder) }),
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/users/{id}/api-keys/revoke-all", responses((status = 200), (status = 403)))]

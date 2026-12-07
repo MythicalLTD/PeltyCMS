@@ -228,12 +228,12 @@ async fn projects_tasks_time_and_billing() {
         StatusCode::NOT_FOUND
     );
 
-    // Invoice: 90m @ 100.00 = 150.00, 7m @ project 50.00 = 5.83.
+    // Invoice: 90m @ 100.00 = 150.00, 7m @ project 50.00 = 5.83 (no JSON body).
     let r = call(
         &app,
         "POST",
         &format!("{base}/invoice-time"),
-        Some(json!({})),
+        None,
         &ah,
     )
     .await;

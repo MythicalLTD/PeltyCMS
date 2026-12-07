@@ -59,6 +59,29 @@ export function lateFeeThresholds(lateFeeDays: number, intervalDays: number, day
   return out;
 }
 
+export interface OverdueRunReport {
+  reminders: number;
+  late_fees: number;
+  suspended: number;
+  terminated?: number;
+  voided?: number;
+}
+
+/** Locale key + params for the manual overdue run toast. */
+export function overdueRunToastKey(r: OverdueRunReport): { key: "admin.overdue.ran" | "admin.overdue.ran_extended"; params: Record<string, number> } {
+  const terminated = r.terminated ?? 0;
+  const voided = r.voided ?? 0;
+  const base = {
+    reminders: r.reminders,
+    late_fees: r.late_fees,
+    suspended: r.suspended,
+  };
+  if (terminated > 0 || voided > 0) {
+    return { key: "admin.overdue.ran_extended", params: { ...base, terminated, voided } };
+  }
+  return { key: "admin.overdue.ran", params: base };
+}
+
 function AutopayCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "autopay"], queryFn: () => api<AutopaySettings>("/admin/settings/autopay") });
@@ -136,8 +159,11 @@ export function AdminOverduePage() {
     onError: fail,
   });
   const run = useMutation({
-    mutationFn: () => api<{ reminders: number; late_fees: number; suspended: number }>("/admin/overdue/run", { method: "POST" }),
-    onSuccess: (r) => toast.success(t("admin.overdue.ran", { reminders: r.reminders, late_fees: r.late_fees, suspended: r.suspended })),
+    mutationFn: () => api<OverdueRunReport>("/admin/overdue/run", { method: "POST" }),
+    onSuccess: (r) => {
+      const { key, params } = overdueRunToastKey(r);
+      toast.success(t(key, params));
+    },
     onError: fail,
   });
   const text = (k: Exclude<keyof Form, "enabled">) => ({ value: form?.[k] ?? "", onChange: (e: { target: { value: string } }) => form && setForm({ ...form, [k]: e.target.value }) });
@@ -365,3 +391,11 @@ function ReminderPreviewCard({ preview, grouped, loading }: { preview?: Reminder
         ))}
   notice: number;
                     <span className="text-muted-foreground">{noticeLabel((r.notice || 1) as 1 | 2 | 3)}: {t("admin.overdue.schedule_day", { days: r.threshold_days })}</span>
+  max_per_run: string;
+  processing_timeout_minutes: string;
+  max_per_run: String(s.max_per_run ?? 500),
+  processing_timeout_minutes: String(s.processing_timeout_minutes ?? 30),
+          max_per_run: Number(f.max_per_run) || 500,
+          processing_timeout_minutes: Number(f.processing_timeout_minutes) || 30,
+              <Field id="ap-max" label={t("admin.autopay.max_per_run")} hint={t("admin.autopay.max_per_run_hint")} type="number" min={1} max={500} value={form.max_per_run} onChange={(e) => setForm({ ...form, max_per_run: e.target.value })} />
+              <Field id="ap-timeout" label={t("admin.autopay.processing_timeout_minutes")} hint={t("admin.autopay.processing_timeout_minutes_hint")} type="number" min={5} max={240} value={form.processing_timeout_minutes} onChange={(e) => setForm({ ...form, processing_timeout_minutes: e.target.value })} />

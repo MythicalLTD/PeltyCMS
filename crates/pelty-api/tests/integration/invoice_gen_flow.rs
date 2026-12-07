@@ -206,4 +206,14 @@ async fn invoice_generation_settings_drive_renewals() {
     let saved = call(&app, "GET", path, None, &ah).await.body;
     assert_eq!(saved["domain_days_before"], 30);
     assert_eq!(saved["generate_domains"], false);
+    assert_eq!(saved["defaults"]["days_before"], 7);
+    assert_eq!(saved["defaults"]["domain_days_before"], 14);
+
+    let audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'settings.invoice_generation'",
+    )
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert!(audit >= 3, "each PUT records audit");
 }

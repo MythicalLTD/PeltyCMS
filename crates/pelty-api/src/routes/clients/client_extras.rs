@@ -241,9 +241,9 @@ pub async fn admin_set_values(
 pub async fn client_values(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let cid = customer_of(&s, &u).await?;
     let fields = cx::fields(&s.pool, false).await?;
-    let mut vals = cx::values(&s.pool, cid).await?;
-    vals.retain(|k, _| fields.iter().any(|f| f.id == *k));
+    let vals = cx::values(&s.pool, cid).await?;
     let country = cx::customer_country(&s.pool, cid).await?;
+    let vals = cx::client_visible_values(&fields, &country, &vals);
     Ok(Json(
         json!({ "fields": fields, "values": vals, "country": country }),
     ))

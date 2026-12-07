@@ -62,3 +62,15 @@ describe("groupPreviewByRunDate", () => {
     expect(groupPreviewByRunDate([])).toEqual([]);
 import { groupPreviewByRunDate, overdueNoticeSchedule, parseDays, type ReminderPreviewItem } from "./Overdue";
     notice: threshold_days <= 1 ? 1 : 2,
+import { lateFeeThresholds, overdueRunToastKey, parseDays } from "./Overdue";
+describe("overdueRunToastKey", () => {
+  it("uses the short copy when nothing was terminated or voided", () => {
+    expect(overdueRunToastKey({ reminders: 1, late_fees: 2, suspended: 0 })).toEqual({
+      key: "admin.overdue.ran",
+      params: { reminders: 1, late_fees: 2, suspended: 0 },
+    });
+  it("includes terminated and voided when present", () => {
+    expect(overdueRunToastKey({ reminders: 0, late_fees: 0, suspended: 1, terminated: 2, voided: 3 })).toEqual({
+      key: "admin.overdue.ran_extended",
+      params: { reminders: 0, late_fees: 0, suspended: 1, terminated: 2, voided: 3 },
+    });

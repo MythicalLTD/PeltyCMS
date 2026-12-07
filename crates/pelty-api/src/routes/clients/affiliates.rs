@@ -12,7 +12,8 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::affiliates::{self, AffiliateSettings, AffiliateUpdate};
-use pelty_database::audit;
+use pelty_database::{audit, credit, customers};
+use pelty_extensions::events::DomainEvent;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -97,6 +98,114 @@ async fn notify_staff(s: &AppState, email: &str, amount: &str) -> ApiResult<()> 
             crate::mail::vars(&[("affiliate", email), ("amount", amount), ("link", &link)]),
         )
         .await?;
+    }
+    Ok(())
+}
+
+async fn mail_affiliate(
+    s: &AppState,
+    affiliate_id: Uuid,
+    template: &str,
+    vars: &[(&str, &str)],
+) {
+    let Ok(Some((_, to, locale))) = affiliates::affiliate_contact(&s.pool, affiliate_id).await
+    else {
+        return;
+    };
+    let locale = locale
+        .filter(|l| s.i18n.has(l))
+        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let link = format!("{}/affiliate", s.cfg.public_url.trim_end_matches('/'));
+    let mut v: Vec<(&str, &str)> = vec![("affiliate", &to), ("link", &link)];
+    v.extend_from_slice(vars);
+    if let Err(e) = crate::mail::enqueue(
+        s,
+        template,
+        &locale,
+        &to,
+        crate::mail::vars(&v),
+    )
+    .await
+    {
+        tracing::warn!(error = %e, template, "affiliate payout mail failed");
+    }
+}
+
+async fn on_payout_processed(
+    s: &AppState,
+    p: &affiliates::Payout,
+    actor: Uuid,
+) -> ApiResult<()> {
+    let amount = format!("{} {}", p.amount, p.currency);
+    s.emit(DomainEvent::new(
+        "affiliate.payout_processed",
+        json!({
+            "payout_id": p.id,
+            "affiliate_id": p.affiliate_id,
+            "status": p.status,
+            "amount": p.amount.to_string(),
+            "currency": p.currency,
+        }),
+    ));
+    match p.status.as_str() {
+        "paid" => {
+            s.emit(DomainEvent::new(
+                "affiliate.payout_paid",
+                json!({
+                    "payout_id": p.id,
+                    "affiliate_id": p.affiliate_id,
+                    "amount": p.amount.to_string(),
+                    "currency": p.currency,
+                }),
+            ));
+            mail_affiliate(
+                s,
+                p.affiliate_id,
+                "affiliate_payout_paid",
+                &[("amount", &amount)],
+            )
+            .await;
+            let cfg = affiliates::settings(&s.pool).await?;
+            if cfg.pay_to_credit {
+                let Some((user_id, _, _)) =
+                    affiliates::affiliate_contact(&s.pool, p.affiliate_id).await?
+                else {
+                    return Ok(());
+                };
+                let customer = customers::id_for_user(&s.pool, user_id).await?;
+                let note = format!("Affiliate payout {}", p.id);
+                credit::adjust(
+                    &s.pool,
+                    customer,
+                    &p.currency,
+                    p.amount,
+                    &note,
+                    Some(actor),
+                )
+                .await?;
+            }
+        }
+        "rejected" => {
+            s.emit(DomainEvent::new(
+                "affiliate.payout_rejected",
+                json!({
+                    "payout_id": p.id,
+                    "affiliate_id": p.affiliate_id,
+                    "amount": p.amount.to_string(),
+                    "currency": p.currency,
+                    "reason": p.note,
+                }),
+            ));
+            let reason = if p.note.is_empty() { "—" } else { &p.note };
+            mail_affiliate(
+                s,
+                p.affiliate_id,
+                "affiliate_payout_rejected",
+                &[("amount", &amount), ("reason", reason)],
+            )
+            .await;
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -230,7 +339,7 @@ pub async fn admin_settings_put(
         "affiliate.settings_updated",
         None,
         u.ip.as_deref(),
-        json!({ "min_payout": b.min_payout }),
+        json!({ "min_payout": b.min_payout, "pay_to_credit": b.pay_to_credit }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
@@ -262,7 +371,7 @@ pub async fn admin_process(
     Path(id): Path<Uuid>,
     Json(b): Json<ProcessBody>,
 ) -> ApiResult<Json<Value>> {
-    affiliates::process_payout(&s.pool, id, &b.status, &b.note).await?;
+    let p = affiliates::process_payout(&s.pool, id, &b.status, &b.note).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -272,10 +381,7 @@ pub async fn admin_process(
         json!({ "status": b.status }),
     )
     .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "affiliate.payout_processed",
-        json!({ "payout_id": id, "status": b.status }),
-    ));
+    on_payout_processed(&s, &p, u.user_id).await?;
     Ok(Json(json!({ "ok": true })))
 }
 //! dashboard + payout requests, admin management (`affiliates.manage`), and

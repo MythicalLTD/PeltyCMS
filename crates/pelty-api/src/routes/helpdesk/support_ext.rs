@@ -358,17 +358,25 @@ pub async fn invoice_time(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
     Path(id): Path<Uuid>,
-    Json(b): Json<InvoiceTimeBody>,
+    b: Option<Json<InvoiceTimeBody>>,
 ) -> ApiResult<Json<Value>> {
-    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let rate = b
+        .map(|j| j.0)
+        .unwrap_or_default()
+        .hourly_rate
+        .unwrap_or(Decimal::ZERO);
     let inv = db::invoice_time(&s.pool, id, rate, DUE_DAYS).await?;
+    let mut audit_meta = json!({ "invoice_id": inv });
+    if !rate.is_zero() {
+        audit_meta["hourly_rate"] = json!(rate.to_string());
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
         "ticket.time_invoiced",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "invoice_id": inv }),
+        audit_meta,
     )
     .await?;
     s.emit(DomainEvent::new(

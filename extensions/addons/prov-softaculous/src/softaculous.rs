@@ -17,7 +17,11 @@ use pelty_provisioning::http::Method;
 use pelty_provisioning::util::{domain, form, short_username, str_or};
 use pelty_provisioning::{
     fld, remote_id, BoxFuture, CheckoutField, Created, ModuleInfo, ProvisionError, ProvisionResult,
-    ProvisioningModule, ServerConn, ServiceCtx,
+    ProvisioningModule, ServerConn, ServiceCtx, VendorProduct,
+};
+
+use crate::installer::{
+    auto_install_ready, filter_catalog, parse_softaculous_catalog, script_id,
 };
 use serde_json::{json, Value};
 
@@ -163,10 +167,11 @@ async fn maybe_install(
     username: &str,
     data: &mut Value,
 ) -> ProvisionResult<()> {
-    let soft = match opt_cfg(&svc.product_config, "soft") {
-        Some(s) => s,
-        None => return Ok(()),
-    };
+    if !auto_install_ready(&svc.product_config) {
+        return Ok(());
+    }
+    let soft = script_id(&svc.product_config)
+        .ok_or_else(|| ProvisionError::Config("product soft / installer_script is required".into()))?;
     let dom = domain(svc)?;
     let ftp_user = opt_cfg(&svc.product_config, "ftp_user")
         .or_else(|| svc.field("ftp_user"))
@@ -288,7 +293,11 @@ impl ProvisioningModule for Softaculous {
             name: "Softaculous",
             server_fields: vec![fld!("api_pass", "password", true)],
             product_fields: vec![
+                fld!("auto_installer", "text", false, "softaculous"),
+                fld!("installer_enabled", "checkbox", false, true),
+                fld!("installer_apps", "textarea", false),
                 fld!("soft", "text", false),
+                fld!("installer_script", "text", false),
                 fld!("directory", "text", false),
                 fld!("ftp_host", "text", false),
                 fld!("ftp_user", "text", false),
@@ -404,7 +413,10 @@ impl ProvisioningModule for Softaculous {
     ) -> BoxFuture<'a, ProvisionResult<()>> {
         Box::pin(async move {
             let u = remote_id(svc)?;
-            let new_soft = opt_cfg(&svc.product_config, "soft");
+            if !auto_install_ready(&svc.product_config) {
+                return Ok(());
+            }
+            let new_soft = script_id(&svc.product_config);
             let old_soft = svc.module_data.get("soft").and_then(Value::as_str);
             if new_soft.is_none() || new_soft == old_soft {
                 return Ok(());
@@ -456,6 +468,20 @@ impl ProvisioningModule for Softaculous {
             let _ = token;
             let url = create_session(server, remote_id(svc)?).await?;
             Ok(Some(url))
+        })
+    }
+
+    fn catalog<'a>(
+        &'a self,
+        server: &'a ServerConn,
+    ) -> BoxFuture<'a, ProvisionResult<Option<Vec<VendorProduct>>>> {
+        Box::pin(async move {
+            let home = soft_get(server, &[("act", "home")]).await?;
+            let rows = parse_softaculous_catalog(&home);
+            if rows.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(filter_catalog(rows, &json!({}))))
         })
     }
 }

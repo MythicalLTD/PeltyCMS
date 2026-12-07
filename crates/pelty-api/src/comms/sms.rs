@@ -99,16 +99,42 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
         body,
     };
     let sender = s.active_sms();
-    sender.send(&msg).await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "sms.sent",
-        json!({
-            "template": name,
-            "to": to,
-            "provider": sender.name(),
-        }),
-    ));
-    Ok(json!({ "template": name, "to": to, "provider": sender.name() }))
+    let provider = sender.name();
+    let res = sender.send(&msg).await;
+    let entry = pelty_database::sms_log::NewEntry {
+        recipient: to,
+        template: name,
+        locale,
+        body_text: &msg.body,
+        status: if res.is_ok() { "sent" } else { "failed" },
+        error: res.as_ref().err().map(String::as_str),
+        provider,
+    };
+    if let Err(e) = pelty_database::sms_log::record(&s.pool, &entry).await {
+        tracing::warn!(error = %e, "sms log insert failed");
+    }
+    if res.is_ok() {
+        s.emit(pelty_extensions::events::DomainEvent::new(
+            "sms.sent",
+            json!({
+                "template": name,
+                "to": to,
+                "provider": provider,
+            }),
+        ));
+    } else {
+        s.emit(pelty_extensions::events::DomainEvent::new(
+            "sms.failed",
+            json!({
+                "template": name,
+                "to": to,
+                "provider": provider,
+                "error": res.as_ref().err(),
+            }),
+        ));
+    }
+    res?;
+    Ok(json!({ "template": name, "to": to, "provider": provider }))
 }
 
 /// Send immediately with an explicit sender (admin test).

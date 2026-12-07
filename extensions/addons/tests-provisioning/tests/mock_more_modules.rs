@@ -1768,3 +1768,30 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
             Some(&made.remote_id),
             json!({"bound_domain": "a.com"}),
         &json!({}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+        "auto_installer": "softaculous",
+async fn softaculous_installer_gates_and_vendor_catalog() {
+    let (m, url) = start(vec![(
+        "GET",
+            "iscripts": {
+                "26": {"softname": "wp", "name": "WordPress", "desc": "CMS"}
+        "KEY",
+    let catalog = p.catalog(&c).await.unwrap().expect("catalog rows");
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].sku, "wp");
+    assert_eq!(catalog[0].product_config["auto_installer"], "softaculous");
+        json!({"done": true}),
+    let c2 = conn(
+        &url2,
+        "KEY",
+        "auto_installer": "none",
+        "ftp_user": "u",
+        "ftp_pass": "p"
+    let created = run(p.as_ref(), "create", &c2, &svc(cfg, None, json!({})))
+    assert!(created.module_data.get("soft").is_none());
+    let logged = reqs(&m2);
+        !logged
+            .iter()
+            .any(|x| x.method == "POST" && x.path.contains("act=software")),
+        "install skipped when auto_installer is none"
+    let _ = m;

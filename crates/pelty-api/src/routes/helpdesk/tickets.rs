@@ -994,3 +994,11 @@ async fn att_ok<'a>(s: &AppState, ids: &'a [Uuid]) -> Result<&'a [Uuid], AppErro
         Ok(_) => {}
         json!({ "items": s.tickets().departments(true).await? }),
     s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+/// otherwise everyone who can manage tickets.
+    let to: Vec<_> = to.into_iter().filter(|x| seen.insert(x.id)).collect();
+    notify_customer_with(s, t, "ticket_reply").await
+        .list(Some(cid), q.status(), None, limit, offset)
+        .list(None, q.status(), q.q(), limit, offset)
+    let prev = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let was_closed = prev.status == "closed";
+    if !was_closed && t.status == "closed" {

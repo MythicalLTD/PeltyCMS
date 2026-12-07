@@ -21,6 +21,7 @@ pub struct AuthorizeNetGateway {
     login: String,
     key: String,
     signature_key: String,
+    live: bool,
     api: String,
     pay: String,
     t: Arc<dyn HttpTransport>,
@@ -54,6 +55,7 @@ pub fn factory(cfg: &GatewayConfig) -> Result<Box<dyn PaymentGateway>, GatewayEr
         login: cfg.secret("api_login_id")?.into(),
         key: cfg.secret("transaction_key")?.into(),
         signature_key: cfg.secret("signature_key")?.into(),
+        live,
         api: api_base(&cfg.config, default_api)?,
         pay: if live { PAY_LIVE } else { PAY_SANDBOX }.into(),
         t: cfg.transport.clone(),
@@ -119,7 +121,7 @@ impl AuthorizeNetGateway {
                         }
                     }
                 },
-                "validationMode": "liveMode"
+                "validationMode": if self.live { "liveMode" } else { "testMode" }
             }
         }))
     }
@@ -796,6 +798,10 @@ mod tests {
         assert_eq!(
             get["getCustomerPaymentProfileRequest"]["customerPaymentProfileId"],
             "7002"
+        );
+        assert_eq!(
+            create["createCustomerProfileRequest"]["validationMode"],
+            "testMode"
         );
     }
 

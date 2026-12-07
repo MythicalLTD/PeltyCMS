@@ -305,7 +305,16 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
         &app,
         "PUT",
         &format!("/api/v1/client/domains/{did}/addons"),
-        Some(json!({"dns_management": false, "registrar_lock": false})),
+        Some(json!({"dns_management": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["dns_management"], false);
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/lock"),
+        Some(json!({"locked": false})),
         &cust.h(),
     )
     .await;
@@ -348,6 +357,16 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     assert_eq!(r.body["items"][0]["key_tag"], 2371);
     let r = call(
         &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/dnssec/sync"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 1);
+    let r = call(
+        &app,
         "PUT",
         &format!("/api/v1/client/domains/{did}/dnssec"),
         Some(
@@ -377,6 +396,16 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["dnssec"], false);
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/{did}/dnssec"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body["can_sync"], true);
 
     // Lifecycle: expired 5 days ago → grace; renewal adds the grace fee.
     let today = time::OffsetDateTime::now_utc().date();
@@ -524,6 +553,7 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["admin_notes"], "VIP");
+    assert_eq!(r.body["domain"]["registrar_lock"], true);
 
     // Registrar addon in use can't be uninstalled; an unconfigured real
     // registrar refuses to work (no network call is made).

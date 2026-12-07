@@ -289,3 +289,9 @@ import { Checkbox } from "@/components/ui/checkbox";
         <Button asChild variant="link" className="self-start px-0">
           <Link to="/admin/notification-center">{t("common.view_all")}</Link>
         </Button>
+  canUseNotificationCenter,
+import { useMe } from "@/lib/auth";
+  const { data: me } = useMe();
+  if (!canUseNotificationCenter(me?.permissions)) return null;
+  return <NotificationCenterWidgetInner />;
+function NotificationCenterWidgetInner() {

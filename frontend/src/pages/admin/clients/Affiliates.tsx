@@ -49,15 +49,17 @@ function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
 function PayoutSettings({ onSaved }: { onSaved: () => void }) {
   const { t, tCode } = useI18n();
   const [min, setMin] = useState<string | null>(null);
+  const [payToCredit, setPayToCredit] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { data } = useQuery({
     queryKey: ["admin", "affiliates", "settings"],
     queryFn: () => api<AffiliateSettings>("/admin/affiliates/settings"),
   });
   const value = min ?? data?.min_payout ?? "0";
+  const creditOn = payToCredit ?? data?.pay_to_credit ?? false;
   const save = useMutation({
-    mutationFn: () => api("/admin/affiliates/settings", { method: "PUT", body: { min_payout: value } }),
-    onSuccess: () => { setError(null); setMin(null); onSaved(); },
+    mutationFn: () => api("/admin/affiliates/settings", { method: "PUT", body: { min_payout: value, pay_to_credit: creditOn } }),
+    onSuccess: () => { setError(null); setMin(null); setPayToCredit(null); onSaved(); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
@@ -67,12 +69,21 @@ function PayoutSettings({ onSaved }: { onSaved: () => void }) {
         <CardDescription>{t("affiliate.payout_settings_help")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-          <div className="grid flex-1 gap-2 sm:max-w-xs">
-            <Label htmlFor="aff-min">{t("affiliate.min_payout")}</Label>
-            <Input id="aff-min" inputMode="decimal" value={value} onChange={(e) => setMin(e.target.value)} />
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="grid flex-1 gap-2 sm:max-w-xs">
+              <Label htmlFor="aff-min">{t("affiliate.min_payout")}</Label>
+              <Input id="aff-min" inputMode="decimal" value={value} onChange={(e) => setMin(e.target.value)} />
+            </div>
+            <Button type="submit" disabled={save.isPending || !data}>{t("common.save")}</Button>
           </div>
-          <Button type="submit" disabled={save.isPending || !data}>{t("common.save")}</Button>
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div className="grid gap-1">
+              <Label htmlFor="aff-credit">{t("affiliate.pay_to_credit")}</Label>
+              <p className="text-muted-foreground text-sm">{t("affiliate.pay_to_credit_help")}</p>
+            </div>
+            <Switch id="aff-credit" checked={creditOn} onCheckedChange={setPayToCredit} />
+          </div>
         </form>
         <FormError message={error} />
       </CardContent>

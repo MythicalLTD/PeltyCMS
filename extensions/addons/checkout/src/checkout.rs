@@ -421,5 +421,19 @@ mod tests {
             .unwrap()
             .url
             .ends_with("/payments/pay_1/refunds"));
+
+        assert_eq!(
+            factory(&cfg(
+                "checkout",
+                serde_json::json!({"billing_country": "USA"}),
+                &[
+                    ("secret_key", "sk_sbox_x"),
+                    ("webhook_signature_key", "whsec_x"),
+                ],
+                t,
+            ))
+            .unwrap_err(),
+            GatewayError::Config("billing_country must be a 2-letter ISO code".into())
+        );
     }
 }

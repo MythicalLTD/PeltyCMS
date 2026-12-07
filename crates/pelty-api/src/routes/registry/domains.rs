@@ -613,19 +613,7 @@ pub async fn client_contact_sync(
     let c = customer_for(&s, &u, "domains").await?;
     let d = s.domains().get_owned(id, c).await?;
     sync_contact_one(&s, &d).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "domain.contact_synced",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({}),
-    )
-    .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "domain.contact_synced",
-        json!({ "domain_id": id, "by_staff": false }),
-    ));
+    record_contact_synced(&s, id, Some(u.user_id), u.ip.as_deref(), false).await?;
     detail(&s, s.domains().get_owned(id, c).await?).await
 }
 
@@ -993,30 +981,7 @@ pub async fn admin_sync(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    let reg = crate::addons::registrar(&s, &d.registrar)
-        .await?
-        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
-    let info = reg
-        .info(&d.name)
-        .await
-        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let exp = time::Date::parse(
-        &info.expires_on,
-        &time::format_description::well_known::Iso8601::DATE,
-    )
-    .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let status = if db::STATUSES.contains(&info.status.as_str()) {
-        Some(info.status.as_str())
-    } else {
-        None
-    };
-    s.domains().mark_synced(id, exp, status, None).await?;
-    if !info.nameservers.is_empty() {
-        s.domains().set_nameservers(id, &info.nameservers).await?;
-    }
-    if let Ok(c) = reg.get_contact(&d.name).await {
-        let _ = apply_remote_contact(&s, &d, &c, false).await;
-    }
+    sync_one(&s, &d).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1042,19 +1007,7 @@ pub async fn admin_contact_sync(
 ) -> ApiResult<Json<Value>> {
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
     sync_contact_one(&s, &d).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "domain.contact_synced",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({ "by": "admin" }),
-    )
-    .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "domain.contact_synced",
-        json!({ "domain_id": id, "by_staff": true }),
-    ));
+    record_contact_synced(&s, id, Some(u.user_id), u.ip.as_deref(), true).await?;
     detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
 
@@ -1384,6 +1337,9 @@ pub async fn client_bulk(
         ds.push(s.domains().get_owned(*id, c).await?);
     }
     let out = bulk(&s, ds, &b, false).await?;
+    if b.action == "sync_contacts" {
+        bulk_record_contact_syncs(&s, &out, Some(u.user_id), u.ip.as_deref(), false).await;
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1408,6 +1364,9 @@ pub async fn admin_bulk(
         ds.push(s.domains().get(*id).await?.ok_or(AppError::NotFound)?);
     }
     let out = bulk(&s, ds, &b, true).await?;
+    if b.action == "sync_contacts" {
+        bulk_record_contact_syncs(&s, &out, Some(u.user_id), u.ip.as_deref(), true).await;
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -1418,6 +1377,66 @@ pub async fn admin_bulk(
     )
     .await?;
     Ok(out)
+}
+
+/// Registrar-backed WHOIS refresh is only meaningful once the name exists remotely.
+fn contact_sync_allowed(status: &str) -> bool {
+    matches!(
+        status,
+        "active" | "grace" | "redemption" | "expired" | "transferring"
+    )
+}
+
+async fn record_contact_synced(
+    s: &AppState,
+    domain_id: Uuid,
+    user_id: Option<Uuid>,
+    ip: Option<&str>,
+    by_staff: bool,
+) -> ApiResult<()> {
+    audit::record(
+        &s.pool,
+        user_id,
+        "domain.contact_synced",
+        Some(&domain_id.to_string()),
+        ip,
+        if by_staff {
+            json!({ "by": "admin" })
+        } else {
+            json!({})
+        },
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.contact_synced",
+        json!({ "domain_id": domain_id, "by_staff": by_staff }),
+    ));
+    Ok(())
+}
+
+async fn bulk_record_contact_syncs(
+    s: &AppState,
+    out: &Json<Value>,
+    user_id: Option<Uuid>,
+    ip: Option<&str>,
+    by_staff: bool,
+) {
+    let Some(results) = out.0.get("results").and_then(|v| v.as_array()) else {
+        return;
+    };
+    for r in results {
+        if r.get("ok") != Some(&Value::Bool(true)) {
+            continue;
+        }
+        let Some(id) = r
+            .get("id")
+            .and_then(|v| v.as_str())
+            .and_then(|s| Uuid::parse_str(s).ok())
+        else {
+            continue;
+        };
+        let _ = record_contact_synced(s, id, user_id, ip, by_staff).await;
+    }
 }
 
 /// Apply a registrar WHOIS contact locally. When `strict`, invalid contacts
@@ -1448,6 +1467,9 @@ async fn apply_remote_contact(
 
 /// Pull only the registrar's WHOIS / registrant contact into the database.
 pub async fn sync_contact_one(s: &AppState, d: &Domain) -> ApiResult<()> {
+    if !contact_sync_allowed(&d.status) {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
         .ok_or(AppError::Validation("error.registrar_unavailable"))?;
@@ -2474,3 +2496,134 @@ fn dns_payload(items: Vec<db::DnsRecord>, supported: bool, pushed: Option<bool>)
     Ok(Json(dns_payload(items, supported, Some(pushed))))
     Ok(Json(dns_payload(items, true, None)))
     Ok(Json(dns_payload(items, true, None)))
+use pelty_provisioning::registrar::{
+    Contact, DnsZoneRecord, DsRecord as RegDs, RegistrarError,
+};
+async fn dnssec_can_sync(s: &AppState, d: &Domain) -> bool {
+    d.status == "active"
+        && crate::addons::registrar(s, &d.registrar)
+            .ok()
+            .flatten()
+            .is_some()
+fn dnssec_json(enabled: bool, items: Vec<db::DsRecord>, can_sync: bool) -> Value {
+        "can_sync": can_sync,
+async fn dnssec_payload(
+    enabled: bool,
+    items: Vec<db::DsRecord>,
+) -> Value {
+    dnssec_json(enabled, items, dnssec_can_sync(s, d).await)
+fn map_reg_ds(records: Vec<RegDs>) -> Vec<db::DsRecord> {
+    records
+        .map(|r| db::DsRecord {
+            key_tag: i32::from(r.key_tag),
+            algorithm: i32::from(r.algorithm),
+            digest_type: i32::from(r.digest_type),
+            digest: r.digest,
+        .collect()
+            "/admin/domains/{id}/dnssec/sync",
+            post(admin_dnssec_sync),
+    Ok(Json(paged(items, page, per, total)))
+    Ok(Json(paged(items, page, per, total)))
+        let recs = s.domains().ds_records(id).await?.len();
+        audit::record(
+            &s.pool,
+            Some(u.user_id),
+            "domain.dnssec_changed",
+            Some(&id.to_string()),
+            u.ip.as_deref(),
+            json!({ "enabled": enabled, "records": recs, "by_staff": true }),
+        s.emit(pelty_extensions::events::DomainEvent::new(
+            "domain.dnssec_changed",
+            json!({ "domain_id": id, "enabled": enabled, "records": recs, "by_staff": true }),
+    match sync_dnssec_from_registrar(&s, &d).await {
+        Ok(_) => {}
+        Err(crate::error::ApiError(AppError::Validation(_))) => {}
+        Err(e) => return Err(e),
+        dnssec_payload(
+            &s,
+            &d,
+            d.dnssec,
+            s.domains().ds_records(id).await?,
+        .await,
+        dnssec_payload(
+            &s,
+            &d,
+            d.dnssec,
+            s.domains().ds_records(id).await?,
+        .await,
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/dnssec/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_dnssec_sync(
+    let (enabled, stored) = match sync_dnssec_from_registrar(&s, &d).await? {
+        Some(pair) => {
+            let (enabled, items) = pair;
+            audit::record(
+                &s.pool,
+                Some(u.user_id),
+                "domain.dnssec_changed",
+                Some(&id.to_string()),
+                u.ip.as_deref(),
+                json!({ "enabled": enabled, "records": items.len(), "by_staff": true, "sync": true }),
+            )
+                "domain.dnssec_changed",
+                json!({ "domain_id": id, "enabled": enabled, "records": items.len(), "by_staff": true, "sync": true }),
+            (enabled, items)
+        None => {
+            return Err(AppError::Validation("error.dnssec_sync_unavailable").into());
+    Ok(Json(dnssec_payload(&s, &d, enabled, stored).await))
+/// Pull DNSSEC + DS from the registrar into PeltyCMS (active domains only).
+async fn sync_dnssec_from_registrar(
+) -> ApiResult<Option<(bool, Vec<db::DsRecord>)>> {
+        Ok(info) => {
+            let mapped = map_reg_ds(info.ds_records);
+            let enabled = info.enabled || !mapped.is_empty();
+            let items = s.domains().replace_ds(d.id, &mapped).await?;
+            s.domains().set_dnssec(d.id, enabled).await?;
+            Ok(Some((enabled, items)))
+        Err(RegistrarError::Unsupported) => Ok(None),
+    Ok(sync_dnssec_from_registrar(s, d)
+        .map(|(_, items)| items))
+    Ok(Json(dnssec_payload(&s, &d, enabled, items).await))
+/// Whether staff/clients can push transfer-lock changes for this domain.
+async fn lock_can_sync(s: &AppState, d: &Domain) -> bool {
+        return false;
+async fn record_lock_changed(
+    user_id: Option<Uuid>,
+    domain_id: Uuid,
+    locked: bool,
+    audit_extra: Value,
+        user_id,
+        Some(&domain_id.to_string()),
+        audit_extra,
+        json!({ "domain_id": domain_id, "locked": locked, "by_staff": by_staff }),
+    let can_sync = lock_can_sync(s, &d).await;
+        "transfer_lock": { "can_sync": can_sync },
+    record_lock_changed(
+        id,
+        b.locked,
+        false,
+    record_lock_changed(
+        id,
+        b.locked,
+        true,
+    let mut d = s
+        apply_lock(&s, &d, locked).await?;
+        record_lock_changed(
+            id,
+            locked,
+            true,
+            json!({ "locked": locked, "by": "admin", "via": "patch" }),
+        d = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
+    if b.dns_management.is_some() || b.privacy.is_some() {
+            .set_flags(id, b.dns_management, None, b.privacy)
+        apply_lock(&s, &d, locked).await?;
+        record_lock_changed(
+            id,
+            locked,
+            false,
+            json!({ "locked": locked, "via": "addons" }),
+    if b.dns_management.is_some() || b.privacy.is_some() {
+            .set_flags(id, b.dns_management, None, b.privacy)
+        "domain.addons_changed",
+        json!({ "dns_management": b.dns_management, "privacy": b.privacy }),
+            apply_lock(s, d, locked).await?;
+            Ok(json!(null))

@@ -1,5 +1,5 @@
 export interface Affiliate { id: string; user_id: string; email: string; code: string; commission_percent: string; status: string; referrals: number; created_at: string }
-export interface AffiliateSettings { min_payout: string }
+export interface AffiliateSettings { min_payout: string; pay_to_credit: boolean }
 export interface Balance { currency: string; earned: string; withdrawn: string; available: string }
 export interface Commission { id: string; invoice_id: string; invoice_number: string | null; currency: string; amount: string; status: string; created_at: string }
 export interface Payout { id: string; affiliate_id: string; email: string; currency: string; amount: string; status: string; note: string; created_at: string }

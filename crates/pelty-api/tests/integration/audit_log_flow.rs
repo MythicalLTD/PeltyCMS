@@ -445,3 +445,5 @@ async fn sensitive_admin_actions_are_audited() {
     );
     assert_eq!(count("support.spam_rule_deleted").await, 1);
 }
+    assert_eq!(res.headers()["x-export-rows"], "2");
+    assert!(res.headers().get("x-export-truncated").is_none());

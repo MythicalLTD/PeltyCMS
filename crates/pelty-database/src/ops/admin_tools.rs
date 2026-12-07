@@ -15,13 +15,14 @@ pub const PROVIDERS: [&str; 7] = [
     "sms_webhook",
     "sms_email",
 ];
-pub const EVENTS: [&str; 16] = [
+pub const EVENTS: [&str; 17] = [
     "order.created",
     "payment.succeeded",
     "payment.failed",
     "payment.disputed",
     "order.fraud_review",
     "order.fraud_rejected",
+    "order.fraud_approved",
     "invoice.paid",
     "invoice.overdue",
     "ticket.opened",
@@ -297,7 +298,7 @@ pub fn severity_color(event: &str) -> u32 {
         "order.fraud_review" | "invoice.overdue" | "service.suspended" | "domain.expiring" => {
             0xF5A524
         }
-        "payment.succeeded" | "invoice.paid" | "order.created" => 0x30A46C,
+        "payment.succeeded" | "invoice.paid" | "order.created" | "order.fraud_approved" => 0x30A46C,
         _ => 0x3E63DD,
     }
 }
@@ -504,7 +505,7 @@ pub async fn customer_summary(pool: &PgPool, id: Uuid) -> AppResult<Value> {
                 FROM invoices WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 200) r),
           'transactions', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT p.id, p.gateway, p.provider_ref, p.amount::text AS amount, p.currency, p.status, p.created_at
                 FROM payments p JOIN customers c ON c.owner_user_id=p.user_id WHERE c.id=$1 ORDER BY p.created_at DESC LIMIT 200) r),
-          'credit_ledger', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT id, amount::text AS amount, currency, kind, note, created_at FROM credit_ledger WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 200) r),
+          'credit_ledger', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT id, amount::text AS amount, currency, kind, note, invoice_id::text, created_at FROM credit_ledger WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 200) r),
           'tickets', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT id, number, subject, status, priority, last_reply_at FROM tickets WHERE customer_id=$1 ORDER BY last_reply_at DESC LIMIT 200) r),
           'notes', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT n.id, n.body, n.sticky, n.pinned_at, n.created_at, u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id
                 WHERE n.customer_id=$1 ORDER BY n.sticky DESC, n.pinned_at DESC NULLS LAST, n.created_at DESC, n.id DESC) r),

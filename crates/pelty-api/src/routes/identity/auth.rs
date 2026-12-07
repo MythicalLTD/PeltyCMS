@@ -509,11 +509,16 @@ async fn login_alert(s: &AppState, user: Uuid, session: Uuid, ip: Option<&str>, 
                 .await
                 .unwrap_or(false)
     };
-    if !enabled
-        || pelty_database::sessions::seen_ip(&s.pool, user, ip, session)
+    // Always claim the IP (even when alerts are off) so a later opt-in does
+    // not re-alert for addresses already used. Fall back to session history
+    // if the claim insert fails so a transient DB error never blocks login.
+    let first = match pelty_database::sessions::claim_login_ip(&s.pool, user, ip, session).await {
+        Ok(claimed) => claimed,
+        Err(_) => !pelty_database::sessions::seen_ip(&s.pool, user, ip, session)
             .await
-            .unwrap_or(true)
-    {
+            .unwrap_or(true),
+    };
+    if !enabled || !first {
         return;
     }
     let geo = s.geoip.lookup(ip);
@@ -523,7 +528,7 @@ async fn login_alert(s: &AppState, user: Uuid, session: Uuid, ip: Option<&str>, 
         "auth.login_new_ip",
         None,
         Some(ip),
-        json!({ "user_agent": ua, "location": geo.location, "country": geo.country, "city": geo.city, "region": geo.region }),
+        json!({ "user_agent": ua, "location": geo.location, "country": geo.country, "city": geo.city, "region": geo.region, "staff": staff }),
     )
     .await;
     s.emit(pelty_extensions::events::DomainEvent::new(
@@ -536,6 +541,7 @@ async fn login_alert(s: &AppState, user: Uuid, session: Uuid, ip: Option<&str>, 
             "country": geo.country,
             "city": geo.city,
             "region": geo.region,
+            "staff": staff,
         }),
     ));
     // Email the account owner (the template can be switched off in Email templates).

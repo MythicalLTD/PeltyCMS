@@ -73,7 +73,17 @@ pub const TEMPLATES: &[TemplateDef] = &[
     },
     TemplateDef {
         name: "cart_abandoned",
-        vars: &["items", "link", "company"],
+        vars: &[
+            "name",
+            "items",
+            "item_summary",
+            "total",
+            "currency",
+            "link",
+            "unsubscribe_url",
+            "unsubscribe_footer",
+            "company",
+        ],
     },
     TemplateDef {
         name: "invoice_created",
@@ -225,6 +235,14 @@ pub const TEMPLATES: &[TemplateDef] = &[
     TemplateDef {
         name: "affiliate_payout_requested",
         vars: &["affiliate", "amount", "link", "company"],
+    },
+    TemplateDef {
+        name: "affiliate_payout_paid",
+        vars: &["affiliate", "amount", "link", "company"],
+    },
+    TemplateDef {
+        name: "affiliate_payout_rejected",
+        vars: &["affiliate", "amount", "reason", "link", "company"],
     },
     TemplateDef {
         name: "client_signup",

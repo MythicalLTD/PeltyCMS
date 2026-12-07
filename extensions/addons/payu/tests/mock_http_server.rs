@@ -185,4 +185,17 @@ async fn oauth_order_and_refund_against_local_mock() {
     assert!(entries
         .iter()
         .any(|(m, p, _)| m == "POST" && p == "refund:LOCAL1"));
+
+    let body = br#"{"order":{"orderId":"LOCAL1","extOrderId":"p-1","status":"COMPLETED","totalAmount":"1999"}}"#;
+    let dig = format!("{:x}", md5::compute([body.as_slice(), b"second"].concat()));
+    let mut headers = pelty_payments::Headers::new();
+    headers.insert(
+        "openpayu-signature".into(),
+        format!("sender=checkout;signature={dig};algorithm=MD5;content=DOCUMENT"),
+    );
+    let event = gw
+        .parse_webhook(&headers, body, 0)
+        .expect("signed notify");
+    assert_eq!(event.kind, pelty_payments::WebhookKind::PaymentSucceeded);
+    assert_eq!(event.provider_ref.as_deref(), Some("LOCAL1"));
 }

@@ -1888,6 +1888,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn vendored_payu_declares_sandbox_maturity() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../extensions/addons/payu/addon.json");
+        let raw = std::fs::read_to_string(path).expect("payu addon.json");
+        let m: Manifest = serde_json::from_str(&raw).expect("parse payu manifest");
+        assert_eq!(m.id, "gateway-payu");
+        assert_eq!(m.provides.as_deref(), Some("payu"));
+        assert_eq!(m.effective_maturity(), Some("sandbox"));
+    }
+
+    #[test]
     fn gateway_maturity_defaults_to_mock() {
         let mut m = Manifest {
             id: "gateway-stripe".into(),

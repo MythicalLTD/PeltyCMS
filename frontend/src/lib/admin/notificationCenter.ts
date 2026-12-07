@@ -91,3 +91,7 @@ export function filterFeed(items: NotifItem[], f: Partial<NotifFilters>): NotifI
     if (f.kind && item.kind !== f.kind) return false;
     if (f.unread && !item.unread) return false;
     return true;
+/** API + bell/widget require `todos.manage` (same as todos / noticeboard). */
+export function canUseNotificationCenter(perms: string[] | undefined): boolean {
+  return perms?.includes("todos.manage") === true;
+    case "cancellation": return "/admin/cancellations?status=pending";

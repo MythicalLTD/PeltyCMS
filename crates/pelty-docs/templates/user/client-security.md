@@ -21,10 +21,10 @@ The same page lists where you are signed in, with device and IP address. Sign ou
 
 ## Login alerts
 
-Turn on **Login alerts** on **Sessions** to get an email when your account signs in from a new IP address. Your provider may enable alerts for every client; in that case the switch stays on.
+Turn on **Login alerts** under **Account → Email preferences** or on **Sessions** to get an email when your account signs in from a new IP address. Your provider may enable alerts for every client; in that case the switch stays on and cannot be turned off.
 
 ## Security question
 
 Your provider may ask you to set a security question, used to confirm who you are when you contact support.
 
-{{routes:/auth/mfa,/auth/mfa/passkey,/auth/passkeys,/auth/sessions,/auth/password,/account/login-alerts}}
+{{routes:/auth/mfa,/auth/mfa/passkey,/auth/passkeys,/auth/sessions,/auth/password,/account/login-alerts,/client/email-preferences}}

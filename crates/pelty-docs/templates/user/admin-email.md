@@ -8,7 +8,7 @@ Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored
 
 {{email_count}}
 
-Admin → System & settings → **Email templates** edits the subject and body of each template per language. An edited template is stored as an override; deleting the override restores the shipped default from the locale file. Templates use `{{variable}}` placeholders; each template lists the variables it receives.
+Admin → System & settings → **Email templates** edits the subject and body of each template per language. An edited template is stored as an override; deleting the override restores the shipped default from the locale file. Templates use `{{variable}}` placeholders; each template lists the variables it receives. Preview and test sends fill sample merge fields (for login alerts: `email`, `ip`, `location`, `city`, `region`, `country`, `country_name`, `user_agent`, `time`, `company`). Staff new-IP alerts use `admin_login_alert`; client opt-in / force-all alerts use `client_login_alert`.
 
 ## Notifications and campaigns
 

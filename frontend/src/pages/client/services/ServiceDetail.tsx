@@ -19,6 +19,7 @@ import { ServiceModuleCard, ServiceModuleDialog } from "./ServiceModule";
 import { ServiceSsoButton } from "./ServiceSso";
 import { ServiceUsageDialog } from "@/pages/admin/billing/Usage";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
+import { SslProductBadge, useClientSslProducts } from "@/components/domains/SslStatus";
 
 interface ServiceDetail extends Service {
   addons?: { id: string; name: string; status: string; recurring_amount: string; cycle?: string }[];
@@ -42,6 +43,8 @@ export function ClientServicePage() {
   });
   if (!ok || isError) return <p className="text-sm text-muted-foreground">{t("common.not_found")}</p>;
   if (!data) return <PageSkeleton />;
+  const sslProducts = useClientSslProducts();
+  const cert = sslProducts.get(data.id);
   const addons = data.addons ?? [];
   const downloadItems = downloads.data?.items ?? [];
   return (
@@ -84,6 +87,12 @@ export function ClientServicePage() {
                 <div><dt className="text-muted-foreground">{t("billing.amount")}</dt><dd className="tabular-nums">{formatMoney(data.recurring_amount, data.currency, lang)}</dd></div>
                 <div><dt className="text-muted-foreground">{t("billing.next_due")}</dt><dd>{formatDate(data.next_due_date, lang)}</dd></div>
                 <div><dt className="text-muted-foreground">{t("service.created")}</dt><dd>{formatDate(data.created_at, lang)}</dd></div>
+                {cert ? (
+                  <>
+                    <div><dt className="text-muted-foreground">{t("ssl.product.cert")}</dt><dd><SslProductBadge product={cert} /></dd></div>
+                    <div><dt className="text-muted-foreground">{t("ssl.expires")}</dt><dd>{formatDate(cert.valid_until, lang)}</dd></div>
+                  </>
+                ) : null}
                 {data.suspend_reason ? (
                   <div className="sm:col-span-2"><dt className="text-muted-foreground">{t("service.suspend_reason")}</dt><dd>{data.suspend_reason}</dd></div>
                 ) : null}

@@ -260,3 +260,44 @@ function ClientTodos({ items }: { items: ClientTodo[] | undefined }) {
             })}
         todos: <ClientTodos items={data?.todos} />,
         stats: <Replaceable section="stats"><div className="grid gap-3 *:min-w-0 sm:grid-cols-3 sm:gap-4">
+import { WarningIcon, CalendarIcon, FileTextIcon, KeyIcon, HardDrivesIcon, ReceiptIcon, CaretRightIcon, ShoppingCartIcon, LifebuoyIcon, BookOpenIcon, GlobeIcon, NotePencilIcon, DotsSixVerticalIcon, EyeIcon, EyeSlashIcon, ArrowsInLineHorizontalIcon, ArrowsOutLineHorizontalIcon, SquaresFourIcon, CheckIcon, ArrowCounterClockwiseIcon, ListChecksIcon, EnvelopeSimpleIcon, XIcon, type Icon } from "@phosphor-icons/react";
+import { todoKey, withoutDismissed, type ClientTodo, type TodoKind } from "@/lib/client/todos";
+export function ClientTodos({ items, loading }: { items: ClientTodo[] | undefined; loading?: boolean }) {
+  const [optimistic, setOptimistic] = useState<string[]>([]);
+  const visible = withoutDismissed(items ?? [], optimistic);
+  const dismiss = useMutation({
+    mutationFn: (todo: ClientTodo) => {
+      if (!todo.id) throw new Error("missing id");
+      return api("/client/dashboard/todos/dismiss", { method: "POST", body: { kind: todo.kind, id: todo.id } });
+    },
+    onMutate: (todo) => {
+      setOptimistic((prev) => [...prev, todoKey(todo)]);
+    },
+    onError: (_err, todo) => {
+      setOptimistic((prev) => prev.filter((k) => k !== todoKey(todo)));
+      toast.error(t("common.error"));
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
+    },
+        {loading && items === undefined ? (
+          <p className="py-6 text-center text-sm text-muted-foreground" data-testid="todos-loading">{t("dashboard.todos_loading")}</p>
+        ) : visible.length === 0 ? (
+            {visible.map((todo) => {
+                <li key={todoKey(todo)} className="flex items-center gap-1">
+                  <Link to={todo.href} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-1 py-2 hover:bg-accent/50" data-testid={`todo-${todo.kind}`}>
+                  {todo.id && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-9 shrink-0"
+                      aria-label={t("dashboard.todo.dismiss")}
+                      data-testid={`todo-dismiss-${todo.kind}`}
+                      disabled={dismiss.isPending}
+                      onClick={() => dismiss.mutate(todo)}
+                    >
+                      <XIcon aria-hidden />
+                    </Button>
+                  )}
+        todos: <ClientTodos items={data?.todos} loading={isLoading} />,

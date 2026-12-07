@@ -336,3 +336,21 @@ async fn notify_subscribers(
             s.i18n.t(&sub.locale, "app.name").to_string(),
         );
         let _ = crate::mail::enqueue(s, "status_issue_update", &sub.locale, &sub.email, v).await;
+//! clients whose services match (WHMCS-style "affects you"). Public visitors
+//! can double-opt-in to email updates for new incidents and timeline posts.
+    let operational = ns::public_operational(&items, time::OffsetDateTime::now_utc());
+    Ok(Json(json!({ "operational": operational, "items": items })))
+        .route("/admin/network-status/subscribers", get(admin_subscribers))
+            "/admin/network-status/subscribers/{id}",
+            axum::routing::delete(admin_remove_subscriber),
+/// Staff: list pending and confirmed status-page subscribers (no tokens).
+#[utoipa::path(get, path = "/api/v1/admin/network-status/subscribers", responses((status = 200), (status = 403)))]
+pub async fn admin_subscribers(
+    let items = subs::admin_list(&s.pool, 200).await?;
+        "items": items,
+        "confirmed": items.iter().filter(|r| r.confirmed_at.is_some()).count(),
+        "pending": items.iter().filter(|r| r.confirmed_at.is_none()).count(),
+#[utoipa::path(delete, path = "/api/v1/admin/network-status/subscribers/{id}", responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_remove_subscriber(
+    subs::admin_remove(&s.pool, id).await?;
+        "network_status.subscriber_removed",

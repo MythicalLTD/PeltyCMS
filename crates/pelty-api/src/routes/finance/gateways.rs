@@ -707,12 +707,19 @@ pub async fn configure_from_setup(s: &AppState, g: &SetupGateway) -> Result<Stri
 #[cfg(test)]
 mod tests {
     use super::maturity;
+    use pelty_payments::save_method_token_max;
 
     #[test]
     fn gateway_maturity_labels() {
         assert_eq!(maturity("manual"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
+    }
+
+    #[test]
+    fn save_method_token_limits() {
+        assert_eq!(save_method_token_max("stripe"), 255);
+        assert_eq!(save_method_token_max("authorizenet"), 8192);
     }
 }
 fn default_maturity(kind: &str) -> &'static str {
@@ -746,3 +753,14 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         assert_eq!(default_maturity("manual"), "local");
         assert_eq!(default_maturity("stripe"), "mock");
         assert_eq!(vendored_gateway_maturity("payu"), Some("sandbox"));
+        json!({ "items": items, "currency": inv.currency, "amount": balance, "status": inv.status }),
+            json!({ "status": p.status, "invoice_id": p.invoice_id }),
+            json!({ "status": "pending", "invoice_id": p.invoice_id }),
+                json!({ "status": "pending", "invoice_id": p.invoice_id }),
+    Ok(Json(json!({ "status": now, "invoice_id": p.invoice_id })))
+        assert_eq!(vendored_gateway_maturity("skrill"), Some("sandbox"));
+/// Honest verification level for the admin UI (`addon.json` maturity for WASM
+/// gateways such as Checkout.com and Nuvei is mirrored here).
+        "checkout" | "nuvei" => "sandbox",
+        assert_eq!(maturity("checkout"), "sandbox");
+        assert_eq!(maturity("nuvei"), "sandbox");

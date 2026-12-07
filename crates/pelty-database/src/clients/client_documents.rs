@@ -9,8 +9,13 @@ use uuid::Uuid;
 
 pub const MAX_PER_CUSTOMER: i64 = 50;
 
+/// Malware-scan outcome stored with the document (WHMCS-style stub).
+pub const SCAN_SKIPPED: &str = "skipped";
+pub const SCAN_CLEAN: &str = "clean";
+pub const SCAN_UNSCANNED: &str = "unscanned";
+
 const COLS: &str = "id, customer_id, uploaded_by, title, description, filename, content_type,
-    size_bytes, admin_only, created_at";
+    size_bytes, admin_only, scan_status, created_at";
 
 #[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
 pub struct ClientDocument {
@@ -23,6 +28,7 @@ pub struct ClientDocument {
     pub content_type: String,
     pub size_bytes: i64,
     pub admin_only: bool,
+    pub scan_status: String,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String)]
     pub created_at: OffsetDateTime,
@@ -38,6 +44,7 @@ pub struct NewDocument<'a> {
     pub sha256: &'a [u8],
     pub data: &'a [u8],
     pub admin_only: bool,
+    pub scan_status: &'a str,
 }
 
 fn check_meta(title: &str, description: &str, filename: &str, data: &[u8]) -> AppResult<()> {
@@ -70,8 +77,8 @@ pub async fn create(pool: &PgPool, n: NewDocument<'_>) -> AppResult<ClientDocume
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO client_documents
             (customer_id, uploaded_by, title, description, filename, content_type,
-             size_bytes, sha256, data, admin_only)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             size_bytes, sha256, data, admin_only, scan_status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
          RETURNING {COLS}"
     )))
     .bind(n.customer_id)
@@ -84,6 +91,7 @@ pub async fn create(pool: &PgPool, n: NewDocument<'_>) -> AppResult<ClientDocume
     .bind(n.sha256)
     .bind(n.data)
     .bind(n.admin_only)
+    .bind(n.scan_status)
     .fetch_one(pool)
     .await
     .map_err(db_err)
@@ -121,19 +129,34 @@ pub async fn fetch(
     id: Uuid,
     client: bool,
 ) -> AppResult<Option<(String, String, Vec<u8>)>> {
-    let sql = if client {
-        "SELECT filename, content_type, data FROM client_documents
-         WHERE id = $1 AND customer_id = $2 AND NOT admin_only"
-    } else {
-        "SELECT filename, content_type, data FROM client_documents
-         WHERE id = $1 AND customer_id = $2"
-    };
-    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+    let row = if client {
+        sqlx::query_as::<_, (String, String, Vec<u8>, String)>(sqlx::AssertSqlSafe(
+            "SELECT filename, content_type, data, scan_status FROM client_documents
+             WHERE id = $1 AND customer_id = $2 AND NOT admin_only",
+        ))
         .bind(id)
         .bind(customer)
         .fetch_optional(pool)
         .await
-        .map_err(db_err)
+        .map_err(db_err)?
+    } else {
+        sqlx::query_as::<_, (String, String, Vec<u8>, String)>(sqlx::AssertSqlSafe(
+            "SELECT filename, content_type, data, scan_status FROM client_documents
+             WHERE id = $1 AND customer_id = $2",
+        ))
+        .bind(id)
+        .bind(customer)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?
+    };
+    let Some((name, ct, data, status)) = row else {
+        return Ok(None);
+    };
+    if client && status == SCAN_UNSCANNED {
+        return Err(AppError::NotFound);
+    }
+    Ok(Some((name, ct, data)))
 }
 
 pub async fn set_admin_only(

@@ -7,6 +7,7 @@
 //! field schema, so the admin UI renders them natively without module code.
 pub mod client_area;
 pub mod http;
+pub mod installer;
 pub mod licensing;
 pub mod registrar;
 pub mod registrars;
@@ -17,8 +18,30 @@ pub mod wire;
 
 pub use client_area::{
     action_field_keys, csr_field, default_area, field_max_len, filter_actions, parse_override,
-    password_field, resolve_area, ClientActionField, ClientActionMeta, ClientArea, ClientAreaTab,
+    password_field, resolve_area, validate_client_actions, ClientActionField, ClientActionMeta,
+    ClientArea, ClientAreaTab,
 };
+
+/// Custom actions a customer may trigger from the client area when the product
+/// enables them. Must stay in sync with the API allow-list.
+pub const CLIENT_MODULE_ACTIONS: &[&str] = &[
+    "start",
+    "stop",
+    "reboot",
+    "restart",
+    "shutdown",
+    "console",
+    "change_password",
+    "reset_password",
+    "login",
+    "reissue",
+    "renew",
+    "status",
+    "download",
+    "resend_validation",
+    "reinstall",
+    "rebuild",
+];
 
 use serde::Serialize;
 use serde_json::Value;

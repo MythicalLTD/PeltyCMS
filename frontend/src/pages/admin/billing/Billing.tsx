@@ -7,7 +7,7 @@ import { invoiceLabel } from "@/lib/billing/billing";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { taskLabel } from "@/lib/admin/automation";
-import { AutomationPanel, HousekeepingCard, InactiveClientsCard, InvoiceGenerationCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, InvoiceBillingSettingsSection, OnDemandRenewalsCard, ReversalCard } from "@/pages/admin/settings/Automation";
 import { ServiceUsageDialog } from "@/pages/admin/billing/Usage";
 import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog } from "@/pages/admin/billing/BillableItems";
 import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
@@ -230,8 +230,11 @@ export function AdminOrdersPage() {
                 disabled={a.pending}
                 onClick={() => {
                   if (o.status === "fraud") {
-                    const note = window.prompt(t("admin_orders.override_reason"))?.trim() ?? "";
-                    if (!note) return;
+                    const raw = window.prompt(t("admin_orders.override_reason"));
+                    if (raw === null) return;
+                    const note = raw.trim();
+                    if (!note) { toast.error(t("error.fraud_override_reason")); return; }
+                    if ([...note].length > 2000) { toast.error(t("error.validation")); return; }
                     a.run(`/admin/orders/${o.id}/pending`, { note });
                     return;
                   }
@@ -244,7 +247,11 @@ export function AdminOrdersPage() {
             <div className="flex gap-1">
               <Button size="sm" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/approve`)}>{t("billing.approve")}</Button>
               <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/cancel`)}>{t("billing.cancel")}</Button>
-              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/cancel`, { fraud: true })}>{t("billing.fraud")}</Button>
+              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => {
+                const raw = window.prompt(t("fraud.note"));
+                if (raw === null) return;
+                a.run(`/admin/orders/${o.id}/cancel`, { fraud: true, note: raw.trim().slice(0, 2000) });
+              }}>{t("billing.fraud")}</Button>
             </div>
           ) },
         ]}
@@ -420,9 +427,8 @@ export function AdminJobsPage() {
       <AutomationPanel />
       <HousekeepingCard />
       <InactiveClientsCard />
-      <ProformaCard />
+      <InvoiceBillingSettingsSection />
       <ReversalCard />
-      <InvoiceGenerationCard />
       <OnDemandRenewalsCard />
       <FormError message={a.error} />
       <DataTable<Job>
@@ -492,3 +498,6 @@ export function GroupWelcomeCard() {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
           { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
               <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/pending`)}>{t("billing.order_set_pending")}</Button>
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard, SslRenewSettingsCard } from "@/pages/admin/settings/Automation";
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
+      <SslRenewSettingsCard />

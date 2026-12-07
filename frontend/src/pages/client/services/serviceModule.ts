@@ -42,6 +42,7 @@ const DANGER_FALLBACK = [
   "restart",
   "reissue",
   "reset_password",
+  "renew",
   "terminate",
   "reinstall",
   "rebuild",

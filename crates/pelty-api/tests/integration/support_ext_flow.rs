@@ -411,6 +411,33 @@ async fn support_ext_end_to_end() {
         .status,
         StatusCode::CONFLICT
     );
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/tickets",
+        Some(json!({"department_id": dep, "subject": "rated only", "body": "x"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let rated_tid = r.body["ticket"]["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{rated_tid}/time"),
+        Some(json!({"minutes": 60, "billable": true, "hourly_rate": "10.00"})),
+        &admin.h(),
+    )
+    .await;
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{rated_tid}/invoice-time"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
 
     // Watchers: staff only; client replies notify them.
     let staff2 = sess(&app, &state, "admin").await;

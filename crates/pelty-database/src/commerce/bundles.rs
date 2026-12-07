@@ -291,6 +291,21 @@ pub async fn recommendation_counts(pool: &PgPool) -> AppResult<Vec<Recommendatio
     .map_err(db_err)
 }
 
+/// How many upsell / cross-sell links each product has (admin list badges).
+pub async fn recommendation_counts(pool: &PgPool) -> AppResult<Vec<RecommendationCounts>> {
+    sqlx::query_as(
+        "SELECT product_id,
+                COUNT(*) FILTER (WHERE kind = 'upsell')::bigint AS upsell,
+                COUNT(*) FILTER (WHERE kind = 'cross_sell')::bigint AS cross_sell
+         FROM product_recommendations
+         GROUP BY product_id
+         ORDER BY product_id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn set_recommendations(
     pool: &PgPool,
     product: Uuid,

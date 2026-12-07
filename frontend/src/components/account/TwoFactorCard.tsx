@@ -16,6 +16,7 @@ import { FormError } from "@/components/Field";
 import { BackupCodesPanel } from "@/components/account/BackupCodesPanel";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { mfaConfirmReady } from "@/lib/mfa";
 
 interface Status {
   enabled: boolean;
@@ -64,6 +65,33 @@ export function TwoFactorCard() {
   });
 
   const low = !!data?.enabled && data.backup_codes_remaining > 0 && data.backup_codes_remaining <= 3;
+  const exhausted = !!data?.enabled && data.backup_codes_remaining === 0;
+  const [pendingDl, setPendingDl] = useState(false);
+
+  const downloadPending = async () => {
+    setPendingDl(true);
+    try {
+      const res = await fetch("/api/v1/auth/mfa/recovery-codes/download", {
+        credentials: "same-origin",
+        headers: { accept: "text/plain" },
+      });
+      if (!res.ok) throw new ApiError(res.status, "error.not_found", "");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "peltycms-recovery-codes.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(t("mfa.downloaded"));
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiError) toast.error(tCode(e.code));
+      else toast.error(t("common.error"));
+    } finally {
+      setPendingDl(false);
+    }
+  };
 
   return (
     <Card>
@@ -76,15 +104,14 @@ export function TwoFactorCard() {
       {data?.enabled && (
         <CardContent className="grid gap-2 text-sm text-muted-foreground">
           <p>{t("mfa.remaining", { count: data.backup_codes_remaining })}</p>
+          {exhausted && <Alert variant="destructive"><AlertDescription>{t("mfa.none_remaining")}</AlertDescription></Alert>}
           {low && <Alert><AlertDescription>{t("mfa.low_remaining")}</AlertDescription></Alert>}
           {data.backup_download_pending && (
             <Alert>
               <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
                 <span>{t("mfa.download_pending")}</span>
-                <Button asChild size="sm" variant="outline">
-                  <a href="/api/v1/auth/mfa/recovery-codes/download" download="peltycms-recovery-codes.txt" onClick={() => setTimeout(refresh, 500)}>
-                    <DownloadSimpleIcon aria-hidden />{t("mfa.download_pending_action")}
-                  </a>
+                <Button type="button" size="sm" variant="outline" disabled={pendingDl} onClick={() => void downloadPending()}>
+                  <DownloadSimpleIcon aria-hidden />{t("mfa.download_pending_action")}
                 </Button>
               </AlertDescription>
             </Alert>
@@ -122,7 +149,7 @@ export function TwoFactorCard() {
             <div className="grid gap-2"><Label htmlFor="mfa-pw">{t("field.password")}</Label><Input id="mfa-pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-11 md:h-9" /></div>
             <div className="grid gap-2"><Label htmlFor="mfa-code">{t("mfa.code_or_backup")}</Label><Input id="mfa-code" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} className="h-11 font-mono md:h-9" /></div>
           </form>
-          <DialogFooter><Button form="mfa-confirm" type="submit" variant={confirm === "disable" ? "destructive" : "default"} disabled={!password || code.length < 6 || act.isPending}>{t("common.confirm")}</Button></DialogFooter>
+          <DialogFooter><Button form="mfa-confirm" type="submit" variant={confirm === "disable" ? "destructive" : "default"} disabled={!password || !mfaConfirmReady(code) || act.isPending}>{t("common.confirm")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 

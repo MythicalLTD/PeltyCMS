@@ -360,6 +360,44 @@ impl PaymentGateway for NuveiGateway {
         e.payment_id = payment_id;
         Ok(e)
     }
+    fn complete_payment<'a>(
+        &'a self,
+        provider_ref: &'a str,
+        _q: &'a HashMap<String, String>,
+    ) -> BoxFuture<'a, Result<CompleteStatus, GatewayError>> {
+        Box::pin(async move {
+            let mut body = serde_json::json!({
+                "merchantId": self.merchant_id,
+                "merchantSiteId": self.merchant_site_id,
+            });
+            if provider_ref.starts_with("ord_") {
+                body["orderId"] = serde_json::Value::String(provider_ref.into());
+            } else {
+                body["sessionToken"] = serde_json::Value::String(provider_ref.into());
+            }
+            let v = send_json(
+                self.t.as_ref(),
+                HttpRequestSpec {
+                    method: "POST",
+                    url: format!("{}/getSessionStatus.do", self.base),
+                    headers: vec![("Content-Type".into(), "application/json".into())],
+                    body: body.to_string(),
+                },
+            )
+            .await?;
+            let status = v["transactionStatus"]
+                .as_str()
+                .or_else(|| v["status"].as_str())
+                .unwrap_or("");
+            Ok(match status.to_ascii_uppercase().as_str() {
+                "APPROVED" | "SUCCESS" | "OK" | "PAID" => CompleteStatus::Succeeded,
+                "DECLINED" | "ERROR" | "FAIL" | "FAILED" | "CANCELLED" | "CANCELED" | "VOID" => {
+                    CompleteStatus::Failed
+                }
+                _ => CompleteStatus::Pending,
+            })
+        })
+    }
     fn refund<'a>(
         &'a self,
         r: &'a str,
@@ -505,5 +543,32 @@ mod tests {
             .unwrap()
             .url
             .ends_with("/refundTransaction.do"));
+
+        t.push(
+            200,
+            r#"{"status":"SUCCESS","transactionStatus":"APPROVED"}"#,
+        );
+        assert_eq!(
+            gw.complete_payment("ord_1", &HashMap::new()).await.unwrap(),
+            CompleteStatus::Succeeded
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&t.requests().last().unwrap().body).unwrap();
+        assert_eq!(body["orderId"], "ord_1");
+        assert!(t.requests().last().unwrap().url.ends_with("/getSessionStatus.do"));
+    }
+
+    #[tokio::test]
+    async fn missing_merchant_id() {
+        assert_eq!(
+            factory(&cfg(
+                "nuvei",
+                serde_json::json!({"merchant_site_id": "site_1"}),
+                &[("merchant_secret_key", "sekret")],
+                &MockTransport::new(),
+            ))
+            .unwrap_err(),
+            GatewayError::Config("missing merchant_id".into())
+        );
     }
 }

@@ -53,3 +53,23 @@ describe("plan quote shape", () => {
     };
     expect(downgrade.lines).toHaveLength(0);
     expect(downgrade.due_now).toBe("0");
+import {
+  applyPlanLabel,
+  quoteLinesTotal,
+  quoteMatchesDue,
+  type PlanQuote,
+} from "./ServiceManage";
+      currency: "EUR",
+    expect(quoteLinesTotal(upgrade.lines)).toBe(5);
+    expect(quoteMatchesDue(upgrade)).toBe(true);
+    expect(quoteMatchesDue(downgrade)).toBe(true);
+  it("flags preview mismatch when lines drift from due_now", () => {
+    expect(
+      quoteMatchesDue({
+        due_now: "5.00",
+        lines: [
+          { description: "charge", amount: "10.00" },
+          { description: "credit", amount: "-4.99" },
+        ],
+      }),
+    ).toBe(false);

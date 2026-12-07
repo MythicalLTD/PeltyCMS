@@ -92,6 +92,8 @@ async fn satisfaction_report() {
     assert_eq!(s["avg_rating"], "3.33");
     assert_eq!(s["csat"], "66.67");
     assert_eq!(s["rated_tickets_share"], "75.00");
+    assert_eq!(s["feedback_requests"], 4);
+    assert_eq!(s["awaiting_rating"], 1);
     assert_eq!(
         (
             s["r1"].as_i64(),

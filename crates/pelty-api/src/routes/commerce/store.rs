@@ -1033,3 +1033,137 @@ pub async fn admin_refund_order(
         "status_history": sf::order_status_history(&s.pool, o.id).await?,
     let cn = s.invoices().credit_note(inv.id).await?;
     sf::mark_order_refunded(&s.pool, id, u.user_id).await?;
+//! preferences, login history and the cart-recovery email job.
+use crate::extract::CurrentUser;
+    let extra = match sf::contact_for_user(&s.pool, u.user_id).await? {
+        Some(c) => (
+            c.permissions.iter().any(|p| p == "orders"),
+            c.permissions.iter().any(|p| p == "domains"),
+        None => (true, true),
+        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": extra.0, "domains": extra.1 }),
+/// The caller's own recent sign-ins, failures and lockouts.
+        json!({ "items": sf::login_history(&s.pool, u.user_id, 50).await? }),
+/// marketing consent and cart-recovery opt-outs.
+        let unsub_api = format!(
+            "{}/api/v1/unsubscribe/{}",
+            s.cfg.public_url, c.recovery_unsub_token
+        );
+        let unsub_url = format!(
+            "{}/unsubscribe/{}",
+            s.cfg.public_url, c.recovery_unsub_token
+        );
+        let items = sf::parse_items(&c.cart_items);
+        let preview = sf::preview(
+            &s.pool,
+            c.customer_id,
+            &c.country,
+            &c.currency,
+            &items,
+            c.coupon.as_deref(),
+            c.creator_code.as_deref(),
+        .ok();
+        let (total, currency, item_summary) = match &preview {
+            Some(p) => (
+                format_cart_money(p.total, &p.currency),
+                p.currency.clone(),
+                cart_item_summary(p),
+            ),
+            None => (String::new(), c.currency.clone(), String::new()),
+        };
+        let name = greeting_name(&c.first_name, &c.email);
+        let mut v = crate::mail::vars(&[
+            ("name", &name),
+            ("items", &c.items.to_string()),
+            ("item_summary", &item_summary),
+            ("total", &total),
+            ("currency", &currency),
+            ("unsubscribe_url", &unsub_url),
+        ]);
+        v.insert(
+            "unsubscribe_footer".into(),
+            s.i18n
+                .t(&locale, "email.cart_abandoned.unsubscribe")
+                .replace("{{unsubscribe_url}}", &unsub_url),
+        );
+        crate::mail::enqueue_with_unsubscribe(
+            Some(unsub_api),
+fn greeting_name(first: &str, email: &str) -> String {
+    let t = first.trim();
+    if t.is_empty() {
+        email.split('@').next().unwrap_or(email).to_string()
+    } else {
+        t.to_string()
+fn format_cart_money(amount: rust_decimal::Decimal, currency: &str) -> String {
+    format!("{} {currency}", amount.round_dp(2))
+fn cart_item_summary(p: &sf::Preview) -> String {
+    p.lines
+        .map(|l| {
+            if l.addons.is_empty() {
+                l.product_name.clone()
+            } else {
+                format!(
+                    "{} (+ {})",
+                    l.product_name,
+                    l.addons
+                        .iter()
+                        .map(|a| a.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+        .collect::<Vec<_>>()
+        .join("\n")
+#[cfg(test)]
+mod cart_recovery_mail_tests {
+    use super::*;
+    use rust_decimal::Decimal;
+    #[test]
+    fn greeting_falls_back_to_email_local_part() {
+        assert_eq!(greeting_name("", "buyer@example.com"), "buyer");
+        assert_eq!(greeting_name("Alex", "buyer@example.com"), "Alex");
+    #[test]
+    fn item_summary_lists_products() {
+        let p = sf::Preview {
+            currency: "EUR".into(),
+            lines: vec![sf::PreviewLine {
+                product_id: uuid::Uuid::nil(),
+                product_name: "VPS".into(),
+                cycle: "monthly".into(),
+                amount: Decimal::ONE,
+                setup_fee: Decimal::ZERO,
+                labels: vec![],
+                addons: vec![sf::PreviewAddon {
+                    addon_id: uuid::Uuid::nil(),
+                    name: "Backup".into(),
+                    cycle: "monthly".into(),
+                    amount: Decimal::ONE,
+                    setup_fee: Decimal::ZERO,
+                }],
+                discount: Decimal::ZERO,
+                sale_discount: Decimal::ZERO,
+                sale: None,
+                creator_discount: Decimal::ZERO,
+                bundle_discount: Decimal::ZERO,
+                upgrade_credit: Decimal::ZERO,
+                upgrade_from: None,
+            }],
+            subtotal: Decimal::ONE,
+            discount: Decimal::ZERO,
+            group_discount: Decimal::ZERO,
+            sale_discount: Decimal::ZERO,
+            creator_discount: Decimal::ZERO,
+            tax: Decimal::ZERO,
+            taxes: vec![],
+            total: Decimal::new(2, 0),
+            inclusive: false,
+            coupon: None,
+            coupon_error: None,
+            creator_code: None,
+            creator_error: None,
+            bundle: None,
+            bundle_discount: Decimal::ZERO,
+            bundle_owned: 0,
+            bundle_size: 0,
+            upgrade_credit: Decimal::ZERO,
+        };
+        assert_eq!(cart_item_summary(&p), "VPS (+ Backup)");
+        assert_eq!(format_cart_money(Decimal::new(1999, 2), "EUR"), "19.99 EUR");

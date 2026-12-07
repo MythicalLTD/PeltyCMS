@@ -269,3 +269,27 @@ pub async fn verify_email(
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+    let exported = rows.len();
+    let truncated = total > exported as i64;
+    let mut headers = vec![
+        (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"audit-log-{stamp}.csv\""),
+        ),
+        (header::CACHE_CONTROL, "no-store".to_string()),
+        (
+            header::HeaderName::from_static("x-total-count"),
+            total.to_string(),
+        ),
+        (
+            header::HeaderName::from_static("x-export-rows"),
+            exported.to_string(),
+        ),
+    ];
+    if truncated {
+        headers.push((
+            header::HeaderName::from_static("x-export-truncated"),
+            "true".to_string(),
+        ));
+    Ok((headers, format!("\u{feff}{}", c.finish())).into_response())

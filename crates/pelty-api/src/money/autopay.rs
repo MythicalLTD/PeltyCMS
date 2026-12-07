@@ -49,6 +49,7 @@ pub async fn recurring_gateway(s: &AppState, id: &str) -> AppResult<Box<dyn Paym
 
 pub async fn run(s: &AppState, today: Date) -> AppResult<Value> {
     let cfg = autopay::get_settings(&s.pool).await?;
+    let reclaimed_stuck = autopay::reclaim_stuck(&s.pool, cfg.processing_timeout_minutes).await?;
     let claims = autopay::claim_due(&s.pool, &cfg, today).await?;
     let (mut paid, mut pending, mut failed) = (0, 0, 0);
     for c in &claims {
@@ -65,9 +66,14 @@ pub async fn run(s: &AppState, today: Date) -> AppResult<Value> {
         }
     }
     let notices = card_expiry_notices(s, today).await?;
-    Ok(
-        json!({ "attempts": claims.len(), "succeeded": paid, "pending": pending, "failed": failed, "card_expiry_notices": notices }),
-    )
+    Ok(json!({
+        "attempts": claims.len(),
+        "succeeded": paid,
+        "pending": pending,
+        "failed": failed,
+        "card_expiry_notices": notices,
+        "reclaimed_stuck": reclaimed_stuck,
+    }))
 }
 
 /// Mail each customer whose saved card expires this month or next, once per card.

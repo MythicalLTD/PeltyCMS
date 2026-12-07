@@ -6,7 +6,7 @@ export interface ClientSummary {
   domains: { id: string; name: string; status: string; expires_on: string | null; auto_renew: boolean }[];
   invoices: { id: string; number: string | null; kind: string; status: string; total: string; amount_paid: string; currency: string; issued_at: string | null; due_at: string | null }[];
   transactions: { id: string; gateway: string; provider_ref: string | null; amount: string; currency: string; status: string; created_at: string }[];
-  credit_ledger: { id: string; amount: string; currency: string; kind: string; note: string; created_at: string }[];
+  credit_ledger: { id: string; amount: string; currency: string; kind: string; note: string; invoice_id: string | null; created_at: string }[];
   tickets: { id: string; number: number; subject: string; status: string; priority: string; last_reply_at: string }[];
   notes: { id: string; body: string; sticky: boolean; pinned_at?: string | null; created_at: string; author: string | null }[];
   log: { id: string; action: string; target: string | null; ip: string | null; created_at: string; actor: string | null }[];

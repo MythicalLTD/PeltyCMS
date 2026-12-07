@@ -674,10 +674,12 @@ pub async fn preview(
                 amounts.push(line_setup);
             }
         }
-        for a in &extras {
-            amounts.push(a.amount);
-            if a.setup_fee > Decimal::ZERO {
-                amounts.push(a.setup_fee);
+        if trial.is_none() {
+            for a in &extras {
+                amounts.push(a.amount);
+                if a.setup_fee > Decimal::ZERO {
+                    amounts.push(a.setup_fee);
+                }
             }
         }
         lines.push(PreviewLine {
@@ -693,8 +695,16 @@ pub async fn preview(
                     addon_id: a.addon_id,
                     name: a.name,
                     cycle: a.cycle,
-                    amount: a.amount,
-                    setup_fee: a.setup_fee,
+                    amount: if trial.is_some() {
+                        Decimal::ZERO
+                    } else {
+                        a.amount
+                    },
+                    setup_fee: if trial.is_some() {
+                        Decimal::ZERO
+                    } else {
+                        a.setup_fee
+                    },
                 })
                 .collect(),
             discount: d,
@@ -711,7 +721,8 @@ pub async fn preview(
     }
     drop(tx); // read-only; rolled back
     let promo_code = promo.as_ref().map(|c| c.code.clone());
-    if promo.is_some() && discount <= Decimal::ZERO && !items.is_empty() {
+    let promo_waived_by_trial = !lines.is_empty() && lines.iter().all(|l| l.trial_days.is_some());
+    if promo.is_some() && discount <= Decimal::ZERO && !items.is_empty() && !promo_waived_by_trial {
         coupon_error = Some("error.coupon_not_applicable");
     }
     if discount > Decimal::ZERO {
@@ -1310,3 +1321,63 @@ pub async fn mark_order_refunded(pool: &PgPool, order: Uuid) -> AppResult<()> {
          FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at, id LIMIT 5",
          WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC, id LIMIT 5",
         "services": services, "invoices": invoices, "tickets": tickets,
+    pub cart_items: Value,
+    pub recovery_unsub_token: Uuid,
+    pub first_name: String,
+const ABANDONED_WHERE: &str = "c.order_id IS NULL AND c.reminded_at IS NULL AND jsonb_array_length(c.items) > 0
+           AND NOT EXISTS (
+               SELECT 1 FROM cart_marketing_opt_outs o
+               WHERE o.email = lower(trim(COALESCE(c.email, cu.email::text)))
+           )";
+        "SELECT c.id, c.customer_id,
+                COALESCE(c.email, cu.email::text) AS email,
+                jsonb_array_length(c.items) AS items,
+                c.locale,
+                c.currency::text AS currency,
+                c.country,
+                c.items AS cart_items,
+                c.coupon,
+                c.creator_code,
+                c.recovery_unsub_token,
+                COALESCE(NULLIF(trim(cu.first_name), ''), '') AS first_name
+         FROM carts c
+         LEFT JOIN customers cu ON cu.id = c.customer_id
+         WHERE {ABANDONED_WHERE}
+         ORDER BY c.updated_at LIMIT $2"
+/// Admin setting for the abandoned-cart reminder job (shared key with storefront UI).
+/// Cart-recovery unsubscribe by `recovery_unsub_token` (scanner-safe lookup).
+pub async fn cart_recovery_unsubscribe(
+    token: Uuid,
+    apply: bool,
+) -> AppResult<Option<String>> {
+    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT lower(trim(COALESCE(c.email, cu.email::text))), c.customer_id
+         WHERE c.recovery_unsub_token = $1
+           AND COALESCE(c.email, cu.email::text) IS NOT NULL",
+    .bind(token)
+    let Some((email, customer_id)) = row else {
+    if !apply {
+        return Ok(Some(mask_cart_email(&email)));
+        "INSERT INTO cart_marketing_opt_outs (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
+    .bind(&email)
+    if let Some(cid) = customer_id {
+        sqlx::query(
+            "UPDATE customers SET marketing_opt_out = true, updated_at = now() WHERE id = $1",
+        .bind(cid)
+        .execute(&mut *tx)
+        sqlx::query(
+            "INSERT INTO customer_email_prefs (customer_id, invoices, services, support, marketing)
+             VALUES ($1, true, true, true, false)
+             ON CONFLICT (customer_id) DO UPDATE SET marketing = false, updated_at = now()",
+        .bind(cid)
+        .execute(&mut *tx)
+    Ok(Some(mask_cart_email(&email)))
+fn mask_cart_email(e: &str) -> String {
+    match e.split_once('@') {
+        Some((u, d)) => format!("{}***@{d}", u.chars().next().unwrap_or('*')),
+        None => "***".into(),
+            let base = base - d + extras.iter().map(|a| a.amount).sum::<Decimal>();
+    Ok(sqlx::query_as("SELECT invoices, services, support, marketing FROM customer_email_prefs WHERE customer_id = $1")
+        .fetch_optional(pool)
+        .map_err(db_err)?
+    .execute(pool)

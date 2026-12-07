@@ -57,11 +57,17 @@ export function effectiveRate(entryRate: string | null | undefined, projectRate:
   return Number.isFinite(project) && project > 0 ? project : 0;
 }
 
-/** Estimated unbilled amount using entry rates with project fallback. */
-export function unbilledAmount(time: TimeEntry[], projectRate: string): number {
+/** Estimated unbilled amount using entry rates, project rate, then invoice fallback. */
+export function unbilledAmount(time: TimeEntry[], projectRate: string, invoiceFallbackRate = ""): number {
+  const fallback = Number(invoiceFallbackRate);
+  const fb = Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
   return time
     .filter((e) => e.billable && !e.invoice_id)
-    .reduce((a, e) => a + (effectiveRate(e.hourly_rate, projectRate) * e.minutes) / 60, 0);
+    .reduce((a, e) => {
+      const rate = effectiveRate(e.hourly_rate, projectRate);
+      const r = rate > 0 ? rate : fb;
+      return a + (r * e.minutes) / 60;
+    }, 0);
 }
 
 /** Format a money amount to two decimals; empty when zero or not finite. */

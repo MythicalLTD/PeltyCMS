@@ -569,3 +569,6 @@ export interface Note { id: string; body: string; sticky: boolean; pinned_at?: s
                         {n.sticky && <Badge variant="secondary"><PushPinIcon aria-hidden />{t("notes.pinned")}</Badge>}
                         <span>{n.author_email ?? "-"} · {formatDateTime(n.created_at, lang)}</span>
                         <Button size="icon" variant={n.sticky ? "secondary" : "ghost"} aria-label={n.sticky ? t("notes.unpin") : t("notes.sticky")} onClick={() => pin.mutate(n)}><PushPinIcon aria-hidden /></Button>
+import { notePinBody, notePinPath, sortNotesByPin } from "@/lib/admin/clientNotes";
+        const err = v ? fieldError(f, v) : null;
+                {sortNotesByPin(notes.data!.items).map((n) => (

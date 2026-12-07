@@ -156,6 +156,33 @@ async fn product_free_trial_delays_billing() {
         .unwrap();
     assert_eq!(due1, today + time::Duration::days(14));
 
+    // Trial end → unpaid renewal invoice (convert to paid billing).
+    let renewals = pelty_database::services::bill_due_ahead(pool, due, 0, 100, 7)
+        .await
+        .unwrap();
+    assert_eq!(renewals.len(), 1);
+    assert_eq!(renewals[0].service_id, sid);
+    let (inv_status, inv_total): (String, rust_decimal::Decimal) =
+        sqlx::query_as("SELECT status, total FROM invoices WHERE id = $1")
+            .bind(renewals[0].invoice_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(inv_status, "unpaid");
+    assert_eq!(inv_total, amount);
+    let due_after: time::Date =
+        sqlx::query_scalar("SELECT next_due_date FROM services WHERE id = $1")
+            .bind(sid)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(due_after, pelty_billing::cycle::add_months(due, 1));
+    // Idempotent: same period is not billed twice.
+    let again = pelty_database::services::bill_due_ahead(pool, due, 0, 100, 7)
+        .await
+        .unwrap();
+    assert!(again.is_empty());
+
     // Clearing the trial setting.
     let r = call(
         &app,

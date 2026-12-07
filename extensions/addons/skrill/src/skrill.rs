@@ -204,6 +204,7 @@ impl PaymentGateway for SkrillGateway {
             let amount = decimal_str(r.amount)?;
             let mut pairs: Vec<(&str, String)> = vec![
                 ("pay_to_email", self.pay_to_email.clone()),
+                ("merchant_id", self.merchant_id.clone()),
                 ("amount", amount),
                 ("currency", r.amount.currency.as_str().into()),
                 ("transaction_id", r.payment_id.clone()),
@@ -254,6 +255,11 @@ impl PaymentGateway for SkrillGateway {
             return Err(GatewayError::MalformedPayload);
         }
         self.verify_status(&fields)?;
+        if let Some(mid) = form_get(&fields, "merchant_id") {
+            if !ct_eq(mid.as_bytes(), self.merchant_id.as_bytes()) {
+                return Err(GatewayError::InvalidSignature);
+            }
+        }
         let status = form_get(&fields, "status")
             .ok_or(GatewayError::MalformedPayload)?
             .to_string();
@@ -413,6 +419,7 @@ mod tests {
         assert_eq!(prep.url, "https://pay.skrill.com");
         assert!(prep.body.contains("prepare_only=1"));
         assert!(prep.body.contains("pay_to_email=merchant%40example.test"));
+        assert!(prep.body.contains("merchant_id=100005"));
         assert!(prep.body.contains("amount=19.99"));
         assert!(prep.body.contains("currency=EUR"));
         assert!(prep.body.contains("transaction_id=pay_1"));

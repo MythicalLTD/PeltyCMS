@@ -130,6 +130,7 @@ pub const ACTIONS: &[&str] = &[
     "AddProjectTask",
     "DeleteProjectTask",
     "AddProjectTime",
+    "InvoiceProjectTime",
 ];
 
 /// WHMCS order statuses (PeltyCMS has these four).
@@ -510,8 +511,11 @@ pub fn translate(
             Some(json!({})),
         ),
         "DomainGetWhoisInfo" => (
-            Method::GET,
-            format!("/api/v1/admin/domains/{}", need("domainid")?),
+            Method::POST,
+            format!(
+                "/api/v1/admin/domains/{}/contact/sync",
+                need("domainid")?
+            ),
             None,
         ),
         "UpdateClientProduct" => match s(p, "status").map(str::to_ascii_lowercase).as_deref() {
@@ -816,6 +820,9 @@ pub fn translate(
             if let Some(d) = s(p, "duedate") {
                 b["due_date"] = json!(d);
             }
+            if let Some(r) = s(p, "hourlyrate").or(s(p, "rate")) {
+                b["hourly_rate"] = json!(r);
+            }
             if action == "CreateProject" {
                 (Method::POST, "/api/v1/admin/projects".into(), Some(b))
             } else {
@@ -849,13 +856,42 @@ pub fn translate(
             ),
             None,
         ),
-        "AddProjectTime" => (
-            Method::POST,
-            format!("/api/v1/admin/projects/{}/time", need("projectid")?),
-            Some(
-                json!({ "task_id": s(p, "taskid"), "minutes": need("minutes")?, "note": s(p, "notes").unwrap_or("") }),
-            ),
-        ),
+        "AddProjectTime" => {
+            let mut b = json!({
+                "minutes": need("minutes")?,
+                "note": s(p, "notes").unwrap_or(""),
+            });
+            if let Some(t) = s(p, "taskid") {
+                b["task_id"] = json!(t);
+            }
+            if let Some(r) = s(p, "hourlyrate").or(s(p, "rate")) {
+                b["hourly_rate"] = json!(r);
+            }
+            if let Some(v) = s(p, "billable") {
+                b["billable"] = json!(matches!(
+                    v.to_ascii_lowercase().as_str(),
+                    "1" | "true" | "on" | "yes"
+                ));
+            }
+            (
+                Method::POST,
+                format!("/api/v1/admin/projects/{}/time", need("projectid")?),
+                Some(b),
+            )
+        }
+        "InvoiceProjectTime" => {
+            let body = s(p, "hourlyrate")
+                .or(s(p, "rate"))
+                .map(|r| json!({ "hourly_rate": r }));
+            (
+                Method::POST,
+                format!(
+                    "/api/v1/admin/projects/{}/invoice-time",
+                    need("projectid")?
+                ),
+                body,
+            )
+        }
         _ => return Err("Command Not Found".into()),
     })
 }
@@ -1091,6 +1127,20 @@ mod tests {
                 // fine: routed with defaults
             }
         }
+        let (_, path, body) = translate(
+            "InvoiceProjectTime",
+            &m(json!({"projectid": "p1", "hourlyrate": "25.00"})),
+        )
+        .unwrap();
+        assert_eq!(path, "/api/v1/admin/projects/p1/invoice-time");
+        assert_eq!(body.unwrap()["hourly_rate"], "25.00");
+        let (_, _, body) = translate(
+            "AddProjectTime",
+            &m(json!({"projectid": "p1", "minutes": "30", "billable": "1", "hourlyrate": "80"})),
+        )
+        .unwrap();
+        assert_eq!(body.unwrap()["hourly_rate"], "80");
+        assert_eq!(body.unwrap()["billable"], true);
         let (mth, path, _) = translate("DeleteOrder", &m(json!({"orderid": "o1"}))).unwrap();
         assert_eq!(
             (mth, path.as_str()),
@@ -1152,3 +1202,24 @@ mod tests {
         );
     }
 }
+    "AddTicketTime",
+    "InvoiceTicketTime",
+                Some(
+                    json!({ "currency": need("currency")?.to_ascii_uppercase(), "amount": amt, "note": s(p, "description").unwrap_or("") }),
+        "GetToDoItems" => (Method::GET, "/api/v1/admin/todos".into(), None),
+        "AddProjectTime" => (
+            format!("/api/v1/admin/projects/{}/time", need("projectid")?),
+                json!({ "task_id": s(p, "taskid"), "minutes": need("minutes")?, "note": s(p, "notes").unwrap_or("") }),
+        "AddTicketTime" => {
+                format!("/api/v1/admin/tickets/{}/time", need("ticketid")?),
+        "InvoiceTicketTime" => {
+                    "/api/v1/admin/tickets/{}/invoice-time",
+                    need("ticketid")?
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove"})),
+                b.as_ref().unwrap()["currency"].as_str()
+            (Some("-5.00"), Some("EUR"))
+            "InvoiceTicketTime",
+            &m(json!({"ticketid": "t1", "hourlyrate": "25.00"})),
+        assert_eq!(path, "/api/v1/admin/tickets/t1/invoice-time");
+            "AddTicketTime",
+            &m(json!({"ticketid": "t1", "minutes": "30", "billable": "1", "hourlyrate": "80"})),
