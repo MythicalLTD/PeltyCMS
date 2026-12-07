@@ -8,3 +8,4 @@ pub mod domains;
 pub mod provision;
 pub mod registrant_verify;
 pub mod ssl_probe;
+pub mod ssl_renew;

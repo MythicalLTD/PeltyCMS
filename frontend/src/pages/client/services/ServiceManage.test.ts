@@ -12,10 +12,7 @@ describe("cancelReasonLabel", () => {
     expect(cancelReasonLabel({ reason_label: "Other", reason: "" })).toBe("Other");
     expect(cancelReasonLabel({ reason_label: null, reason: "moving" })).toBe("moving");
   });
-
+});
   it("does not duplicate a snapshotted label", () => {
     expect(cancelReasonLabel({ reason_label: "Too expensive", reason: "Too expensive" })).toBe(
       "Too expensive",
-    );
-  });
-});

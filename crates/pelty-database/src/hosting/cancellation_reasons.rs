@@ -80,7 +80,6 @@ pub async fn patch(
     label: Option<&str>,
     requires_note: Option<bool>,
     enabled: Option<bool>,
-    sort_order: Option<i32>,
 ) -> AppResult<()> {
     if let Some(l) = label {
         if !label_ok(l) {
@@ -91,53 +90,19 @@ pub async fn patch(
         "UPDATE cancellation_reasons SET
             label = COALESCE($2, label),
             requires_note = COALESCE($3, requires_note),
-            enabled = COALESCE($4, enabled),
-            sort_order = COALESCE($5, sort_order)
+            enabled = COALESCE($4, enabled)
          WHERE id = $1",
     )
     .bind(id)
     .bind(label.map(str::trim))
     .bind(requires_note)
     .bind(enabled)
-    .bind(sort_order)
     .execute(pool)
     .await
     .map_err(db_err)?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
-    Ok(())
-}
-
-/// Swap `sort_order` with the neighbor above (`delta = -1`) or below (`delta = 1`).
-pub async fn move_by(pool: &PgPool, id: Uuid, delta: i32) -> AppResult<()> {
-    if delta != -1 && delta != 1 {
-        return Err(AppError::Validation("error.validation"));
-    }
-    let items = list_all(pool).await?;
-    let Some(i) = items.iter().position(|r| r.id == id) else {
-        return Err(AppError::NotFound);
-    };
-    let j = i as isize + delta as isize;
-    if j < 0 || j as usize >= items.len() {
-        return Ok(());
-    }
-    let a = &items[i];
-    let b = &items[j as usize];
-    let mut tx = pool.begin().await.map_err(db_err)?;
-    sqlx::query("UPDATE cancellation_reasons SET sort_order = $2 WHERE id = $1")
-        .bind(a.id)
-        .bind(b.sort_order)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    sqlx::query("UPDATE cancellation_reasons SET sort_order = $2 WHERE id = $1")
-        .bind(b.id)
-        .bind(a.sort_order)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    tx.commit().await.map_err(db_err)?;
     Ok(())
 }
 
@@ -177,15 +142,9 @@ pub async fn resolve_submission(
     if note.chars().count() > 2000 {
         return Err(AppError::Validation("error.field_too_long"));
     }
-    // Snapshot the catalog label when there is no free-text note so deleting the
-    // reason later (ON DELETE SET NULL) still leaves a readable reason on the request.
     Ok(ResolvedReason {
         reason_id: Some(id),
-        reason: if note.is_empty() {
-            picked.label.clone()
-        } else {
-            note.to_string()
-        },
+        reason: note.to_string(),
     })
 }
 
@@ -200,3 +159,35 @@ mod tests {
         assert!(!label_ok(&"a".repeat(201)));
     }
 }
+    sort_order: Option<i32>,
+            enabled = COALESCE($4, enabled),
+            sort_order = COALESCE($5, sort_order)
+    .bind(sort_order)
+/// Swap `sort_order` with the neighbor above (`delta = -1`) or below (`delta = 1`).
+pub async fn move_by(pool: &PgPool, id: Uuid, delta: i32) -> AppResult<()> {
+    if delta != -1 && delta != 1 {
+    let items = list_all(pool).await?;
+    let Some(i) = items.iter().position(|r| r.id == id) else {
+    };
+    let j = i as isize + delta as isize;
+    if j < 0 || j as usize >= items.len() {
+        return Ok(());
+    let a = &items[i];
+    let b = &items[j as usize];
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("UPDATE cancellation_reasons SET sort_order = $2 WHERE id = $1")
+        .bind(a.id)
+        .bind(b.sort_order)
+        .execute(&mut *tx)
+    sqlx::query("UPDATE cancellation_reasons SET sort_order = $2 WHERE id = $1")
+        .bind(b.id)
+        .bind(a.sort_order)
+        .execute(&mut *tx)
+    tx.commit().await.map_err(db_err)?;
+    // Snapshot the catalog label when there is no free-text note so deleting the
+    // reason later (ON DELETE SET NULL) still leaves a readable reason on the request.
+        reason: if note.is_empty() {
+            picked.label.clone()
+        } else {
+            note.to_string()
+        },

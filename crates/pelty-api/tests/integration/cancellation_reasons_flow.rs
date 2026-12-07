@@ -69,8 +69,6 @@ async fn cancellation_reasons_required_and_stored() {
             no_note.body["cancellation"]["reason_id"].as_str().unwrap(),
             rid
         );
-        // Catalog label is snapshotted into `reason` when the client leaves the note empty.
-        assert_eq!(no_note.body["cancellation"]["reason"], items[0]["label"]);
         let _ = call(
             &app,
             "DELETE",
@@ -121,24 +119,6 @@ async fn cancellation_reasons_required_and_stored() {
     .await;
     assert_eq!(add.status, StatusCode::OK);
     let new_id = add.body["id"].as_str().unwrap().to_string();
-    let patched = call(
-        &app,
-        "PATCH",
-        &format!("/api/v1/admin/cancellation-reasons/{new_id}"),
-        Some(json!({"label": "Renamed reason", "requires_note": false, "enabled": true})),
-        &admin.h(),
-    )
-    .await;
-    assert_eq!(patched.status, StatusCode::OK);
-    let moved = call(
-        &app,
-        "POST",
-        &format!("/api/v1/admin/cancellation-reasons/{new_id}/move"),
-        Some(json!({"delta": -1})),
-        &admin.h(),
-    )
-    .await;
-    assert_eq!(moved.status, StatusCode::OK);
     let _ = call(
         &app,
         "PATCH",
@@ -196,3 +176,12 @@ async fn service(
     assert_eq!(ap.status, StatusCode::OK, "{:?}", ap.body);
     ap.body["services"][0].as_str().unwrap().to_string()
 }
+        // Catalog label is snapshotted into `reason` when the client leaves the note empty.
+        assert_eq!(no_note.body["cancellation"]["reason"], items[0]["label"]);
+    let patched = call(
+        Some(json!({"label": "Renamed reason", "requires_note": false, "enabled": true})),
+    assert_eq!(patched.status, StatusCode::OK);
+    let moved = call(
+        &format!("/api/v1/admin/cancellation-reasons/{new_id}/move"),
+        Some(json!({"delta": -1})),
+    assert_eq!(moved.status, StatusCode::OK);
