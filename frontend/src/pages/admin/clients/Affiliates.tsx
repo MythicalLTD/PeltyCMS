@@ -215,3 +215,32 @@ function AttributionSettingsCard() {
             <p className="text-sm text-muted-foreground">{t("affiliate.attribution_mode_hint")}</p>
           <div><Button type="submit" disabled={save.isPending || !q.data}>{t("common.save")}</Button></div>
       <AttributionSettingsCard />
+import { FieldInputs, fieldError } from "@/pages/admin/clients/ClientExtras";
+function formatFieldValue(f: AffiliateField, raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "—";
+  if (f.field_type === "checkbox") return v === "1" ? "✓" : "—";
+  return v;
+  const fieldDefs = fields.data?.fields ?? [];
+  const fieldsInvalid = fieldDefs.some((f) => fieldError(f, current[f.id] ?? "") !== null);
+          {fieldDefs.length > 0 && (
+              {!vals ? (
+                <>
+                  <dl className="grid gap-2 rounded-md border bg-muted/30 p-3 text-sm">
+                    {fieldDefs.map((f) => (
+                      <div key={f.id} className="grid gap-0.5 sm:grid-cols-[minmax(8rem,12rem)_1fr]">
+                        <dt className="text-muted-foreground">{f.name}{f.admin_only && ` (${t("fields.admin_only")})`}</dt>
+                        <dd className="break-words font-medium">{formatFieldValue(f, fields.data?.values[f.id])}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => {
+                    const seed: Record<string, string> = {};
+                    for (const f of fieldDefs) seed[f.id] = fields.data?.values[f.id] ?? "";
+                    setVals(seed);
+                  }}>{t("affiliate.signup_fields_edit")}</Button>
+                </>
+              ) : (
+                <FieldInputs fields={fieldDefs} values={current} onChange={setVals} />
+              )}
+          <DialogFooter><Button type="submit" disabled={save.isPending || (vals !== null && fieldsInvalid)}>{t("common.save")}</Button></DialogFooter>

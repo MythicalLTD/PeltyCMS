@@ -27,3 +27,4 @@ export function referralUrl(link: string, origin: string): string {
 export interface AffiliateField { id: string; name: string; description: string; field_type: string; options: string[]; required: boolean; admin_only: boolean; sort_order: number }
   | { enrolled: false; fields: AffiliateField[] }
   | { enrolled: true; affiliate: Affiliate; link: string; balances: Balance[]; commissions: Commission[]; payouts: Payout[]; fields: AffiliateField[]; field_values: Record<string, string> };
+export interface Quote { id: string; number: string; customer_id: string; customer_email: string; currency: string; subject: string; notes: string; status: string; valid_until: string; invoice_id: string | null; created_at: string; subtotal: string; tax_total: string; total: string; items: QuoteItem[] }

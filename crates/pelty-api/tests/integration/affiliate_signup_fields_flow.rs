@@ -192,3 +192,25 @@ async fn signup_fields_required_on_enroll_and_editable() {
         StatusCode::NOT_FOUND
     );
 }
+async fn signup_required_textarea_and_dropdown() {
+    let cust = sess(&app, &st, "customer2").await;
+    let plan = call(
+            "name": "Plan",
+            "field_type": "dropdown",
+            "options": ["Blog", "YouTube"],
+    assert_eq!(plan.status, StatusCode::OK, "{:?}", plan.body);
+    let plan_id = plan.body["id"].as_str().unwrap();
+    let bio = call(
+            "name": "Pitch",
+            "field_type": "textarea",
+    assert_eq!(bio.status, StatusCode::OK, "{:?}", bio.body);
+    let bio_id = bio.body["id"].as_str().unwrap();
+        Some(json!({"values": {plan_id: "Blog"}})),
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", bad.body);
+        Some(json!({"values": {plan_id: "Podcast", bio_id: "Hello\nworld"}})),
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", bad.body);
+    let ok = call(
+        Some(json!({"values": {plan_id: "YouTube", bio_id: "Line one\nLine two"}})),
+    assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.body);
+    assert_eq!(ok.body["field_values"][plan_id], "YouTube");
+    assert_eq!(ok.body["field_values"][bio_id], "Line one\nLine two");

@@ -7716,5 +7716,6 @@
   "usage.graph_period": "Period",
   "usage.graph_last_days": "Last {n} days",
   "usage.graph_empty": "No sampled usage yet. Hourly module samples appear here after usage metrics are configured.",
-  "usage.graph_error": "Usage history could not be loaded."
+  "usage.graph_error": "Usage history could not be loaded.",
+  "fields.bad_choice": "Choose one of the listed options."
 }
