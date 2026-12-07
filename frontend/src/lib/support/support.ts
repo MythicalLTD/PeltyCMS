@@ -61,6 +61,7 @@ export function canRate(t: Pick<Ticket, "first_response_at" | "merged_into" | "r
 
 export type BadgeVariant = "default" | "secondary" | "destructive" | "outline";
 export interface TicketStatusRow { slug: string; name: string; color: BadgeVariant; sort_order: number; awaiting_staff: boolean; builtin: boolean }
+export interface TicketTagRow { tag: string; name: string; color: BadgeVariant; tickets: number; created_at: string }
 
 /** Custom name wins; built-ins fall back to their translation, unknown slugs to the slug. */
 export function statusLabel(row: TicketStatusRow | undefined, slug: string, translate: (code: string) => string): string {

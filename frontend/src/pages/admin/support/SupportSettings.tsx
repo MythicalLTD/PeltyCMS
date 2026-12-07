@@ -25,7 +25,7 @@ import { ContactTab, MailboxesTab, SpamTab } from "@/pages/admin/support/Support
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
 import { MacrosTab } from "@/pages/admin/support/TicketMacros";
-import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+import { minutes, parseTags, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type TicketTagRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
 
 const NONE = "none";
 const opt = (v: string | null) => v ?? NONE;
@@ -329,6 +329,92 @@ function StatusesTab() {
   );
 }
 
+interface TagDraft { tag: string; name: string; color: BadgeVariant }
+
+function TagDialog({ initial, onDone, trigger }: { initial?: TicketTagRow; onDone: () => void; trigger: React.ReactNode }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const blank: TagDraft = { tag: "", name: "", color: "secondary" };
+  const [d, setD] = useState<TagDraft>(blank);
+  const { error, setError, onError } = useErr();
+  const slugOk = initial ? true : parseTags(d.tag).length === 1 && parseTags(d.tag)[0] === d.tag.trim().toLowerCase().replace(/ /g, "-");
+  const valid = slugOk && d.name.trim().length > 0 && d.name.trim().length <= 60;
+  const save = useMutation({
+    mutationFn: () => api(initial ? `/admin/ticket-tags/${initial.tag}` : "/admin/ticket-tags", {
+      method: initial ? "PUT" : "POST",
+      body: initial ? { name: d.name.trim(), color: d.color } : { tag: d.tag, name: d.name.trim(), color: d.color },
+    }),
+    onSuccess: () => { setOpen(false); onDone(); },
+    onError,
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setError(null); setD(initial ? { tag: initial.tag, name: initial.name, color: initial.color } : blank); } }}>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{initial ? t("ticket_tags.edit") : t("ticket_tags.new")}</DialogTitle></DialogHeader>
+        <form id="tt-form" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }}>
+          <FormError message={error} />
+          <div className="grid gap-2"><Label htmlFor="tt-name">{t("ticket_tags.name")}</Label><Input id="tt-name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></div>
+          {!initial && (
+            <div className="grid gap-2">
+              <Label htmlFor="tt-slug">{t("ticket_tags.slug")}</Label>
+              <Input id="tt-slug" className="font-mono" value={d.tag} onChange={(e) => setD({ ...d, tag: e.target.value.toLowerCase() })} />
+              <p className="text-xs text-muted-foreground">{t("ticket_tags.slug_hint")}</p>
+            </div>
+          )}
+          <div className="grid gap-2"><Label>{t("ticket_tags.color")}</Label>
+            <Select value={d.color} onValueChange={(v) => setD({ ...d, color: v as BadgeVariant })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{COLORS.map((c) => <SelectItem key={c} value={c}><Badge variant={c}>{d.name || t("ticket_tags.preview")}</Badge></SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </form>
+        <DialogFooter><Button type="submit" form="tt-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TagsTab() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: ["admin", "ticket-tags"], queryFn: () => api<{ items: TicketTagRow[] }>("/admin/ticket-tags") });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin", "ticket-tags"] }); void qc.invalidateQueries({ queryKey: ["admin", "tickets"] }); };
+  const { error, onError } = useErr();
+  const del = useMutation({ mutationFn: (tag: string) => api(`/admin/ticket-tags/${tag}`, { method: "DELETE" }), onSuccess: refresh, onError });
+  return (
+    <div className="flex flex-col gap-3">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("ticket_tags.title")}</CardTitle>
+          <CardDescription>{t("ticket_tags.hint")}</CardDescription>
+          <CardAction><TagDialog onDone={refresh} trigger={<Button size="sm"><PlusIcon aria-hidden />{t("ticket_tags.new")}</Button>} /></CardAction>
+        </CardHeader>
+        <CardContent><FormError message={error} /></CardContent>
+      </Card>
+      <ListCard<TicketTagRow>
+        rows={data?.items}
+        loading={isLoading}
+        rowKey={(r) => r.tag}
+        emptyTitle={t("ticket_tags.empty")}
+        columns={[
+          { header: t("ticket_tags.name"), primary: true, cell: (r) => <Badge variant={r.color}>{r.name || r.tag}</Badge> },
+          { header: t("ticket_tags.slug"), cell: (r) => <span className="font-mono text-xs">{r.tag}</span> },
+          { header: t("ticket_tags.tickets"), cell: (r) => <span className="tabular-nums">{r.tickets}</span> },
+          { header: "", cell: (r) => (
+            <div className="flex justify-end gap-1">
+              <TagDialog initial={r} onDone={refresh} trigger={<Button size="sm" variant="outline">{t("common.edit")}</Button>} />
+              <ConfirmAction description={t("ticket_tags.delete_confirm")} onConfirm={() => del.mutate(r.tag)}>
+                <Button size="sm" variant="ghost" aria-label={t("common.delete")}><TrashIcon aria-hidden /></Button>
+              </ConfirmAction>
+            </div>
+          ) },
+        ]}
+      />
+    </div>
+  );
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   return <div className="rounded-md border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-2xl font-semibold tabular-nums">{value}</p></div>;
 }
@@ -462,6 +548,7 @@ export function AdminSupportSettingsPage() {
           <TabsTrigger value="macros">{t("macros.title")}</TabsTrigger>
           <TabsTrigger value="rules">{t("support.rules")}</TabsTrigger>
           <TabsTrigger value="statuses">{t("ticket_statuses.title")}</TabsTrigger>
+          <TabsTrigger value="tags">{t("ticket_tags.title")}</TabsTrigger>
           <TabsTrigger value="csat">{t("csat.title")}</TabsTrigger>
           <TabsTrigger value="mailboxes">{t("support_ext.mailboxes")}</TabsTrigger>
           <TabsTrigger value="spam">{t("support_ext.spam")}</TabsTrigger>
@@ -472,6 +559,7 @@ export function AdminSupportSettingsPage() {
         <TabsContent value="macros"><Replaceable section="tab-macros"><MacrosTab /></Replaceable></TabsContent>
         <TabsContent value="rules" className="flex flex-col gap-4"><Replaceable section="tab-rules"><RulesTab /><AutoCloseCard /></Replaceable></TabsContent>
         <TabsContent value="statuses"><Replaceable section="tab-statuses"><StatusesTab /></Replaceable></TabsContent>
+        <TabsContent value="tags"><Replaceable section="tab-tags"><TagsTab /></Replaceable></TabsContent>
         <TabsContent value="csat"><Replaceable section="tab-csat"><SatisfactionTab /></Replaceable></TabsContent>
         <TabsContent value="mailboxes"><Replaceable section="tab-mailboxes"><MailboxesTab /></Replaceable></TabsContent>
         <TabsContent value="spam"><Replaceable section="tab-spam"><SpamTab /></Replaceable></TabsContent>

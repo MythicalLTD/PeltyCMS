@@ -15,6 +15,7 @@ pub mod ticket_attachments;
 pub mod ticket_macros;
 pub mod ticket_sla;
 pub mod ticket_statuses;
+pub mod ticket_tags;
 pub mod tickets;
 pub mod tickets_service;
 pub use tickets_service::TicketService;

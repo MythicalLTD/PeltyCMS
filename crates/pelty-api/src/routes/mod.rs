@@ -72,6 +72,7 @@ pub use helpdesk::ticket_attachments;
 pub use helpdesk::ticket_macros;
 pub use helpdesk::ticket_sla;
 pub use helpdesk::ticket_statuses;
+pub use helpdesk::ticket_tags;
 pub use helpdesk::tickets;
 pub mod messaging;
 pub use messaging::campaigns;
@@ -171,6 +172,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(usage::router())
         .merge(bundles::router())
         .merge(ticket_statuses::router())
+        .merge(ticket_tags::router())
         .merge(email_log::router())
         .merge(banned_emails::router())
         .merge(sso::router())
@@ -284,6 +286,8 @@ pub struct ListQuery {
     pub status: Option<String>,
     /// Scope a list to one customer (services, …).
     pub customer_id: Option<Uuid>,
+    /// Staff ticket list: filter by a single normalised tag slug.
+    pub tag: Option<String>,
 }
 
 impl ListQuery {
@@ -299,5 +303,8 @@ impl ListQuery {
     }
     pub fn status(&self) -> Option<&str> {
         self.status.as_deref().filter(|s| !s.is_empty())
+    }
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref().map(str::trim).filter(|s| !s.is_empty())
     }
 }

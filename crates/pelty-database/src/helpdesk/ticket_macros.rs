@@ -202,6 +202,7 @@ pub async fn add_tags(pool: &PgPool, ticket: Uuid, tags: &[String]) -> AppResult
     if !tags.is_empty() {
         sqlx::query("INSERT INTO ticket_tags (ticket_id, tag) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING")
             .bind(ticket).bind(tags).execute(pool).await.map_err(db_err)?;
+        crate::ticket_tags::ensure(pool, tags).await?;
     }
     Ok(())
 }

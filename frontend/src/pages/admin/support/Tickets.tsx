@@ -29,16 +29,23 @@ import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/Suppor
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
-import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail, type TicketTagRow } from "@/lib/support/support";
 
 export function AdminTicketsPage() {
   const statuses = useTicketStatuses();
   const { t, tCode, lang } = useI18n();
   const sel = useSelection();
   const [status, setStatus] = useState("active");
+  const [tag, setTag] = useState("all");
   const [q, setQ] = useState("");
+  const { data: tagCatalog } = useQuery({
+    queryKey: ["admin", "ticket-tags"],
+    queryFn: () => api<{ items: TicketTagRow[] }>("/admin/ticket-tags"),
+    staleTime: 60_000,
+  });
   const qs = new URLSearchParams({
     ...(status !== "all" ? { status } : {}),
+    ...(tag !== "all" ? { tag } : {}),
     ...(q.trim() ? { q: q.trim() } : {}),
   });
   const path = `/admin/tickets${qs.toString() ? `?${qs}` : ""}`;
@@ -50,7 +57,7 @@ export function AdminTicketsPage() {
         { key: "unassign", action: "assign", label: t("mass.unassign"), body: (ids) => ({ ids, action: "assign", value: null }) },
       ]} />
       <DataTable<Ticket>
-        title={t("tickets.title")} path={path} queryKey={["admin", "tickets", status, q]}
+        title={t("tickets.title")} path={path} queryKey={["admin", "tickets", status, tag, q]}
         emptyIcon={LifebuoyIcon} emptyTitle={t("tickets.empty")}
         toolbar={
           <>
@@ -61,6 +68,15 @@ export function AdminTicketsPage() {
                 <SelectItem value="active" className="min-h-11 md:min-h-8">{t("tickets.filter_active")}</SelectItem>
                 <SelectItem value="all" className="min-h-11 md:min-h-8">{t("common.all")}</SelectItem>
                 {statuses.items.map((s) => <SelectItem key={s.slug} value={s.slug} className="min-h-11 md:min-h-8">{statuses.label(s.slug)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={tag} onValueChange={setTag}>
+              <SelectTrigger aria-label={t("ticket_tags.filter")} className="h-11 w-48 md:h-8"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="min-h-11 md:min-h-8">{t("ticket_tags.filter_all")}</SelectItem>
+                {(tagCatalog?.items ?? []).map((x) => (
+                  <SelectItem key={x.tag} value={x.tag} className="min-h-11 md:min-h-8">{x.name || x.tag}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Button asChild variant="outline"><Link to="/admin/support-settings">{t("tickets.settings")}</Link></Button>
