@@ -2074,7 +2074,7 @@
   "support.canned": "Canned replies",
   "support.canned_delete_confirm": "Delete this canned reply?",
   "support.canned_edit": "Edit canned reply",
-  "support.canned_hint": "Respuestas reutilizables que el personal puede insertar. Usa los mismos marcadores que las macros.",
+  "support.canned_hint": "Reusable answers staff can insert into a reply.",
   "support.canned_new": "New canned reply",
   "support.departments": "Departments: piping and SLA",
   "support.departments_hint": "Mail sent to a department address opens a ticket for a known customer. The SLA is the target time to the first staff reply.",
@@ -7012,5 +7012,7 @@
   "ops.widget.overdue_invoices": "Facturas vencidas",
   "ops.widget.open_tickets": "Tickets abiertos",
   "ops.widget.expiring_domains": "Dominios por caducar",
-  "support.canned_sort": "Orden"
+  "support.canned_sort": "Orden",
+  "notes.pinned": "Pinned",
+  "notes.unpin": "Unpin"
 }

@@ -2074,7 +2074,7 @@
   "support.canned": "Canned replies",
   "support.canned_delete_confirm": "Delete this canned reply?",
   "support.canned_edit": "Edit canned reply",
-  "support.canned_hint": "Wiederverwendbare Antworten zum Einfügen in Ticketantworten. Dieselben Platzhalter wie bei Makros.",
+  "support.canned_hint": "Reusable answers staff can insert into a reply.",
   "support.canned_new": "New canned reply",
   "support.departments": "Departments: piping and SLA",
   "support.departments_hint": "Mail sent to a department address opens a ticket for a known customer. The SLA is the target time to the first staff reply.",
@@ -7012,5 +7012,7 @@
   "ops.widget.overdue_invoices": "Überfällige Rechnungen",
   "ops.widget.open_tickets": "Offene Tickets",
   "ops.widget.expiring_domains": "Ablaufende Domains",
-  "support.canned_sort": "Sortierung"
+  "support.canned_sort": "Sortierung",
+  "notes.pinned": "Pinned",
+  "notes.unpin": "Unpin"
 }

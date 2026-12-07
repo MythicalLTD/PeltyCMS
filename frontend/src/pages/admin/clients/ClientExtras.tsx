@@ -560,3 +560,11 @@ function FieldDialog({ field, peers, trigger }: { field?: ClientField; peers: Cl
   const invalid = visible.some((f) => fieldError(f, current[f.id] ?? "", fieldRequired(f, country, current)) !== null);
       {isLoading ? <Skeleton className="h-24" /> : visible.length === 0 ? null : (
             <FieldInputs fields={data!.fields} values={current} onChange={setVals} country={country} />
+import { notePinBody, notePinPath } from "./clientNotePin";
+export interface Note { id: string; body: string; sticky: boolean; pinned_at?: string | null; created_at: string; author_email: string | null }
+  const pin = useMutation({ mutationFn: (n: Note) => api(notePinPath(customerId, n.id), { method: "PUT", body: notePinBody(!n.sticky) }), onSuccess: inv });
+                  <li key={n.id} className={`grid gap-1 rounded-md border p-3 text-sm ${n.sticky ? "border-primary/40 bg-muted/40" : ""}`}>
+                      <span className="flex flex-wrap items-center gap-2">
+                        {n.sticky && <Badge variant="secondary"><PushPinIcon aria-hidden />{t("notes.pinned")}</Badge>}
+                        <span>{n.author_email ?? "-"} · {formatDateTime(n.created_at, lang)}</span>
+                        <Button size="icon" variant={n.sticky ? "secondary" : "ghost"} aria-label={n.sticky ? t("notes.unpin") : t("notes.sticky")} onClick={() => pin.mutate(n)}><PushPinIcon aria-hidden /></Button>
