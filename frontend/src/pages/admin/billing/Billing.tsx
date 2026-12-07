@@ -7,7 +7,7 @@ import { invoiceLabel } from "@/lib/billing/billing";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { taskLabel } from "@/lib/admin/automation";
-import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, InvoiceGenerationCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
 import { ServiceUsageDialog } from "@/pages/admin/billing/Usage";
 import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog } from "@/pages/admin/billing/BillableItems";
 import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
@@ -324,6 +324,7 @@ export function AdminJobsPage() {
       <InactiveClientsCard />
       <ProformaCard />
       <ReversalCard />
+      <InvoiceGenerationCard />
       <OnDemandRenewalsCard />
       <FormError message={a.error} />
       <DataTable<Job>

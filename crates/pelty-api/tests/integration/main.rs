@@ -114,6 +114,7 @@ mod guest_checkout_flow;
 mod housekeeping_flow;
 mod inactive_clients_flow;
 mod inbound_email_flow;
+mod invoice_gen_flow;
 mod jobs_flow;
 mod kyc_flow;
 mod legal_entities_flow;
