@@ -61,7 +61,7 @@ The `support.pipe` task (every 5 minutes) imports mail from the configured mailb
 
 ## Knowledge base, announcements and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area. Issues may optionally link a provisioning server and/or catalog product; signed-in clients with matching services see an “affects your services” highlight.
 
 ## Live chat
 

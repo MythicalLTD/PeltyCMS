@@ -1,6 +1,7 @@
 //! In-memory registrar for tests and demos.
 use pelty_provisioning::registrar::{
-    Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
+    Contact, DnssecInfo, DsRecord, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult,
+    RemoteDomain, TldCost,
 };
 use pelty_provisioning::BoxFuture;
 use std::collections::HashMap;
@@ -20,6 +21,8 @@ struct MockEntry {
     dnssec: bool,
     #[serde(default)]
     dns: Vec<pelty_provisioning::registrar::DnsZoneRecord>,
+    #[serde(default)]
+    ds: Vec<DsRecord>,
 }
 
 /// In-memory registrar: names starting with `taken` are unavailable and the
@@ -65,6 +68,15 @@ impl MockRegistrar {
             if let Some(e) = m.get_mut(domain) {
                 e.expires_on = expires_on.into();
                 e.status = status.into();
+            }
+            Ok(())
+        });
+    }
+    /// Test hook: make the remote report a different WHOIS contact.
+    pub fn set_remote_contact(&self, domain: &str, contact: Contact) {
+        let _ = self.with(|m| {
+            if let Some(e) = m.get_mut(domain) {
+                e.contact = contact;
             }
             Ok(())
         });
@@ -135,6 +147,7 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    ds: vec![],
                 },
             );
             Ok(())
@@ -178,6 +191,7 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    ds: vec![],
                 },
             );
             Ok(())
@@ -209,6 +223,15 @@ impl RegistrarModule for MockRegistrar {
                 .ok_or(RegistrarError::UnknownDomain)?
                 .contact = registrant.clone();
             Ok(())
+        });
+        Box::pin(async move { r })
+    }
+    fn get_contact<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<Contact>> {
+        let r = self.with(|m| {
+            Ok(m.get(domain)
+                .ok_or(RegistrarError::UnknownDomain)?
+                .contact
+                .clone())
         });
         Box::pin(async move { r })
     }
@@ -291,9 +314,35 @@ impl RegistrarModule for MockRegistrar {
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         self.log(format!("dnssec {domain} {enabled}"));
         let r = self.with(|m| {
-            m.get_mut(domain)
-                .ok_or(RegistrarError::UnknownDomain)?
-                .dnssec = enabled;
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            e.dnssec = enabled;
+            if !enabled {
+                e.ds.clear();
+            }
+            Ok(())
+        });
+        Box::pin(async move { r })
+    }
+    fn get_dnssec<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<DnssecInfo>> {
+        let r = self.with(|m| {
+            let e = m.get(domain).ok_or(RegistrarError::UnknownDomain)?;
+            Ok(DnssecInfo {
+                enabled: e.dnssec,
+                ds_records: e.ds.clone(),
+            })
+        });
+        Box::pin(async move { r })
+    }
+    fn replace_ds<'a>(
+        &'a self,
+        domain: &'a str,
+        records: &'a [DsRecord],
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        self.log(format!("ds {domain} {}", records.len()));
+        let r = self.with(|m| {
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            e.ds = records.to_vec();
+            e.dnssec = !records.is_empty() || e.dnssec;
             Ok(())
         });
         Box::pin(async move { r })
@@ -325,6 +374,17 @@ mod tests {
             m.info("example.com").await.unwrap().expires_on,
             "2029-01-01"
         );
+        assert_eq!(m.get_contact("example.com").await.unwrap().email, "a@x.io");
+        m.set_remote_contact(
+            "example.com",
+            Contact {
+                name: "B".into(),
+                email: "b@x.io".into(),
+                city: "Cluj".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(m.get_contact("example.com").await.unwrap().city, "Cluj");
         assert!(matches!(
             m.transfer("other.com", "BAD", "2027-01-01").await,
             Err(RegistrarError::BadAuthCode)
@@ -333,5 +393,37 @@ mod tests {
             m.renew("nope.com", 1, "2027-01-01").await,
             Err(RegistrarError::UnknownDomain)
         ));
+        m.set_dnssec("example.com", true).await.unwrap();
+        m.replace_ds(
+            "example.com",
+            &[DsRecord {
+                key_tag: 1001,
+                algorithm: 13,
+                digest_type: 2,
+                digest: "AA".repeat(32),
+            }],
+        )
+        .await
+        .unwrap();
+        let info = m.get_dnssec("example.com").await.unwrap();
+        assert!(info.enabled);
+        assert_eq!(info.ds_records.len(), 1);
+        m.set_dnssec("example.com", false).await.unwrap();
+        assert!(m
+            .get_dnssec("example.com")
+            .await
+            .unwrap()
+            .ds_records
+            .is_empty());
     }
 }
+    /// Test hook: make the remote report a different transfer lock.
+    pub fn set_remote_lock(&self, domain: &str, locked: bool) {
+                e.locked = locked;
+    fn get_lock<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        let r = self.with(|m| Ok(m.get(domain).ok_or(RegistrarError::UnknownDomain)?.locked));
+        assert!(m.get_lock("example.com").await.unwrap());
+        m.set_lock("example.com", false).await.unwrap();
+        assert!(!m.get_lock("example.com").await.unwrap());
+        m.set_remote_lock("example.com", true);
+        assert!(m.get_lock("example.com").await.unwrap());
