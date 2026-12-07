@@ -590,7 +590,56 @@ pub async fn credit_note(
             .await
             .map_err(db_err)?;
         if cn_total > remaining {
-            return Err(AppError::Validation("error.credit_note_amount"));
+            // Selected lines must fit. Empty opts means "full remaining" — when
+            // line clones exceed remaining (e.g. store credit reduced total),
+            // fall back to an amount credit of the remainder.
+            if filter {
+                return Err(AppError::Validation("error.credit_note_amount"));
+            }
+            sqlx::query("DELETE FROM invoice_items WHERE invoice_id = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            let exp = exponent(&mut tx, &currency).await?;
+            let (net, tax, rate) = split_gross(remaining, subtotal, tax_total, exp);
+            let desc = format!(
+                "Credit, {}{}",
+                number.clone().unwrap_or_default(),
+                if reason.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({reason})")
+                }
+            );
+            sqlx::query(
+                "INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+                 VALUES ($1,$2,$3,1,$4,$5,$4,$6,0)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .bind(desc.chars().take(500).collect::<String>())
+            .bind(net)
+            .bind(rate)
+            .bind(tax)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            recompute(&mut tx, id).await?;
+            sqlx::query(
+                "UPDATE invoices c SET tax_inclusive = $3, reverse_charge = $4, customer_snapshot = o.customer_snapshot,
+                    tax_breakdown = CASE WHEN $5::numeric = 0 THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('name', 'Tax', 'rate', $6::text, 'compound', false, 'amount', $5::text)) END
+                 FROM invoices o WHERE c.id = $1 AND o.id = $2",
+            )
+            .bind(id)
+            .bind(invoice_id)
+            .bind(inclusive)
+            .bind(rc)
+            .bind(tax)
+            .bind(rate.normalize().to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
         }
     }
 
