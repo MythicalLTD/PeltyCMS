@@ -3386,7 +3386,7 @@
   "error.invalid_rule_kind": "Unknown rule condition.",
   "error.invalid_rule_value": "The rule value is not valid for this condition.",
   "support_ext.watchers": "Watchers",
-  "support_ext.watchers_hint": "Staff who also get emails about this ticket.",
+  "support_ext.watchers_hint": "Mitarbeiter, die bei Antworten auf dieses Ticket eine E-Mail erhalten.",
   "error.add_funds_refund_insufficient_credit": "Not enough credit left to refund this deposit",
   "error.free_domain_not_eligible": "This product does not include a free domain for this TLD or billing cycle",
   "error.free_domain_used": "The free domain for this service was already used",
@@ -7462,5 +7462,7 @@
   "admin.overdue.opt_out": "Überfälligkeitserinnerungen deaktivieren",
   "admin.overdue.opt_out_hint": "Keine Überfälligkeits-E-Mails für diesen Kunden. Mahngebühren und Sperrungen gelten weiterhin.",
   "admin.overdue.enable_reminders": "Überfälligkeitserinnerungen aktivieren",
-  "admin.overdue.opt_out_badge": "Keine Überfälligkeitserinnerungen"
+  "admin.overdue.opt_out_badge": "Keine Überfälligkeitserinnerungen",
+  "support_ext.watch": "Beobachten",
+  "support_ext.unwatch": "Beobachtet"
 }

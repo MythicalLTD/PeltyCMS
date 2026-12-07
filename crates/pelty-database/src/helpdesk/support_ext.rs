@@ -518,6 +518,16 @@ pub async fn delete_contact(pool: &PgPool, id: Uuid) -> AppResult<()> {
 
 // ---- Ticket watchers (multiple staff per ticket) ----
 
+/// Staff member watching a ticket (WHMCS-style CC / follower).
+#[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
+pub struct Watcher {
+    pub id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
 pub async fn watchers(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<Uuid>> {
     sqlx::query_scalar("SELECT user_id FROM ticket_watchers WHERE ticket_id = $1 ORDER BY added_at")
         .bind(ticket)
@@ -526,8 +536,66 @@ pub async fn watchers(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<Uuid>> {
         .map_err(db_err)
 }
 
+/// Watchers with display fields for the admin ticket UI.
+pub async fn watcher_details(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<Watcher>> {
+    sqlx::query_as(
+        "SELECT u.id, u.email::text AS email, u.display_name, tw.added_at
+           FROM ticket_watchers tw
+           JOIN users u ON u.id = tw.user_id
+          WHERE tw.ticket_id = $1
+          ORDER BY tw.added_at, u.display_name, u.email",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Whether `user` currently watches `ticket`.
+pub async fn is_watching(pool: &PgPool, ticket: Uuid, user: Uuid) -> AppResult<bool> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM ticket_watchers WHERE ticket_id = $1 AND user_id = $2",
+    )
+    .bind(ticket)
+    .bind(user)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(n > 0)
+}
+
+/// Add one staff watcher (no-op if already watching or not tickets.manage).
+pub async fn add_watcher(pool: &PgPool, ticket: Uuid, user: Uuid) -> AppResult<Vec<Watcher>> {
+    sqlx::query(
+        "INSERT INTO ticket_watchers (ticket_id, user_id)
+         SELECT $1, u.id FROM users u
+         JOIN user_roles ur ON ur.user_id = u.id
+         JOIN role_permissions rp ON rp.role_id = ur.role_id
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE u.id = $2 AND p.name = 'tickets.manage' AND u.is_active
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(ticket)
+    .bind(user)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    watcher_details(pool, ticket).await
+}
+
+/// Remove one watcher.
+pub async fn remove_watcher(pool: &PgPool, ticket: Uuid, user: Uuid) -> AppResult<Vec<Watcher>> {
+    sqlx::query("DELETE FROM ticket_watchers WHERE ticket_id = $1 AND user_id = $2")
+        .bind(ticket)
+        .bind(user)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    watcher_details(pool, ticket).await
+}
+
 /// Replace the watcher list; only staff accounts are kept.
-pub async fn set_watchers(pool: &PgPool, ticket: Uuid, users: &[Uuid]) -> AppResult<Vec<Uuid>> {
+pub async fn set_watchers(pool: &PgPool, ticket: Uuid, users: &[Uuid]) -> AppResult<Vec<Watcher>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     sqlx::query("DELETE FROM ticket_watchers WHERE ticket_id = $1")
         .bind(ticket)
@@ -547,7 +615,7 @@ pub async fn set_watchers(pool: &PgPool, ticket: Uuid, users: &[Uuid]) -> AppRes
     .await
     .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    watchers(pool, ticket).await
+    watcher_details(pool, ticket).await
 }
 
 pub const INBOUND_NOTIFY_JOB: &str = "support.inbound_notify";

@@ -3386,7 +3386,7 @@
   "error.invalid_rule_kind": "Unknown rule condition.",
   "error.invalid_rule_value": "The rule value is not valid for this condition.",
   "support_ext.watchers": "Watchers",
-  "support_ext.watchers_hint": "Staff who also get emails about this ticket.",
+  "support_ext.watchers_hint": "Medewerkers die e-mail krijgen wanneer dit ticket een antwoord ontvangt.",
   "error.add_funds_refund_insufficient_credit": "Not enough credit left to refund this deposit",
   "error.free_domain_not_eligible": "This product does not include a free domain for this TLD or billing cycle",
   "error.free_domain_used": "The free domain for this service was already used",
@@ -7462,5 +7462,7 @@
   "admin.overdue.opt_out": "Achterstallige herinneringen uitzetten",
   "admin.overdue.opt_out_hint": "Geen achterstallige herinneringsmails voor deze klant. Boetes en opschortingen gelden nog steeds.",
   "admin.overdue.enable_reminders": "Achterstallige herinneringen inschakelen",
-  "admin.overdue.opt_out_badge": "Geen achterstallige herinneringen"
+  "admin.overdue.opt_out_badge": "Geen achterstallige herinneringen",
+  "support_ext.watch": "Volgen",
+  "support_ext.unwatch": "Volgend"
 }

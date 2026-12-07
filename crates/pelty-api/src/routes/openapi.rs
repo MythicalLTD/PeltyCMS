@@ -867,6 +867,8 @@ use utoipa::OpenApi;
         super::support_ext::invoice_time,
         super::support_ext::get_watchers,
         super::support_ext::put_watchers,
+        super::support_ext::watch_ticket,
+        super::support_ext::unwatch_ticket,
         super::support_ext::get_tags,
         super::support_ext::put_tags,
         super::support_ext::tag_cloud,

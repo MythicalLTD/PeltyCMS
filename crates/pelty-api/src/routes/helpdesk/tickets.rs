@@ -230,7 +230,7 @@ async fn detail(s: &AppState, t: tickets::Ticket, staff: bool) -> ApiResult<Json
 const STAFF_NOTIFY_CAP: usize = 25;
 
 /// Mail staff about a new ticket or a customer reply: the assignee if any,
-/// otherwise everyone who can manage tickets.
+/// otherwise everyone who can manage tickets. Watchers always get a copy.
 pub(crate) async fn notify_staff(
     s: &AppState,
     t: &tickets::Ticket,
@@ -249,8 +249,36 @@ pub(crate) async fn notify_staff(
             .chain(staff.iter().filter(|x| watching.contains(&x.id)))
             .collect(),
     };
+    mail_staff_ticket(s, t, message, to.into_iter().cloned(), None).await
+}
+
+/// Mail ticket watchers about a staff public reply (WHMCS watcher parity).
+/// The author is skipped so they are not emailed their own reply.
+pub(crate) async fn notify_watchers(
+    s: &AppState,
+    t: &tickets::Ticket,
+    message: &str,
+    except: Uuid,
+) -> ApiResult<()> {
+    let staff = pelty_database::support::staff(&s.pool).await?;
+    let watching = pelty_database::support_ext::watchers(&s.pool, t.id).await?;
+    let to = staff
+        .into_iter()
+        .filter(|x| watching.contains(&x.id) && x.id != except);
+    mail_staff_ticket(s, t, message, to, Some(except)).await
+}
+
+async fn mail_staff_ticket(
+    s: &AppState,
+    t: &tickets::Ticket,
+    message: &str,
+    to: impl IntoIterator<Item = pelty_database::support::Staff>,
+    except: Option<Uuid>,
+) -> ApiResult<()> {
     let mut seen = std::collections::HashSet::new();
-    let to: Vec<_> = to.into_iter().filter(|x| seen.insert(x.id)).collect();
+    if let Some(x) = except {
+        seen.insert(x);
+    }
     let link = format!("{}/admin/tickets/{}", s.cfg.public_url, t.id);
     let num = t.number.to_string();
     let excerpt: String = message.chars().take(500).collect();
@@ -260,6 +288,9 @@ pub(crate) async fn notify_staff(
         t.customer_name.clone()
     };
     for x in to {
+        if !seen.insert(x.id) {
+            continue;
+        }
         let name = if x.display_name.is_empty() {
             x.email.clone()
         } else {
@@ -869,6 +900,8 @@ pub async fn admin_reply(
     let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
     if !b.internal {
         notify_customer(&s, &t).await?;
+        // WHMCS: other staff watching this ticket get reply mail too.
+        notify_watchers(&s, &t, &body, u.user_id).await?;
     }
     audit::record(
         &s.pool,
