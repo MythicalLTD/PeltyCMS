@@ -1,8 +1,8 @@
 //! Coupons: admin management (`coupons.manage`) and a client-side code check.
-use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
-use crate::routes::customers::customer_of;
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::customers::customer_of;
 use axum::extract::Query;
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use pelty_database::audit;
 use pelty_database::coupons::{self, CouponInput};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -143,7 +143,7 @@ pub async fn client_auto(
     Query(q): Query<AutoQuery>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_of(&s, &u).await?;
-    let c = coupons::best_auto_apply(&s.pool, cid, &q.currency).await?;
+    let c = coupons::best_auto_apply(&s.pool, cid, &q.currency, &[]).await?;
     Ok(Json(match c {
         Some(c) => coupon_client_json(&c),
         None => Value::Null,
