@@ -252,4 +252,100 @@ async fn notes_fields_and_todos() {
         .status,
         StatusCode::OK
     );
+
+    // Follow-ups linked to a client / ticket (WHMCS-style).
+    const SUPPORT: &str = "00000000-0000-0000-0002-000000000001";
+    let tk = call(
+        &app,
+        "POST",
+        "/api/v1/client/tickets",
+        Some(json!({"department_id": SUPPORT, "subject": "Follow up please", "body": "Need a callback"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(tk.status, StatusCode::OK, "{:?}", tk.body);
+    let ticket_id = tk.body["ticket"]["id"].as_str().unwrap().to_string();
+    let ticket_number = tk.body["ticket"]["number"].as_i64().unwrap();
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/todos",
+            Some(json!({"title": "Call VIP", "customer_id": uuid::Uuid::new_v4()})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    // ticket_id alone infers the client; matching customer_id is accepted.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/todos",
+        Some(json!({
+            "title": "Call about ticket",
+            "due_date": "2031-02-03",
+            "customer_id": cid,
+            "ticket_id": ticket_id
+        })),
+        &staff.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let linked = r.body["id"].as_str().unwrap().to_string();
+    let by_client = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/todos?customer_id={cid}&status=open"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(by_client.status, StatusCode::OK);
+    let item = by_client.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == linked)
+        .expect("linked todo listed for client");
+    assert_eq!(item["customer_id"], cid);
+    assert_eq!(item["ticket_id"], ticket_id);
+    assert_eq!(item["ticket_number"], ticket_number);
+    let by_ticket = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/todos?ticket_id={ticket_id}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert!(by_ticket.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["id"] == linked));
+    // Wrong customer for this ticket is rejected.
+    let other = sess(&app, &st, "customer").await;
+    let other_cid = call(&app, "GET", "/api/v1/client/profile", None, &other.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/todos",
+            Some(
+                json!({"title": "Wrong client", "customer_id": other_cid, "ticket_id": ticket_id})
+            ),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 }

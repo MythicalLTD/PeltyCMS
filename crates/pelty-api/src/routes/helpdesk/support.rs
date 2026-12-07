@@ -484,7 +484,7 @@ pub async fn merge(
     Path(id): Path<Uuid>,
     Json(b): Json<MergeBody>,
 ) -> ApiResult<Json<Value>> {
-    support::merge(&s.pool, id, b.target_id).await?;
+    support::merge(&s.pool, id, b.target_id, Some(u.user_id)).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),

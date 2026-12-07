@@ -64,6 +64,8 @@ members = [
     "prov-solusvm",
     "prov-solusio",
     "google-analytics",
+    "mail-mailgun",
+    "mail-brevo",
     "prov-amp",
     "prov-docker",
     "prov-openstack",
@@ -81,6 +83,8 @@ members = [
     "reg-centralnic",
     "reg-generic",
     "reg-cloudflare",
+    "reg-realtimeregister",
+    "reg-hexonet",
     "reg-mock",
     "../examples/addon-guide",
 ]
