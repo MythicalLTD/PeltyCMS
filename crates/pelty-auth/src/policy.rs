@@ -1,6 +1,11 @@
 //! Admin-configurable security policy (`security.policy` system setting):
 //! password rules, session lifetimes and the login rate limit. Read through a
 //! short in-process cache; [`invalidate`] after an update.
+//!
+//! Public client password hints (registration / reset forms) use
+//! [`PasswordRequirements`] via [`load_password_requirements`], which prefers a
+//! future `security.client_password_policy` setting when present so this stays
+//! compatible with a separate client policy without depending on it.
 use pelty_core::{AppError, AppResult};
 use pelty_database::Pool as PgPool;
 use serde_json::{json, Value};
@@ -8,6 +13,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const SETTING_KEY: &str = "security.policy";
+/// Optional client-only password rules (used when present; see [`load_password_requirements`]).
+pub const CLIENT_PASSWORD_SETTING_KEY: &str = "security.client_password_policy";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SecurityPolicy {
@@ -130,6 +137,67 @@ impl SecurityPolicy {
         }
         Ok(())
     }
+
+    /// Password fields exposed to unauthenticated clients (strength meter / hints).
+    pub fn password_requirements(&self) -> PasswordRequirements {
+        PasswordRequirements {
+            password_min_length: self.password_min_length,
+            require_upper: self.require_upper,
+            require_lower: self.require_lower,
+            require_digit: self.require_digit,
+            require_symbol: self.require_symbol,
+        }
+    }
+}
+
+/// Public password rules for client forms (no session / rate / staff-only fields).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PasswordRequirements {
+    pub password_min_length: usize,
+    pub require_upper: bool,
+    pub require_lower: bool,
+    pub require_digit: bool,
+    pub require_symbol: bool,
+}
+
+impl Default for PasswordRequirements {
+    fn default() -> Self {
+        SecurityPolicy::default().password_requirements()
+    }
+}
+
+impl PasswordRequirements {
+    /// Parse password-rule keys only; missing keys keep defaults. Invalid min length errors.
+    pub fn from_value(v: &Value) -> AppResult<Self> {
+        let d = PasswordRequirements::default();
+        let b = |k: &str, def: bool| v[k].as_bool().unwrap_or(def);
+        let min = match &v["password_min_length"] {
+            Value::Null => d.password_min_length,
+            x => x
+                .as_u64()
+                .ok_or(AppError::Validation("error.security_policy"))? as usize,
+        };
+        if !(8..=128).contains(&min) {
+            return Err(AppError::Validation("error.security_policy"));
+        }
+        Ok(PasswordRequirements {
+            password_min_length: min,
+            require_upper: b("require_upper", d.require_upper),
+            require_lower: b("require_lower", d.require_lower),
+            require_digit: b("require_digit", d.require_digit),
+            require_symbol: b("require_symbol", d.require_symbol),
+        })
+    }
+
+    pub fn to_value(&self) -> Value {
+        json!({
+            "password_min_length": self.password_min_length,
+            "require_upper": self.require_upper,
+            "require_lower": self.require_lower,
+            "require_digit": self.require_digit,
+            "require_symbol": self.require_symbol,
+        })
+    }
 }
 
 static CACHE: Mutex<Option<(Instant, SecurityPolicy)>> = Mutex::new(None);
@@ -157,6 +225,17 @@ pub async fn load(pool: &PgPool) -> AppResult<SecurityPolicy> {
         *c = Some((Instant::now(), p.clone()));
     }
     Ok(p)
+}
+
+/// Password rules for public forms. Prefers `security.client_password_policy`
+/// when that setting exists and parses; otherwise the staff policy password fields.
+pub async fn load_password_requirements(pool: &PgPool) -> AppResult<PasswordRequirements> {
+    if let Some(v) = pelty_database::settings::get(pool, CLIENT_PASSWORD_SETTING_KEY).await? {
+        if let Ok(r) = PasswordRequirements::from_value(&v) {
+            return Ok(r);
+        }
+    }
+    Ok(load(pool).await?.password_requirements())
 }
 
 #[cfg(test)]
@@ -194,5 +273,22 @@ mod tests {
         assert!(SecurityPolicy::default()
             .check_password("Qz7!kLpw", "a@b.c")
             .is_err());
+        let req = PasswordRequirements::from_value(&json!({
+            "password_min_length": 14,
+            "require_upper": true,
+            "require_symbol": true
+        }))
+        .unwrap();
+        assert_eq!(req.password_min_length, 14);
+        assert!(req.require_upper && req.require_symbol && !req.require_digit);
+        assert_eq!(
+            PasswordRequirements::from_value(&req.to_value()).unwrap(),
+            req
+        );
+        assert!(PasswordRequirements::from_value(&json!({"password_min_length": 3})).is_err());
+        assert_eq!(
+            SecurityPolicy::default().password_requirements(),
+            PasswordRequirements::default()
+        );
     }
 }

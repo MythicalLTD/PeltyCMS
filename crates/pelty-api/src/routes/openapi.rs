@@ -338,6 +338,7 @@ use utoipa::OpenApi;
         super::tax::delete_rule,
         super::tax::admin_verify_vat,
         super::tax::client_verify_vat,
+        super::account::requirements,
         super::account::forgot,
         super::account::reset,
         super::account::verify,

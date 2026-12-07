@@ -1,5 +1,6 @@
 //! Password reset and email verification. Every public endpoint here is
 //! rate-limited (AuthGuard) and never reveals whether an account exists.
+//! [`requirements`] is a public GET of password policy hints for reset/register UX.
 use crate::error::ApiResult;
 use crate::extract::CurrentUser;
 use crate::mail;
@@ -7,21 +8,23 @@ use crate::routes::auth::AuthGuard;
 use crate::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use pelty_auth::{password, token};
 use pelty_core::{AppError, AppResult};
 use pelty_database::{audit, sessions, user_tokens, users};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use time::Duration;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 pub const RESET_TTL_MINUTES: i64 = 60;
 pub const VERIFY_TTL_HOURS: i64 = 48;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/auth/password/requirements", get(requirements))
         .route("/auth/password/forgot", post(forgot))
         .route("/auth/password/reset", post(reset))
         .route("/auth/email/verify", post(verify))
@@ -75,6 +78,62 @@ fn display(u: &users::User) -> &str {
     }
 }
 
+/// Issue a password-reset token and queue the email for an active user.
+/// `actor` is recorded on the audit row (self-service uses the user; admin uses staff).
+pub async fn issue_password_reset(
+    s: &AppState,
+    u: &users::User,
+    actor: Uuid,
+    ip: Option<&str>,
+    source: &str,
+) -> AppResult<()> {
+    let tok = token::generate();
+    user_tokens::issue(
+        &s.pool,
+        u.id,
+        user_tokens::PASSWORD_RESET,
+        &token::hash(&tok),
+        Duration::minutes(RESET_TTL_MINUTES),
+    )
+    .await?;
+    let link = format!("{}/reset-password?token={tok}", s.cfg.public_url);
+    let locale = mail::user_locale(s, u);
+    let mins = RESET_TTL_MINUTES.to_string();
+    mail::enqueue(
+        s,
+        "password_reset",
+        &locale,
+        &u.email,
+        mail::vars(&[
+            ("name", display(u)),
+            ("link", &link),
+            ("expires_minutes", &mins),
+        ]),
+    )
+    .await?;
+    audit::record(
+        &s.pool,
+        Some(actor),
+        "auth.password_reset_requested",
+        Some(&u.id.to_string()),
+        ip,
+        json!({ "source": source, "user_id": u.id }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "user.password_reset_requested",
+        json!({ "user_id": u.id, "source": source }),
+    ));
+    Ok(())
+}
+
+#[utoipa::path(get, path = "/api/v1/auth/password/requirements",
+    responses((status = 200, description = "Public password policy hints for client forms"), (status = 429)))]
+pub async fn requirements(State(s): State<AppState>, _g: AuthGuard) -> ApiResult<Json<Value>> {
+    let r = pelty_auth::policy::load_password_requirements(&s.pool).await?;
+    Ok(Json(json!({ "requirements": r.to_value() })))
+}
+
 #[utoipa::path(post, path = "/api/v1/auth/password/forgot", request_body = ForgotBody,
     responses((status = 204, description = "Always, whether or not the account exists"), (status = 429)))]
 pub async fn forgot(
@@ -100,43 +159,7 @@ pub async fn forgot(
         {
             return Ok(StatusCode::NO_CONTENT);
         }
-        let tok = token::generate();
-        user_tokens::issue(
-            &s.pool,
-            u.id,
-            user_tokens::PASSWORD_RESET,
-            &token::hash(&tok),
-            Duration::minutes(RESET_TTL_MINUTES),
-        )
-        .await?;
-        let link = format!("{}/reset-password?token={tok}", s.cfg.public_url);
-        let locale = mail::user_locale(&s, &u);
-        let mins = RESET_TTL_MINUTES.to_string();
-        mail::enqueue(
-            &s,
-            "password_reset",
-            &locale,
-            &u.email,
-            mail::vars(&[
-                ("name", display(&u)),
-                ("link", &link),
-                ("expires_minutes", &mins),
-            ]),
-        )
-        .await?;
-        audit::record(
-            &s.pool,
-            Some(u.id),
-            "auth.password_reset_requested",
-            None,
-            g.ip(),
-            json!({}),
-        )
-        .await?;
-        s.emit(pelty_extensions::events::DomainEvent::new(
-            "user.password_reset_requested",
-            json!({ "user_id": u.id }),
-        ));
+        issue_password_reset(&s, &u, u.id, g.ip(), "forgot").await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
