@@ -1,9 +1,12 @@
 //! Network / service status issues: public status page and staff editor
 //! (`status.manage`). Every status change is recorded as a timeline update.
+//! Optional `server_id` / `product_id` links highlight issues for signed-in
+//! clients whose services match (WHMCS-style "affects you").
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_database::audit;
@@ -19,10 +22,38 @@ pub fn router() -> Router<AppState> {
         .route("/admin/network-issues/{id}/updates", post(add_update))
 }
 
+/// Optional customer for the public page (same pattern as the storefront).
+async fn maybe_customer(s: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+    let tok = crate::extract::cookie(headers, crate::extract::SESSION_COOKIE)?;
+    let ctx = pelty_database::sessions::resolve(
+        &s.pool,
+        &pelty_auth::token::hash(&tok),
+        s.auth.idle,
+        time::Duration::seconds(60),
+    )
+    .await
+    .ok()??;
+    if pelty_database::storefront::contact_for_user(&s.pool, ctx.user_id)
+        .await
+        .ok()?
+        .is_some()
+    {
+        return None;
+    }
+    s.clients().id_for_user(ctx.user_id).await.ok()
+}
+
 /// Public: open issues plus anything resolved in the last 14 days.
+/// When a client session is present, matching server/product links set `affects_me`.
 #[utoipa::path(get, path = "/api/v1/public/network-status", responses((status = 200)))]
-pub async fn public_status(State(s): State<AppState>) -> ApiResult<Json<Value>> {
-    let items = ns::list(&s.pool, true, 100).await?;
+pub async fn public_status(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let mut items = ns::list(&s.pool, true, 100).await?;
+    if let Some(cid) = maybe_customer(&s, &headers).await {
+        ns::annotate_affects_me(&s.pool, &mut items, cid).await?;
+    }
     let open = items
         .as_array()
         .map(|a| {
@@ -57,7 +88,7 @@ pub async fn create(
         "network_issue.created",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status }),
+        json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),
     )
     .await?;
     Ok(Json(json!({ "id": id })))
@@ -77,7 +108,7 @@ pub async fn update(
         "network_issue.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status }),
+        json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
