@@ -16,11 +16,12 @@ import { FormError } from "@/components/Field";
 import { Stat } from "@/components/Stat";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
-import { referralUrl, type AffiliateDashboard, type Commission, type Payout } from "@/lib/p2";
+import { referralUrl, type AffiliateDashboard, type AffiliateField, type Commission, type Payout } from "@/lib/p2";
 import { useI18n } from "@/lib/i18n";
 import { AffiliateMaterials } from "@/pages/client/account/AffiliateMaterials";
 import { CreatorCodeCard } from "@/components/affiliate/CreatorCodeCard";
 import { useModules } from "@/lib/modules";
+import { FieldInputs, fieldError } from "@/pages/admin/clients/ClientExtras";
 
 export function ClientAffiliatePage() {
   const { t, tCode, lang } = useI18n();
@@ -31,8 +32,19 @@ export function ClientAffiliatePage() {
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("");
+  const [signupVals, setSignupVals] = useState<Record<string, string>>({});
+  const [editVals, setEditVals] = useState<Record<string, string> | null>(null);
   const onError = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
-  const enroll = useMutation({ mutationFn: () => api("/client/affiliate", { method: "POST" }), onSuccess: () => qc.invalidateQueries({ queryKey: key }), onError });
+  const enroll = useMutation({
+    mutationFn: (values: Record<string, string>) => api("/client/affiliate", { method: "POST", body: { values } }),
+    onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: key }); },
+    onError,
+  });
+  const saveFields = useMutation({
+    mutationFn: (values: Record<string, string>) => api("/client/affiliate/fields", { method: "PUT", body: { values } }),
+    onSuccess: () => { setError(null); setEditVals(null); toast.success(t("common.saved")); void qc.invalidateQueries({ queryKey: key }); },
+    onError,
+  });
   const payout = useMutation({
     mutationFn: (cur: string) => api("/client/affiliate/payouts", { method: "POST", body: { currency: cur, amount } }),
     onSuccess: () => { setError(null); setAmount(""); toast.success(t("affiliate.payout_requested")); void qc.invalidateQueries({ queryKey: key }); },
@@ -40,12 +52,22 @@ export function ClientAffiliatePage() {
   });
   if (!data) return <PageSkeleton cards={3} />;
   if (!data.enrolled) {
+    const fields = (data.fields ?? []) as AffiliateField[];
+    const invalid = fields.some((f) => fieldError(f, signupVals[f.id] ?? "") !== null);
     return (
       <div className="flex flex-col gap-4">
         <PageHeader title={t("affiliate.title")} />
-        <Card><CardContent>
+        <Card><CardContent className="grid gap-4 pt-6">
           <EmptyState icon={HandshakeIcon} title={t("affiliate.join_title")} description={t("affiliate.join_hint")} />
-          <div className="flex justify-center pb-4"><Button onClick={() => enroll.mutate()} disabled={enroll.isPending}>{t("affiliate.join")}</Button></div>
+          {fields.length > 0 && (
+            <div className="mx-auto w-full max-w-lg grid gap-3">
+              <p className="text-sm text-muted-foreground">{t("affiliate.signup_fields_hint")}</p>
+              <FieldInputs fields={fields} values={signupVals} onChange={setSignupVals} />
+            </div>
+          )}
+          <div className="flex justify-center pb-2">
+            <Button onClick={() => enroll.mutate(signupVals)} disabled={enroll.isPending || invalid}>{t("affiliate.join")}</Button>
+          </div>
           <FormError message={error} />
         </CardContent></Card>
       </div>
@@ -53,6 +75,9 @@ export function ClientAffiliatePage() {
   }
   const url = referralUrl(data.link, window.location.origin);
   const cur = currency || data.balances[0]?.currency || "EUR";
+  const fields = data.fields ?? [];
+  const current = editVals ?? data.field_values ?? {};
+  const fieldsInvalid = fields.some((f) => fieldError(f, current[f.id] ?? "") !== null);
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("affiliate.title")} description={t("affiliate.rate", { rate: Number(data.affiliate.commission_percent) })} />
@@ -69,6 +94,18 @@ export function ClientAffiliatePage() {
         {data.balances.length === 0 ? <Stat icon={WalletIcon} tone="success" label={t("affiliate.available")} value={formatMoney("0", "EUR", lang)} /> :
           data.balances.map((b) => <Stat icon={WalletIcon} tone="success" key={b.currency} label={`${t("affiliate.available")} · ${b.currency}`} value={formatMoney(b.available, b.currency, lang)} />)}
       </div>
+      {fields.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>{t("affiliate.signup_fields")}</CardTitle><CardDescription>{t("affiliate.signup_fields_edit")}</CardDescription></CardHeader>
+          <CardContent className="grid gap-4">
+            <FieldInputs fields={fields} values={current} onChange={setEditVals} />
+            <FormError message={error} />
+            <div className="flex justify-end">
+              <Button disabled={!editVals || fieldsInvalid || saveFields.isPending} onClick={() => editVals && saveFields.mutate(editVals)}>{t("common.save")}</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader><CardTitle>{t("affiliate.request_payout")}</CardTitle></CardHeader>
         <CardContent>
