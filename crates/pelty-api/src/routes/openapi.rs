@@ -161,6 +161,8 @@ use utoipa::OpenApi;
         super::mfa::regenerate,
         super::admin::list_users,
         super::admin::verify_email,
+        crate::security::force_password_change_user,
+        crate::security::force_password_change_customer,
         super::admin::list_audit,
         super::admin::audit_actions,
         super::admin::export_audit,

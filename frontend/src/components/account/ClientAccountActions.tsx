@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowsMergeIcon, LockIcon, UserSwitchIcon } from "@phosphor-icons/react";
+import { ArrowsMergeIcon, KeyIcon, LockIcon, UserSwitchIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { CustomerPicker } from "@/components/admin/CustomerPicker";
@@ -26,6 +26,12 @@ export function ClientAccountActions({ customerId, closed }: { customerId: strin
       window.location.assign(r.redirect);
     } catch (e) { fail(e); }
   };
+  const forcePassword = async () => {
+    try {
+      await api(`/admin/customers/${customerId}/force-password-change`, { method: "POST" });
+      toast.success(t("client_actions.force_password_done"));
+    } catch (e) { fail(e); }
+  };
   const close = async () => {
     try { await api(`/admin/customers/${customerId}/close`, { method: "POST" }); toast.success(t("client_actions.closed")); void qc.invalidateQueries({ queryKey: ["admin"] }); } catch (e) { fail(e); }
   };
@@ -41,6 +47,11 @@ export function ClientAccountActions({ customerId, closed }: { customerId: strin
   return (
     <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" onClick={() => void loginAs()} disabled={closed}><UserSwitchIcon />{t("client_actions.login_as")}</Button>
+      {!closed && (
+        <ConfirmAction description={t("client_actions.force_password_hint")} confirmLabel={t("client_actions.force_password")} onConfirm={() => void forcePassword()}>
+          <Button size="sm" variant="outline"><KeyIcon />{t("client_actions.force_password")}</Button>
+        </ConfirmAction>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild><Button size="sm" variant="outline"><ArrowsMergeIcon />{t("client_actions.merge")}</Button></DialogTrigger>
         <DialogContent>

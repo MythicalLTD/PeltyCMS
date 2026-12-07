@@ -38,6 +38,14 @@ pub fn router() -> Router<AppState> {
         .route("/admin/security/ip-rules/{id}", delete(delete_rule))
         .route("/admin/customers/{id}/login-as", post(login_as_customer))
         .route("/admin/users/{id}/login-as", post(login_as_user))
+        .route(
+            "/admin/users/{id}/force-password-change",
+            post(force_password_change_user),
+        )
+        .route(
+            "/admin/customers/{id}/force-password-change",
+            post(force_password_change_customer),
+        )
         .route("/auth/impersonation", get(impersonation_status))
         .route("/auth/impersonation/stop", post(stop_impersonation))
         .route("/admin/customers/{id}/close", post(close_customer))
@@ -504,6 +512,53 @@ pub async fn login_as_user(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Response> {
     impersonate(&s, &u, &g, &headers, id, None).await
+}
+
+async fn mark_force_password_change(
+    s: &AppState,
+    actor: &CurrentUser,
+    target: Uuid,
+) -> ApiResult<Json<Value>> {
+    users::find(&s.pool, target)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    users::set_force_password_change(&s.pool, target, true).await?;
+    audit::record(
+        &s.pool,
+        Some(actor.user_id),
+        "user.force_password_change",
+        Some(&target.to_string()),
+        actor.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true, "user_id": target })))
+}
+
+/// Staff: require a password change before this user can use the app again.
+#[utoipa::path(post, path = "/api/v1/admin/users/{id}/force-password-change", params(("id" = Uuid, Path)), responses((status = 200), (status = 403), (status = 404)))]
+pub async fn force_password_change_user(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::UsersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    mark_force_password_change(&s, &u, id).await
+}
+
+/// Staff: force password change for the customer's login user (owner).
+#[utoipa::path(post, path = "/api/v1/admin/customers/{id}/force-password-change", params(("id" = Uuid, Path)), responses((status = 200), (status = 403), (status = 404), (status = 422)))]
+pub async fn force_password_change_customer(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customers::get(&s.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let owner = c
+        .owner_user_id
+        .ok_or(AppError::Validation("error.customer_no_login"))?;
+    mark_force_password_change(&s, &u, owner).await
 }
 
 #[utoipa::path(get, path = "/api/v1/auth/impersonation", responses((status = 200), (status = 401)))]

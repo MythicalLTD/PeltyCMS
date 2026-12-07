@@ -3,6 +3,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { lazy, Suspense, type ReactNode } from "react";
 import { isStaff, useMe } from "@/lib/auth";
+import type { Me } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { ClientLayout } from "@/layouts/ClientLayout";
@@ -206,19 +207,30 @@ function GuestPad() {
   return me ? <Outlet /> : <StoreContent />;
 }
 
+function passwordChangePath(me: Me) {
+  return isStaff(me) ? "/admin/sessions" : "/sessions";
+}
+
 function RequireAuth({ children, staff }: { children: ReactNode; staff?: boolean }) {
   const { data: me, isLoading } = useMe();
   const loc = useLocation();
   if (isLoading) return <Loading />;
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (staff && !isStaff(me)) return <Navigate to="/" replace />;
+  if (me.must_change_password) {
+    const dest = passwordChangePath(me);
+    if (loc.pathname !== dest) return <Navigate to={dest} replace />;
+  }
   return <>{children}</>;
 }
 
 function GuestOnly({ children }: { children: ReactNode }) {
   const { data: me, isLoading } = useMe();
   if (isLoading) return <Loading />;
-  if (me) return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+  if (me) {
+    if (me.must_change_password) return <Navigate to={passwordChangePath(me)} replace />;
+    return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+  }
   return <>{children}</>;
 }
 
