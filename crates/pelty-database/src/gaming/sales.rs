@@ -211,5 +211,24 @@ mod tests {
         i.ends_at = now + Duration::days(1);
         i.product_ids.clear();
         assert!(i.check().is_err());
+        // Whitespace-only name and over-long name are rejected.
+        i.product_ids.push(Uuid::new_v4());
+        i.name = "   ".into();
+        assert!(i.check().is_err());
+        i.name = "x".repeat(81);
+        assert!(i.check().is_err());
+        i.name = "Weekend".into();
+        i.percent = Decimal::new(1, 2); // 0.01 is allowed
+        assert!(i.check().is_ok());
+        // Target cap: 501 ids rejected.
+        i.product_ids = (0..501).map(|_| Uuid::new_v4()).collect();
+        assert!(i.check().is_err());
+    }
+
+    #[test]
+    fn product_sale_beats_equal_group_when_percent_higher() {
+        let (p, g) = (Uuid::new_v4(), Uuid::new_v4());
+        let s = vec![sale(15, vec![], vec![g]), sale(40, vec![p], vec![])];
+        assert_eq!(best(&s, p, g).unwrap().percent, Decimal::from(40));
     }
 }
