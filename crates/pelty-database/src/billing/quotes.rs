@@ -285,13 +285,29 @@ pub async fn delete(pool: &PgPool, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// Duplicate any quote into a new editable draft (lines and terms copied).
+pub async fn duplicate(pool: &PgPool, id: Uuid) -> AppResult<Uuid> {
+    let q = get(pool, id, None).await?.ok_or(AppError::NotFound)?;
+    let input = QuoteInput {
+        customer_id: q.customer_id,
+        currency: q.currency,
+        subject: q.subject,
+        notes: q.notes,
+        valid_until: q.valid_until,
+        items: q.items,
+    };
+    save(pool, None, &input).await
+}
+
 /// Customer decision. Accept creates a finalized invoice inside the same
 /// transaction; the quote row lock makes double-accept impossible.
+/// Staff may pass `staff_force` to accept past `valid_until`.
 pub async fn decide(
     pool: &PgPool,
     id: Uuid,
     customer: Uuid,
     accept: bool,
+    staff_force: bool,
 ) -> AppResult<Option<Uuid>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     let row: Option<(String, String, Date)> = sqlx::query_as(
@@ -319,7 +335,7 @@ pub async fn decide(
         tx.commit().await.map_err(db_err)?;
         return Ok(None);
     }
-    if valid_until < OffsetDateTime::now_utc().date() {
+    if !staff_force && valid_until < OffsetDateTime::now_utc().date() {
         return Err(AppError::Conflict("error.quote.expired"));
     }
     let items: Vec<QuoteItem> = sqlx::query_as(

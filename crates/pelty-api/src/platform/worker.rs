@@ -121,6 +121,7 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
         }
         crate::mail::JOB_KIND => Ok(crate::mail::deliver(s, &job.payload).await?),
         crate::mail::RAW_JOB_KIND => Ok(crate::mail::deliver_raw(s, &job.payload).await?),
+        crate::sms::JOB_KIND => Ok(crate::sms::deliver(s, &job.payload).await?),
         pelty_database::provisioning::JOB_KIND => crate::provision::run_job(s, job).await,
         crate::routes::support::ESCALATE_JOB => {
             let n = pelty_database::support::run_escalations(&s.pool)
@@ -237,6 +238,7 @@ fn is_automation(kind: &str) -> bool {
     ![
         crate::mail::JOB_KIND,
         crate::mail::RAW_JOB_KIND,
+        crate::sms::JOB_KIND,
         pelty_database::support_ext::INBOUND_NOTIFY_JOB,
         pelty_database::provisioning::JOB_KIND,
         crate::plugin_hooks::JOB_KIND,

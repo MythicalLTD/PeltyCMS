@@ -236,6 +236,13 @@ function RemindersTab() {
         <div className="space-y-1">
           <Label htmlFor="d-days">{t("reminders.days_before")}</Label>
           <Input id="d-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7, 3, 1" />
+          {parseDays(days).length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1" data-testid="reminder-schedule-preview">
+              {parseDays(days).map((d) => (
+                <Badge key={d} variant="secondary">{d}</Badge>
+              ))}
+            </div>
+          )}
         </div>
         <FormError message={errMsg(m.error, tCode)} />
         <Button disabled={m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button>
@@ -305,21 +312,14 @@ export function AdminBillingToolsPage() {
     </div>
   );
 }
-
+                <Badge key={d} variant="secondary">{t("reminders.schedule_day", { days: d })}</Badge>
 /** Client: pay several unpaid invoices from account credit. */
 export function MassPayButton() {
-  const { t, tCode, lang } = useI18n();
-  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const q = useQuery({ queryKey: ["client", "invoices", "unpaid"], queryFn: () => api<{ items: Invoice[] }>("/client/invoices?status=unpaid&per_page=100"), enabled: open });
-  const [sel, setSel] = useState<string[]>([]);
   const [res, setRes] = useState<{ paid: number; results: BulkResult[] } | null>(null);
-  const m = useMutation({
     mutationFn: () => api<{ paid: number; results: BulkResult[] }>("/client/invoices/mass-pay", { method: "POST", body: { ids: sel } }),
     onSuccess: (r) => { setRes(r); setSel([]); qc.invalidateQueries({ queryKey: ["client"] }); },
-  });
-  const items = q.data?.items ?? [];
-  return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setRes(null); }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><CoinsIcon /> {t("masspay.button")}</Button></DialogTrigger>
       <DialogContent>
@@ -336,8 +336,6 @@ export function MassPayButton() {
               <span className="ml-auto">{formatMoney(i.total, i.currency, lang)}</span>
             </label>
           ))}
-        </div>
-        <FormError message={errMsg(m.error, tCode)} />
         {res && (
           <output className="block space-y-1 text-sm">
             <p>{t("masspay.done").replace("{n}", String(res.paid))}</p>
@@ -347,5 +345,3 @@ export function MassPayButton() {
         <DialogFooter><Button disabled={!sel.length || m.isPending} onClick={() => m.mutate()}>{t("masspay.pay")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
