@@ -633,3 +633,5 @@ export function macroActions(
 	if (d.set_department) out.push("macros.do.department");
 	if (d.add_tags.length) out.push("macros.do.tags");
 	return out;
+  set_priority: string | null; set_department: string | null; assign_to: string | null; add_tag: string | null; is_active: boolean;
+export interface CsatSummary { ratings: number; avg_rating: string | null; csat: string | null; rated_tickets_share: string | null; feedback_requests: number; awaiting_rating: number; r1: number; r2: number; r3: number; r4: number; r5: number }

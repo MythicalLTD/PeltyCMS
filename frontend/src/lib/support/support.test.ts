@@ -52,8 +52,8 @@ describe("suggestText", () => {
 
 describe("distribution", () => {
   it("orders 5→1 with percents", () => {
-    expect(distribution({ ratings: 4, avg_rating: "4", csat: "75", rated_tickets_share: null, r1: 1, r2: 0, r3: 0, r4: 1, r5: 2 })).toEqual([[5, 2, 50], [4, 1, 25], [3, 0, 0], [2, 0, 0], [1, 1, 25]]);
-    expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
+    expect(distribution({ ratings: 4, avg_rating: "4", csat: "75", rated_tickets_share: null, feedback_requests: 0, awaiting_rating: 0, r1: 1, r2: 0, r3: 0, r4: 1, r5: 2 })).toEqual([[5, 2, 50], [4, 1, 25], [3, 0, 0], [2, 0, 0], [1, 1, 25]]);
+    expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, feedback_requests: 0, awaiting_rating: 0, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
   });
 });
 

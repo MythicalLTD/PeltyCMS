@@ -475,11 +475,13 @@ function SatisfactionTab() {
         <DeptSelect value={dep} onChange={setDep} anyLabel={t("csat.all_departments")} />
         <Label className="flex h-9 items-center gap-2"><Switch checked={low} onCheckedChange={setLow} />{t("csat.low_only")}</Label>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <Stat label={t("csat.avg")} value={csatDash(r?.summary.avg_rating ?? null, " / 5")} />
         <Stat label={t("csat.csat")} value={csatDash(r?.summary.csat ?? null, "%")} />
         <Stat label={t("csat.ratings")} value={String(r?.summary.ratings ?? 0)} />
         <Stat label={t("csat.response_rate")} value={csatDash(r?.summary.rated_tickets_share ?? null, "%")} />
+        <Stat label={t("csat.feedback_sent")} value={String(r?.summary.feedback_requests ?? 0)} />
+        <Stat label={t("csat.awaiting_rating")} value={String(r?.summary.awaiting_rating ?? 0)} />
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
