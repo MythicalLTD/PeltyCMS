@@ -59,9 +59,9 @@ API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-ma
 
 The `support.pipe` task (every 5 minutes) imports mail from the configured mailbox into tickets.
 
-## Knowledge base, announcements and network status
+## Knowledge base, announcements, client banners and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Client banners** (`/admin/client-banners`) pin scheduled, dismissible alerts across the signed-in client area (separate from news announcements). **Network status** publishes incidents and maintenance at `/status` and in the client area.
 
 ## Live chat
 

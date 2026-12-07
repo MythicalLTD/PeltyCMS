@@ -10,6 +10,7 @@
 
 - **Knowledge base** (`/kb`): guides and answers.
 - **Announcements** (`/announcements`): news from your provider.
+- **Client banners**: short alerts your provider pins above the client area (you can dismiss the ones marked dismissible).
 - **Network status** (`/network-status`, public at `/status`): outages and planned maintenance.
 - **Contact** (`/contact`): a contact form for questions before you have an account.
 

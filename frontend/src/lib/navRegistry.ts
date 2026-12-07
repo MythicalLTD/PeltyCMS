@@ -83,6 +83,7 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/tickets", label: "nav.tickets", desc: "navdesc.admin_tickets", icon: LifebuoyIcon, primary: true },
     { to: "/admin/live-chat", label: "nav.live_chat", desc: "navdesc.admin_live_chat", icon: ChatsCircleIcon, primary: true },
     { to: "/admin/content", label: "nav.content", desc: "navdesc.admin_content", icon: NewspaperIcon, primary: true },
+    { to: "/admin/client-banners", label: "nav.client_banners", desc: "navdesc.admin_client_banners", icon: MegaphoneIcon },
     { to: "/admin/downloads", label: "nav.downloads", desc: "navdesc.admin_downloads", icon: FolderOpenIcon },
     { to: "/admin/email-log", label: "nav.email_log", desc: "navdesc.admin_email_log", icon: EnvelopeSimpleIcon },
     { to: "/admin/network-status", label: "nav.network_status", desc: "navdesc.admin_network_status", icon: PulseIcon },

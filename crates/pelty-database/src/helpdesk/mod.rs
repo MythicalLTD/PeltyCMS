@@ -2,6 +2,7 @@
 //!
 //! Re-exported at the crate root. Covered by the support/tickets integration tests.
 
+pub mod client_banners;
 pub mod downloads;
 pub mod live_chat;
 pub(crate) mod live_chat_ext;
