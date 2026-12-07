@@ -6495,5 +6495,16 @@
   "appointments.no_ticket": "Aucun ticket",
   "ops.kind.appointment": "Rappel",
   "appointments.delete_confirm": "Supprimer ce rendez-vous ?",
+  "gateways.maturity.local": "Panel-only",
+  "gateways.maturity.mock": "Mock-tested only",
+  "gateways.maturity.sandbox": "Sandbox-verified",
+  "gateways.maturity.live": "Live-verified",
+  "gateways.maturity_hint": "Provider calls are covered by offline mock HTTP tests only. Do not treat this gateway as production-ready until it has been verified against the provider sandbox or live account.",
+  "addons.maturity.local": "Panel-only",
+  "addons.maturity.mock": "Mock-tested only",
+  "addons.maturity.sandbox": "Sandbox-verified",
+  "addons.maturity.live": "Live-verified",
+  "addons.maturity_hint": "Provider HTTP for this addon is covered by offline mock tests only. Do not treat it as production-ready until sandbox or live verification.",
+  "mass.sync": "Sync with registrar",
   "quotes.edit": "Modifier le devis"
 }
