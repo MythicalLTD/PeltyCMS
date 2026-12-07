@@ -4,12 +4,13 @@
 
 Staff create personal API keys in Admin → Addons & integrations → **API keys**. A key is shown once, carries a subset of your own permissions (scopes) and can expire after 1 to 3650 days. Send it as `Authorization: Bearer pelty_…`.
 
-- Scopes are permission names, so a key can be limited per resource and per action: `invoices.read` only reads invoices, `invoices.manage` reads and writes them.
+- Scopes are permission names, so a key can be limited per resource and per action: `invoices.read` only reads invoices, `invoices.manage` reads and writes them. The create/edit picker lists only permissions you hold (and skips `api_keys.manage`, which keys can never use).
+- Effective rights are the key's scopes intersected with the owner's current role permissions, so losing a role permission also shrinks every key.
 - Keys work on the API routes their scopes allow, but never on `/auth/…`, `/account/…` or the API-key routes themselves: a key cannot create or revoke keys.
 - Creating, listing and revoking keys needs an interactive sign-in.
 - Failed key lookups are rate-limited per IP address. The last use time and IP are recorded.
 - **Allowed IPs** (optional): up to 20 IP addresses or CIDR ranges (`203.0.113.7`, `10.0.0.0/8`, `2001:db8::/32`). A key with a list only works from those addresses; other calls get `403 error.api_key_ip_denied` and an `api_key.ip_denied` audit entry. Behind a reverse proxy, configure Trusted proxies so the real client IP is seen.
-- The owner (or staff with `api_keys.manage` in the all-keys list) can change a key's allowed IPs and expiry later without rotating it. Scopes are fixed: create a new key to change them.
+- The owner (or staff with `api_keys.manage` in the all-keys list) can change a key's allowed IPs, expiry and scopes later without rotating it. Scope changes must stay within the key owner's permissions.
 - Staff can revoke all keys of a user.
 
 ## Outgoing webhooks
