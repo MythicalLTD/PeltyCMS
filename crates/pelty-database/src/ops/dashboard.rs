@@ -27,6 +27,20 @@ pub struct UpcomingService {
     pub recurring_amount: Decimal,
 }
 
+/// Cap for the WHMCS-style client to-do checklist (per kind and overall).
+const CLIENT_TODO_LIMIT: i64 = 10;
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ClientTodo {
+    /// `unpaid_invoice` | `pending_domain` | `unverified_email` | `ticket_reply`
+    pub kind: String,
+    pub id: Option<Uuid>,
+    /// Invoice number, domain name, ticket subject, or empty for email verify.
+    pub title: String,
+    /// Client-area path that resolves the item.
+    pub href: String,
+}
+
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct ClientDashboard {
     pub active_services: i64,
@@ -37,9 +51,12 @@ pub struct ClientDashboard {
     pub upcoming: Vec<UpcomingService>,
     /// This customer's succeeded payments, last 6 months, oldest first.
     pub spend_series: Vec<MonthRevenue>,
+    /// Actionable WHMCS-parity checklist (unpaid invoices, pending domains,
+    /// unverified email, tickets awaiting the client's reply).
+    pub todos: Vec<ClientTodo>,
 }
 
-pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboard> {
+pub async fn client(pool: &PgPool, customer_id: Uuid, user_id: Uuid) -> AppResult<ClientDashboard> {
     let (active, unpaid, overdue): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
                 (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid'),
@@ -82,6 +99,7 @@ pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboa
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
+    let todos = client_todos(pool, customer_id, user_id).await?;
     Ok(ClientDashboard {
         active_services: active,
         unpaid_invoices: unpaid,
@@ -89,7 +107,87 @@ pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboa
         due,
         upcoming,
         spend_series,
+        todos,
     })
+}
+
+/// Compose actionable client-area to-dos from invoices, domains, tickets and
+/// the signed-in user's email verification state (no extra persistence).
+pub async fn client_todos(
+    pool: &PgPool,
+    customer_id: Uuid,
+    user_id: Uuid,
+) -> AppResult<Vec<ClientTodo>> {
+    let mut todos = Vec::new();
+    let verified: bool =
+        sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .map_err(db_err)?;
+    if !verified {
+        todos.push(ClientTodo {
+            kind: "unverified_email".into(),
+            id: Some(user_id),
+            title: String::new(),
+            href: "/verify-email".into(),
+        });
+    }
+    let invoices: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id, number FROM invoices
+         WHERE customer_id = $1 AND status = 'unpaid'
+         ORDER BY due_at NULLS LAST, created_at, id LIMIT $2",
+    )
+    .bind(customer_id)
+    .bind(CLIENT_TODO_LIMIT)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for (id, number) in invoices {
+        todos.push(ClientTodo {
+            kind: "unpaid_invoice".into(),
+            id: Some(id),
+            title: number.unwrap_or_else(|| id.to_string()),
+            href: format!("/invoices/{id}"),
+        });
+    }
+    let domains: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM domains
+         WHERE customer_id = $1 AND status IN ('pending','transferring')
+         ORDER BY created_at, id LIMIT $2",
+    )
+    .bind(customer_id)
+    .bind(CLIENT_TODO_LIMIT)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for (id, name) in domains {
+        todos.push(ClientTodo {
+            kind: "pending_domain".into(),
+            id: Some(id),
+            title: name,
+            href: format!("/domains/{id}"),
+        });
+    }
+    let tickets: Vec<(Uuid, i64, String)> = sqlx::query_as(
+        "SELECT id, number, subject FROM tickets
+         WHERE customer_id = $1 AND status = 'answered' AND merged_into IS NULL
+         ORDER BY last_reply_at DESC, id LIMIT $2",
+    )
+    .bind(customer_id)
+    .bind(CLIENT_TODO_LIMIT)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for (id, number, subject) in tickets {
+        todos.push(ClientTodo {
+            kind: "ticket_reply".into(),
+            id: Some(id),
+            title: format!("#{number} {subject}"),
+            href: format!("/tickets/{id}"),
+        });
+    }
+    Ok(todos)
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]

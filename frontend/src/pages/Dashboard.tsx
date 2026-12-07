@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { WarningIcon, CalendarIcon, FileTextIcon, KeyIcon, HardDrivesIcon, ReceiptIcon, CaretRightIcon, ShoppingCartIcon, LifebuoyIcon, BookOpenIcon, GlobeIcon, NotePencilIcon, DotsSixVerticalIcon, EyeIcon, EyeSlashIcon, ArrowsInLineHorizontalIcon, ArrowsOutLineHorizontalIcon, SquaresFourIcon, CheckIcon, ArrowCounterClockwiseIcon, type Icon } from "@phosphor-icons/react";
+import { WarningIcon, CalendarIcon, FileTextIcon, KeyIcon, HardDrivesIcon, ReceiptIcon, CaretRightIcon, ShoppingCartIcon, LifebuoyIcon, BookOpenIcon, GlobeIcon, NotePencilIcon, DotsSixVerticalIcon, EyeIcon, EyeSlashIcon, ArrowsInLineHorizontalIcon, ArrowsOutLineHorizontalIcon, SquaresFourIcon, CheckIcon, ArrowCounterClockwiseIcon, ListChecksIcon, EnvelopeSimpleIcon, type Icon } from "@phosphor-icons/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,51 @@ import type { TranslationKey } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
 
 interface Upcoming { id: string; product_name: string; next_due_date: string; currency: string; recurring_amount: string }
-interface ClientDashboard { active_services: number; unpaid_invoices: number; overdue_invoices: number; due: CurrencyTotal[]; upcoming: Upcoming[]; spend_series: MonthRevenue[] }
+type TodoKind = "unpaid_invoice" | "pending_domain" | "unverified_email" | "ticket_reply"
+interface ClientTodo { kind: TodoKind; id: string | null; title: string; href: string }
+interface ClientDashboard { active_services: number; unpaid_invoices: number; overdue_invoices: number; due: CurrencyTotal[]; upcoming: Upcoming[]; spend_series: MonthRevenue[]; todos: ClientTodo[] }
+
+const TODO_ICON: Record<TodoKind, Icon> = {
+  unpaid_invoice: ReceiptIcon,
+  pending_domain: GlobeIcon,
+  unverified_email: EnvelopeSimpleIcon,
+  ticket_reply: LifebuoyIcon,
+};
+
+function ClientTodos({ items }: { items: ClientTodo[] | undefined }) {
+  const { t } = useI18n();
+  return (
+    <Card className="shadow-sm" data-testid="client-todos">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><ListChecksIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("dashboard.todos")}</CardTitle>
+        <CardDescription>{t("dashboard.todos_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!items || items.length === 0 ? (
+          <EmptyState icon={CheckIcon} title={t("dashboard.todos_empty")} description={t("dashboard.todos_empty_hint")} />
+        ) : (
+          <ul className="flex flex-col divide-y">
+            {items.map((todo) => {
+              const I = TODO_ICON[todo.kind] ?? ListChecksIcon;
+              const label = todo.kind === "unverified_email"
+                ? t("dashboard.todo.unverified_email")
+                : t(`dashboard.todo.${todo.kind}` as TranslationKey, { title: todo.title });
+              return (
+                <li key={`${todo.kind}-${todo.id ?? todo.href}`}>
+                  <Link to={todo.href} className="flex min-h-12 items-center gap-3 rounded-md px-1 py-2 hover:bg-accent/50" data-testid={`todo-${todo.kind}`}>
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><I weight="duotone" className="size-5" aria-hidden /></div>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+                    <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 function RecentInvoices() {
   const { t, lang } = useI18n();
@@ -194,6 +238,7 @@ export function DashboardPage() {
         <Button asChild variant="ghost"><Link to="/sessions"><KeyIcon aria-hidden />{t("dashboard.security")}</Link></Button>
       </WelcomeHero>
       <ArrangeableWidgets widgets={{
+        todos: <ClientTodos items={data?.todos} />,
         quick_actions: <Replaceable section="quick-actions"><QuickActions /></Replaceable>,
         quotes: <PendingQuotesCallout />,
         addons: <><PluginWidgets slot="client.dashboard" /><PluginSlot slot="client.dashboard" /></>,

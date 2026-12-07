@@ -1494,7 +1494,7 @@ pub async fn admin_run_recurring(
 #[utoipa::path(get, path = "/api/v1/client/dashboard", responses((status = 200, body = pelty_database::dashboard::ClientDashboard), (status = 401)))]
 pub async fn client_dashboard(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let cid = customer_of(&s, &u).await?;
-    let d = serde_json::to_value(pelty_database::dashboard::client(&s.pool, cid).await?)
+    let d = serde_json::to_value(pelty_database::dashboard::client(&s.pool, cid, u.user_id).await?)
         .map_err(|e| AppError::Internal(e.to_string()))?;
     if !crate::addon_filters::has(&s, "client.dashboard") {
         return Ok(Json(d));

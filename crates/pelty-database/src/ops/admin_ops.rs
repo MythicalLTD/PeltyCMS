@@ -93,7 +93,8 @@ pub async fn save_prefs(pool: &PgPool, user: Uuid, p: &Prefs) -> AppResult<()> {
 }
 
 /// Client dashboard widgets the client can reorder, hide and resize.
-pub const CLIENT_WIDGETS: [&str; 8] = [
+pub const CLIENT_WIDGETS: [&str; 9] = [
+    "todos",
     "quick_actions",
     "quotes",
     "addons",
@@ -365,8 +366,15 @@ mod tests {
     fn client_layout_rules() {
         let d = super::default_client_layout();
         assert_eq!(d.widgets.len(), super::CLIENT_WIDGETS.len());
+        let stats = d
+            .widgets
+            .iter()
+            .find(|w| w.id == "stats")
+            .expect("stats")
+            .clone();
+        let first = d.widgets[0].clone();
         let mut l = super::ClientLayout {
-            widgets: vec![d.widgets[3].clone(), d.widgets[0].clone()],
+            widgets: vec![stats, first],
         };
         let n = super::normalize_client_layout(&l).unwrap();
         assert_eq!(n.widgets[0].id, "stats");
