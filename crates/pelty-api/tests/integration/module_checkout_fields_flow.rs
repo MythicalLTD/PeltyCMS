@@ -33,8 +33,12 @@ async fn module_declared_checkout_fields() {
     )
     .await;
     let fields = ex.body["fields"].as_array().unwrap().clone();
-    // common_name + optional approver_email + optional CSR
+    // common_name, approver_email, optional csr
     assert_eq!(fields.len(), 3, "{fields:?}");
+    assert!(
+        fields.iter().any(|f| f["module_key"] == "csr"),
+        "ssl checkout should expose optional CSR field: {fields:?}"
+    );
     let cn = fields
         .iter()
         .find(|f| f["name"] == "Domain (common name)")
@@ -42,7 +46,6 @@ async fn module_declared_checkout_fields() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(fields.iter().any(|f| f["name"] == "Approver email"));
 
     let order = |f: serde_json::Value| {
         call(
@@ -103,3 +106,5 @@ async fn module_declared_checkout_fields() {
     .await;
     assert!(ex.body["fields"].as_array().unwrap().is_empty());
 }
+    // common_name + optional approver_email + optional CSR
+    assert!(fields.iter().any(|f| f["name"] == "Approver email"));

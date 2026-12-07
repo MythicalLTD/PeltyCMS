@@ -361,6 +361,79 @@ export function InactiveClientsCard() {
   );
 }
 
+/** WHMCS Automation → Invoice Generation (days before due + renewal toggles). */
+export function InvoiceGenerationCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  type R = {
+    days_before: number;
+    domain_days_before: number;
+    generate_services: boolean;
+    generate_domains: boolean;
+    continuous: boolean;
+  };
+  const q = useQuery({ queryKey: ["admin", "settings", "invoice-gen"], queryFn: () => api<R>("/admin/settings/invoice-generation") });
+  const [days, setDays] = useState<string | null>(null);
+  const [domainDays, setDomainDays] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (b: R) => api<R>("/admin/settings/invoice-generation", { method: "PUT", body: b }),
+    onSuccess: (d) => {
+      qc.setQueryData(["admin", "settings", "invoice-gen"], d);
+      setDays(null);
+      setDomainDays(null);
+      toast.success(t("common.saved"));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  if (!q.data) return null;
+  const d = q.data;
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("invoice_gen.title")}</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">{t("invoice_gen.hint")}</p>
+        <div className="flex items-start gap-2">
+          <Switch id="igen-svc" checked={d.generate_services} disabled={save.isPending} onCheckedChange={(c) => save.mutate({ ...d, generate_services: c })} />
+          <Label htmlFor="igen-svc">{t("invoice_gen.generate_services")}</Label>
+        </div>
+        <div className="flex items-start gap-2">
+          <Switch id="igen-dom" checked={d.generate_domains} disabled={save.isPending} onCheckedChange={(c) => save.mutate({ ...d, generate_domains: c })} />
+          <Label htmlFor="igen-dom">{t("invoice_gen.generate_domains")}</Label>
+        </div>
+        <div className="flex items-start gap-2">
+          <Switch id="igen-cont" checked={d.continuous} disabled={save.isPending} onCheckedChange={(c) => save.mutate({ ...d, continuous: c })} />
+          <div className="flex flex-col gap-1"><Label htmlFor="igen-cont">{t("invoice_gen.continuous")}</Label><p className="text-sm text-muted-foreground">{t("invoice_gen.continuous_hint")}</p></div>
+        </div>
+        <form
+          className="grid max-w-xl gap-3 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({
+              ...d,
+              days_before: Number(days ?? d.days_before),
+              domain_days_before: Number(domainDays ?? d.domain_days_before),
+            });
+          }}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="igen-days">{t("invoice_gen.days_before")}</Label>
+            <Input id="igen-days" type="number" min={0} max={365} value={days ?? String(d.days_before)} onChange={(e) => setDays(e.target.value)} />
+            <p className="text-xs text-muted-foreground">{t("invoice_gen.days_hint")}</p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="igen-ddays">{t("invoice_gen.domain_days_before")}</Label>
+            <Input id="igen-ddays" type="number" min={0} max={365} value={domainDays ?? String(d.domain_days_before)} onChange={(e) => setDomainDays(e.target.value)} />
+            <p className="text-xs text-muted-foreground">{t("invoice_gen.domain_days_hint")}</p>
+          </div>
+          <div className="sm:col-span-2">
+            <Button type="submit" variant="outline" className="min-h-11 sm:min-h-9" disabled={save.isPending || (days === null && domainDays === null)}>{t("common.save")}</Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** WHMCS on-demand (early) renewals. */
 export function OnDemandRenewalsCard() {
   const { t, tCode } = useI18n();

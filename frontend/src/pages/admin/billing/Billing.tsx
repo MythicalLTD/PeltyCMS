@@ -7,14 +7,15 @@ import { invoiceLabel } from "@/lib/billing/billing";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { taskLabel } from "@/lib/admin/automation";
-import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard, SslRenewSettingsCard } from "@/pages/admin/settings/Automation";
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, InvoiceGenerationCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
 import { ServiceUsageDialog } from "@/pages/admin/billing/Usage";
 import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog } from "@/pages/admin/billing/BillableItems";
 import { CustomerExtrasDialog } from "@/pages/admin/clients/ClientExtras";
 import { ProductOptionsDialog } from "@/pages/admin/catalog/ConfigOptions";
 import { ProductCheckoutFieldsDialog } from "@/pages/admin/catalog/CheckoutFields";
+import { ProductDownloadsDialog } from "@/pages/admin/catalog/ProductDownloads";
 import { ProductModuleDialog, ServiceProvisioningDialog } from "@/pages/admin/infra/Servers";
-import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
+import { AdminCancellationDialog, AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/account/UserAvatar";
@@ -25,12 +26,16 @@ import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DataTable } from "@/components/DataTable";
 import { StatusBadge } from "@/components/StatusBadge";
-import { FormError } from "@/components/Field";
+import { FormError, Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
-import { formatDate, formatMoney, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { formatDate, formatMoney, isInvoiceOverdue, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { newUuid } from "@/lib/ids";
 import { useI18n } from "@/lib/i18n";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -38,6 +43,7 @@ import { formatDateTime } from "@/lib/format";
 import { InvoiceLines } from "@/pages/client/billing/InvoiceDetail";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
+import { serviceMassActions } from "@/pages/admin/billing/serviceMass";
 import { MERGE_KEY } from "@/pages/admin/messaging/Campaigns";
 import { useNavigate } from "react-router";
 import { RefundDialog, RefundsCard } from "@/components/billing/RefundsCard";
@@ -51,7 +57,7 @@ import { docTitleKey } from "@/lib/billing/einvoice";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { ManualOrderDialog } from "../catalog/OrderDetail";
-import { InvoiceActions, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
+import { InvoiceActions, InvoiceItemEditButton, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
 
 /** Mutation helper: POST, then refresh the given cache prefix; errors are translated. */
 function useAction(prefix: string[]) {
@@ -106,6 +112,8 @@ export function AdminCustomersPage() {
       actions={[
         { key: "set_status", label: t("mass.set_status"), options: ["active", "inactive", "closed"].map((v) => ({ value: v, label: tCode(`status.${v}`) })) },
         { key: "set_group", label: t("mass.set_group"), options: [{ value: "__none", label: t("mass.no_group") }, ...(groups.data?.items ?? []).map((g) => ({ value: g.id, label: g.name }))] },
+        { key: "set_tax_exempt", label: t("mass.set_tax_exempt"), options: [{ value: "true", label: t("admin.tax.make_exempt") }, { value: "false", label: t("admin.tax.remove_exempt") }] },
+        { key: "password_reset", label: t("mass.password_reset") },
       ]} />
     <DataTable<Customer>
       title={t("billing.customers")} path={path} queryKey={["admin", "customers", q]}
@@ -115,7 +123,7 @@ export function AdminCustomersPage() {
         { header: t("admin.users.email"), cell: (c) => <span className="flex min-w-0 items-center gap-2.5"><UserAvatar size="sm" className="size-8" userId={c.owner_user_id} version={c.owner_avatar_version} name={`${c.first_name} ${c.last_name}`.trim() || c.organization} email={c.email} /><Link className="truncate hover:underline" to={`/admin/customers/${c.id}`}>{c.email}</Link></span>, primary: true },
         { header: t("billing.name"), cell: (c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.organization || "-" },
         { header: t("billing.country"), cell: (c) => c.country || "-" },
-        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}{c.overdue_reminders_opt_out && <Badge variant="outline">{t("admin.overdue.opt_out_badge")}</Badge>}</span> },
         { header: t("billing.currency"), cell: (c) => c.currency },
         { header: t("billing.status"), cell: (c) => <StatusBadge status={c.status} /> },
         { header: t("admin.users.created"), cell: (c) => formatDate(c.created_at, lang) },
@@ -126,11 +134,64 @@ export function AdminCustomersPage() {
   );
 }
 
+export interface StockAlertSettings {
+  enabled: boolean;
+  threshold: number;
+}
+
+/** Low-stock admin email threshold for products with stock tracking. */
+export function StockAlertsCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin", "settings", "stock-alerts"], queryFn: () => api<StockAlertSettings>("/admin/settings/stock-alerts") });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? false);
+  const [threshold, setThreshold] = useState(String(q.data?.threshold ?? 5));
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setThreshold(String(q.data.threshold));
+    }
+  }
+  const save = useMutation({
+    mutationFn: () => api<StockAlertSettings>("/admin/settings/stock-alerts", { method: "PUT", body: { enabled, threshold: Number(threshold) || 0 } }),
+    onSuccess: (v) => {
+      setThreshold(String(v.threshold));
+      setEnabled(v.enabled);
+      qc.setQueryData(["admin", "settings", "stock-alerts"], v);
+      toast.success(t("common.saved"));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("stock_alerts.title")}</CardTitle>
+        <CardDescription>{t("stock_alerts.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        {!q.data ? <Skeleton className="h-24 w-full" /> : (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="sa-on">{t("stock_alerts.enabled")}</Label>
+              <Switch id="sa-on" checked={enabled} onCheckedChange={setEnabled} />
+            </div>
+            <Field id="sa-threshold" label={t("stock_alerts.threshold")} hint={t("stock_alerts.threshold_hint")} type="number" min={0} max={1000000} value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+            <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminProductsPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["admin", "products"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products") });
   return (
+    <div className="flex flex-col gap-6">
       <ListPage<Product>
         title={t("billing.products")} actions={<ProductDialog />} emptyIcon={PackageIcon} emptyTitle={t("products.empty")} emptyDescription={t("products.empty_help")}
         rows={data?.items} rowKey={(p) => p.id} loading={isLoading}
@@ -139,9 +200,11 @@ export function AdminProductsPage() {
           { header: t("billing.status"), cell: (p) => <StatusBadge status={p.status} /> },
           { header: t("billing.module"), cell: (p) => p.module ? <span className="font-mono text-xs">{p.module}</span> : <span className="text-muted-foreground">{t("billing.module_none")}</span> },
           { header: t("billing.prices"), cell: (p) => <div className="text-xs">{p.prices.map((pr) => <div key={`${pr.currency}-${pr.cycle}`}>{formatMoney(pr.amount, pr.currency, lang)} / {tCode(`cycle.${pr.cycle}`)}</div>)}</div> },
-          { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
+          { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductDownloadsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
         ]}
       />
+      <StockAlertsCard />
+    </div>
   );
 }
 
@@ -161,7 +224,20 @@ export function AdminOrdersPage() {
           { header: t("admin.users.created"), cell: (o) => formatDate(o.created_at, lang) },
           { header: "", cell: (o) => (o.status === "cancelled" || o.status === "fraud") ? (
             <div className="flex gap-1">
-              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/pending`)}>{t("billing.order_set_pending")}</Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={a.pending}
+                onClick={() => {
+                  if (o.status === "fraud") {
+                    const note = window.prompt(t("admin_orders.override_reason"))?.trim() ?? "";
+                    if (!note) return;
+                    a.run(`/admin/orders/${o.id}/pending`, { note });
+                    return;
+                  }
+                  a.run(`/admin/orders/${o.id}/pending`);
+                }}
+              >{t("billing.order_set_pending")}</Button>
               <Button size="sm" variant="destructive" disabled={a.pending} onClick={() => { if (window.confirm(t("billing.order_delete_confirm"))) a.run(`/admin/orders/${o.id}`, undefined, "DELETE"); }}>{t("common.delete")}</Button>
             </div>
           ) : o.status === "pending" && (
@@ -223,11 +299,32 @@ export function AdminInvoicePage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={inv.number ? `${t(docTitleKey(inv.kind))} ${inv.number}` : invoiceLabel(inv, t)}
         badge={<StatusBadge status={inv.status} />} back={{ to: "/admin/invoices", label: t("nav.invoices") }}
-        actions={<InvoiceActions inv={inv} items={data.items} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
+        actions={<InvoiceActions inv={inv} items={data.items} balance={data.balance} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
       <FormError message={a.error} />
+      {isInvoiceOverdue(inv) && (
+        <Alert variant="destructive" data-testid="invoice-overdue">
+          <AlertTitle>{t("billing.overdue_title")}</AlertTitle>
+          <AlertDescription>{t("billing.overdue_hint")}</AlertDescription>
+        </Alert>
+      )}
+      {data.late_fee && (
+        <Alert data-testid="invoice-late-fee">
+          <AlertTitle>{t("billing.late_fee_applied")}</AlertTitle>
+          <AlertDescription>
+            <Link className="underline underline-offset-2" to={`/admin/invoices/${data.late_fee.id}`}>
+              {t("billing.late_fee_open", { number: data.late_fee.number ?? data.late_fee.id.slice(0, 8) })}
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
       <PluginSlot slot="admin.invoice.detail" ctx={{ invoice_id: inv.id }} />
       <Card className="gap-0 overflow-hidden py-0">
-        <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>
+        <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}>
+          <InvoiceLines
+            d={data}
+            lineActions={(item) => <InvoiceItemEditButton invoiceId={inv.id} item={item} />}
+          />
+        </Replaceable>
       </Card>
       {inv.status === "unpaid" && (
         <Replaceable section="record-payment" ctx={{ invoice_id: inv.id, status: inv.status }}>
@@ -286,7 +383,7 @@ export function AdminServicesPage() {
     <div className="flex flex-col gap-3">
       <FormError message={a.error} />
       <MassBar sel={sel} endpoint="/admin/mass/services" invalidate={["admin", "services"]}
-        actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />
+        actions={serviceMassActions(t, tCode)} />
       <DataTable<Service>
         title={t("billing.services")} path="/admin/services" queryKey={["admin", "services"]}
         columns={[
@@ -301,6 +398,7 @@ export function AdminServicesPage() {
                 <Button key={act} size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/services/${s.id}/action`, { action: act })}>{tCode(`action.${act}`)}</Button>
               ))}
               <AdminPlanChangeDialog service={s} />
+              <AdminCancellationDialog service={s} />
               <ServiceProvisioningDialog serviceId={s.id} />
               <ServiceUsageDialog service={s} admin />
               <RenewNowButton service={s} admin />
@@ -320,11 +418,11 @@ export function AdminJobsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={t("nav.jobs")} description={t("jobs.page_desc")} />
       <AutomationPanel />
-      <SslRenewSettingsCard />
       <HousekeepingCard />
       <InactiveClientsCard />
       <ProformaCard />
       <ReversalCard />
+      <InvoiceGenerationCard />
       <OnDemandRenewalsCard />
       <FormError message={a.error} />
       <DataTable<Job>
@@ -348,3 +446,52 @@ export function AdminJobsPage() {
     </div>
   );
 }
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard } from "@/pages/admin/settings/Automation";
+import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
+import { formatDate, formatMoney, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
+import { TaxExemptToggle } from "@/components/billing/TaxExemptToggle";
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}</span> },
+        { header: t("billing.tax_exempt"), cell: (c) => <TaxExemptToggle customerId={c.id} exempt={!!c.tax_exempt} compact /> },
+        { header: "", cell: (c) => <div className="flex flex-wrap justify-end gap-2"><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /></div> },
+        actions={<InvoiceActions inv={inv} items={data.items} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
+        actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />
+import { CreateInvoiceDialog, ProductBillingDialog, ProductStockDialog, welcomeSelectBody, welcomeSelectValue } from "@/pages/admin/billing/BillableItems";
+import { FormError } from "@/components/Field";
+import { InvoiceActions, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
+function GroupWelcomeRow({ group }: { group: { id: string; name: string } }) {
+  const q = useQuery({ queryKey: ["admin", "group-welcome", group.id], queryFn: () => api<{ welcome_email: string | null }>(`/admin/catalog/groups/${group.id}/welcome-email`) });
+  const templates = useQuery({ queryKey: ["admin", "email-templates"], queryFn: () => api<{ items: { name: string; category: string }[] }>("/admin/email-templates") });
+  const [value, setValue] = useState<string | null>(null);
+  const cur = value ?? welcomeSelectValue(q.data?.welcome_email);
+  const productTemplates = (templates.data?.items ?? []).filter((i) => i.category === "product");
+    mutationFn: () => api(`/admin/catalog/groups/${group.id}/welcome-email`, { method: "PUT", body: { welcome_email: welcomeSelectBody(cur) } }),
+    onSuccess: () => toast.success(t("common.saved")),
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div className="grid min-w-0 flex-1 gap-1.5">
+        <Label htmlFor={`gw-${group.id}`}>{group.name}</Label>
+        <Select value={cur} onValueChange={setValue} disabled={!q.data}>
+          <SelectTrigger id={`gw-${group.id}`} className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__inherit">{t("billable.welcome_default")}</SelectItem>
+            <SelectItem value="__none">{t("billable.welcome_none")}</SelectItem>
+            {productTemplates.map((tpl) => <SelectItem key={tpl.name} value={tpl.name}>{tpl.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button size="sm" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>{t("common.save")}</Button>
+/** Per-group default welcome email (products may inherit). */
+export function GroupWelcomeCard() {
+  const groups = useQuery({ queryKey: ["admin", "catalog", "groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/groups") });
+        <CardTitle>{t("billable.group_welcome_title")}</CardTitle>
+        <CardDescription>{t("billable.group_welcome_hint")}</CardDescription>
+      <CardContent className="grid max-w-xl gap-4">
+        {(groups.data?.items ?? []).map((g) => <GroupWelcomeRow key={g.id} group={g} />)}
+        {groups.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t("products.empty")}</p>}
+      <GroupWelcomeCard />
+        <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+          { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
+              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/pending`)}>{t("billing.order_set_pending")}</Button>
+import { AutomationPanel, HousekeepingCard, InactiveClientsCard, OnDemandRenewalsCard, ProformaCard, ReversalCard, SslRenewSettingsCard } from "@/pages/admin/settings/Automation";
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
+      <SslRenewSettingsCard />

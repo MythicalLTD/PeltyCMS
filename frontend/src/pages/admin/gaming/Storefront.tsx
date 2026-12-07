@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowUpIcon, PlayIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { Field } from "@/components/Field";
@@ -23,6 +23,11 @@ import { ACCENTS, PERIODS, TONES, type AnnouncementTone, WIDGET_TYPES, discordUr
 import { useCatalog } from "@/pages/store/Store";
 import { normalizePages } from "@/lib/admin/site";
 
+export interface CartAbandonSettings {
+  enabled: boolean;
+  idle_hours: number;
+}
+
 /** Storefront look: hero, accent, layout and the sidebar widget list. */
 export function AdminStorefrontPage() {
   const { t } = useI18n();
@@ -32,11 +37,70 @@ export function AdminStorefrontPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={t("storefront.admin_title")} description={t("storefront.admin_desc")} />
       {q.isError && !q.data ? <LoadError retry={() => void q.refetch()} /> : !q.data ? <Skeleton className="h-64 w-full" /> : <Editor initial={q.data} />}
+      <CartAbandonCard />
       <div className="grid gap-6 lg:grid-cols-2">
         <PackageRulesCard products={products} />
         <StoreBansCard />
       </div>
     </div>
+  );
+}
+
+/** Abandoned cart reminder: enable/disable and idle hours before emailing. */
+function CartAbandonCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin", "settings", "cart-abandon"], queryFn: () => api<CartAbandonSettings>("/admin/settings/cart-abandon") });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? true);
+  const [hours, setHours] = useState(String(q.data?.idle_hours ?? 2));
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setHours(String(q.data.idle_hours));
+    }
+  }
+  const onErr = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+  const save = useMutation({
+    mutationFn: () => api<CartAbandonSettings>("/admin/settings/cart-abandon", { method: "PUT", body: { enabled, idle_hours: Number(hours) || 0 } }),
+    onSuccess: (v) => {
+      setHours(String(v.idle_hours));
+      setEnabled(v.enabled);
+      qc.setQueryData(["admin", "settings", "cart-abandon"], v);
+      toast.success(t("common.saved"));
+    },
+    onError: onErr,
+  });
+  const run = useMutation({
+    mutationFn: () => api<{ reminded: number; enabled: boolean }>("/admin/cart-abandon/run", { method: "POST" }),
+    onSuccess: (r) => toast.success(r.enabled ? t("cart_abandon.ran", { n: r.reminded }) : t("cart_abandon.disabled_ran")),
+    onError: onErr,
+  });
+  return (
+    <Card>
+      <CardHeader className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <CardTitle>{t("cart_abandon.title")}</CardTitle>
+          <CardDescription>{t("cart_abandon.hint")}</CardDescription>
+        </div>
+        <Button variant="outline" size="sm" disabled={run.isPending || !q.data} onClick={() => run.mutate()}>
+          <PlayIcon aria-hidden />{t("cart_abandon.run_now")}
+        </Button>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        {!q.data ? <Skeleton className="h-24 w-full" /> : (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="ca-on">{t("cart_abandon.enabled")}</Label>
+              <Switch id="ca-on" checked={enabled} onCheckedChange={setEnabled} />
+            </div>
+            <Field id="ca-hours" label={t("cart_abandon.idle_hours")} hint={t("cart_abandon.idle_hours_hint")} type="number" min={1} max={168} value={hours} onChange={(e) => setHours(e.target.value)} />
+            <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

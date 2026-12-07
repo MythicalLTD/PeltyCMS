@@ -43,10 +43,17 @@ impl RateLimiter {
         self.limit.load(Ordering::Relaxed)
     }
 
-    /// Returns true if the request is allowed.
+    /// Returns true if the request is allowed under the configured budget.
     pub fn check(&self, key: &str) -> bool {
+        self.check_n(key, self.limit())
+    }
+
+    /// Like [`check`], but with an explicit per-key budget for this hit
+    /// (used by public forms that need a tighter cap than login).
+    pub fn check_n(&self, key: &str, limit: u32) -> bool {
+        let limit = limit.max(1);
         if let Some(n) = self.shared.get().and_then(|s| s.incr(key, self.window)) {
-            return n <= self.limit.load(Ordering::Relaxed);
+            return n <= limit;
         }
         let now = Instant::now();
         // A poisoned lock must not disable limiting (fail closed on state).
@@ -59,7 +66,7 @@ impl RateLimiter {
             *e = (now, 0);
         }
         e.1 += 1;
-        e.1 <= self.limit.load(Ordering::Relaxed)
+        e.1 <= limit
     }
 
     /// True if `key` already used up its budget in the current window.
@@ -126,5 +133,15 @@ mod tests {
         assert!(!r.exceeded("k"));
         assert!(r.check("k"));
         assert!(r.exceeded("k"));
+    }
+
+    #[test]
+    fn check_n_uses_explicit_budget() {
+        let r = RateLimiter::new(100, Duration::from_secs(60));
+        assert!(r.check_n("c", 2));
+        assert!(r.check_n("c", 2));
+        assert!(!r.check_n("c", 2));
+        assert!(r.check_n("d", 1));
+        assert!(!r.check_n("d", 1));
     }
 }

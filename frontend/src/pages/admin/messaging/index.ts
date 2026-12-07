@@ -2,5 +2,6 @@
 export * from "./Campaigns";
 export * from "./EmailTemplates";
 export * from "./MailSettings";
+export * from "./SmsSettings";
 export * from "./TrackedLinks";
 export * from "./Webhooks";
