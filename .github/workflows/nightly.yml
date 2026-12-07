@@ -61,6 +61,7 @@ jobs:
           # A progressive "building…" shell without SHA256SUMS means a prior run
           # died mid-matrix — continue so remaining/rebuilt archives can upload.
           # workflow_dispatch can pass force=true to rebuild anyway.
+          incomplete_today=false
           if [ "${force}" != "true" ] && gh release view "$tag" >/dev/null 2>&1; then
             if gh release view "$tag" --json assets \
               --jq '[.assets[].name] | any(.=="SHA256SUMS" or .=="manifest.json")' \
@@ -69,25 +70,29 @@ jobs:
               echo "should_run=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            incomplete_today=true
             echo "Release ${tag} exists but is incomplete; will continue progressive upload"
           fi
 
-          # Skip when develop has not moved since the previous nightly tag.
-          prev="$(git tag -l 'v0.1.0-nightly.*' --sort=-creatordate | head -n1 || true)"
-          if [ -z "$prev" ]; then
-            prev="$(gh release list --limit 50 --json tagName \
-              --jq '[.[].tagName | select(startswith("v0.1.0-nightly."))] | first' || true)"
-          fi
-          if [ -n "$prev" ]; then
-            ahead="$(git rev-list --count "${prev}..HEAD" 2>/dev/null || echo 0)"
-            if [ "$ahead" = "0" ]; then
-              echo "No new commits since ${prev}; skipping"
-              echo "should_run=false" >> "$GITHUB_OUTPUT"
-              exit 0
+          # Incomplete same-day releases must finish even if develop did not move
+          # (the failed run already tagged HEAD). Skip the ahead check then.
+          if [ "$incomplete_today" != "true" ] && [ "${force}" != "true" ]; then
+            prev="$(git tag -l 'v0.1.0-nightly.*' --sort=-creatordate | head -n1 || true)"
+            if [ -z "$prev" ]; then
+              prev="$(gh release list --limit 50 --json tagName \
+                --jq '[.[].tagName | select(startswith("v0.1.0-nightly."))] | first' || true)"
             fi
-            echo "develop is ${ahead} commit(s) ahead of ${prev}"
-          else
-            echo "No previous nightly tag; publishing first nightly"
+            if [ -n "$prev" ]; then
+              ahead="$(git rev-list --count "${prev}..HEAD" 2>/dev/null || echo 0)"
+              if [ "$ahead" = "0" ]; then
+                echo "No new commits since ${prev}; skipping"
+                echo "should_run=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "develop is ${ahead} commit(s) ahead of ${prev}"
+            else
+              echo "No previous nightly tag; publishing first nightly"
+            fi
           fi
 
           echo "should_run=true" >> "$GITHUB_OUTPUT"
