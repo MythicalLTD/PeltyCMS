@@ -82,7 +82,24 @@ async fn registrant_verification_end_to_end() {
     assert_eq!(r.body["domain"]["status"], "active");
     let rv = &r.body["registrant_verification"];
     assert_eq!(rv["status"], "pending", "{:?}", r.body);
+    assert_eq!(rv["pending_suspension"], true, "{:?}", r.body);
     assert!(rv.get("token_hash").is_none(), "hash must not leak: {rv:?}");
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/client/domains?per_page=100",
+        None,
+        &cust.h(),
+    )
+    .await;
+    let listed = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == did)
+        .expect("domain in list");
+    assert_eq!(listed["registrant_verification"]["status"], "pending");
+    assert_eq!(listed["registrant_verification"]["pending_suspension"], true);
     let today = time::OffsetDateTime::now_utc().date();
     assert_eq!(
         rv["deadline"],
@@ -307,6 +324,31 @@ async fn registrant_verification_end_to_end() {
         "{:?}",
         r.body
     );
+    assert_eq!(
+        r.body["registrant_verification"]["pending_suspension"], false,
+        "{:?}",
+        r.body
+    );
+    // Sync pulls registrar contact-verification (mock reports verified after confirm).
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/sync"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        r.body["registrant_verification"]["status"], "verified",
+        "{:?}",
+        r.body
+    );
+    assert!(
+        r.body["registrant_verification"]["registrar_synced_at"].is_string(),
+        "{:?}",
+        r.body
+    );
     let r = call(
         &app,
         "POST",
@@ -317,6 +359,11 @@ async fn registrant_verification_end_to_end() {
     .await;
     assert_eq!(
         r.body["registrant_verification"]["status"], "pending",
+        "{:?}",
+        r.body
+    );
+    assert_eq!(
+        r.body["registrant_verification"]["pending_suspension"], true,
         "{:?}",
         r.body
     );

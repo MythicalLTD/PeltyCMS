@@ -3039,6 +3039,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-checkout"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
@@ -3136,6 +3149,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-nuvei"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-gateway-paddle"
 version = "0.1.0"
 dependencies = [
@@ -3176,17 +3202,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelty-addon-gateway-paysafecard"
+name = "pelty-addon-gateway-payu"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
+ "hex",
+ "md5",
  "pelty-addon-sdk",
  "pelty-core",
  "pelty-payments",
  "rust_decimal",
  "serde",
  "serde_json",
- "time",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -3207,6 +3234,20 @@ dependencies = [
  "sha2 0.11.3",
  "subtle",
  "time",
+]
+
+[[package]]
+name = "pelty-addon-gateway-skrill"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3304,6 +3345,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-registrar-mock"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-registrar-namecheap"
 version = "0.1.0"
 dependencies = [
@@ -3381,20 +3432,24 @@ dependencies = [
  "maxminddb",
  "pdf-writer",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-checkout",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
  "pelty-addon-gateway-manual",
  "pelty-addon-gateway-mollie",
+ "pelty-addon-gateway-nuvei",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
- "pelty-addon-gateway-paysafecard",
+ "pelty-addon-gateway-payu",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
  "pelty-addon-registrar-godaddy",
+ "pelty-addon-registrar-mock",
  "pelty-addon-registrar-namecheap",
  "pelty-addon-registrar-opensrs",
  "pelty-addon-registrar-resellerclub",
@@ -3559,6 +3614,7 @@ dependencies = [
 name = "pelty-notifications"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "lettre",
  "serde",
  "serde_json",
@@ -3683,15 +3739,18 @@ dependencies = [
  "hex",
  "hmac",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-checkout",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
  "pelty-addon-gateway-manual",
  "pelty-addon-gateway-mollie",
+ "pelty-addon-gateway-nuvei",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
- "pelty-addon-gateway-paysafecard",
+ "pelty-addon-gateway-payu",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
@@ -7214,3 +7273,6 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
+name = "pelty-addon-gateway-paysafecard"
+ "pelty-addon-gateway-paysafecard",
+ "pelty-addon-gateway-paysafecard",

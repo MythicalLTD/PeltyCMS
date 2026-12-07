@@ -72,4 +72,11 @@ describe("AdminGatewaysPage maturity", () => {
     expect(within(plainCard).queryByText(/Mock-tested|Sandbox-verified|Panel-only|Live-verified/)).toBeNull();
     expect(within(plainCard).queryByText(HINT)).toBeNull();
   });
+
+  it("renders PayU sandbox maturity from vendored addon.json", async () => {
+    mount([gw("payu", "PayU", "sandbox")]);
+    const card = await screen.findByTestId("gateway-payu");
+    expect(within(card).getByText("Sandbox-verified")).toBeTruthy();
+    expect(within(card).getByText(HINT)).toBeTruthy();
+  });
 });

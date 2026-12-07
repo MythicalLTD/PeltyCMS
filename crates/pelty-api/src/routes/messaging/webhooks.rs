@@ -129,6 +129,15 @@ fn ack(gw: &str, v: Value) -> Response {
 
 /// Apply a verified event to payments/invoices. Returns rows updated.
 pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult<u64> {
+    // Stripe (and similar) refund object webhooks carry `re_*`; settle the
+    // refunds ledger without flipping the payment on partial amounts.
+    if ev.kind == WebhookKind::Refunded {
+        if let Some(r) = ev.provider_ref.as_deref().filter(|r| r.starts_with("re_")) {
+            let settled =
+                pelty_database::refunds::complete_pending_by_provider_ref(&s.pool, gw, r).await?;
+            return Ok(u64::from(settled.is_some()));
+        }
+    }
     let status = match ev.kind {
         WebhookKind::PaymentSucceeded => Some("succeeded"),
         WebhookKind::PaymentFailed => Some("failed"),
@@ -189,15 +198,22 @@ pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult
                     if !a.duplicate {
                         s.emit(DomainEvent::new(
                             "payment.succeeded",
-                            json!({ "gateway": gw, "provider_ref": r, "invoice_id": a.invoice_id }),
+                            json!({
+                                "gateway": gw,
+                                "provider_ref": r,
+                                "invoice_id": a.invoice_id,
+                                "payment_id": a.payment_id,
+                                "paid_invoice_ids": a.paid_invoice_ids,
+                            }),
                         ));
                     }
-                    if a.invoice_paid {
+                    // Multi-pay checkouts settle several invoices; fire per target.
+                    for iid in &a.paid_invoice_ids {
                         s.emit(DomainEvent::new(
                             "invoice.paid",
-                            json!({ "invoice_id": a.invoice_id }),
+                            json!({ "invoice_id": iid, "payment_id": a.payment_id }),
                         ));
-                        crate::changes::after_payment(s, a.invoice_id).await;
+                        crate::changes::after_payment(s, *iid).await;
                     }
                 }
                 None => {
