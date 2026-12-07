@@ -745,6 +745,7 @@ mod nuvei {
     use pelty_addon_gateway_nuvei::nuvei::*;
     use pelty_payments::http::sha256;
     use pelty_payments::*;
+    use std::collections::HashMap;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn open_order_dmn_refund() {
@@ -799,6 +800,14 @@ mod nuvei {
                 .unwrap()
                 .status,
             "succeeded"
+        );
+        t.push(
+            200,
+            r#"{"status":"SUCCESS","transactionStatus":"APPROVED"}"#,
+        );
+        assert_eq!(
+            gw.complete_payment("ord_1", &HashMap::new()).await.unwrap(),
+            CompleteStatus::Succeeded
         );
     }
 }
