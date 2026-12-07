@@ -42,6 +42,8 @@ The daily `billing.overdue` task sends overdue reminders, suspends services and 
 
 Gateways are addons of kind `gateway`. Install one in Admin → Addons & integrations → **Addons**, then enable it and fill its settings in Admin → Billing → **Payment gateways**. The settings form is generated from the gateway's own schema; secrets are stored encrypted and never shown again. The page also has a test-webhook tool and a delivery log.
 
+For **Mollie**, the **Payment method** setting pins checkout to **iDEAL** or **Bancontact**, or leaves **Auto** so customers pick on Mollie's page. When a method is pinned and no display name is set, the client pay screen labels the button **iDEAL** / **Bancontact**. Use a Mollie `test_` key until you are ready for live.
+
 Bundled gateways:
 
 {{addons:gateway}}

@@ -95,6 +95,16 @@ mod mollie {
         .unwrap()
     }
 
+    fn g_method(t: &MockTransport, method: &str) -> Box<dyn PaymentGateway> {
+        factory(&cfg(
+            "mollie",
+            serde_json::json!({ "payment_method": method }),
+            &[("api_key", "test_abc")],
+            t,
+        ))
+        .unwrap()
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn create_webhook_refund() {
         let t = MockTransport::new();
@@ -112,6 +122,7 @@ mod mollie {
         let v: serde_json::Value = serde_json::from_str(&s.body).unwrap();
         assert_eq!(v["amount"]["value"], "10.00");
         assert_eq!(v["webhookUrl"], "https://panel.example/api/v1/webhooks/x");
+        assert!(v.get("method").is_none());
         assert_eq!(s.header("authorization"), Some("Bearer test_abc"));
 
         t.push(200, r#"{"id":"tr_1","status":"paid","amount":{"value":"10.00"},"amountRefunded":{"value":"0.00"},"metadata":{"pelty_payment_id":"p1"}}"#);
@@ -158,6 +169,20 @@ mod mollie {
                 .kind,
             WebhookKind::Refunded
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pins_ideal_and_bancontact() {
+        let t = MockTransport::new();
+        for (method, name) in [("ideal", "iDEAL"), ("bancontact", "Bancontact")] {
+            t.push(201, r#"{"id":"tr_m","status":"open","_links":{"checkout":{"href":"https://www.mollie.com/checkout/tr_m"}}}"#);
+            let gw = g_method(&t, method);
+            assert_eq!(gw.display_name(), name);
+            gw.create_payment(&req("12.50", "EUR")).await.unwrap();
+            let v: serde_json::Value =
+                serde_json::from_str(&t.requests().last().unwrap().body).unwrap();
+            assert_eq!(v["method"], method);
+        }
     }
 }
 
