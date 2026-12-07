@@ -26,6 +26,7 @@ pub struct Article {
     pub body: String,
     pub locale: Option<String>,
     pub is_published: bool,
+    pub is_featured: bool,
     pub views: i64,
     pub helpful_yes: i64,
     pub helpful_no: i64,
@@ -51,6 +52,7 @@ pub struct ArticleInput<'a> {
     pub body: &'a str,
     pub locale: Option<&'a str>,
     pub is_published: bool,
+    pub is_featured: bool,
 }
 
 pub struct AnnouncementInput<'a> {
@@ -61,7 +63,7 @@ pub struct AnnouncementInput<'a> {
     pub published_at: Option<OffsetDateTime>,
 }
 
-const ART: &str = "id, category_id, slug, title, body, locale, is_published, views, helpful_yes, helpful_no, updated_at";
+const ART: &str = "id, category_id, slug, title, body, locale, is_published, is_featured, views, helpful_yes, helpful_no, updated_at";
 const ANN: &str = "id, title, body, locale, is_published, published_at";
 
 pub async fn categories(
@@ -242,7 +244,7 @@ pub async fn vote(pool: &PgPool, slug: &str, helpful: bool) -> AppResult<bool> {
 
 pub async fn create_article(pool: &PgPool, a: &ArticleInput<'_>) -> AppResult<Article> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO kb_articles (category_id, slug, title, body, locale, is_published) VALUES ($1,$2,$3,$4,$5,$6) RETURNING {ART}"
+        "INSERT INTO kb_articles (category_id, slug, title, body, locale, is_published, is_featured) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING {ART}"
     )))
     .bind(a.category_id)
     .bind(a.slug)
@@ -250,6 +252,7 @@ pub async fn create_article(pool: &PgPool, a: &ArticleInput<'_>) -> AppResult<Ar
     .bind(a.body)
     .bind(a.locale)
     .bind(a.is_published)
+    .bind(a.is_featured)
     .fetch_one(pool)
     .await
     .map_err(db_err)
@@ -261,7 +264,7 @@ pub async fn update_article(
     a: &ArticleInput<'_>,
 ) -> AppResult<Option<Article>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE kb_articles SET category_id=$2, slug=$3, title=$4, body=$5, locale=$6, is_published=$7, updated_at=now()
+        "UPDATE kb_articles SET category_id=$2, slug=$3, title=$4, body=$5, locale=$6, is_published=$7, is_featured=$8, updated_at=now()
          WHERE id=$1 RETURNING {ART}"
     )))
     .bind(id)
@@ -271,7 +274,28 @@ pub async fn update_article(
     .bind(a.body)
     .bind(a.locale)
     .bind(a.is_published)
+    .bind(a.is_featured)
     .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Published staff-pinned articles for the client KB home / empty-search strip.
+pub async fn featured_articles(
+    pool: &PgPool,
+    locale: Option<&str>,
+    limit: i64,
+) -> AppResult<Vec<Article>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ART} FROM kb_articles
+         WHERE is_published AND is_featured
+           AND ($1::text IS NULL OR locale IS NULL OR locale = $1)
+         ORDER BY views DESC, title
+         LIMIT $2"
+    )))
+    .bind(locale)
+    .bind(limit)
+    .fetch_all(pool)
     .await
     .map_err(db_err)
 }

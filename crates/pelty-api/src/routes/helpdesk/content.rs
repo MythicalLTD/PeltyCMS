@@ -87,6 +87,8 @@ pub struct ArticleBody {
     pub locale: Option<String>,
     #[serde(default)]
     pub is_published: bool,
+    #[serde(default)]
+    pub is_featured: bool,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -145,6 +147,19 @@ fn body(s: &str, max: usize) -> Result<(), AppError> {
     Ok(())
 }
 
+fn list_item(a: &content::Article) -> Value {
+    json!({
+        "id": a.id,
+        "category_id": a.category_id,
+        "slug": a.slug,
+        "title": a.title,
+        "excerpt": excerpt(&a.body),
+        "views": a.views,
+        "is_featured": a.is_featured,
+        "updated_at": a.updated_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
+    })
+}
+
 #[utoipa::path(get, path = "/api/v1/public/kb", params(KbQuery), responses((status = 200)))]
 pub async fn public_kb(
     State(s): State<AppState>,
@@ -157,13 +172,18 @@ pub async fn public_kb(
             .map(str::trim)
             .filter(|v| !v.is_empty() && v.len() <= 200);
     let arts = content::articles(&s.pool, true, loc, q.category, search, 100).await?;
-    let arts: Vec<Value> = arts
-        .into_iter()
-        .map(|a| json!({ "id": a.id, "category_id": a.category_id, "slug": a.slug, "title": a.title, "excerpt": excerpt(&a.body), "views": a.views, "updated_at": a.updated_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default() }))
-        .collect();
-    Ok(Json(
-        json!({ "categories": cats.into_iter().filter(|c| c.article_count > 0).collect::<Vec<_>>(), "articles": arts }),
-    ))
+    let arts: Vec<Value> = arts.iter().map(list_item).collect();
+    // Featured strip for home browsing and empty-search suggestions.
+    let featured = content::featured_articles(&s.pool, loc, 8)
+        .await?
+        .iter()
+        .map(list_item)
+        .collect::<Vec<_>>();
+    Ok(Json(json!({
+        "categories": cats.into_iter().filter(|c| c.article_count > 0).collect::<Vec<_>>(),
+        "articles": arts,
+        "featured": featured,
+    })))
 }
 
 /// Up to 5 published articles related to `q` (used while opening a ticket).
@@ -395,6 +415,7 @@ pub async fn create_article(
             body: &b.body,
             locale: locale.as_deref(),
             is_published: b.is_published,
+            is_featured: b.is_featured,
         },
     )
     .await?;
@@ -428,6 +449,7 @@ pub async fn update_article(
             body: &b.body,
             locale: locale.as_deref(),
             is_published: b.is_published,
+            is_featured: b.is_featured,
         },
     )
     .await?
@@ -438,7 +460,7 @@ pub async fn update_article(
         "kb.article_updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "published": a.is_published }),
+        json!({ "published": a.is_published, "featured": a.is_featured }),
     )
     .await?;
     Ok(Json(json!({ "article": a })))

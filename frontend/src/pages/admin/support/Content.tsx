@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { Announcement, KbArticle, KbCategory } from "@/lib/support/content";
+import { articlePayload, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
 import { ConfirmAction } from "@/components/ConfirmAction";
 
 type Draft = Record<string, string | boolean>;
@@ -140,7 +140,7 @@ function KbTab() {
   const saveCat = useSave(["admin", "kb"], () => setCat(null));
   const saveArt = useSave(["admin", "kb"], () => setArt(null));
   const catName = (id: string) => cats.data?.items.find((c) => c.id === id)?.name ?? "-";
-  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
+  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false, is_featured: a?.is_featured ?? false } }); };
   const openCat = (c?: KbCategory) => { saveCat.reset(); setCat({ id: c?.id, d: { slug: c?.slug ?? "", name: c?.name ?? "", description: c?.description ?? "" } }); };
   const setA = (k: string, v: string | boolean) => setArt((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
   const setC = (k: string, v: string) => setCat((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
@@ -174,7 +174,12 @@ function KbTab() {
         <ListCard<KbArticle>
           rows={arts.data?.items} rowKey={(a) => a.id} loading={arts.isLoading} emptyIcon={BookOpenTextIcon} emptyTitle={t("content.no_articles")}
           columns={[
-            { header: t("content.title"), cell: (a) => <span className="font-medium">{a.title}</span>, primary: true },
+            { header: t("content.title"), cell: (a) => (
+              <span className="inline-flex flex-wrap items-center gap-2 font-medium">
+                {a.title}
+                {a.is_featured && <Badge variant="secondary">{t("content.featured")}</Badge>}
+              </span>
+            ), primary: true },
             { header: t("content.category"), cell: (a) => catName(a.category_id) },
             { header: t("content.status"), cell: (a) => <Published value={a.is_published} /> },
             { header: t("content.views"), cell: (a) => a.views },
@@ -202,7 +207,22 @@ function KbTab() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader><DialogTitle>{art?.id ? t("content.edit_article") : t("content.new_article")}</DialogTitle></DialogHeader>
           {art && (
-            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", { ...art.d, locale: art.d.locale || null }); }}>
+            <form className="flex flex-col gap-4" onSubmit={(e) => {
+              e.preventDefault();
+              saveArt.run(
+                art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles",
+                art.id ? "PUT" : "POST",
+                articlePayload({
+                  category_id: String(art.d.category_id),
+                  slug: String(art.d.slug),
+                  title: String(art.d.title),
+                  body: String(art.d.body),
+                  locale: art.d.locale ?? "",
+                  is_published: Boolean(art.d.is_published),
+                  is_featured: Boolean(art.d.is_featured),
+                }),
+              );
+            }}>
               <Field id="art-title" label={t("content.title")} value={String(art.d.title)} onChange={(e) => setA("title", e.target.value)} required maxLength={200} />
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <Field id="art-slug" label={t("content.slug")} hint={t("content.slug_hint")} value={String(art.d.slug)} onChange={(e) => setA("slug", e.target.value)} required />
@@ -221,6 +241,10 @@ function KbTab() {
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <LocaleSelect value={String(art.d.locale)} onChange={(v) => setA("locale", v)} />
                 <PublishSwitch value={Boolean(art.d.is_published)} onChange={(v) => setA("is_published", v)} />
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch id="content-featured" checked={Boolean(art.d.is_featured)} onCheckedChange={(v) => setA("is_featured", v)} />
+                <Label htmlFor="content-featured">{t("content.featured")}</Label>
               </div>
               <FormError message={saveArt.error} />
               <DialogFooter><Button type="submit" disabled={saveArt.pending}>{t("common.save")}</Button></DialogFooter>

@@ -148,6 +148,49 @@ async fn kb_publish_search_votes_and_permissions() {
     )
     .await;
     assert_eq!(r.body["article"]["helpful_yes"], 1);
+    assert_eq!(r.body["article"]["is_featured"], false);
+
+    // Featured articles appear in the public KB `featured` strip once published+pinned.
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/kb/articles/{aid}"),
+        Some(json!({
+            "category_id": cat,
+            "slug": slug,
+            "title": format!("Reset password {tag}"),
+            "body": "Click forgot zebrafish<script>",
+            "is_published": true,
+            "is_featured": true
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["article"]["is_featured"], true);
+    let home = call(&app, "GET", "/api/v1/public/kb", None, &[]).await;
+    assert_eq!(home.status, StatusCode::OK);
+    assert!(
+        home.body["featured"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["slug"] == slug.as_str() && a["is_featured"] == true),
+        "{:?}",
+        home.body["featured"]
+    );
+    // Empty search still returns featured for client-side suggestions.
+    let miss = call(&app, "GET", "/api/v1/public/kb?q=zzznomatchxyz", None, &[]).await;
+    assert_eq!(miss.body["articles"].as_array().unwrap().len(), 0);
+    assert!(
+        miss.body["featured"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["slug"] == slug.as_str()),
+        "{:?}",
+        miss.body["featured"]
+    );
 
     // Category with articles can't be deleted.
     let r = call(
