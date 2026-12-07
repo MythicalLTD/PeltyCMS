@@ -7,7 +7,7 @@ mod registrars {
     use pelty_addon_registrar_opensrs::opensrs::opensrs_signature;
     use pelty_provisioning::registrar::*;
     use pelty_provisioning::registrars::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use std::sync::Arc;
 
     /// Host HTTP for the addon, recorded/scripted by the native mock.
@@ -77,9 +77,10 @@ mod registrars {
         t.push(200, r#"<ApiResponse Status="OK"><CommandResponse><DomainCheckResult Domain="pelty.com" Available="true" /></CommandResponse></ApiResponse>"#);
         assert!(r.available("pelty.com").await.unwrap());
         let q = &t.requests()[0];
-        assert!(q
-            .url
-            .starts_with("https://api.sandbox.namecheap.com/xml.response?"));
+        assert!(
+            q.url
+                .starts_with("https://api.sandbox.namecheap.com/xml.response?")
+        );
         assert_eq!(
             q.query("Command").as_deref(),
             Some("namecheap.domains.check")
@@ -133,9 +134,11 @@ mod registrars {
         );
         assert!(r.available("pelty.ro").await.unwrap());
         assert_eq!(t.requests()[0].query("tlds").as_deref(), Some("ro"));
-        assert!(t.requests()[0]
-            .url
-            .starts_with("https://httpapi.com/api/domains/available.json?"));
+        assert!(
+            t.requests()[0]
+                .url
+                .starts_with("https://httpapi.com/api/domains/available.json?")
+        );
         t.push(
             200,
             r#"{"actiontypedesc":"Registration","actionstatus":"Success","entityid":"55"}"#,
@@ -248,9 +251,11 @@ mod registrars {
         );
         t.push(200, r#"<item key="is_success">1</item>"#);
         r.renew("pelty.org", 2, "2032-02-03").await.unwrap();
-        assert!(t.requests()[2]
-            .body
-            .contains("<item key=\"currentexpirationyear\">2030</item>"));
+        assert!(
+            t.requests()[2]
+                .body
+                .contains("<item key=\"currentexpirationyear\">2030</item>")
+        );
         t.push(200, r#"<item key="is_success">0</item><item key="response_text">Invalid domain authorization code</item>"#);
         assert!(matches!(
             r.transfer("x.org", "no", "").await,
@@ -295,7 +300,10 @@ mod registrars {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn cloudflare_dns_flow() {
-        let (r, t) = reg("cloudflare", json!({"api_token": "tok", "account_id": "acc"}));
+        let (r, t) = reg(
+            "cloudflare",
+            json!({"api_token": "tok", "account_id": "acc"}),
+        );
         t.push(
             200,
             r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
@@ -347,12 +355,13 @@ mod registrars {
         )
         .await
         .unwrap();
-        assert!(t
-            .requests()
-            .last()
-            .unwrap()
-            .url
-            .contains("/dns_records/batch"));
+        assert!(
+            t.requests()
+                .last()
+                .unwrap()
+                .url
+                .contains("/dns_records/batch")
+        );
         t.push(
             200,
             r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
@@ -435,7 +444,7 @@ mod registrars {
         t.push(201, r#"{"ok":true}"#);
         r.register("a.dev", 1, "", &contact(), &[]).await.unwrap();
         let q = &t.requests()[1];
-        use hmac::{digest::KeyInit, Hmac, Mac};
+        use hmac::{Hmac, Mac, digest::KeyInit};
         let mut m = Hmac::<sha2::Sha256>::new_from_slice(b"s").unwrap();
         m.update(q.body.as_bytes());
         assert_eq!(
