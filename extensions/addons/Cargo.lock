@@ -325,9 +325,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.9"
+version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
+checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
 dependencies = [
  "cmov",
 ]
@@ -909,9 +909,9 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "memchr"
-version = "2.8.4"
+version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mime"
@@ -1107,6 +1107,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-checkout"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
@@ -1231,6 +1246,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-nuvei"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-paddle"
 version = "0.1.0"
 dependencies = [
@@ -1275,23 +1305,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelty-addon-gateway-payu"
-version = "0.1.0"
-dependencies = [
- "axum",
- "hex",
- "md5",
- "pelty-addon-sdk",
- "pelty-core",
- "pelty-payments",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
-]
-
-[[package]]
 name = "pelty-addon-gateway-razorpay"
 version = "0.1.0"
 dependencies = [
@@ -1310,6 +1323,22 @@ dependencies = [
  "sha2",
  "subtle",
  "time",
+ "tokio",
+]
+
+[[package]]
+name = "pelty-addon-gateway-skrill"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -1652,18 +1681,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelty-addon-provisioning-mailchannels"
-version = "0.1.0"
-dependencies = [
- "axum",
- "pelty-addon-sdk",
- "pelty-provisioning",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "pelty-addon-provisioning-openstack"
 version = "0.1.0"
 dependencies = [
@@ -1753,20 +1770,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelty-addon-provisioning-softaculous"
-version = "0.1.0"
-dependencies = [
- "axum",
- "form_urlencoded",
- "pelty-addon-sdk",
- "pelty-provisioning",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
 name = "pelty-addon-provisioning-solusio"
 version = "0.1.0"
 dependencies = [
@@ -1793,19 +1796,6 @@ dependencies = [
  "sha2",
  "tokio",
  "url",
-]
-
-[[package]]
-name = "pelty-addon-provisioning-spamexperts"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64",
- "pelty-addon-sdk",
- "pelty-provisioning",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -2182,15 +2172,12 @@ dependencies = [
  "pelty-addon-provisioning-ispconfig",
  "pelty-addon-provisioning-licensing",
  "pelty-addon-provisioning-linode",
- "pelty-addon-provisioning-mailchannels",
  "pelty-addon-provisioning-openstack",
  "pelty-addon-provisioning-plesk",
  "pelty-addon-provisioning-proxmox",
  "pelty-addon-provisioning-pterodactyl",
- "pelty-addon-provisioning-softaculous",
  "pelty-addon-provisioning-solusio",
  "pelty-addon-provisioning-solusvm",
- "pelty-addon-provisioning-spamexperts",
  "pelty-addon-provisioning-ssl-reseller",
  "pelty-addon-provisioning-vendor",
  "pelty-addon-provisioning-virtfusion",
@@ -2780,9 +2767,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.156"
+version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ff6772e1658675ee7446b4443a9723add91340a1081c4e31432767c910f7cc3"
+checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
  "itoa",
  "memchr",

@@ -21,9 +21,10 @@ describe("support helpers", () => {
     expect(minutes(1440 + 180)).toBe("1d 3h");
   });
   it("decides when a client may rate", () => {
-    expect(canRate({ first_response_at: "x", merged_into: null, rating: null })).toBe(true);
-    expect(canRate({ first_response_at: null, merged_into: null, rating: null })).toBe(false);
-    expect(canRate({ first_response_at: "x", merged_into: null, rating: 3 })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: null, rating: null })).toBe(true);
+    expect(canRate({ status: "answered", merged_into: null, rating: null })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: "x", rating: null })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: null, rating: 3 })).toBe(false);
   });
 });
 
@@ -51,8 +52,8 @@ describe("suggestText", () => {
 
 describe("distribution", () => {
   it("orders 5→1 with percents", () => {
-    expect(distribution({ ratings: 4, avg_rating: "4", csat: "75", rated_tickets_share: null, r1: 1, r2: 0, r3: 0, r4: 1, r5: 2 })).toEqual([[5, 2, 50], [4, 1, 25], [3, 0, 0], [2, 0, 0], [1, 1, 25]]);
-    expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
+    expect(distribution({ ratings: 4, avg_rating: "4", csat: "75", rated_tickets_share: null, feedback_requests: 0, awaiting_rating: 0, r1: 1, r2: 0, r3: 0, r4: 1, r5: 2 })).toEqual([[5, 2, 50], [4, 1, 25], [3, 0, 0], [2, 0, 0], [1, 1, 25]]);
+    expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, feedback_requests: 0, awaiting_rating: 0, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
   });
 });
 
@@ -84,3 +85,18 @@ describe("ticket merge target", () => {
     expect(findMergeTarget(rows, "99", "a")).toBeNull();
   });
 });
+import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+const canned = (id: string, title: string, category = ""): Canned => ({
+  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,
+import { appendCannedBody, canRate, cannedByCategory, filterCannedItems, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+    expect(canRate({ first_response_at: "x", merged_into: null, rating: null })).toBe(true);
+    expect(canRate({ first_response_at: null, merged_into: null, rating: null })).toBe(false);
+    expect(canRate({ first_response_at: "x", merged_into: null, rating: 3 })).toBe(false);
+    expect(distribution({ ratings: 4, avg_rating: "4", csat: "75", rated_tickets_share: null, r1: 1, r2: 0, r3: 0, r4: 1, r5: 2 })).toEqual([[5, 2, 50], [4, 1, 25], [3, 0, 0], [2, 0, 0], [1, 1, 25]]);
+    expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
+const canned = (id: string, title: string, category = "", body = "x"): Canned => ({
+  id, title, body, department_id: null, category, sort_order: 0, uses: 0, is_active: true,
+  it("filters by title, category, or body", () => {
+    const items = [canned("1", "Reset password", "Billing"), canned("2", "Hello", "", "disk quota")];
+    expect(filterCannedItems(items, "disk")).toHaveLength(1);
+    expect(filterCannedItems(items, "bill")[0]?.id).toBe("1");

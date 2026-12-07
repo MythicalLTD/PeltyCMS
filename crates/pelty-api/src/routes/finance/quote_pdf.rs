@@ -81,6 +81,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
             .iter()
             .map(|i| Line {
                 description: i.description.clone(),
+                notes: String::new(),
                 quantity: i.quantity.normalize().to_string(),
                 unit_price: i.unit_price.round_dp(exp).to_string(),
                 tax: format!("{}%", i.tax_rate.normalize()),
@@ -98,6 +99,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
         accent: b.rgb(),
         page_label: t("pdf.page"),
         logo: crate::routes::invoice_pdf::logo(s).await,
+        watermark: (!b.watermark.is_empty()).then_some(b.watermark),
     };
     Ok(pdf::render(&doc))
 }
@@ -159,3 +161,11 @@ pub async fn admin_pdf(
     let bytes = build(&s, &q, &locale_for(&s, q.customer_id).await?).await?;
     Ok(respond(&q, bytes))
 }
+//! with the same branded layout as invoices.
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::pdf::{self, InvoiceDoc, Line};
+use pelty_database::{branding, quotes};
+        notes: [q.subject.clone(), q.notes.clone()]
+            .into_iter()
+            .filter(|n| !n.trim().is_empty())
+    Ok(crate::mail::customer_locale(s, cid).await?)

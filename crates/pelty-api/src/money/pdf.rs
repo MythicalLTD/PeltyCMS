@@ -10,6 +10,8 @@ use subsetter::GlyphRemapper;
 
 pub struct Line {
     pub description: String,
+    /// Optional client-visible note drawn under the description.
+    pub notes: String,
     pub quantity: String,
     pub unit_price: String,
     pub tax: String,
@@ -294,8 +296,17 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
     header(&mut p, y);
     y -= 20.0;
     let bottom = M + 40.0;
+    let note_lines = |n: &str| -> Vec<String> {
+        n.lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect()
+    };
     for l in &d.lines {
-        if y < bottom {
+        let notes = note_lines(&l.notes);
+        let row_h = 18.0 + notes.len() as f32 * 11.0;
+        if y - row_h < bottom {
             pages.push(std::mem::replace(&mut p, Page { c: Content::new() }));
             y = H - M - 10.0;
             header(&mut p, y);
@@ -314,6 +325,17 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
             .enumerate()
         {
             p.right(&fx, COLS[i] - 4.0, y, 9.0, false, v);
+        }
+        for n in &notes {
+            y -= 11.0;
+            p.text(
+                &fx,
+                M + 4.0,
+                y,
+                8.0,
+                false,
+                &fx.fit(n, 8.0, COLS[0] - M - 80.0),
+            );
         }
         y -= 6.0;
         p.rule(y, 0.88);
@@ -545,6 +567,11 @@ mod tests {
             lines: (0..n)
                 .map(|i| Line {
                     description: format!("Line {i} {}", "x".repeat(200)),
+                    notes: if i % 17 == 0 {
+                        "Extra line note".into()
+                    } else {
+                        String::new()
+                    },
                     quantity: "1".into(),
                     unit_price: "10.00".into(),
                     tax: "19%".into(),
@@ -657,3 +684,46 @@ mod tests {
         assert!(t.contains("billing.example/quotes/"));
     }
 }
+use pdf_writer::types::{CidFontType, FontFlags, SystemInfo, UnicodeCmap};
+use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
+    /// Optional diagonal stamp overlay (PAID / COPY / DRAFT …).
+    pub watermark: Option<String>,
+const GS: Name<'static> = Name(b"GS1");
+    /// Diagonal semi-transparent stamp centred on the page (WHMCS-style).
+    fn watermark(&mut self, f: &Fonts, text: &str) {
+        let size = 56.0;
+        let label = f.fit(text, size, W * 0.9);
+        let w = f.width(&label, size, true);
+        let angle = 35.0_f32.to_radians();
+        let (cos, sin) = (angle.cos(), angle.sin());
+        self.c.save_state();
+        self.c.set_parameters(GS);
+        self.c.set_fill_rgb(0.55, 0.55, 0.55);
+        self.c.transform([cos, sin, -sin, cos, W / 2.0, H / 2.0]);
+        self.text(f, -w / 2.0, -size / 3.0, size, true, &label);
+        self.c.restore_state();
+    y -= 14.0;
+        if y < bottom {
+    // Totals + notes need ~ (rows + notes) * 14 points.
+    let need = (d.totals.len() + d.notes.len()) as f32 * 14.0 + 20.0;
+    let watermark = d
+        .watermark
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let gs = Ref::new(next);
+    next += 1;
+    if watermark.is_some() {
+        pdf.ext_graphics(gs).non_stroking_alpha(0.18);
+        if let Some(w) = watermark {
+            pg.watermark(&fx, w);
+            if watermark.is_some() {
+                res.ext_g_states().pair(GS, gs);
+            watermark: None,
+    fn embeds_watermark_with_alpha() {
+        d.watermark = Some("PAID".into());
+        assert!(t.contains("/ExtGState") && t.contains("/ca") && t.contains("/GS1"));
+        // Stamp glyphs go through the bold subset + ToUnicode (not ASCII in the stream).
+        assert!(t.contains("/FontFile2") && t.contains("/ToUnicode"));
+        let plain = render(&doc(2));
+        assert!(!String::from_utf8_lossy(&plain).contains("/ExtGState"));

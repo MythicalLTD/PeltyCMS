@@ -2,8 +2,8 @@
 //! enabled addon and register it with the matching host registry (gateways,
 //! provisioning, registrars) or keep it for captcha / SSO lookups.
 //! Disabling or uninstalling unregisters it again. See `make docs`.
-use crate::AppState;
 use crate::addons::{self, CatalogEntry};
+use crate::AppState;
 use pelty_core::{AppError, AppResult};
 use pelty_database::addon_registry as reg;
 use pelty_payments::{BoxFuture, HttpRequestSpec, HttpTransport};

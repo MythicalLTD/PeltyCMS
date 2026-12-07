@@ -19,7 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { duration, parseMinutes, progress, PROJECT_STATUSES, unbilledMinutes, type ProjectDetail, type ProjectStatus, type ProjectSummary } from "@/lib/support/projects";
+import { duration, effectiveRate, formatAmount, parseMinutes, progress, PROJECT_STATUSES, unbilledAmount, unbilledMinutes, type ProjectDetail, type ProjectStatus, type ProjectSummary } from "@/lib/support/projects";
 
 function useErr() {
   const { t, tCode } = useI18n();
@@ -73,6 +73,7 @@ export function AdminProjectsPage() {
                 <p className="break-all">{p.customer_email ?? t("project.no_client")}</p>
                 <p>{t("project.tasks_progress", { done: p.tasks_done, total: p.tasks_total, pct: progress(p.tasks_done, p.tasks_total) })}</p>
                 <p>{t("project.time_logged", { time: duration(p.minutes_total) })}</p>
+                {(p.minutes_unbilled ?? 0) > 0 && <p>{t("project.unbilled", { time: duration(p.minutes_unbilled ?? 0) })}</p>}
               </CardContent>
             </Card>
           ))}
@@ -94,6 +95,8 @@ export function AdminProjectDetailPage() {
   const [task, setTask] = useState("");
   const [mins, setMins] = useState("");
   const [note, setNote] = useState("");
+  const [entryRate, setEntryRate] = useState("");
+  const [invoiceFallbackRate, setInvoiceFallbackRate] = useState("");
   const [billable, setBillable] = useState(true);
   const [linkKind, setLinkKind] = useState<"ticket" | "invoice">("ticket");
   const [linkId, setLinkId] = useState("");
@@ -102,17 +105,33 @@ export function AdminProjectDetailPage() {
   const toggle = useMutation({ mutationFn: (v: { id: string; done: boolean }) => api(`${base}/tasks/${v.id}`, { method: "PUT", body: { done: v.done } }), onSuccess: refresh, onError: err });
   const delTask = useMutation({ mutationFn: (tid: string) => api(`${base}/tasks/${tid}`, { method: "DELETE" }), onSuccess: refresh, onError: err });
   const addTime = useMutation({
-    mutationFn: (m: number) => api(`${base}/time`, { method: "POST", body: { minutes: m, note, billable } }),
-    onSuccess: () => { setMins(""); setNote(""); refresh(); }, onError: err,
+    mutationFn: (m: number) => api(`${base}/time`, {
+      method: "POST",
+      body: { minutes: m, note, billable, ...(entryRate.trim() ? { hourly_rate: entryRate.trim() } : {}) },
+    }),
+    onSuccess: () => { setMins(""); setNote(""); setEntryRate(""); refresh(); }, onError: err,
   });
   const delTime = useMutation({ mutationFn: (eid: string) => api(`${base}/time/${eid}`, { method: "DELETE" }), onSuccess: refresh, onError: err });
-  const bill = useMutation({ mutationFn: () => api<{ invoice_id: string }>(`${base}/invoice-time`, { method: "POST" }), onSuccess: () => { refresh(); toast.success(t("project.invoiced")); }, onError: err });
+  const bill = useMutation({
+    mutationFn: () => api<{ invoice_id: string }>(`${base}/invoice-time`, {
+      method: "POST",
+      body: invoiceFallbackRate.trim() ? { hourly_rate: invoiceFallbackRate.trim() } : {},
+    }),
+    onSuccess: () => {
+      refresh();
+      toast.success(t("project.invoiced"));
+      void qc.invalidateQueries({ queryKey: ["admin", "invoices"] });
+    },
+    onError: err,
+  });
   const link = useMutation({ mutationFn: () => api(`${base}/links`, { method: "POST", body: { kind: linkKind, target_id: linkId.trim() } }), onSuccess: () => { setLinkId(""); refresh(); }, onError: err });
   if (q.isPending) return <Skeleton className="h-64" />;
   if (!q.data) return <EmptyState icon={KanbanIcon} title={t("error.not_found")} />;
   const { project: p, tasks, time, links } = q.data;
   const put = (patch: Partial<typeof p>) => { const n = { ...p, ...patch }; save.mutate({ title: n.title, customer_id: n.customer_id, description: n.description, status: n.status, due_date: n.due_date, client_visible: n.client_visible, hourly_rate: n.hourly_rate }); };
   const unbilled = unbilledMinutes(time);
+  const estimate = unbilledAmount(time, p.hourly_rate, invoiceFallbackRate);
+  const canInvoice = unbilled > 0 && !!p.customer_id && (estimate > 0 || Number(p.hourly_rate) > 0);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={p.title} description={p.customer_email ?? t("project.no_client")} actions={<ProjectStatusBadge status={p.status} />} />
@@ -155,24 +174,35 @@ export function AdminProjectDetailPage() {
         <Card>
           <CardHeader><CardTitle>{t("project.time")}</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <form className="grid gap-2 sm:grid-cols-[6rem_1fr_auto]" onSubmit={(e) => { e.preventDefault(); const m = parseMinutes(mins); if (m == null) toast.error(t("project.bad_duration")); else addTime.mutate(m); }}>
+            <form className="grid gap-2 sm:grid-cols-[6rem_7rem_1fr_auto]" onSubmit={(e) => { e.preventDefault(); const m = parseMinutes(mins); if (m == null) toast.error(t("project.bad_duration")); else addTime.mutate(m); }}>
               <Input aria-label={t("project.duration")} placeholder="1:30" value={mins} onChange={(e) => setMins(e.target.value)} />
+              <Input aria-label={t("project.entry_rate")} placeholder={t("project.entry_rate")} inputMode="decimal" value={entryRate} onChange={(e) => setEntryRate(e.target.value)} />
               <Input aria-label={t("project.note")} placeholder={t("project.note")} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
               <Button type="submit" disabled={!mins.trim() || addTime.isPending}>{t("project.log_time")}</Button>
-              <div className="flex items-center gap-2 sm:col-span-3"><Switch id="pj-bill" checked={billable} onCheckedChange={setBillable} /><Label htmlFor="pj-bill">{t("project.billable")}</Label></div>
+              <div className="flex items-center gap-2 sm:col-span-4"><Switch id="pj-bill" checked={billable} onCheckedChange={setBillable} /><Label htmlFor="pj-bill">{t("project.billable")}</Label></div>
             </form>
-            {time.map((e) => (
+            {time.map((e) => {
+              const rate = effectiveRate(e.hourly_rate, p.hourly_rate);
+              return (
               <div key={e.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-16 font-medium">{duration(e.minutes)}</span>
                 <span className="text-muted-foreground">{e.spent_on}</span>
+                {rate > 0 && <span className="text-muted-foreground">{t("project.rate_label", { rate: formatAmount(rate) })}</span>}
                 <span className="min-w-0 flex-1 break-words">{e.note}</span>
-                {e.invoice_id ? <Badge variant="secondary">{t("project.billed")}</Badge> : !e.billable ? <Badge variant="outline">{t("project.non_billable")}</Badge> : null}
+                {e.invoice_id ? <Badge variant="secondary">{t("project.billed")}</Badge> : !e.billable ? <Badge variant="outline">{t("project.non_billable")}</Badge> : <Badge variant="outline">{t("project.billable")}</Badge>}
                 {!e.invoice_id && <Button variant="ghost" size="icon" aria-label={t("common.delete")} onClick={() => delTime.mutate(e.id)}><TrashIcon /></Button>}
               </div>
-            ))}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-              <span>{t("project.unbilled", { time: duration(unbilled) })}</span>
-              <Button variant="outline" disabled={!unbilled || !p.customer_id || bill.isPending} onClick={() => bill.mutate()}>{t("project.invoice_time")}</Button>
+              );
+            })}
+            <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+              <span>{t("project.unbilled_amount", { time: duration(unbilled), amount: formatAmount(estimate) })}</span>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="flex min-w-[8rem] flex-col gap-1">
+                  <Label htmlFor="pj-inv-rate">{t("project.invoice_fallback_rate")}</Label>
+                  <Input id="pj-inv-rate" inputMode="decimal" placeholder={t("project.hourly_rate")} value={invoiceFallbackRate} onChange={(e) => setInvoiceFallbackRate(e.target.value)} />
+                </div>
+                <Button variant="outline" disabled={!canInvoice || bill.isPending} onClick={() => bill.mutate()}>{t("project.invoice_time")}</Button>
+              </div>
             </div>
           </CardContent>
         </Card>

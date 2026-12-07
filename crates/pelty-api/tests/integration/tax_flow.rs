@@ -257,6 +257,24 @@ async fn tax_rules_vat_reverse_charge_exempt_inclusive_and_compound() {
         "{:?}",
         r.body
     );
+    let ws = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/customers/{ex}/workspace"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (
+            ws.status,
+            ws.body["customer"]["tax_exempt"].as_bool(),
+            ws.body["customer"]["vat_number"].as_str()
+        ),
+        (StatusCode::OK, Some(true), Some("")),
+        "{:?}",
+        ws.body["customer"]
+    );
     assert_eq!(
         n(&invoice(
             &app,
@@ -390,3 +408,14 @@ async fn tax_rules_vat_reverse_charge_exempt_inclusive_and_compound() {
         StatusCode::NOT_FOUND
     );
 }
+    let r = call(&app, "PUT", "/api/v1/admin/settings/tax", Some(json!({"enabled": true, "inclusive": false, "home_country": "ro", "reverse_charge": true})), &admin.h()).await;
+    assert_eq!(r.body["home_country"], "RO");
+    let (ex_sess, ex) = customer(&app, &st, json!({"country": "RO"})).await;
+    let prof = call(&app, "GET", "/api/v1/client/profile", None, &ex_sess.h()).await;
+        (prof.status, prof.body["tax_exempt"].as_bool()),
+        prof.body
+    let inv_ex = invoice(
+        &ex,
+        inv_ex["customer_snapshot"]["tax_exempt"].as_bool(),
+        Some(true)
+    assert_eq!(n(&inv_ex["tax_total"]), "0");

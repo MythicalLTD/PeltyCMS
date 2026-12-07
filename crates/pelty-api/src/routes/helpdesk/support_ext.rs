@@ -43,6 +43,10 @@ pub fn router() -> Router<AppState> {
             "/admin/tickets/{id}/watchers",
             get(get_watchers).put(put_watchers),
         )
+        .route(
+            "/admin/tickets/{id}/watch",
+            post(watch_ticket).delete(unwatch_ticket),
+        )
         .route("/admin/kb/articles/{id}/tags", get(get_tags).put(put_tags))
         .route("/public/kb/tags", get(tag_cloud))
         .route("/public/kb/tags/{tag}", get(by_tag))
@@ -376,15 +380,24 @@ pub async fn invoice_time(
 
 // ---- Watchers ----
 
+fn watchers_payload(watching: bool, watchers: &[db::Watcher]) -> Value {
+    json!({ "watching": watching, "watchers": watchers })
+}
+
+async fn watchers_json(s: &AppState, ticket: Uuid, me: Uuid) -> ApiResult<Json<Value>> {
+    let watchers = db::watcher_details(&s.pool, ticket).await?;
+    let watching = watchers.iter().any(|w| w.id == me);
+    Ok(Json(watchers_payload(watching, &watchers)))
+}
+
 #[utoipa::path(get, path = "/api/v1/admin/tickets/{id}/watchers", responses((status = 200)))]
 pub async fn get_watchers(
     State(s): State<AppState>,
-    _p: RequirePermission<perms::TicketsManage>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "watchers": db::watchers(&s.pool, id).await? }),
-    ))
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    watchers_json(&s, id, u.user_id).await
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -402,16 +415,59 @@ pub async fn put_watchers(
     s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
     let ids: Vec<Uuid> = b.user_ids.into_iter().take(20).collect();
     let w = db::set_watchers(&s.pool, id, &ids).await?;
+    let watching = w.iter().any(|x| x.id == u.user_id);
     audit::record(
         &s.pool,
         Some(u.user_id),
         "ticket.watchers",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "watchers": w }),
+        json!({ "watcher_ids": w.iter().map(|x| x.id).collect::<Vec<_>>() }),
     )
     .await?;
-    Ok(Json(json!({ "watchers": w })))
+    Ok(Json(watchers_payload(watching, &w)))
+}
+
+/// Watch this ticket as the signed-in staff member (WHMCS "Watch").
+#[utoipa::path(post, path = "/api/v1/admin/tickets/{id}/watch", responses((status = 200), (status = 404)))]
+pub async fn watch_ticket(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let w = db::add_watcher(&s.pool, id, u.user_id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.watch",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(watchers_payload(true, &w)))
+}
+
+/// Stop watching this ticket.
+#[utoipa::path(delete, path = "/api/v1/admin/tickets/{id}/watch", responses((status = 200), (status = 404)))]
+pub async fn unwatch_ticket(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let w = db::remove_watcher(&s.pool, id, u.user_id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.unwatch",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(watchers_payload(false, &w)))
 }
 
 // ---- KB tags ----
@@ -580,6 +636,11 @@ const CONTACT_EMAIL_PER_MIN: u32 = 3;
 const CONTACT_IP_PER_HOUR: i64 = 10;
 const CONTACT_EMAIL_PER_HOUR: i64 = 5;
 
+async fn contact_rate_limited(pool: &sqlx::PgPool) -> ApiResult<Json<Value>> {
+    let _ = db::bump_contact_rate_limited(pool).await;
+    Err(AppError::RateLimited.into())
+}
+
 #[utoipa::path(post, path = "/api/v1/public/contact", responses((status = 200), (status = 422), (status = 429)))]
 pub async fn contact_submit(
     State(s): State<AppState>,
@@ -592,7 +653,7 @@ pub async fn contact_submit(
         .auth_limiter
         .check_n(&format!("contact:{ip}"), CONTACT_IP_PER_MIN)
     {
-        return Err(AppError::RateLimited.into());
+        return contact_rate_limited(&s.pool).await;
     }
     crate::captcha::require(&s, &headers, "contact", Some(&ip)).await?;
     let (name, email, msg) = (
@@ -613,16 +674,17 @@ pub async fn contact_submit(
         .auth_limiter
         .check_n(&format!("contact:email:{email}"), CONTACT_EMAIL_PER_MIN)
     {
-        return Err(AppError::RateLimited.into());
+        return contact_rate_limited(&s.pool).await;
     }
     // Honeypot: bots fill the hidden field — reject without storing (still 200
     // so scrapers cannot tell they were caught). Spam-rule hits are kept as spam.
     if !b.website.trim().is_empty() {
+        let _ = db::bump_contact_honeypot(&s.pool).await;
         return Ok(Json(json!({ "ok": true })));
     }
     let (ip_hits, email_hits) = db::contact_recent(&s.pool, &ip, &email).await?;
     if ip_hits >= CONTACT_IP_PER_HOUR || email_hits >= CONTACT_EMAIL_PER_HOUR {
-        return Err(AppError::RateLimited.into());
+        return contact_rate_limited(&s.pool).await;
     }
     let rules = db::spam_rules(&s.pool).await?;
     let spam = db::spam_match(&rules, &email, &b.subject, msg).is_some();
@@ -646,9 +708,10 @@ pub async fn contact_list(
     _p: RequirePermission<perms::TicketsManage>,
     Query(q): Query<ContactQuery>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "messages": db::contacts(&s.pool, q.status.as_deref()).await? }),
-    ))
+    Ok(Json(json!({
+        "messages": db::contacts(&s.pool, q.status.as_deref()).await?,
+        "metrics": db::contact_metrics(&s.pool).await?,
+    })))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

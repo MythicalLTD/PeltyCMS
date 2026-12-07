@@ -39,10 +39,28 @@ export function ContactPage() {
               <div className="grid gap-1.5"><Label htmlFor="c-email">{t("contact.email")}</Label><Input id="c-email" type="email" autoComplete="email" value={f.email} onChange={set("email")} required /></div>
               <div className="grid gap-1.5"><Label htmlFor="c-subject">{t("contact.subject")}</Label><Input id="c-subject" maxLength={200} value={f.subject} onChange={set("subject")} /></div>
               <div className="grid gap-1.5"><Label htmlFor="c-msg">{t("contact.message")}</Label><Textarea id="c-msg" rows={6} maxLength={10000} value={f.message} onChange={set("message")} required /></div>
-              {/* Honeypot: off-screen (not display:none) so naive bots still fill it; people and AT skip it. */}
-              <div aria-hidden="true" className="pointer-events-none absolute -left-[10000px] h-px w-px overflow-hidden opacity-0">
-                <label htmlFor="c-website">Website</label>
-                <input id="c-website" type="text" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} />
+              {/* Honeypot: off-screen + aria-hidden (not display:none / sr-only) so bots still fill it; people and AT skip it. */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-[10000px] top-auto h-px w-px overflow-hidden opacity-0"
+                style={{ clip: "rect(0, 0, 0, 0)" }}
+              >
+                <label htmlFor="c-website">{t("contact.website")}</label>
+                <input
+                  id="c-website"
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  value={f.website}
+                  onChange={set("website")}
+                />
               </div>
               <Captcha form="contact" />
               <FormError message={error} />

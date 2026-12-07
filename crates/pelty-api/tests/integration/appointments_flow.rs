@@ -210,3 +210,41 @@ async fn staff_appointments_crud() {
         .iter()
         .any(|x| x["id"] == id));
 }
+    let staff_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&staff.email)
+        .fetch_one(&st.pool)
+    let ticket_number = ticket.body["ticket"]["number"].as_i64().unwrap();
+    // Resolve ticket by number + assign staff + explicit start time.
+            "starts_at": "2030-06-15T14:30:00Z",
+            "ticket_number": ticket_number,
+            "assigned_to": staff_id,
+            "notes": "Afternoon call"
+        "/api/v1/admin/appointments?from=2030-06-01&to=2030-06-30&status=scheduled",
+    assert_eq!(item["starts_at"], "2030-06-15T14:30:00Z");
+    assert_eq!(item["notes"], "Afternoon call");
+    assert_eq!(item["assigned_to"], staff_id.to_string());
+    assert_eq!(item["status"], "scheduled");
+    let mine = call(
+        &format!("/api/v1/admin/appointments?assigned_to={staff_id}"),
+    assert!(mine.body["items"]
+                "starts_at": "2030-06-16T10:00:00Z",
+                "assigned_to": null,
+                "notes": "Rescheduled",
+                "status": "scheduled"
+    assert_eq!(item["starts_at"], "2030-06-16T10:00:00Z");
+    assert!(item["assigned_to"].is_null());
+    // Completing removes it from the ops calendar and scheduled list.
+                "starts_at": "2030-06-16T10:00:00Z",
+                "notes": "Rescheduled",
+                "status": "completed"
+    let open = call(
+        "/api/v1/admin/appointments?status=scheduled",
+    assert!(!open.body["items"]
+    let done = call(
+        "/api/v1/admin/appointments?status=completed",
+    let item = done.body["items"]
+        .expect("completed appointment");
+    assert_eq!(item["status"], "completed");
+    assert!(item["completed_at"].as_str().is_some());
+    assert!(!cal.body["items"]
+        "/api/v1/admin/appointments?status=all",
