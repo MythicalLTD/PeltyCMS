@@ -5,11 +5,16 @@ use pelty_database::invoices;
 use rust_decimal::Decimal;
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
+use tokio::sync::Mutex;
 use uuid::Uuid;
+
+/// Shared overdue settings key — serialize tests that mutate it.
+static OVERDUE_SETTINGS: Mutex<()> = Mutex::const_new(());
 
 // One test: it drives the global daily automation with a synthetic "today".
 #[tokio::test]
 async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
+    let _guard = OVERDUE_SETTINGS.lock().await;
     let (app, st) = app().await;
     let pool = &st.pool;
     let admin = sess(&app, &st, "admin").await;
@@ -147,6 +152,11 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         .any(|m| m.invoice_id == inv));
 
     // Day 3: a separate late-fee invoice of 5.00 + 10%, charged once.
+    // Re-apply settings: parallel suites may reset the shared overdue key.
+    let set = call(&app, "PUT", "/api/v1/admin/settings/overdue", Some(json!({
+        "enabled": true, "reminder_days": [7, 1], "late_fee_days": 3, "late_fee_fixed": "5.00", "late_fee_percent": "10", "suspend_days": 10
+    })), &admin.h()).await;
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.body);
     let r = run(3).await.unwrap();
     let f: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
     assert_eq!(f.len(), 1);
