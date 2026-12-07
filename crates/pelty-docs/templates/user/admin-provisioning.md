@@ -21,6 +21,21 @@ Clients can sign in to their panel from the service page with a one-time token (
 
 - **cPanel / WHM** creates a real session token via the API.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
+- **SSL reseller** calls the upstream `POST /orders/{id}/login` when the provider exposes a portal; otherwise the SSO button stays hidden.
+
+## SSL reseller certificates
+
+- Order certificates with CSR / DCV, then **status**, **resend validation**, **download**, **reissue** (new CSR) and **renew** from the client module panel.
+- Automation task **ssl.daily** mails upcoming-expiry notices (30 / 14 / 7 / 1 days) and auto-renews with the reseller within 14 days of `valid_until` when the service is not cancelling. Paid renewal invoices also trigger a vendor renew.
+- Catalog sync feeds Admin → Marketplace. Suspend is a no-op; terminate cancels the order.
+
+### Softaculous / Installatron (cPanel)
+
+WHMCS Extended-style one-click installers on **cPanel / WHM** products:
+
+- Product fields: `auto_installer` (`none`, `softaculous`, `installatron`, or `both`), `installer_enabled` (checkbox), optional `installer_apps` allowlist, and optional `installer_default_app` for a Site Software deep-link.
+- Client actions **Softaculous** / **Installatron** open a WHM `create_user_session` deep-link (`app=Softaculous` / `Installatron`, overridable on the server).
+- Optional server fields `softaculous_url` + API key/pass (Softaculous Remote) and/or `installatron_url` + `installatron_key` enable **vendor catalog sync** of installer apps (`POST /api/v1/admin/servers/{id}/vendor-catalog/sync`).
 
 ## Custom-field kit
 

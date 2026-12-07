@@ -29,9 +29,14 @@ describe("invoice tax display", () => {
     render(<I18nProvider><InvoiceLines d={d} /></I18nProvider>);
     expect(screen.getByTestId("tax-notes").textContent).toContain("DE123456789");
   });
-  it("shows the tax-exempt notice when frozen on the customer snapshot", () => {
-    const d = { ...base, invoice: { ...base.invoice, tax_total: "0", customer_snapshot: { tax_exempt: true } } };
+  it("shows tax id and VAT from the snapshot without reverse charge", () => {
+    const d = { ...base, invoice: { ...base.invoice, customer_snapshot: { vat_number: "RO12345678", tax_id: "J40/1/2020" } } };
     render(<I18nProvider><InvoiceLines d={d} /></I18nProvider>);
-    expect(screen.getByTestId("tax-notes").textContent).toMatch(/tax exempt/i);
+    const notes = screen.getByTestId("tax-notes").textContent ?? "";
+    expect(notes).toContain("RO12345678");
+    expect(notes).toContain("J40/1/2020");
   });
 });
+  it("shows the tax-exempt notice when frozen on the customer snapshot", () => {
+    const d = { ...base, invoice: { ...base.invoice, tax_total: "0", customer_snapshot: { tax_exempt: true } } };
+    expect(screen.getByTestId("tax-notes").textContent).toMatch(/tax exempt/i);

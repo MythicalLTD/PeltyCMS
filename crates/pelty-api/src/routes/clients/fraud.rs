@@ -217,7 +217,7 @@ pub async fn reject_check(
     let b = body.map(|Json(b)| b).unwrap_or_default();
     let note = b.note.trim();
     let (_, order) = open_check(&s, id, note).await?;
-    s.orders().cancel(order, true).await?;
+    s.orders().cancel(order, true, u.user_id).await?;
     let c = fraud::decide(&s.pool, id, "rejected", u.user_id, note).await?;
     audit::record(
         &s.pool,
