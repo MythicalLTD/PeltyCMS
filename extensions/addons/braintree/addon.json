@@ -1,0 +1,30 @@
+{
+  "id": "gateway-braintree",
+  "name": "Braintree",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "braintree",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.braintree",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "payments.braintree-api.com",
+      "payments.sandbox.braintree-api.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "public_key",
+      "private_key",
+      "merchant_id"
+    ]
+  },
+  "settings": [],
+  "maturity": "mock"
+}

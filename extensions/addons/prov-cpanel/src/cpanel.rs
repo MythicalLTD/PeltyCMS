@@ -20,9 +20,9 @@
 //! * HestiaCP, `access_key:secret_key` hash, form API with `returncode`.
 //! * ISPConfig, remote user password; JSON remote API with session login.
 use crate::installer::{
-    filter_catalog, installatron_app, kind_enabled, parse_installatron_catalog,
-    parse_softaculous_catalog, script_app, softaculous_app, INSTALLER_INSTALLATRON,
-    INSTALLER_SOFTACULOUS,
+    filter_catalog, installatron_app, installatron_payload, kind_enabled,
+    parse_installatron_catalog, parse_softaculous_catalog, script_app, softaculous_app,
+    softaculous_check, sso_installer_kind, INSTALLER_INSTALLATRON, INSTALLER_SOFTACULOUS,
 };
 use pelty_provisioning::client_area::PASSWORD_FIELD;
 use pelty_provisioning::http::call_raw;
@@ -159,7 +159,8 @@ async fn softaculous_remote_home(server: &ServerConn) -> ProvisionResult<Value> 
         "/index.php?{}&act=home&api=json",
         form(&[("api_key", key), ("api_pass", pass)])
     );
-    call_raw(&remote, Method::GET, &path, &[("accept", JSON)], None).await
+    let v = call_raw(&remote, Method::GET, &path, &[("accept", JSON)], None).await?;
+    softaculous_check(&v).map_err(|msg| err(msg))
 }
 
 /// Installatron Server browser list (`cmd=browser`).
@@ -186,15 +187,20 @@ async fn installatron_browser(server: &ServerConn) -> ProvisionResult<Value> {
         api_key: server.api_key.clone(),
         config: server.config.clone(),
     };
-    let body = form(&[("cmd", "browser")]);
-    call_raw(
+    let body = form(&[("cmd", "browser"), ("api_key", key)]);
+    let v = call_raw(
         &remote,
         Method::POST,
         "/",
-        &[("accept", JSON), ("x-api-key", key)],
+        &[
+            ("accept", JSON),
+            ("x-api-key", key),
+            ("x-installatron-api-key", key),
+        ],
         Some(("application/x-www-form-urlencoded", body)),
     )
-    .await
+    .await?;
+    installatron_payload(&v).map_err(|msg| err(msg))
 }
 
 impl Cpanel {
@@ -223,6 +229,7 @@ impl ProvisioningModule for Cpanel {
                 fld!("installatron_url", "text", false),
                 fld!("installatron_key", "password", false),
                 fld!("installatron_app", "text", false, "Installatron"),
+                fld!("installer_sso_prefer", "text", false),
             ],
             vec![
                 fld!("package", "text", true),
@@ -233,6 +240,7 @@ impl ProvisioningModule for Cpanel {
                 fld!("installer_enabled", "checkbox", false, true),
                 fld!("installer_apps", "textarea", false),
                 fld!("installer_default_app", "text", false),
+                fld!("installer_sso_prefer", "text", false),
             ],
         );
         ModuleInfo {
@@ -476,17 +484,10 @@ impl ProvisioningModule for Cpanel {
     ) -> BoxFuture<'a, ProvisionResult<Option<String>>> {
         Box::pin(async move {
             let _ = token;
-            // Prefer Softaculous / Installatron deep-link when the product enables it.
-            let app = if kind_enabled(&svc.product_config, INSTALLER_SOFTACULOUS)
-                && !kind_enabled(&svc.product_config, INSTALLER_INSTALLATRON)
-            {
-                softaculous_app(&server.config)
-            } else if kind_enabled(&svc.product_config, INSTALLER_INSTALLATRON)
-                && !kind_enabled(&svc.product_config, INSTALLER_SOFTACULOUS)
-            {
-                installatron_app(&server.config)
-            } else {
-                ""
+            let app = match sso_installer_kind(&server.config, &svc.product_config) {
+                Some(INSTALLER_SOFTACULOUS) => softaculous_app(&server.config),
+                Some(INSTALLER_INSTALLATRON) => installatron_app(&server.config),
+                _ => "",
             };
             session_url(server, remote_id(svc)?, app).await
         })
@@ -511,9 +512,6 @@ impl ProvisioningModule for Cpanel {
             if rows.is_empty() {
                 return Ok(None);
             }
-            // Deduplicate by sku (Softaculous wins on collision).
-            let mut seen = std::collections::BTreeSet::new();
-            rows.retain(|p| seen.insert(p.sku.to_ascii_lowercase()));
             Ok(Some(filter_catalog(rows, &json!({}))))
         })
     }

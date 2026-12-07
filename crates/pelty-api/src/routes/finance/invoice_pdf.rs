@@ -468,3 +468,27 @@ mod pdf_filter_tests {
         assert!(clamp_lines(&json!("nope"), 2).is_none());
     }
 }
+use crate::extract::{perms, CurrentUser, RequirePermission};
+use pelty_database::{audit, invoices, overdue};
+use serde_json::{json, Value};
+        out.push(opt(c, "email"));
+pub async fn build(
+    show_line_notes: bool,
+) -> ApiResult<Vec<u8>> {
+            notes: if show_line_notes {
+                i.notes.clone()
+                String::new()
+            },
+        totals.push((t("pdf.balance_due"), money(inv.balance(), exp, cur), true));
+    let locale = overdue::recipient(&s.pool, cid)
+        .and_then(|r| r.2)
+        .filter(|l| s.i18n.has(l))
+        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let show_notes = branding::get(&s.pool).await?.show_line_notes_client;
+    let bytes = build(&s, &inv, &locale, show_notes).await?;
+    let locale = overdue::recipient(&s.pool, inv.customer_id)
+        .and_then(|r| r.2)
+        .filter(|l| s.i18n.has(l))
+        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let bytes = build(&s, &inv, &locale, true).await?;
+    use super::clamp_lines;
