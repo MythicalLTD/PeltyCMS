@@ -597,10 +597,7 @@ mod flow_tests {
         );
         let want = format!(
             "Basic {}",
-            base64::Engine::encode(
-                &base64::engine::general_purpose::STANDARD,
-                b"cid:csec"
-            )
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"cid:csec")
         );
         assert_eq!(sent[0].header("authorization"), Some(want.as_str()));
         assert!(sent[3].url.ends_with("/v2/checkout/orders/ORDER-9/capture"));

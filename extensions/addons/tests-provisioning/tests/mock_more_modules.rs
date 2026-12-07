@@ -42,7 +42,8 @@ async fn handler(
     });
     for (rm, rp, st, rb) in m.routes.iter() {
         if rm == method.as_str() && path.starts_with(rp.as_str()) {
-            let mut res = (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            let mut res =
+                (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
             // Keystone puts the token only in X-Subject-Token.
             if path.contains("/auth/tokens") {
                 res.headers_mut()

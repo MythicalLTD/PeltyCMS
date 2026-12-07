@@ -309,9 +309,7 @@ mod tests {
             }
         );
         let last = &t.requests()[0];
-        assert!(last
-            .url
-            .ends_with("/payments/7914073381342284/refunds"));
+        assert!(last.url.ends_with("/payments/7914073381342284/refunds"));
         assert_eq!(last.header("Idempotency-Key"), Some("rk"));
         assert_eq!(last.header("X-API-Key"), Some("AQE"));
         let v: serde_json::Value = serde_json::from_str(&last.body).unwrap();
@@ -341,7 +339,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
-            (WebhookKind::Refunded, Some("7914073381342284"), Some("pay_1"))
+            (
+                WebhookKind::Refunded,
+                Some("7914073381342284"),
+                Some("pay_1")
+            )
         );
     }
 

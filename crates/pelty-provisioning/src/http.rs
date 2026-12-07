@@ -359,7 +359,10 @@ pub fn classify(status: u16, text: &str) -> ProvisionResult<Value> {
 /// http(s) URL without credentials, link-local/metadata refused, body capped.
 /// Returns `(status, body, lower-cased response headers)`.
 #[cfg(not(target_family = "wasm"))]
-pub async fn fetch(r: RawRequest, max: usize) -> Result<(u16, String, Vec<(String, String)>), String> {
+pub async fn fetch(
+    r: RawRequest,
+    max: usize,
+) -> Result<(u16, String, Vec<(String, String)>), String> {
     if !(r.url.starts_with("https://") || r.url.starts_with("http://")) {
         return Err("url must be http(s)".into());
     }
@@ -398,11 +401,7 @@ pub async fn fetch(r: RawRequest, max: usize) -> Result<(u16, String, Vec<(Strin
         }
         out.extend_from_slice(&chunk);
     }
-    Ok((
-        status,
-        String::from_utf8_lossy(&out).into_owned(),
-        rh,
-    ))
+    Ok((status, String::from_utf8_lossy(&out).into_owned(), rh))
 }
 
 #[cfg(not(target_family = "wasm"))]
