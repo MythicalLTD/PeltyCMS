@@ -1,6 +1,7 @@
 //! Knowledge base and announcements: public reads (published only) and the
 //! staff editor (`content.manage`). Bodies are plain text / Markdown; the
-//! frontend renders them as text, never as raw HTML.
+//! frontend renders them through an allowlisted Markdown viewer, never as
+//! raw HTML.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::routes::{paged, Page};
@@ -83,6 +84,9 @@ pub struct ArticleBody {
     pub slug: String,
     pub title: String,
     pub body: String,
+    /// SEO meta description (empty clears / leaves unset). Max 300 chars.
+    #[serde(default)]
+    pub meta_description: String,
     #[serde(default)]
     pub locale: Option<String>,
     #[serde(default)]
@@ -388,13 +392,21 @@ pub async fn admin_article(
     ))
 }
 
-fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
+fn check_article(
+    s: &AppState,
+    b: &ArticleBody,
+) -> Result<(String, String, Option<String>), AppError> {
     if !valid_slug(&b.slug, 120) {
         return Err(AppError::Validation("error.invalid_slug"));
     }
     body(&b.body, 100_000)?;
+    let meta = b.meta_description.trim();
+    if meta.chars().count() > 300 {
+        return Err(AppError::Validation("error.invalid_meta_description"));
+    }
     Ok((
         text(&b.title, 200, "error.invalid_title")?,
+        meta.to_string(),
         content_locale(s, &b.locale)?,
     ))
 }
@@ -405,7 +417,7 @@ pub async fn create_article(
     RequirePermission(u, _): RequirePermission<perms::ContentManage>,
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
-    let (title, locale) = check_article(&s, &b)?;
+    let (title, meta_description, locale) = check_article(&s, &b)?;
     let a = content::create_article(
         &s.pool,
         &ArticleInput {
@@ -413,6 +425,7 @@ pub async fn create_article(
             slug: &b.slug,
             title: &title,
             body: &b.body,
+            meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
             is_featured: b.is_featured,
@@ -438,7 +451,7 @@ pub async fn update_article(
     Path(id): Path<Uuid>,
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
-    let (title, locale) = check_article(&s, &b)?;
+    let (title, meta_description, locale) = check_article(&s, &b)?;
     let a = content::update_article(
         &s.pool,
         id,
@@ -447,6 +460,7 @@ pub async fn update_article(
             slug: &b.slug,
             title: &title,
             body: &b.body,
+            meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
             is_featured: b.is_featured,
@@ -592,3 +606,31 @@ pub async fn delete_announcement(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+//! frontend renders them as text, never as raw HTML.
+    /// Manual related article IDs (order preserved). Omitted = leave unchanged
+    /// on update; empty list clears. Create defaults to none.
+    pub related_ids: Option<Vec<Uuid>>,
+    let related = content::related_articles(&s.pool, &a, public_locale(&s, &q.locale), 8).await?;
+    Ok(Json(json!({ "article": a, "related": related })))
+    let a = content::article(&s.pool, id)
+    let related_ids = content::related_ids(&s.pool, id).await?;
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+fn check_related_ids(ids: &Option<Vec<Uuid>>) -> Result<Option<Vec<Uuid>>, AppError> {
+    match ids {
+        Some(ids) if ids.len() > 20 => Err(AppError::Validation("error.validation")),
+        Some(ids) => Ok(Some(ids.clone())),
+fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
+    let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, a.id, ids).await?;
+    let related_ids = content::related_ids(&s.pool, a.id).await?;
+        json!({ "slug": a.slug, "related": related_ids.len() }),
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+    let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, id, ids).await?;
+    let related_ids = content::related_ids(&s.pool, id).await?;
+        json!({ "published": a.is_published, "related": related_ids.len() }),
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
