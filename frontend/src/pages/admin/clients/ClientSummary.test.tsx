@@ -208,6 +208,14 @@ describe("unified customer workspace", () => {
     const { fetcher } = mount(data, ["customers.read"], "/admin/customers/c1?tab=emails");
     await screen.findAllByText("Welcome Ada");
     expect(fetcher.mock.calls.some(([u]) => /email-log|\/emails/.test(u))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Send email" })).toBeNull();
+  });
+  it("offers Send email for staff who can manage the customer", async () => {
+    const data = workspace("c1", true); data.emails = [];
+    const { fetcher } = mount(data, ["customers.manage"], "/admin/customers/c1?tab=emails");
+    const btn = await screen.findByRole("button", { name: "Send email" });
+    fireEvent.click(btn);
+    await waitFor(() => expect(fetcher.mock.calls.some(([u]) => String(u).includes("/admin/customer-email-templates"))).toBe(true));
   });
   it("preserves payment, credit, and refund details", async () => {
     const data = workspace(); data.access.finance = true;
