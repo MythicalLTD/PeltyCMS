@@ -246,6 +246,27 @@ pub async fn fail(pool: &PgPool, id: Uuid, error: &str) -> AppResult<Refund> {
     Ok(r)
 }
 
+/// Settle a pending refund when the provider webhook names the refund object
+/// (Stripe `re_*`, etc.). No-op when nothing is pending for that reference.
+pub async fn complete_pending_by_provider_ref(
+    pool: &PgPool,
+    gateway: &str,
+    provider_ref: &str,
+) -> AppResult<Option<Refund>> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM refunds WHERE gateway = $1 AND provider_ref = $2 AND status = 'pending' LIMIT 1",
+    )
+    .bind(gateway)
+    .bind(provider_ref)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    match id {
+        Some(id) => Ok(Some(complete(pool, id, Some(provider_ref)).await?)),
+        None => Ok(None),
+    }
+}
+
 /// The gateway accepted the refund but settles it later (webhook).
 pub async fn mark_pending_ref(
     pool: &PgPool,

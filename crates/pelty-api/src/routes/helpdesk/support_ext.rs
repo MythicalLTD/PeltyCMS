@@ -507,6 +507,13 @@ pub fn valid_email(e: &str) -> bool {
         })
 }
 
+/// Public contact form: tighter than the login budget (bots hammer this).
+const CONTACT_IP_PER_MIN: u32 = 5;
+const CONTACT_EMAIL_PER_MIN: u32 = 3;
+/// Sustained hourly caps (on top of the short in-memory window).
+const CONTACT_IP_PER_HOUR: i64 = 10;
+const CONTACT_EMAIL_PER_HOUR: i64 = 5;
+
 #[utoipa::path(post, path = "/api/v1/public/contact", responses((status = 200), (status = 422), (status = 429)))]
 pub async fn contact_submit(
     State(s): State<AppState>,
@@ -515,7 +522,10 @@ pub async fn contact_submit(
     Json(b): Json<ContactBody>,
 ) -> ApiResult<Json<Value>> {
     let ip = ip_of(&ext);
-    if !s.auth_limiter.check(&format!("contact:{ip}")) {
+    if !s
+        .auth_limiter
+        .check_n(&format!("contact:{ip}"), CONTACT_IP_PER_MIN)
+    {
         return Err(AppError::RateLimited.into());
     }
     crate::captcha::require(&s, &headers, "contact", Some(&ip)).await?;
@@ -533,9 +543,23 @@ pub async fn contact_submit(
     {
         return Err(AppError::Validation("error.invalid_contact").into());
     }
+    if !s
+        .auth_limiter
+        .check_n(&format!("contact:email:{email}"), CONTACT_EMAIL_PER_MIN)
+    {
+        return Err(AppError::RateLimited.into());
+    }
+    // Honeypot: bots fill the hidden field — reject without storing (still 200
+    // so scrapers cannot tell they were caught). Spam-rule hits are kept as spam.
+    if !b.website.trim().is_empty() {
+        return Ok(Json(json!({ "ok": true })));
+    }
+    let (ip_hits, email_hits) = db::contact_recent(&s.pool, &ip, &email).await?;
+    if ip_hits >= CONTACT_IP_PER_HOUR || email_hits >= CONTACT_EMAIL_PER_HOUR {
+        return Err(AppError::RateLimited.into());
+    }
     let rules = db::spam_rules(&s.pool).await?;
-    // Honeypot hits and spam-rule matches are stored as spam, answered as success.
-    let spam = !b.website.is_empty() || db::spam_match(&rules, &email, &b.subject, msg).is_some();
+    let spam = db::spam_match(&rules, &email, &b.subject, msg).is_some();
     let subject = if b.subject.trim().is_empty() {
         "(no subject)"
     } else {
