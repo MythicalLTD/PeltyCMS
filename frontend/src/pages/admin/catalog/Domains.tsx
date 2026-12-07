@@ -419,3 +419,26 @@ export function AdminDomainPage() {
     </div>
   );
 }
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+function TldTools() {
+      ? api<{ updated: number }>("/admin/tlds/bulk-adjust", { method: "POST", body: { percent, currency: currency.trim() || null } })
+      <Button variant="outline" onClick={() => { setOpen("adjust"); setMsg(null); setError(null); }}>{t("domains.bulk_adjust")}</Button>
+      <div className="flex flex-wrap gap-2"><TldDialog trigger={<Button><PlusIcon aria-hidden />{t("domains.add_tld")}</Button>} /><TldTools /></div>
+      <ListCard<Tld> rows={data?.items} rowKey={(x) => `${x.tld}-${x.currency}`} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.no_tlds")}
+        { key: "sync_contacts", label: t("mass.sync_contacts"), endpoint: "/admin/domains/bulk" },
+  const syncWhois = useMutation({
+    mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/contact/sync`, { method: "POST" }),
+    onSuccess: (r) => { done(r); toast.success(t("domains.whois_refreshed")); },
+    onError: onErr,
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
+              <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
+              <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+              <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <CardTitle>{t("domains.whois")}</CardTitle>
+            <Button type="button" size="sm" variant="outline" onClick={() => syncWhois.mutate()} disabled={syncWhois.isPending}>
+              <ArrowClockwiseIcon aria-hidden />{t("domains.refresh_whois")}
+            </Button>
+          </CardHeader>

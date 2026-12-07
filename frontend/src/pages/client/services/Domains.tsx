@@ -304,3 +304,29 @@ export function ClientDomainPage() {
     </div>
   );
 }
+import { ArrowClockwiseIcon, ArrowLeftIcon, CopyIcon, GlobeIcon, KeyIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+  const refreshWhois = useMutation({
+    mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact/sync`, { method: "POST" }),
+    onSuccess: (r) => { done(r); setContact(null); setPrivacy(null); toast.success(t("domains.whois_refreshed")); },
+    onError: onErr,
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="d-ar">{t("domains.auto_renew")}</Label>
+              <Switch id="d-ar" checked={d.auto_renew} disabled={autoRenew.isPending} onCheckedChange={(v) => autoRenew.mutate(v)} /></div>
+            {RENEWABLE.includes(d.status) && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
+            {d.status === "active" && (
+              <Textarea aria-label={t("domains.nameservers")} rows={4} disabled={!editable} value={ns ?? d.nameservers.join("\n")} onChange={(e) => setNs(e.target.value)} />
+              <Button type="submit" className="w-fit" disabled={!editable || ns === null || saveNs.isPending}>{t("common.save")}</Button>
+          <div className="flex items-center justify-between gap-2"><Label htmlFor="d-lock">{t("domains.registrar_lock")}</Label>
+            <Switch id="d-lock" checked={!!d.registrar_lock} disabled={!editable || addons.isPending} onCheckedChange={(v) => addons.mutate({ registrar_lock: v })} /></div>
+      <Replaceable section="whois" ctx={{ domain_id: d.id, status: d.status }}><Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle>{t("domains.whois")}</CardTitle>
+          <Button type="button" size="sm" variant="outline" disabled={refreshWhois.isPending || d.status === "pending"} onClick={() => refreshWhois.mutate()}>
+            <ArrowClockwiseIcon aria-hidden />{t("domains.refresh_whois")}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); saveContact.mutate(); }}>
+            <ContactFields idPrefix="c" value={contact ?? d.contact} onChange={setContact} />
+            <div className="flex items-center gap-2"><Switch id="c-priv" checked={privacy ?? d.privacy} onCheckedChange={(v) => { setPrivacy(v); if (!contact) setContact(d.contact); }} /><Label htmlFor="c-priv">{t("domains.privacy")}</Label></div>
+            <Button type="submit" className="w-fit" disabled={!contact || saveContact.isPending}>{t("common.save")}</Button>
+          </form>

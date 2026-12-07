@@ -6505,7 +6505,7 @@
   "addons.maturity.sandbox": "Verificat în sandbox",
   "addons.maturity.live": "Verificat live",
   "addons.maturity_hint": "Apelurile HTTP ale acestui addon sunt acoperite doar de teste mock offline. Nu îl trata ca gata de producție până la verificarea în sandbox sau live.",
-  "mass.sync": "Sincronizează cu registrarul",
+  "mass.sync": "Sync with registrar",
   "quotes.edit": "Editează oferta",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
   "provisioning.field.sso_path": "Panel SSO plugin path (default /sso)",
@@ -6854,5 +6854,10 @@
   "netstatus.filter_resolved": "Rezolvate",
   "addons.desc.gateway.payu": "Checkout redirect PayU OpenPayU (stil Europa / România).",
   "gateways.setting.pos_id": "ID POS comerciant (implicit client_id)",
-  "gateways.setting.customer_ip": "IP client trimis către PayU (implicit sandbox 127.0.0.1)"
+  "gateways.setting.customer_ip": "IP client trimis către PayU (implicit sandbox 127.0.0.1)",
+  "mass.sync_contacts": "Refresh WHOIS contacts",
+  "domains.refresh_whois": "Refresh from registrar",
+  "domains.bulk_sync_contacts": "Bulk refresh WHOIS",
+  "domains.bulk_sync_contacts_hint": "Pull registrant / WHOIS contacts from the registrar for each selected domain.",
+  "domains.whois_refreshed": "WHOIS contact refreshed from the registrar."
 }

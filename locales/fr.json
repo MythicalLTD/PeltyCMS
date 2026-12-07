@@ -6854,5 +6854,10 @@
   "netstatus.filter_resolved": "Resolved",
   "addons.desc.gateway.payu": "PayU OpenPayU redirect checkout (Europe / Romania-style).",
   "gateways.setting.pos_id": "Merchant POS id (defaults to client_id)",
-  "gateways.setting.customer_ip": "Customer IP sent to PayU (sandbox default 127.0.0.1)"
+  "gateways.setting.customer_ip": "Customer IP sent to PayU (sandbox default 127.0.0.1)",
+  "mass.sync_contacts": "Refresh WHOIS contacts",
+  "domains.refresh_whois": "Refresh from registrar",
+  "domains.bulk_sync_contacts": "Bulk refresh WHOIS",
+  "domains.bulk_sync_contacts_hint": "Pull registrant / WHOIS contacts from the registrar for each selected domain.",
+  "domains.whois_refreshed": "WHOIS contact refreshed from the registrar."
 }

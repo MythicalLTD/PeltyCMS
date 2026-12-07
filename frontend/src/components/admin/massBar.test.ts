@@ -25,3 +25,5 @@ import { massBody } from "./MassBar";
   it("attaches optional reason as value when set", () => {
     expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "")).toEqual({ ids: ["a"], action: "suspend" });
     expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "billing")).toEqual({ ids: ["a"], action: "suspend", value: "billing" });
+    expect(massBody({ key: "sync_contacts", label: "" }, ["a"], null)).toEqual({ ids: ["a"], action: "sync_contacts" });
+    expect(massEndpoint({ key: "sync_contacts", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");

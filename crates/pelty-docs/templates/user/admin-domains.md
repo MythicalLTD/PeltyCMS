@@ -13,6 +13,8 @@ On the **Pricing** tab you can select extensions and bulk-edit active state, gro
 
 Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
 
+Staff can **Sync with registrar** (expiry, status, nameservers and WHOIS contact when the registrar returns it) or **Refresh WHOIS contacts** alone from a domain’s detail page or the domains mass bar. Clients have the same WHOIS refresh on their domain page and in bulk actions.
+
 ## Registrars
 
 Registrars are addons of kind `registrar`. Install, then configure their API credentials in the addon settings:

@@ -116,6 +116,10 @@ pub fn router() -> Router<AppState> {
         .route("/client/domains/{id}", get(client_get))
         .route("/client/domains/{id}/nameservers", put(client_ns))
         .route("/client/domains/{id}/contact", put(client_contact))
+        .route(
+            "/client/domains/{id}/contact/sync",
+            post(client_contact_sync),
+        )
         .route("/client/domains/{id}/auto-renew", put(client_auto_renew))
         .route("/client/domains/{id}/renew", post(client_renew))
         .route("/client/domains/{id}/epp", post(client_epp))
@@ -129,6 +133,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
+        .route("/admin/domains/{id}/contact/sync", post(admin_contact_sync))
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
             "/client/domains/{id}/dns",
@@ -566,6 +571,32 @@ pub async fn client_contact(
     Ok(out)
 }
 
+/// Pull the registrar's WHOIS / registrant contact into the local domain row.
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/contact/sync", responses((status = 200), (status = 422)))]
+pub async fn client_contact_sync(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    sync_contact_one(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.contact_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.contact_synced",
+        json!({ "domain_id": id, "by_staff": false }),
+    ));
+    detail(&s, s.domains().get_owned(id, c).await?).await
+}
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct AutoRenewBody {
     pub auto_renew: bool,
@@ -889,6 +920,9 @@ pub async fn admin_sync(
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(id, &info.nameservers).await?;
     }
+    if let Ok(c) = reg.get_contact(&d.name).await {
+        let _ = apply_remote_contact(&s, &d, &c, false).await;
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -901,6 +935,31 @@ pub async fn admin_sync(
     s.emit(pelty_extensions::events::DomainEvent::new(
         "domain.synced",
         json!({ "domain_id": id }),
+    ));
+    detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
+}
+
+/// Refresh WHOIS / registrant contact from the registrar (staff).
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/contact/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_contact_sync(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    sync_contact_one(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.contact_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "by": "admin" }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.contact_synced",
+        json!({ "domain_id": id, "by_staff": true }),
     ));
     detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
@@ -1112,7 +1171,8 @@ pub async fn client_addons(
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct BulkBody {
     pub ids: Vec<Uuid>,
-    /// `nameservers` | `auto_renew` | `lock` | `renew` (client); admin also `status`, `sync`.
+    /// `nameservers` | `auto_renew` | `lock` | `renew` | `sync_contacts` (client);
+    /// admin also `status`, `sync`.
     pub action: String,
     #[serde(default)]
     pub nameservers: Vec<String>,
@@ -1163,6 +1223,7 @@ async fn bulk_one(
                 .ok_or(AppError::Conflict("error.renewal_exists"))?;
             Ok(json!({ "invoice_id": inv.id }))
         }
+        "sync_contacts" => sync_contact_one(s, d).await.map(|_| json!(null)),
         "status" if admin => s
             .domains()
             .admin_update(d.id, b.status.as_deref(), None, None)
@@ -1253,7 +1314,48 @@ pub async fn admin_bulk(
     Ok(out)
 }
 
-/// Pull the registrar's view (expiry, status, nameservers) into the database.
+/// Apply a registrar WHOIS contact locally. When `strict`, invalid contacts
+/// fail; otherwise they are skipped (used by full domain sync).
+async fn apply_remote_contact(
+    s: &AppState,
+    d: &Domain,
+    contact: &Contact,
+    strict: bool,
+) -> ApiResult<()> {
+    let v = match validate_contact(contact) {
+        Ok(v) => v,
+        Err(e) if strict => return Err(e),
+        Err(_) => return Ok(()),
+    };
+    let before = d.clone();
+    s.domains().set_contact(d.id, &v, d.privacy).await?;
+    let after = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
+    crate::registrant_verify::contact_changed(
+        s,
+        &before,
+        &after,
+        time::OffsetDateTime::now_utc().date(),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Pull only the registrar's WHOIS / registrant contact into the database.
+pub async fn sync_contact_one(s: &AppState, d: &Domain) -> ApiResult<()> {
+    let reg = crate::addons::registrar(s, &d.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    let c = match reg.get_contact(&d.name).await {
+        Ok(c) if !c.name.trim().is_empty() || !c.email.trim().is_empty() => c,
+        Ok(_) | Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Validation("error.whois_unavailable").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    };
+    apply_remote_contact(s, d, &c, true).await
+}
+
+/// Pull the registrar's view (expiry, status, nameservers, WHOIS contact) into the database.
 pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
@@ -1276,6 +1378,9 @@ pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     s.domains().mark_synced(d.id, exp, status, None).await?;
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(d.id, &info.nameservers).await?;
+    }
+    if let Ok(c) = reg.get_contact(&d.name).await {
+        let _ = apply_remote_contact(s, d, &c, false).await;
     }
     Ok(())
 }
