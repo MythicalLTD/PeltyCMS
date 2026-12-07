@@ -7579,5 +7579,14 @@
   "content.search_results": "Rezultatele căutării",
   "content.clear_search": "Șterge căutarea",
   "content.clear_category": "Șterge categoria",
-  "content.no_results_hint": "Încearcă alte cuvinte cheie sau vezi articolele populare de mai jos."
+  "content.no_results_hint": "Încearcă alte cuvinte cheie sau vezi articolele populare de mai jos.",
+  "support.assign_role": "Atribuie grup de personal",
+  "support.escalate_after": "Escalează după (minute)",
+  "support.escalate_department": "Escalează la departament",
+  "support.escalate_role": "Escalează la grup de personal",
+  "support.escalate_none": "Niciunul",
+  "support.escalate_off": "Oprit",
+  "support.escalate_hint": "Tichetele fără răspuns care așteaptă personalul se scalează o singură dată după timeout.",
+  "support.departments_escalate_hint": "Piping e-mail, SLA prim răspuns și auto-escaladare (timeout / departament sau grup de personal).",
+  "error.invalid_escalation_target": "Alege un departament sau un grup de personal țintă pentru auto-escaladare."
 }

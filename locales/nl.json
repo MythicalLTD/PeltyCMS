@@ -7579,5 +7579,14 @@
   "content.search_results": "Zoekresultaten",
   "content.clear_search": "Zoekopdracht wissen",
   "content.clear_category": "Categorie wissen",
-  "content.no_results_hint": "Probeer andere zoekwoorden of bekijk de populaire artikelen hieronder."
+  "content.no_results_hint": "Probeer andere zoekwoorden of bekijk de populaire artikelen hieronder.",
+  "support.assign_role": "Personeelsgroep toewijzen",
+  "support.escalate_after": "Escaleren na (minuten)",
+  "support.escalate_department": "Escaleren naar afdeling",
+  "support.escalate_role": "Escaleren naar personeelsgroep",
+  "support.escalate_none": "Geen",
+  "support.escalate_off": "Uit",
+  "support.escalate_hint": "Onbeantwoorde tickets die op personeel wachten escaleren eenmaal na de time-out.",
+  "support.departments_escalate_hint": "E-mailpiping, first-response-SLA en auto-escalatie (time-out / afdeling of personeelsgroep).",
+  "error.invalid_escalation_target": "Kies een doelafdeling of personeelsgroep voor auto-escalatie."
 }

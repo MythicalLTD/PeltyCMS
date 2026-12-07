@@ -7579,5 +7579,14 @@
   "content.search_results": "Suchergebnisse",
   "content.clear_search": "Suche löschen",
   "content.clear_category": "Kategorie löschen",
-  "content.no_results_hint": "Andere Stichwörter versuchen oder unten beliebte Artikel durchsuchen."
+  "content.no_results_hint": "Andere Stichwörter versuchen oder unten beliebte Artikel durchsuchen.",
+  "support.assign_role": "Mitarbeitergruppe zuweisen",
+  "support.escalate_after": "Eskalieren nach (Minuten)",
+  "support.escalate_department": "Zu Abteilung eskalieren",
+  "support.escalate_role": "Zu Mitarbeitergruppe eskalieren",
+  "support.escalate_none": "Keine",
+  "support.escalate_off": "Aus",
+  "support.escalate_hint": "Unbeantwortete Tickets, die auf Personal warten, eskalieren einmalig nach dem Timeout.",
+  "support.departments_escalate_hint": "E-Mail-Piping, Reaktions-SLA und Auto-Eskalation (Timeout / Zielabteilung oder Mitarbeitergruppe).",
+  "error.invalid_escalation_target": "Wähle eine Zielabteilung oder Mitarbeitergruppe für die Auto-Eskalation."
 }

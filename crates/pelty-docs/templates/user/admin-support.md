@@ -8,7 +8,7 @@ Clients open tickets from the client area (or by email, see below). Staff work t
 
 API: `GET/POST /api/v1/admin/ticket-tags`, `PUT/DELETE /api/v1/admin/ticket-tags/{tag}`, `PUT /api/v1/admin/tickets/{id}/tags`, and `GET /api/v1/admin/tickets?tag=…`.
 
-The `tickets.escalate` task (every 5 minutes) applies the escalation rules. Tickets that wait for a client reply can be closed automatically after the configured time.
+The `tickets.escalate` task (every 5 minutes) applies escalation rules and per-department auto-escalation. Each department can set a timeout and a target department and/or staff group (role); unanswered tickets awaiting staff are moved or reassigned once, with an internal audit note on the ticket. Tickets that wait for a client reply can be closed automatically after the configured time.
 
 ## Optional AI suggested replies
 

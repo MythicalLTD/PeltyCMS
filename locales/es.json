@@ -7579,5 +7579,14 @@
   "content.search_results": "Resultados de búsqueda",
   "content.clear_search": "Borrar búsqueda",
   "content.clear_category": "Borrar categoría",
-  "content.no_results_hint": "Prueba otras palabras clave o consulta los artículos populares abajo."
+  "content.no_results_hint": "Prueba otras palabras clave o consulta los artículos populares abajo.",
+  "support.assign_role": "Asignar grupo de personal",
+  "support.escalate_after": "Escalar después de (minutos)",
+  "support.escalate_department": "Escalar al departamento",
+  "support.escalate_role": "Escalar al grupo de personal",
+  "support.escalate_none": "Ninguno",
+  "support.escalate_off": "Desactivado",
+  "support.escalate_hint": "Los tickets sin respuesta en espera de personal se escalan una vez tras el tiempo de espera.",
+  "support.departments_escalate_hint": "Canalización de correo, SLA de primera respuesta y autoescalado (tiempo / departamento o grupo).",
+  "error.invalid_escalation_target": "Elige un departamento o grupo de personal de destino para el autoescalado."
 }

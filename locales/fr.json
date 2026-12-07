@@ -7579,5 +7579,14 @@
   "content.search_results": "Résultats de recherche",
   "content.clear_search": "Effacer la recherche",
   "content.clear_category": "Effacer la catégorie",
-  "content.no_results_hint": "Essayez d'autres mots-clés ou parcourez les articles populaires ci-dessous."
+  "content.no_results_hint": "Essayez d'autres mots-clés ou parcourez les articles populaires ci-dessous.",
+  "support.assign_role": "Assigner un groupe du personnel",
+  "support.escalate_after": "Escalader après (minutes)",
+  "support.escalate_department": "Escalader vers le département",
+  "support.escalate_role": "Escalader vers le groupe du personnel",
+  "support.escalate_none": "Aucun",
+  "support.escalate_off": "Désactivé",
+  "support.escalate_hint": "Les tickets sans réponse en attente du personnel s’escaladent une fois après le délai.",
+  "support.departments_escalate_hint": "Piping e-mail, SLA de première réponse et auto-escalade (délai / département ou groupe).",
+  "error.invalid_escalation_target": "Choisissez un département ou un groupe du personnel cible pour l’auto-escalade."
 }

@@ -816,3 +816,33 @@ pub async fn feedback_request_put(
         "settings.ticket_feedback_request",
         json!({ "enabled": b.enabled }),
 /// Close idle tickets and mail each customer (`ticket_auto_closed` + optional feedback).
+            "/admin/ticket-departments/{id}/escalation",
+            put(set_department_escalation),
+        "items": support::staff(&s.pool).await?,
+        "roles": support::staff_roles(&s.pool).await?,
+pub struct DepartmentEscalationBody {
+    /// Minutes without a reply before auto-escalation; null disables.
+    pub escalate_after_minutes: Option<i32>,
+    pub escalate_to_department: Option<Uuid>,
+    /// Staff role (group) to assign from.
+    pub escalate_to_role: Option<Uuid>,
+#[utoipa::path(put, path = "/api/v1/admin/ticket-departments/{id}/escalation", request_body = DepartmentEscalationBody, responses((status = 200), (status = 422)))]
+pub async fn set_department_escalation(
+    Json(b): Json<DepartmentEscalationBody>,
+    support::set_department_escalation(
+        b.escalate_after_minutes,
+        b.escalate_to_department,
+        b.escalate_to_role,
+        "ticket.department_escalation_set",
+            "after_minutes": b.escalate_after_minutes,
+            "to_department": b.escalate_to_department,
+            "to_role": b.escalate_to_role,
+    pub assign_role: Option<Uuid>,
+    if let Some(role) = b.assign_role {
+        match pelty_database::staff::role(&s.pool, role).await {
+            Ok(_) => {}
+            Err(AppError::NotFound) => {
+                return Err(AppError::Validation("error.unknown_role").into());
+            Err(e) => return Err(e.into()),
+        assign_role: b.assign_role,
+/// Close idle tickets and mail each customer (`ticket_auto_closed`).

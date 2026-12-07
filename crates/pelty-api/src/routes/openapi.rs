@@ -1695,3 +1695,5 @@ mod coverage {
         super::usage::RecordBody, super::sso::ConsumeBody, pelty_database::bundles::BundleInput, pelty_database::bundles::ItemInput, pelty_database::bundles::Recommendations, pelty_database::ticket_statuses::StatusInput, pelty_database::ticket_statuses::TicketStatus, pelty_database::ticket_tags::TagInput, pelty_database::ticket_tags::TagDef, pelty_database::usage::MetricInput,
         super::cancellation_reasons::admin_move,
         super::cancellation_reasons::MoveReason,
+        super::support::set_department_escalation,
+        super::support::DepartmentEscalationBody,

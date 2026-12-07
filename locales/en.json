@@ -7586,5 +7586,14 @@
   "content.search_results": "Search results",
   "content.clear_search": "Clear search",
   "content.clear_category": "Clear category",
-  "content.no_results_hint": "Try different keywords, or browse popular articles below."
+  "content.no_results_hint": "Try different keywords, or browse popular articles below.",
+  "support.assign_role": "Assign staff group",
+  "support.escalate_after": "Escalate after (minutes)",
+  "support.escalate_department": "Escalate to department",
+  "support.escalate_role": "Escalate to staff group",
+  "support.escalate_none": "None",
+  "support.escalate_off": "Off",
+  "support.escalate_hint": "Unanswered tickets awaiting staff auto-escalate once after the timeout.",
+  "support.departments_escalate_hint": "Mail piping, first-response SLA, and auto-escalation timeout / target department or staff group.",
+  "error.invalid_escalation_target": "Choose a target department or staff group for auto-escalation."
 }

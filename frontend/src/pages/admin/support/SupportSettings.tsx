@@ -667,3 +667,46 @@ function TagsTab() {
       />
           <TabsTrigger value="tags">{t("ticket_tags.title")}</TabsTrigger>
         <TabsContent value="tags"><Replaceable section="tab-tags"><TagsTab /></Replaceable></TabsContent>
+import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type DeptEscalation, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+const blankRule: RuleDraft = { name: "", department_id: null, statuses: ["open", "customer_reply"], priority: null, after_minutes: 60, set_priority: "high", set_department: null, assign_to: null, assign_role: null, add_tag: null, is_active: true };
+interface RoleOpt { id: string; name: string }
+  const { data: staff } = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: Staff[]; roles: RoleOpt[] }>("/admin/ticket-staff"), enabled: open });
+            <div className="grid gap-2"><Label>{t("support.assign_role")}</Label>
+              <Select value={opt(d.assign_role)} onValueChange={(v) => set("assign_role", unopt(v))}>
+                <SelectContent><SelectItem value={NONE}>{t("support.keep")}</SelectItem>{(staff?.roles ?? []).map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}</SelectContent>
+function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptEscalation; onDone: () => void }) {
+  const { data: staffMeta } = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: Staff[]; roles: RoleOpt[] }>("/admin/ticket-staff") });
+  const [escMins, setEscMins] = useState(cur?.escalate_after_minutes?.toString() ?? "");
+  const [escDep, setEscDep] = useState<string | null>(cur?.escalate_to_department ?? null);
+  const [escRole, setEscRole] = useState<string | null>(cur?.escalate_to_role ?? null);
+    mutationFn: async () => {
+      await api(`/admin/ticket-departments/${dep.department_id}/sla`, { method: "PUT", body: { email, sla_first_response_minutes: mins ? Number(mins) : null } });
+      await api(`/admin/ticket-departments/${dep.department_id}/escalation`, {
+        method: "PUT",
+        body: {
+          escalate_after_minutes: escMins ? Number(escMins) : null,
+          escalate_to_department: escDep,
+          escalate_to_role: escRole,
+        },
+      });
+    <form className="grid gap-3 rounded-md border p-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-1"><Label className="text-xs">{t("support.pipe_email")}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="support@example.com" /></div>
+        <div className="grid gap-1"><Label className="text-xs">{t("support.sla_minutes")}</Label><Input type="number" min={1} value={mins} onChange={(e) => setMins(e.target.value)} /></div>
+        <div className="grid gap-1"><Label className="text-xs">{t("support.escalate_after")}</Label><Input type="number" min={1} value={escMins} onChange={(e) => setEscMins(e.target.value)} placeholder={t("support.escalate_off")} /></div>
+        <div className="grid gap-1"><Label className="text-xs">{t("support.escalate_department")}</Label>
+          <Select value={opt(escDep)} onValueChange={(v) => setEscDep(unopt(v))}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value={NONE}>{t("support.escalate_none")}</SelectItem>{deps.filter((d) => d.id !== dep.department_id).map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+          </Select></div>
+        <div className="grid gap-1"><Label className="text-xs">{t("support.escalate_role")}</Label>
+          <Select value={opt(escRole)} onValueChange={(v) => setEscRole(unopt(v))}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value={NONE}>{t("support.escalate_none")}</SelectItem>{(staffMeta?.roles ?? []).map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}</SelectContent>
+          </Select></div>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">{t("support.escalate_hint")}</p>
+        <Button type="submit" size="sm" variant="outline" disabled={save.isPending}>{t("common.save")}</Button>
+      <FormError message={error} />
+  const { data: cfg } = useQuery({ queryKey: ["admin", "ticket-departments-sla"], queryFn: () => api<{ items: DeptEscalation[] }>("/admin/ticket-departments-sla") });
+        <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_escalate_hint")}</CardDescription></CardHeader>
