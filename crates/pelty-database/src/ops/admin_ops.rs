@@ -55,6 +55,35 @@ impl Default for Prefs {
     }
 }
 
+/// Widget ids added after launch; appended once to saved layouts that predate them.
+pub const LEGACY_WIDGET_APPEND: [&str; 4] = [
+    "orders_today",
+    "overdue_invoices",
+    "open_tickets",
+    "expiring_domains",
+];
+
+/// Drop unknown and duplicate widget ids (used when saving explicit user choices).
+pub fn normalize_prefs(mut p: Prefs) -> Prefs {
+    let mut seen = std::collections::HashSet::new();
+    p.widgets
+        .retain(|w| WIDGETS.contains(&w.as_str()) && seen.insert(w.clone()));
+    p
+}
+
+/// Merge legacy widget ids into layouts saved before they existed.
+pub fn upgrade_prefs(mut p: Prefs) -> Prefs {
+    p = normalize_prefs(p);
+    let mut seen: std::collections::HashSet<_> = p.widgets.iter().cloned().collect();
+    for w in LEGACY_WIDGET_APPEND {
+        if !seen.contains(w) {
+            p.widgets.push(w.into());
+            seen.insert(w.into());
+        }
+    }
+    p
+}
+
 /// Widgets must be known and unique; links internal (`/…`, not `//`) or https.
 pub fn validate_prefs(p: &Prefs) -> AppResult<()> {
     let mut seen = std::collections::HashSet::new();
@@ -85,19 +114,45 @@ pub async fn prefs(pool: &PgPool, user: Uuid) -> AppResult<Prefs> {
             .await
             .map_err(db_err)?;
     Ok(match r {
-        Some((w, l)) => Prefs {
+        Some((w, l)) => upgrade_prefs(Prefs {
             widgets: serde_json::from_value(w).unwrap_or_default(),
             quick_links: serde_json::from_value(l).unwrap_or_default(),
-        },
+        }),
         None => Prefs::default(),
     })
 }
 
 pub async fn save_prefs(pool: &PgPool, user: Uuid, p: &Prefs) -> AppResult<()> {
-    validate_prefs(p)?;
+    let p = normalize_prefs(p.clone());
+    validate_prefs(&p)?;
     sqlx::query("INSERT INTO admin_prefs (user_id, widgets, quick_links) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET widgets=$2, quick_links=$3, updated_at=now()")
         .bind(user).bind(json!(p.widgets)).bind(json!(p.quick_links)).execute(pool).await.map_err(db_err)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_drops_unknown_without_readding_disabled() {
+        let p = normalize_prefs(Prefs {
+            widgets: vec!["stats".into(), "bogus".into(), "stats".into()],
+            quick_links: vec![],
+        });
+        assert_eq!(p.widgets, vec!["stats".to_string()]);
+    }
+
+    #[test]
+    fn upgrade_appends_legacy_widgets() {
+        let p = upgrade_prefs(Prefs {
+            widgets: vec!["stats".into(), "revenue".into()],
+            quick_links: vec![],
+        });
+        for w in LEGACY_WIDGET_APPEND {
+            assert!(p.widgets.iter().any(|x| x == w), "missing {w}");
+        }
+    }
 }
 
 /// Client dashboard widgets the client can reorder, hide and resize.

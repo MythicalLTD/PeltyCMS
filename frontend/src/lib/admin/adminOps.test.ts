@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, linkOk, monthGrid, move, shiftMonth, toggle } from "./adminOps";
+import { DEFAULT_WIDGETS, formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, widgetGridClass, WIDGET_GROUPS, WIDGETS } from "./adminOps";
 
 describe("admin ops helpers", () => {
   it("moves and toggles", () => {
@@ -26,5 +26,12 @@ describe("admin ops helpers", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(null)).toBe("-");
+  });
+  it("covers default widgets and layout groups", () => {
+    const listed = new Set(WIDGET_GROUPS.flatMap((g) => g.widgets));
+    for (const w of WIDGETS) expect(listed.has(w)).toBe(true);
+    expect(DEFAULT_WIDGETS.length).toBeGreaterThan(5);
+    expect(widgetGridClass("stats")).toBe("col-span-full");
+    expect(widgetGridClass("orders_today")).toBe("");
   });
 });

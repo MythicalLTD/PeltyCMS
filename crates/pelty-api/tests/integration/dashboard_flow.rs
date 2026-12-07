@@ -192,7 +192,7 @@ async fn admin_dashboard_whmcs_home_widgets() {
 
     let prefs = call(&app, "GET", "/api/v1/admin/prefs", None, &admin.h()).await;
     assert_eq!(prefs.status, StatusCode::OK, "{}", prefs.body);
-    let widgets = prefs.body["widgets"].as_array().unwrap();
+    let catalog = prefs.body["widgets"].as_array().unwrap();
     for w in [
         "orders_today",
         "overdue_invoices",
@@ -200,8 +200,40 @@ async fn admin_dashboard_whmcs_home_widgets() {
         "expiring_domains",
     ] {
         assert!(
-            widgets.iter().any(|x| x == w),
-            "prefs catalog missing {w}: {widgets:?}"
+            catalog.iter().any(|x| x == w),
+            "widget catalog missing {w}: {catalog:?}"
         );
+        assert!(
+            prefs.body["prefs"]["widgets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|x| x == w),
+            "default prefs missing {w}"
+        );
+    }
+
+    let legacy = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/prefs",
+        Some(serde_json::json!({
+            "widgets": ["stats", "revenue", "activity"],
+            "quick_links": []
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(legacy.status, StatusCode::OK, "{}", legacy.body);
+    let merged = call(&app, "GET", "/api/v1/admin/prefs", None, &admin.h()).await;
+    assert_eq!(merged.status, StatusCode::OK, "{}", merged.body);
+    let saved = merged.body["prefs"]["widgets"].as_array().unwrap();
+    for w in [
+        "orders_today",
+        "overdue_invoices",
+        "open_tickets",
+        "expiring_domains",
+    ] {
+        assert!(saved.iter().any(|x| x == w), "normalize missing {w}: {saved:?}");
     }
 }

@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
-import { formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, WIDGETS, type Backup, type CalendarItem, type EmailLogEntry, type LoginEntry, type OnlineStaff, type Prefs, type QuickLink } from "@/lib/admin/adminOps";
+import { DEFAULT_WIDGETS, formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, WIDGET_GROUPS, WIDGETS, type Backup, type CalendarItem, type EmailLogEntry, type LoginEntry, type OnlineStaff, type Prefs, type QuickLink, type Widget } from "@/lib/admin/adminOps";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -43,6 +43,7 @@ export function CustomizeDashboard({ prefs }: { prefs: Prefs }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "prefs"] }); setOpen(false); toast.success(t("common.saved")); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : String(e)),
   });
+  const widgetGroup = (x: Widget) => WIDGET_GROUPS.find((g) => g.widgets.includes(x))?.key ?? "tools";
   const order = [...w, ...WIDGETS.filter((x) => !w.includes(x))];
   const valid = links.every((l) => l.label.trim() && linkOk(l.url));
   return (
@@ -50,13 +51,17 @@ export function CustomizeDashboard({ prefs }: { prefs: Prefs }) {
       <DialogTrigger asChild><Button variant="outline"><GearSixIcon aria-hidden />{t("ops.customize")}</Button></DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{t("ops.customize")}</DialogTitle><DialogDescription>{t("ops.customize_hint")}</DialogDescription></DialogHeader>
+        <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => setW([...DEFAULT_WIDGETS])}>{t("ops.reset_dashboard")}</Button>
         <ul className="flex flex-col gap-1">
           {order.map((x) => {
             const i = w.indexOf(x);
             return (
               <li key={x} className="flex items-center gap-2 rounded-md border p-2">
                 <Checkbox id={`w-${x}`} checked={i >= 0} onCheckedChange={() => setW(toggle(w, x))} />
-                <Label htmlFor={`w-${x}`} className="flex-1">{tCode(`ops.widget.${x}`)}</Label>
+                <Label htmlFor={`w-${x}`} className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span>{tCode(`ops.widget.${x}`)}</span>
+                  <span className="text-xs font-normal text-muted-foreground">{tCode(`ops.widget_group.${widgetGroup(x)}`)}</span>
+                </Label>
                 <Button size="icon" variant="ghost" className="size-11 md:size-9" disabled={i <= 0} aria-label={t("ops.up")} onClick={() => setW(move(w, i, -1))}><ArrowUpIcon /></Button>
                 <Button size="icon" variant="ghost" className="size-11 md:size-9" disabled={i < 0 || i >= w.length - 1} aria-label={t("ops.down")} onClick={() => setW(move(w, i, 1))}><ArrowDownIcon /></Button>
               </li>
