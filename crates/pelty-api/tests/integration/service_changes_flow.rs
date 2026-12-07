@@ -157,10 +157,32 @@ async fn upgrade_downgrade_and_cancellation() {
     assert_eq!(dec(&q.body["proration"]["charge"]), expect.charge);
     assert_eq!(dec(&q.body["old_amount"]), Decimal::from(10));
     assert_eq!(dec(&q.body["new_amount"]), Decimal::from(20));
+    assert_eq!(q.body["currency"], "EUR");
     let lines = q.body["lines"].as_array().expect("quote lines");
     assert!(lines.len() >= 2, "{lines:?}");
     let line_sum: Decimal = lines.iter().map(|l| dec(&l["amount"])).sum();
     assert_eq!(line_sum, expect.net);
+    assert_eq!(line_sum, dec(&q.body["due_now"]));
+    for line in lines {
+        let amt = dec(&line["amount"]);
+        assert!(amt.scale() <= 2, "currency rounding: {amt}");
+    }
+    // Admin quote mirrors the client preview (same rounded lines + currency).
+    let aq = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/services/{sid}/change/quote"),
+        Some(json!({"product_id": big})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(aq.status, StatusCode::OK, "{:?}", aq.body);
+    assert_eq!(dec(&aq.body["due_now"]), expect.net);
+    assert_eq!(aq.body["currency"], "EUR");
+    assert_eq!(
+        aq.body["lines"].as_array().unwrap().len(),
+        lines.len()
+    );
     assert_eq!(
         call(
             &app,
@@ -187,6 +209,7 @@ async fn upgrade_downgrade_and_cancellation() {
         "{:?}",
         bad.body
     );
+    assert_eq!(bad.body["error"]["code"], "error.invalid_product");
 
     let dq = call(
         &app,
@@ -200,6 +223,7 @@ async fn upgrade_downgrade_and_cancellation() {
     assert_eq!(dq.body["kind"], "downgrade");
     assert_eq!(dec(&dq.body["due_now"]), Decimal::ZERO);
     assert!(dq.body["lines"].as_array().unwrap().is_empty());
+    assert_eq!(dq.body["currency"], "EUR");
     assert_eq!(dq.body["effective_date"], next.to_string());
 
     // Upgrade → unpaid invoice for exactly the net amount; not applied yet.

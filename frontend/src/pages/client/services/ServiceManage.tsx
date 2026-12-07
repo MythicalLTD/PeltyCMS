@@ -30,12 +30,23 @@ export interface PlanQuote {
   from_product_name: string;
   to_product_id: string;
   to_product_name: string;
+  currency: string;
   old_amount: string;
   new_amount: string;
   due_now: string;
   effective_date: string | null;
   proration: ChangeOption["proration"];
   lines: PlanQuoteLine[];
+}
+
+/** Sum of rounded quote lines; used to keep due_now and preview rows aligned. */
+export function quoteLinesTotal(lines: PlanQuoteLine[]): number {
+  return lines.reduce((s, l) => s + Number(l.amount), 0);
+}
+
+/** True when upgrade line amounts sum to due_now (within float noise). */
+export function quoteMatchesDue(quote: Pick<PlanQuote, "due_now" | "lines">): boolean {
+  return Math.abs(quoteLinesTotal(quote.lines) - Number(quote.due_now)) < 1e-9;
 }
 export interface Lifecycle {
   options: ChangeOption[];
@@ -86,14 +97,17 @@ export function QuoteSummary({
         {quote.effective_date && <><dt className="text-muted-foreground">{t("lifecycle.effective")}</dt><dd>{formatDate(quote.effective_date, lang)}</dd></>}
       </dl>
       {(quote.lines?.length ?? 0) > 0 && (
-        <ul className="flex flex-col gap-1 border-t pt-2 text-muted-foreground">
-          {quote.lines!.map((line, i) => (
-            <li key={`${line.description}-${i}`} className="flex justify-between gap-3">
-              <span>{line.description}</span>
-              <span className="shrink-0 tabular-nums text-foreground">{money(line.amount)}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-1 border-t pt-2">
+          <p className="text-muted-foreground">{t("lifecycle.quote_lines")}</p>
+          <ul className="flex flex-col gap-1 text-muted-foreground">
+            {quote.lines!.map((line, i) => (
+              <li key={`${line.description}-${i}`} className="flex justify-between gap-3">
+                <span>{line.description}</span>
+                <span className="shrink-0 tabular-nums text-foreground">{money(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );
@@ -113,21 +127,26 @@ export function ServiceManageDialog({ service }: { service: Service }) {
   const [optQuote, setOptQuote] = useState<OptionQuote | null>(null);
   const base = `/client/services/${service.id}`;
   const key = ["client", "services", service.id, "lifecycle"];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
+  const { data, error: loadError, isError: loadFailed } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
   const done = () => { setError(null); void qc.invalidateQueries({ queryKey: ["client"] }); setOptQuote(null); setPlanQuote(null); };
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+  const loadMsg = loadFailed ? (loadError instanceof ApiError ? tCode(loadError.code) : t("error.internal")) : null;
   const quotePlan = useMutation({
-    mutationFn: () => api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }),
-    onSuccess: (q) => setPlanQuote(q),
+    mutationFn: () => { setError(null); return api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: (q) => { setError(null); setPlanQuote(q); },
     onError: fail,
   });
-  const change = useMutation({ mutationFn: () => api(`${base}/change`, { method: "POST", body: { product_id: target } }), onSuccess: () => { setTarget(""); done(); }, onError: fail });
+  const change = useMutation({
+    mutationFn: () => { setError(null); return api(`${base}/change`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: () => { setTarget(""); done(); },
+    onError: fail,
+  });
   const undoChange = useMutation({ mutationFn: () => api(`${base}/change`, { method: "DELETE" }), onSuccess: done, onError: fail });
   const cancel = useMutation({ mutationFn: () => api(`${base}/cancellation`, { method: "POST", body: { kind, reason } }), onSuccess: () => { setReason(""); done(); }, onError: fail });
   const withdraw = useMutation({ mutationFn: () => api(`${base}/cancellation`, { method: "DELETE" }), onSuccess: done, onError: fail });
   const quoteOpts = useMutation({
-    mutationFn: () => api<OptionQuote>(`${base}/options/quote`, { method: "POST", body: { config: optSel } }),
-    onSuccess: (q) => setOptQuote(q),
+    mutationFn: () => { setError(null); return api<OptionQuote>(`${base}/options/quote`, { method: "POST", body: { config: optSel } }); },
+    onSuccess: (q) => { setError(null); setOptQuote(q); },
     onError: fail,
   });
   const changeOpts = useMutation({
@@ -148,7 +167,7 @@ export function ServiceManageDialog({ service }: { service: Service }) {
       <DialogTrigger asChild><Button size="sm" variant="ghost"><ArrowsDownUpIcon aria-hidden />{t("lifecycle.manage")}</Button></DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{service.product_name}</DialogTitle></DialogHeader>
-        <FormError message={error} />
+        <FormError message={error ?? loadMsg} />
         <Replaceable section="change-plan" ctx={{ service_id: service.id, status: service.status }}><section className="flex flex-col gap-3">
           <h3 className="text-sm font-medium">{t("lifecycle.change_plan")}</h3>
           {pending ? (
@@ -165,16 +184,21 @@ export function ServiceManageDialog({ service }: { service: Service }) {
             <p className="text-sm text-muted-foreground">{t("lifecycle.no_options")}</p>
           ) : (
             <>
-              <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); }}>
+              <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); setError(null); }}>
                 <SelectTrigger aria-label={t("lifecycle.change_plan")}><SelectValue placeholder={t("lifecycle.choose_plan")} /></SelectTrigger>
                 <SelectContent>
                   {data?.options.map((o) => <SelectItem key={o.product_id} value={o.product_id}>{o.name} · {money(o.amount)} ({tCode(`lifecycle.kind.${o.kind}`)})</SelectItem>)}
                 </SelectContent>
               </Select>
+              {target && !quotedForTarget && !quotePlan.isPending && (
+                <p className="text-sm text-muted-foreground">{t("lifecycle.quote_required")}</p>
+              )}
               {quotedForTarget && <QuoteSummary quote={quotedForTarget} money={money} lang={lang} t={t} />}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>{t("lifecycle.quote_plan")}</Button>
-                <Button size="sm" disabled={!quotedForTarget || change.isPending} onClick={() => change.mutate()}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
+                <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>
+                  {quotePlan.isPending ? t("lifecycle.quoting") : t("lifecycle.quote_plan")}
+                </Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending || quotePlan.isPending} onClick={() => change.mutate()}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
               </div>
             </>
           )}

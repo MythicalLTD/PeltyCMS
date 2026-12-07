@@ -22,15 +22,20 @@ export function AdminPlanChangeDialog({ service }: { service: Service }) {
   const [error, setError] = useState<string | null>(null);
   const base = `/admin/services/${service.id}`;
   const key = ["admin", "services", service.id, "lifecycle"];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
+  const { data, error: loadError, isError: loadFailed } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
   const done = () => { setError(null); setTarget(""); setPlanQuote(null); void qc.invalidateQueries({ queryKey: ["admin"] }); };
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+  const loadMsg = loadFailed ? (loadError instanceof ApiError ? tCode(loadError.code) : t("error.internal")) : null;
   const quotePlan = useMutation({
-    mutationFn: () => api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }),
-    onSuccess: (q) => setPlanQuote(q),
+    mutationFn: () => { setError(null); return api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: (q) => { setError(null); setPlanQuote(q); },
     onError: fail,
   });
-  const change = useMutation({ mutationFn: () => api(`${base}/change`, { method: "POST", body: { product_id: target } }), onSuccess: done, onError: fail });
+  const change = useMutation({
+    mutationFn: () => { setError(null); return api(`${base}/change`, { method: "POST", body: { product_id: target } }); },
+    onSuccess: done,
+    onError: fail,
+  });
   const undo = useMutation({ mutationFn: () => api(`${base}/change`, { method: "DELETE" }), onSuccess: done, onError: fail });
   const pending = data?.changes.find((c) => OPEN_CHANGE.includes(c.status));
   const quotedForTarget = planQuote && planQuote.to_product_id === target ? planQuote : null;
@@ -44,7 +49,7 @@ export function AdminPlanChangeDialog({ service }: { service: Service }) {
           <DialogTitle>{service.product_name}</DialogTitle>
           <DialogDescription>{t("lifecycle.admin_hint")}</DialogDescription>
         </DialogHeader>
-        <FormError message={error} />
+        <FormError message={error ?? loadMsg} />
         {pending ? (
           <div className="flex flex-col gap-2 text-sm">
             <p>
@@ -58,17 +63,22 @@ export function AdminPlanChangeDialog({ service }: { service: Service }) {
           <p className="text-sm text-muted-foreground">{t("lifecycle.no_options")}</p>
         ) : (
           <div className="flex flex-col gap-3">
-            <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); }}>
+            <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); setError(null); }}>
               <SelectTrigger aria-label={t("lifecycle.change_plan")}><SelectValue placeholder={t("lifecycle.choose_plan")} /></SelectTrigger>
               <SelectContent>
                 {data?.options.map((o) => <SelectItem key={o.product_id} value={o.product_id}>{o.name} · {money(o.amount)} ({tCode(`lifecycle.kind.${o.kind}`)})</SelectItem>)}
               </SelectContent>
             </Select>
+            {target && !quotedForTarget && !quotePlan.isPending && (
+              <p className="text-sm text-muted-foreground">{t("lifecycle.quote_required")}</p>
+            )}
             {quotedForTarget && <QuoteSummary quote={quotedForTarget} money={money} lang={lang} t={t} />}
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>{t("lifecycle.quote_plan")}</Button>
+              <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>
+                {quotePlan.isPending ? t("lifecycle.quoting") : t("lifecycle.quote_plan")}
+              </Button>
               <ConfirmAction description={t("lifecycle.admin_confirm")} onConfirm={() => change.mutate()}>
-                <Button size="sm" disabled={!quotedForTarget || change.isPending}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending || quotePlan.isPending}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
               </ConfirmAction>
             </div>
           </div>
