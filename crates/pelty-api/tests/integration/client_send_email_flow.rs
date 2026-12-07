@@ -123,7 +123,9 @@ async fn catalog_and_send_rejects_sensitive_disabled_and_queues() {
     assert_eq!(r.body["template"], "invoice_reminder");
     let mails = mails_to(&st, &email).await;
     assert!(
-        mails.iter().any(|m| m.subject.contains("INV-1") || m.text.contains("INV-1")),
+        mails
+            .iter()
+            .any(|m| m.subject.contains("INV-1") || m.text.contains("INV-1")),
         "{mails:?}"
     );
     let n: i64 = sqlx::query_scalar(

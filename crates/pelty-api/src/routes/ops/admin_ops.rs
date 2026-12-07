@@ -188,11 +188,7 @@ pub async fn send_customer_email(
     {
         return Err(AppError::Validation("error.email_template").into());
     }
-    if crate::mail::disabled(&s)
-        .await?
-        .iter()
-        .any(|d| d == name)
-    {
+    if crate::mail::disabled(&s).await?.iter().any(|d| d == name) {
         return Err(AppError::Validation("error.email_template_disabled").into());
     }
     let c = s.clients().get(id).await?.ok_or(AppError::NotFound)?;
