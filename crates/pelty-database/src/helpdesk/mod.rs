@@ -22,3 +22,4 @@ pub use tickets_service::TicketService;
 //! Support repositories: tickets and their statuses/SLA/macros/attachments, live chat, satisfaction, network status, client announcements, downloads and projects.
 pub mod client_announcements;
 pub mod department_hours;
+pub mod client_banners;

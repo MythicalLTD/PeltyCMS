@@ -464,3 +464,6 @@ export function App() {
 }
 const AdminClientAnnouncementsPage = lazy(() => import("@/pages/admin/support/ClientAnnouncements").then((m) => ({ default: m.AdminClientAnnouncementsPage })));
         <Route path="client-announcements" element={<AdminClientAnnouncementsPage />} />
+const AdminClientBannersPage = lazy(() => import("@/pages/admin/support/ClientBanners").then((m) => ({ default: m.AdminClientBannersPage })));
+  if (me) return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+        <Route path="client-banners" element={<AdminClientBannersPage />} />

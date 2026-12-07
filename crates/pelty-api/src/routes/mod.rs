@@ -315,3 +315,5 @@ pub use helpdesk::client_announcements;
         .merge(client_announcements::router())
 pub use messaging::sms_settings;
         .merge(sms_settings::router())
+pub use helpdesk::client_banners;
+        .merge(client_banners::router())

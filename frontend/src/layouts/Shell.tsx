@@ -303,3 +303,6 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
     </SidebarProvider>
   );
 }
+import { ClientBanners } from "@/components/account/ClientBanners";
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"><LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="header" className="hidden items-center gap-2 md:flex" /><CommandPalette scope={scope} /><div className="hidden sm:block"><LanguageSwitcher /></div><HeaderUser account={account} /></div>
+          {scope === "client" && <ClientBanners />}
