@@ -1,8 +1,8 @@
 //! In-memory registrar for tests and demos.
-use pelty_provisioning::BoxFuture;
 use pelty_provisioning::registrar::{
     Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
 };
+use pelty_provisioning::BoxFuture;
 use std::collections::HashMap;
 use std::sync::Mutex;
 

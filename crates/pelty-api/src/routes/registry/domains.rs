@@ -1,10 +1,10 @@
 //! Domains: client search/order/manage, admin TLD pricing and domain admin
 //! (`services.manage`). Registrar work runs in the `domains.*` jobs.
-use crate::AppState;
 use crate::error::ApiResult;
-use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_for;
-use crate::routes::{ListQuery, paged};
+use crate::routes::{paged, ListQuery};
+use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -13,7 +13,7 @@ use pelty_database::audit;
 use pelty_database::domains::{self as db, Domain, NewOrder, Tld};
 use pelty_provisioning::registrar::{Contact, DnsZoneRecord, RegistrarError};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// Soft registrar push: `Unsupported` is ignored (local DB still updates).
