@@ -387,3 +387,23 @@ import { TransferStatusAlert } from "@/components/domains/TransferStatus";
 import { ArrowLeftIcon, GlobeIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { EppCodeReveal } from "@/components/domains/EppCodeReveal";
             {d.status === "active" && <EppCodeReveal endpoint={`/client/domains/${id}/epp`} locked={!!d.registrar_lock} />}
+  const p = kind === "register" ? effectivePricing(check.pricing, check.premium) : check.pricing;
+        {check.premium && kind === "register" && <Badge variant="secondary" className="w-fit">{t("domains.premium_badge", { price: formatMoney(check.premium.register_price, p.currency, lang), renew: formatMoney(check.premium.renew_price, p.currency, lang) })}</Badge>}
+            <p className="text-sm">{t("domains.price_total")}: <span className="font-semibold">{formatMoney(orderTotal(p, kind, years, privacy, dns), p.currency, lang)}</span></p>
+  const saveContact = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact`, { method: "PUT", body: { contact, privacy: data!.domain.privacy } }), onSuccess: (r) => { done(r); setContact(null); }, onError: onErr });
+  const privacyMut = useMutation({
+    mutationFn: (enabled: boolean) => api<DomainDetail>(`/client/domains/${id}/privacy`, { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.privacy ? t("domains.privacy_enabled") : t("domains.privacy_disabled")); },
+  const privacyOk = data.privacy_supported !== false && d.status === "active";
+  const pricing = data.pricing;
+  const privacyPrice = pricing && Number(pricing.id_protection_price) > 0
+    ? ` (+${formatMoney(pricing.id_protection_price, pricing.currency, lang)}/${t("domains.year")})`
+    : "";
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} />{d.privacy && <Badge variant="secondary">{t("domains.privacy_on")}</Badge>}</div>} />
+            {RENEWABLE.includes(d.status) && (
+                {pricing && <p className="text-xs text-muted-foreground">{t("domains.renew_total_hint", { amount: formatMoney(pricing.renew_total, pricing.currency, lang) })}</p>}
+                <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="d-priv">{t("domains.privacy")}{privacyPrice}</Label>
+              <Switch id="d-priv" checked={!!d.privacy} disabled={!privacyOk || privacyMut.isPending} onCheckedChange={(v) => privacyMut.mutate(v)} /></div>
+            <p className="text-xs text-muted-foreground">{privacyOk ? t("domains.privacy_hint") : t("domains.privacy_unsupported")}</p>

@@ -40,3 +40,5 @@ On Admin → Domains you can turn scheduled registrar sync on or off, set the da
 - `domains.daily` handles renewals, expiry, and renewal reminder emails.
 Configure **Renewal reminders** under Admin → Domains (default 30 / 14 / 7 days before expiry). Each threshold is mailed once per domain term via the `domain_expiry` template.
 Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+- `domains.daily` handles renewals and expiry.
+Clients manage nameservers, contacts, DNS, auto-renew, EPP codes, WHOIS privacy and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can sync a domain to pull registrar status (including privacy) and toggle ID protection from the domain page.

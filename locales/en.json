@@ -7505,5 +7505,13 @@
   "account.language": "Preferred language",
   "account.language_hint": "Emails, invoices and the client area use this language when a translation is available.",
   "clients.language_hint": "Preferred language for emails, PDFs and the client area.",
-  "clients.language_none": "No login — language cannot be set."
+  "clients.language_none": "No login — language cannot be set.",
+  "domains.privacy_hint": "WHOIS privacy / ID protection. Paid privacy is billed with the next renewal.",
+  "domains.privacy_unsupported": "WHOIS privacy is not available for this registrar or domain status.",
+  "domains.privacy_enabled": "WHOIS privacy enabled.",
+  "domains.privacy_disabled": "WHOIS privacy disabled.",
+  "domains.privacy_on": "Privacy on",
+  "domains.privacy_renew_price": "Renewal add-on: {amount} / year",
+  "domains.renew_total": "Next renewal total",
+  "domains.renew_total_hint": "Estimated renewal (incl. add-ons): {amount}"
 }

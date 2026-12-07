@@ -2342,3 +2342,60 @@ pub async fn admin_ns(
 pub async fn admin_apply_ns_template(
     Json(b): Json<ApplyNsTemplateBody>,
     apply_template_to_domain(&s, &u, &d, b.template_id, true).await
+/// WHOIS / ID protection change via the registrar module. Requires an active
+/// domain and a configured registrar; `Unsupported` still updates the local
+/// flag (same as lock / addons) so renewals can bill the privacy add-on even
+/// when the registrar has no remote privacy API.
+async fn apply_privacy(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> {
+    match reg.set_id_protection(&d.name, enabled).await {
+        .set_flags(d.id, None, None, Some(enabled))
+/// Whether a registrar module is configured for this domain (ID protection
+/// can be toggled locally even when the remote API returns `Unsupported`).
+async fn privacy_supported(s: &AppState, d: &Domain) -> bool {
+    matches!(crate::addons::registrar(s, &d.registrar).await, Ok(Some(_)))
+        .route("/client/domains/{id}/privacy", put(client_privacy))
+        .route("/admin/domains/{id}/privacy", put(admin_privacy))
+    let cur = currency_of(s, d.customer_id).await?;
+    let tld = s.domains().tld(&d.tld, &cur).await?;
+    let pricing = tld.as_ref().map(|t| {
+        let renew_price = d.premium_renew_price.unwrap_or(t.renew_price);
+            "currency": t.currency,
+            "renew_price": renew_price,
+            "id_protection_price": t.id_protection_price,
+            "dns_management_price": t.dns_management_price,
+            "renew_total": db::renew_total(&d, t, 1),
+            "years": 1,
+    });
+    let privacy_ok = privacy_supported(s, &d).await;
+        "domain": d,
+        "renewals": renewals,
+        "registrant_verification": rv,
+        "pricing": pricing,
+        "privacy_supported": privacy_ok,
+        if b.privacy != d.privacy {
+            // Contact form may also toggle WHOIS privacy; push when it changes.
+            push_privacy(&s, &d, b.privacy).await?;
+pub struct PrivacyBody {
+/// Enable or disable WHOIS / ID protection for a client-owned domain. Paid
+/// privacy is billed with the next renewal (see TLD `id_protection_price`).
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/privacy", request_body = PrivacyBody, responses((status = 200), (status = 422)))]
+pub async fn client_privacy(
+    Json(b): Json<PrivacyBody>,
+    apply_privacy(&s, &d, b.enabled).await?;
+        "domain.privacy_changed",
+        "domain.privacy_changed",
+        json!({ "domain_id": id, "enabled": b.enabled, "by_staff": false }),
+/// Enable or disable WHOIS / ID protection (staff).
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/privacy", request_body = PrivacyBody, responses((status = 200), (status = 422)))]
+pub async fn admin_privacy(
+    Json(b): Json<PrivacyBody>,
+    apply_privacy(&s, &d, b.enabled).await?;
+        "domain.privacy_changed",
+        json!({ "enabled": b.enabled, "by": "admin" }),
+        "domain.privacy_changed",
+        json!({ "domain_id": id, "enabled": b.enabled, "by_staff": true }),
+    if let Ok(privacy) = reg.get_id_protection(&d.name).await {
+        let _ = s.domains().set_flags(id, None, None, Some(privacy)).await;
+/// Pull the registrar's view (expiry, status, nameservers, WHOIS privacy) into the database.
+    if let Ok(privacy) = reg.get_id_protection(&d.name).await {
+        let _ = s.domains().set_flags(d.id, None, None, Some(privacy)).await;

@@ -1671,3 +1671,6 @@ mod coverage {
         pelty_database::ns_templates::NsTemplate,
         pelty_database::ns_templates::NsTemplateInput,
         super::domains::ApplyNsTemplateBody,
+        super::domains::client_privacy,
+        super::domains::admin_privacy,
+            super::domains::OrderBody, super::domains::NsBody, super::domains::ContactBody, super::domains::AutoRenewBody, super::domains::PrivacyBody, super::domains::RenewBody, super::domains::AdminUpdate,

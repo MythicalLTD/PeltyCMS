@@ -7498,5 +7498,13 @@
   "account.language": "Limba preferată",
   "account.language_hint": "E-mailurile, facturile și zona de client folosesc această limbă când există traducere.",
   "clients.language_hint": "Limba preferată pentru e-mailuri, PDF-uri și zona de client.",
-  "clients.language_none": "Fără cont de autentificare — limba nu poate fi setată."
+  "clients.language_none": "Fără cont de autentificare — limba nu poate fi setată.",
+  "domains.privacy_hint": "Confidențialitate WHOIS / protecție ID. Confidențialitatea plătită este facturată la următoarea reînnoire.",
+  "domains.privacy_unsupported": "Confidențialitatea WHOIS nu este disponibilă pentru acest registrar sau status al domeniului.",
+  "domains.privacy_enabled": "Confidențialitate WHOIS activată.",
+  "domains.privacy_disabled": "Confidențialitate WHOIS dezactivată.",
+  "domains.privacy_on": "Confidențialitate activă",
+  "domains.privacy_renew_price": "Add-on la reînnoire: {amount} / an",
+  "domains.renew_total": "Total reînnoire următoare",
+  "domains.renew_total_hint": "Reînnoire estimată (incl. add-on-uri): {amount}"
 }

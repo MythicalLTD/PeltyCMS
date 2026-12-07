@@ -251,3 +251,16 @@ export function displayRegisterPrice(r: Pick<PublicCheck, "available" | "pricing
   if (!r.pricing) return null;
   const p = r.available ? effectivePricing(r.pricing, r.premium) : r.pricing;
   return { amount: r.available ? p.register_price : p.transfer_price, currency: p.currency };
+export interface DomainPricing {
+  renew_total: string;
+export interface DomainDetail {
+  domain: Domain;
+  renewals: Renewal[];
+  registrant_verification?: RegistrantVerification | null;
+  pricing?: DomainPricing | null;
+  privacy_supported?: boolean;
+/** One-year renewal total: base renew + enabled paid add-ons (string decimals). */
+export function renewTotal(renewPrice: string, idProtectionPrice: string, dnsManagementPrice: string, privacy: boolean, dns: boolean): string {
+  let total = renewPrice || "0";
+  if (privacy && idProtectionPrice && Number(idProtectionPrice) > 0) total = addDecimal(total, idProtectionPrice);
+  if (dns && dnsManagementPrice && Number(dnsManagementPrice) > 0) total = addDecimal(total, dnsManagementPrice);

@@ -21,3 +21,5 @@ Several domains can be changed at once with the bulk actions.
 
 {{routes:/client/domains}}
 - Get the **EPP / transfer code** to move the domain elsewhere (unlock registrar lock first; the code is also emailed).
+- Enable or disable **WHOIS privacy / ID protection** when your registrar supports it. Paid privacy is billed with the next renewal.
+- Order domain **addons** your provider offers (for example DNS management).

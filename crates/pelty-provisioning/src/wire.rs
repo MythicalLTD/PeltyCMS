@@ -291,6 +291,9 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "get_id_protection" => block_on(Box::pin(async move {
+            m.get_id_protection(d).await.map(|v| json!(v)).map_err(e)
+        }))?,
         "replace_dns" => {
             let records: Vec<crate::registrar::DnsZoneRecord> =
                 serde_json::from_value(input["records"].clone()).unwrap_or_default();

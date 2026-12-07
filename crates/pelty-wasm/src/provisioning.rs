@@ -597,6 +597,17 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_id_protection<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        Box::pin(async move {
+            match optional(
+                self.op("get_id_protection", json!({ "domain": domain }))
+                    .await,
+            )? {
+                Some(v) => Ok(v),
+                None => Err(registrar::RegistrarError::Unsupported),
+            }
+        })
+    }
     fn replace_dns<'a>(
         &'a self,
         domain: &'a str,

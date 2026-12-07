@@ -688,3 +688,15 @@ function NsTemplatesCard() {
               onApplied={(r) => { done(r as DomainDetail); toast.success(t("common.saved")); }}
               onError={onErr}
             />
+  const privacyMut = useMutation({
+    mutationFn: (enabled: boolean) => api<DomainDetail>(`/admin/domains/${id}/privacy`, { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.privacy ? t("domains.privacy_enabled") : t("domains.privacy_disabled")); },
+  const pricing = data.pricing;
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2">{d.privacy && <Badge variant="secondary">{t("domains.privacy_on")}</Badge>}<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
+                <Switch id="a-priv" checked={d.privacy} disabled={d.status !== "active" || privacyMut.isPending} onCheckedChange={(v) => privacyMut.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{t("domains.privacy_hint")}</p>
+              {pricing && Number(pricing.id_protection_price) > 0 && (
+                <p className="text-xs text-muted-foreground">{t("domains.privacy_renew_price", { amount: formatMoney(pricing.id_protection_price, pricing.currency, lang) })}</p>
+              )}
+            {pricing && <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.renew_total")}</span><span>{formatMoney(pricing.renew_total, pricing.currency, lang)}</span></div>}

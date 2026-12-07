@@ -481,6 +481,136 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
 }
 
 #[tokio::test]
+async fn privacy_toggle_and_renewal_billing() {
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let cust = sess(&app, &state, "customer").await;
+    let other = sess(&app, &state, "customer").await;
+    let tld = format!("p{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let base = json!({"tld": tld, "currency": "EUR", "register_price": "10.00", "renew_price": "12.00", "transfer_price": "8.00", "min_years": 1, "max_years": 5,
+        "registrar": "mock", "active": true, "grace_days": 10, "grace_fee": "5.00", "redemption_days": 20, "redemption_fee": "80.00",
+        "id_protection_price": "2.50", "dns_management_price": "1.00", "epp_required": true, "tld_group": "", "sort_order": 0});
+    let r = call(&app, "PUT", "/api/v1/admin/tlds", Some(base), &admin.h()).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    let name = format!(
+        "priv-{}.{tld}",
+        &uuid::Uuid::new_v4().simple().to_string()[..6]
+    );
+    let contact = json!({"name": "Ana Pop", "email": "ana@example.test", "country": "RO"});
+    // Order without privacy; enable later via dedicated endpoint.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains",
+        Some(json!({"name": name, "kind": "register", "years": 1, "contact": contact, "privacy": false, "dns_management": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let did = r.body["domain"]["id"].as_str().unwrap().to_string();
+    let iid = r.body["invoice_id"].as_str().unwrap().to_string();
+    let inv = invoice(&app, &admin, &iid).await;
+    assert_eq!(dec(&inv["subtotal"]), Decimal::new(1000, 2), "{inv:?}");
+    pay(&app, &admin, &iid, &inv["total"]).await;
+    pelty_api::domains::process(&state).await.unwrap();
+
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/{did}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["status"], "active");
+    assert_eq!(r.body["domain"]["privacy"], false);
+    assert_eq!(r.body["privacy_supported"], true);
+    assert_eq!(
+        dec(&r.body["pricing"]["renew_total"]),
+        Decimal::new(1200, 2)
+    );
+
+    // Owner enables WHOIS privacy; other customers cannot.
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/client/domains/{did}/privacy"),
+            Some(json!({"enabled": true})),
+            &other.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/privacy"),
+        Some(json!({"enabled": true})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["privacy"], true);
+    // Detail quote includes ID protection for the next renewal.
+    assert_eq!(
+        dec(&r.body["pricing"]["renew_total"]),
+        Decimal::new(1450, 2)
+    );
+    assert_eq!(
+        dec(&r.body["pricing"]["id_protection_price"]),
+        Decimal::new(250, 2)
+    );
+
+    // Renewal invoice bills renew + privacy add-on.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/domains/{did}/renew"),
+        Some(json!({"years": 1})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let inv = invoice(&app, &admin, r.body["invoice_id"].as_str().unwrap()).await;
+    assert_eq!(dec(&inv["subtotal"]), Decimal::new(1450, 2), "{inv:?}");
+
+    // Drift local flag; admin sync restores privacy from the registrar.
+    sqlx::query("UPDATE domains SET privacy = false WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/sync"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["privacy"], true);
+
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/domains/{did}/privacy"),
+        Some(json!({"enabled": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["privacy"], false);
+    assert_eq!(
+        dec(&r.body["pricing"]["renew_total"]),
+        Decimal::new(1200, 2)
+    );
+}
+
+#[tokio::test]
 async fn whois_uses_rdap_transport() {
     let (_, mut state) = app().await;
     let t = pelty_provisioning::registrars::MockRegTransport::default();

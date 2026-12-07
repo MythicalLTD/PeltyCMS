@@ -674,3 +674,13 @@ fn blank_entry(expires_on: &str, nameservers: Vec<String>, contact: Contact) -> 
         m.set_transfer_poll("xfer-pending.com", "");
             m.get_transfer_status("xfer-pending.com")
             "completed"
+    /// Test hook: make the remote report a different WHOIS privacy flag.
+    pub fn set_remote_privacy(&self, domain: &str, privacy: bool) {
+                e.privacy = privacy;
+    fn get_id_protection<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        let r = self.with(|m| Ok(m.get(domain).ok_or(RegistrarError::UnknownDomain)?.privacy));
+        assert!(!m.get_id_protection("example.com").await.unwrap());
+        m.set_id_protection("example.com", true).await.unwrap();
+        assert!(m.get_id_protection("example.com").await.unwrap());
+        m.set_remote_privacy("example.com", false);
+        assert!(!m.get_id_protection("example.com").await.unwrap());
