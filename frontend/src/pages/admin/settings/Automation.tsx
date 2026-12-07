@@ -14,7 +14,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { formatDuration, healthVariant, intervalParts, iso, looksLikeCron, resultSummary, taskLabel, type Automation, type CronPreview, type SchedTask, type TaskRun } from "@/lib/admin/automation";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormError } from "@/components/Field";
 import { formatDateTime } from "@/lib/format";
+import {
+  INVOICE_GEN_DEFAULTS,
+  invoiceGenDirty,
+  parseInvoiceGenDay,
+  validateInvoiceGen,
+  type InvoiceGenSettings,
+} from "@/lib/billing/invoiceGeneration";
 import { useI18n } from "@/lib/i18n";
 
 /** Scheduled tasks (built-in and addon `<addon>:<op>`): cron schedule with a
@@ -312,72 +320,109 @@ export function InactiveClientsCard() {
 export function InvoiceGenerationCard() {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
-  type R = {
-    days_before: number;
-    domain_days_before: number;
-    generate_services: boolean;
-    generate_domains: boolean;
-    continuous: boolean;
+  type R = InvoiceGenSettings & { defaults?: InvoiceGenSettings };
+  const q = useQuery({
+    queryKey: ["admin", "settings", "invoice-gen"],
+    queryFn: () => api<R>("/admin/settings/invoice-generation"),
+  });
+  const defaults = q.data?.defaults ?? INVOICE_GEN_DEFAULTS;
+  const norm = (d: R): InvoiceGenSettings => ({
+    days_before: d.days_before,
+    domain_days_before: d.domain_days_before,
+    generate_services: d.generate_services,
+    generate_domains: d.generate_domains,
+    continuous: d.continuous,
+  });
+  const [v, setV] = useState<InvoiceGenSettings | null>(q.data ? norm(q.data) : null);
+  const [seen, setSeen] = useState(q.data);
+  const [daysText, setDaysText] = useState<string | null>(null);
+  const [domainDaysText, setDomainDaysText] = useState<string | null>(null);
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setV(norm(q.data));
+      setDaysText(null);
+      setDomainDaysText(null);
+    }
+  }
+  const saved = q.data ? norm(q.data) : null;
+  const draft: InvoiceGenSettings | null = v && {
+    ...v,
+    days_before: parseInvoiceGenDay(daysText ?? String(v.days_before), v.days_before),
+    domain_days_before: parseInvoiceGenDay(domainDaysText ?? String(v.domain_days_before), v.domain_days_before),
   };
-  const q = useQuery({ queryKey: ["admin", "settings", "invoice-gen"], queryFn: () => api<R>("/admin/settings/invoice-generation") });
-  const [days, setDays] = useState<string | null>(null);
-  const [domainDays, setDomainDays] = useState<string | null>(null);
+  const dirty = draft && saved ? invoiceGenDirty(draft, saved) : false;
+  const valid = draft ? validateInvoiceGen(draft) : false;
   const save = useMutation({
-    mutationFn: (b: R) => api<R>("/admin/settings/invoice-generation", { method: "PUT", body: b }),
+    mutationFn: (b: InvoiceGenSettings) => api<InvoiceGenSettings>("/admin/settings/invoice-generation", { method: "PUT", body: b }),
     onSuccess: (d) => {
-      qc.setQueryData(["admin", "settings", "invoice-gen"], d);
-      setDays(null);
-      setDomainDays(null);
+      qc.setQueryData(["admin", "settings", "invoice-gen"], { ...d, defaults });
+      setV(d);
+      setDaysText(null);
+      setDomainDaysText(null);
       toast.success(t("common.saved"));
     },
     onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
-  if (!q.data) return null;
-  const d = q.data;
+  if (!q.data || !draft) return <PageSkeleton cards={1} />;
   return (
     <Card>
       <CardHeader><CardTitle>{t("invoice_gen.title")}</CardTitle></CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <p className="text-sm text-muted-foreground">{t("invoice_gen.hint")}</p>
-        <div className="flex items-start gap-2">
-          <Switch id="igen-svc" checked={d.generate_services} disabled={save.isPending} onCheckedChange={(c) => save.mutate({ ...d, generate_services: c })} />
-          <Label htmlFor="igen-svc">{t("invoice_gen.generate_services")}</Label>
-        </div>
-        <div className="flex items-start gap-2">
-          <Switch id="igen-dom" checked={d.generate_domains} disabled={save.isPending} onCheckedChange={(c) => save.mutate({ ...d, generate_domains: c })} />
-          <Label htmlFor="igen-dom">{t("invoice_gen.generate_domains")}</Label>
-        </div>
-        <div className="flex items-start gap-2">
-          <Switch id="igen-cont" checked={d.continuous} disabled={save.isPending} onCheckedChange={(c) => save.mutate({ ...d, continuous: c })} />
-          <div className="flex flex-col gap-1"><Label htmlFor="igen-cont">{t("invoice_gen.continuous")}</Label><p className="text-sm text-muted-foreground">{t("invoice_gen.continuous_hint")}</p></div>
-        </div>
+      <CardContent>
         <form
-          className="grid max-w-xl gap-3 sm:grid-cols-2"
+          className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            save.mutate({
-              ...d,
-              days_before: Number(days ?? d.days_before),
-              domain_days_before: Number(domainDays ?? d.domain_days_before),
-            });
+            if (!valid) return;
+            save.mutate(draft);
           }}
         >
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="igen-days">{t("invoice_gen.days_before")}</Label>
-            <Input id="igen-days" type="number" min={0} max={365} value={days ?? String(d.days_before)} onChange={(e) => setDays(e.target.value)} />
-            <p className="text-xs text-muted-foreground">{t("invoice_gen.days_hint")}</p>
+          <p className="text-sm text-muted-foreground">{t("invoice_gen.hint")}</p>
+          <div className="flex items-start gap-2">
+            <Switch id="igen-svc" checked={draft.generate_services} onCheckedChange={(c) => setV({ ...draft, generate_services: c })} />
+            <div className="flex flex-col gap-1"><Label htmlFor="igen-svc">{t("invoice_gen.generate_services")}</Label><p className="text-sm text-muted-foreground">{t("invoice_gen.generate_services_hint")}</p></div>
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="igen-ddays">{t("invoice_gen.domain_days_before")}</Label>
-            <Input id="igen-ddays" type="number" min={0} max={365} value={domainDays ?? String(d.domain_days_before)} onChange={(e) => setDomainDays(e.target.value)} />
-            <p className="text-xs text-muted-foreground">{t("invoice_gen.domain_days_hint")}</p>
+          <div className="flex items-start gap-2">
+            <Switch id="igen-dom" checked={draft.generate_domains} onCheckedChange={(c) => setV({ ...draft, generate_domains: c })} />
+            <div className="flex flex-col gap-1"><Label htmlFor="igen-dom">{t("invoice_gen.generate_domains")}</Label><p className="text-sm text-muted-foreground">{t("invoice_gen.generate_domains_hint")}</p></div>
           </div>
-          <div className="sm:col-span-2">
-            <Button type="submit" variant="outline" className="min-h-11 sm:min-h-9" disabled={save.isPending || (days === null && domainDays === null)}>{t("common.save")}</Button>
+          <div className="flex items-start gap-2">
+            <Switch id="igen-cont" checked={draft.continuous} onCheckedChange={(c) => setV({ ...draft, continuous: c })} />
+            <div className="flex flex-col gap-1"><Label htmlFor="igen-cont">{t("invoice_gen.continuous")}</Label><p className="text-sm text-muted-foreground">{t("invoice_gen.continuous_hint")}</p></div>
+          </div>
+          <div className="grid max-w-xl gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="igen-days">{t("invoice_gen.days_before")}</Label>
+              <Input id="igen-days" type="number" min={0} max={365} value={daysText ?? String(draft.days_before)} onChange={(e) => setDaysText(e.target.value)} aria-invalid={!valid} />
+              <p className="text-xs text-muted-foreground">{t("invoice_gen.days_hint")}</p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="igen-ddays">{t("invoice_gen.domain_days_before")}</Label>
+              <Input id="igen-ddays" type="number" min={0} max={365} value={domainDaysText ?? String(draft.domain_days_before)} onChange={(e) => setDomainDaysText(e.target.value)} aria-invalid={!valid} />
+              <p className="text-xs text-muted-foreground">{t("invoice_gen.domain_days_hint")}</p>
+            </div>
+          </div>
+          {!valid && <FormError message={tCode("error.validation")} />}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={save.isPending || !dirty || !valid}>{t("common.save")}</Button>
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={() => { setV(defaults); setDaysText(null); setDomainDaysText(null); }}>{t("invoice_gen.reset_defaults")}</Button>
+            {dirty && <Badge variant="outline">{t("invoice_gen.unsaved")}</Badge>}
           </div>
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+/** Proforma + renewal generation settings (Jobs page and Billing tools). */
+export function InvoiceBillingSettingsSection({ showTitle = true }: { showTitle?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <section className="flex flex-col gap-4">
+      {showTitle && <h2 className="text-lg font-semibold">{t("invoice_gen.section_billing")}</h2>}
+      <ProformaCard />
+      <InvoiceGenerationCard />
+    </section>
   );
 }
 

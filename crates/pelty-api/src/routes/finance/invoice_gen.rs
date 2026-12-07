@@ -11,6 +11,7 @@ use pelty_database::audit;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// Days before due/expiry, renewal toggles, and continuous generation (WHMCS parity).
 pub const KEY: &str = "billing.invoice_generation";
 
 /// Default service/billable lead time (matches historic `RENEW_AHEAD_DAYS`).
@@ -71,12 +72,29 @@ pub async fn load(s: &AppState) -> ApiResult<InvoiceGenSettings> {
         .unwrap_or_default())
 }
 
-#[utoipa::path(get, path = "/api/v1/admin/settings/invoice-generation", responses((status = 200, body = InvoiceGenSettings), (status = 403)))]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct InvoiceGenGet {
+    #[serde(flatten)]
+    pub settings: InvoiceGenSettings,
+    /// Built-in defaults for the reset-to-defaults control in admin UI.
+    pub defaults: InvoiceGenSettings,
+}
+
+impl InvoiceGenGet {
+    fn from_settings(settings: InvoiceGenSettings) -> Self {
+        Self {
+            settings,
+            defaults: InvoiceGenSettings::default(),
+        }
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/invoice-generation", responses((status = 200, body = InvoiceGenGet), (status = 403)))]
 pub async fn get_cfg(
     State(s): State<AppState>,
     _p: RequirePermission<perms::SettingsManage>,
-) -> ApiResult<Json<InvoiceGenSettings>> {
-    Ok(Json(load(&s).await?))
+) -> ApiResult<Json<InvoiceGenGet>> {
+    Ok(Json(InvoiceGenGet::from_settings(load(&s).await?)))
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/settings/invoice-generation", request_body = InvoiceGenSettings, responses((status = 200, body = InvoiceGenSettings), (status = 422)))]

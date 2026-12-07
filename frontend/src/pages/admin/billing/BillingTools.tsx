@@ -17,6 +17,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Invoice } from "@/lib/billing/billing";
 import { formatDateTime } from "@/lib/format";
 import { newUuid } from "@/lib/ids";
+import { InvoiceBillingSettingsSection } from "@/pages/admin/settings/Automation";
 import { useI18n } from "@/lib/i18n";
 
 export interface ApprovalRules { auto_approve: boolean; require_paid: boolean; max_total: string | null; existing_clients_only: boolean; manual_product_ids: string[]; hold_fraud_review: boolean }
@@ -254,11 +255,13 @@ export function AdminBillingToolsPage() {
           <TabsTrigger value="rules">{t("approval.rules")}</TabsTrigger>
           <TabsTrigger value="invoices">{t("bulk.invoices")}</TabsTrigger>
           <TabsTrigger value="reminders">{t("reminders.title")}</TabsTrigger>
+          <TabsTrigger value="generation">{t("invoice_gen.billing_tools_tab")}</TabsTrigger>
         </TabsList>
         <TabsContent value="queue"><QueueTab /></TabsContent>
         <TabsContent value="rules"><RulesTab /></TabsContent>
         <TabsContent value="invoices"><InvoicesTab /></TabsContent>
         <TabsContent value="reminders"><RemindersTab /></TabsContent>
+        <TabsContent value="generation"><InvoiceBillingSettingsSection showTitle={false} /></TabsContent>
       </Tabs>
     </div>
   );
