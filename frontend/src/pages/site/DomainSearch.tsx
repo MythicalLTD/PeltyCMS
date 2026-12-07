@@ -14,7 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { PublicCheck, Tld, WhoisInfo } from "@/lib/store/domains";
+import { displayRegisterPrice, effectivePricing, type PublicCheck, type Tld, type WhoisInfo } from "@/lib/store/domains";
 
 /** Storefront domain search, TLD price list and WHOIS (no login needed). */
 export function DomainSearchPage() {
@@ -48,25 +48,33 @@ export function DomainSearchPage() {
             <Button type="submit" disabled={check.isPending}><MagnifyingGlassIcon aria-hidden />{t("domains.check")}</Button>
           </form>
           {check.data && !check.data.supported && <p className="text-sm text-muted-foreground">{t("error.tld_unsupported")}</p>}
-          {check.data?.results.map((r) => (
+          {check.data?.results.map((r) => {
+            const shown = displayRegisterPrice(r);
+            const priced = r.pricing ? (r.available ? effectivePricing(r.pricing, r.premium) : r.pricing) : null;
+            return (
             <Card key={r.name}>
               <CardContent className="flex flex-col gap-2 pt-6 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="break-all font-medium">{r.name}</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    <Badge variant={r.available ? "default" : "outline"}>{r.available ? t("domains.available") : t("domains.taken")}</Badge>
+                    <Badge variant={r.available ? "default" : "outline"}>{r.available ? t("domains.available") : r.premium_error ? tCode(r.premium_error) : t("domains.taken")}</Badge>
+                    {r.premium && <Badge variant="secondary" data-testid="public-premium-badge">{t("domains.premium")}</Badge>}
                     {r.pricing?.tld_group && <Badge variant="muted">{tCode(`domains.group.${r.pricing.tld_group}`)}</Badge>}
                   </div>
+                  {r.premium && priced && (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("domains.premium_badge", { price: formatMoney(r.premium.register_price, priced.currency, lang), renew: formatMoney(r.premium.renew_price, priced.currency, lang) })}</p>
+                  )}
                 </div>
-                {r.pricing && (
+                {shown && (
                   <div className="flex items-center gap-3">
-                    <span className="text-sm">{formatMoney(r.available ? r.pricing.register_price : r.pricing.transfer_price, r.pricing.currency, lang)}</span>
+                    <span className="text-sm" data-testid="public-domain-price">{formatMoney(shown.amount, shown.currency, lang)}</span>
                     <Button asChild size="sm" variant={r.available ? "default" : "outline"}><Link to={`/domains?name=${encodeURIComponent(r.name)}`}>{r.available ? t("domains.order") : t("domains.kind.transfer")}</Link></Button>
                   </div>
                 )}
               </CardContent>
             </Card>
-          ))}
+            );
+          })}
           <Card>
             <CardHeader><CardTitle>{t("domains.pricing")}</CardTitle></CardHeader>
             <CardContent>

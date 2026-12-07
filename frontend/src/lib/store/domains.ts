@@ -83,7 +83,14 @@ export interface DnsRecord { id?: string; rtype: string; host: string; value: st
 export const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS", "URL", "FRAME"] as const;
 export const needsPriority = (t: string) => t === "MX" || t === "SRV";
 
-export interface PublicCheck { name: string; supported: boolean; available: boolean; pricing?: Tld | null }
+export interface PublicCheck {
+  name: string;
+  supported: boolean;
+  available: boolean;
+  pricing?: Tld | null;
+  premium?: { register_price: string; renew_price: string } | null;
+  premium_error?: string | null;
+}
 export interface WhoisInfo { registered: boolean; registrar?: string | null; created?: string | null; expires?: string | null; status: string[]; nameservers: string[] }
 
 const decimalToInt = (x: string, s: number) => {
@@ -113,18 +120,35 @@ export function mulDecimal(amount: string, n: number): string {
   return (neg && v !== 0n ? "-" : "") + s;
 }
 
-/** Order price: transfers are a flat one-year fee, registrations per year. */
-export function orderPrice(t: Tld, kind: "register" | "transfer", years: number): string {
-  return kind === "transfer" ? t.transfer_price : mulDecimal(t.register_price, years);
+/**
+ * Order price: transfers are a flat one-year fee.
+ * Standard registrations are register × years.
+ * Premium registrations (WHMCS): year 1 at register, remaining years at renew
+ * (`t` should already carry premium register/renew via `effectivePricing`).
+ */
+export function orderPrice(t: Tld, kind: "register" | "transfer", years: number, premium = false): string {
+  if (kind === "transfer") return t.transfer_price;
+  if (premium) {
+    const extra = Math.max(0, Math.trunc(years) - 1);
+    return extra > 0 ? addDecimal(t.register_price, mulDecimal(t.renew_price, extra)) : t.register_price;
+  }
+  return mulDecimal(t.register_price, years);
 }
 
 /** Order total incl. paid add-ons (per year; transfers count one year). */
-export function orderTotal(t: Tld, kind: "register" | "transfer", years: number, privacy: boolean, dns: boolean): string {
+export function orderTotal(t: Tld, kind: "register" | "transfer", years: number, privacy: boolean, dns: boolean, premium = false): string {
   const n = kind === "transfer" ? 1 : years;
-  let total = orderPrice(t, kind, years);
+  let total = orderPrice(t, kind, years, premium);
   if (privacy && t.id_protection_price) total = addDecimal(total, mulDecimal(t.id_protection_price, n));
   if (dns && t.dns_management_price) total = addDecimal(total, mulDecimal(t.dns_management_price, n));
   return total;
+}
+
+/** Display unit for public/client lookup: premium sell prices when present. */
+export function displayRegisterPrice(r: Pick<PublicCheck, "available" | "pricing" | "premium">): { amount: string; currency: string } | null {
+  if (!r.pricing) return null;
+  const p = r.available ? effectivePricing(r.pricing, r.premium) : r.pricing;
+  return { amount: r.available ? p.register_price : p.transfer_price, currency: p.currency };
 }
 
 /** One nameserver per line or comma-separated; lowercase, deduped. */
