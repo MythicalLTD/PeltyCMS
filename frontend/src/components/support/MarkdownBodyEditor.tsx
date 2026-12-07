@@ -108,9 +108,8 @@ export function MarkdownBodyEditor({
           aria-describedby={`${id}-hint`}
         />
       ) : (
-        <div
+        <section
           id={id}
-          role="region"
           aria-label={t("content.md_preview")}
           className="min-h-40 rounded-md border bg-background px-3 py-2 text-sm leading-7"
           data-testid="markdown-preview"
@@ -120,7 +119,7 @@ export function MarkdownBodyEditor({
           ) : (
             <p className="text-muted-foreground">{t("content.md_preview_empty")}</p>
           )}
-        </div>
+        </section>
       )}
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">{t("content.md_hint")}</p>
     </div>

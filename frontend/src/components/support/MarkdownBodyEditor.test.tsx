@@ -7,7 +7,7 @@ vi.mock("@/lib/i18n", () => ({ useI18n: () => ({ t: (key: string) => key, tCode:
 afterEach(() => cleanup());
 
 it("formats the selection as bold from the toolbar", () => {
-  const onChange = vi.fn();
+  const onChange = vi.fn<(value: string) => void>();
   render(<MarkdownBodyEditor id="body" label="Body" value="hello world" onChange={onChange} />);
   const box = screen.getByRole("textbox") as HTMLTextAreaElement;
   box.setSelectionRange(0, 5);
