@@ -169,11 +169,11 @@
   "admin.audit.actor": "Actor",
   "admin.audit.clear": "Șterge filtrele",
   "admin.audit.deleted_user": "Utilizator șters",
-  "admin.audit.description": "Fiecare autentificare, modificare de setări și acțiune a personalului, doar adăugare. Apasă pe un rând pentru detalii; apasă pe un actor, țintă sau IP pentru a filtra după el.",
+  "admin.audit.description": "Fiecare autentificare, setare și acțiune a staff-ului, doar adăugare. Filtrează după admin, client, acțiune sau dată; export CSV. Click pe un rând pentru detalii.",
   "admin.audit.details": "Detalii",
   "admin.audit.export": "Exportă CSV",
   "admin.audit.filter_action": "Acțiune (ex. invoice.)",
-  "admin.audit.filter_actor": "Email autor",
+  "admin.audit.filter_actor": "Actor email",
   "admin.audit.filter_ip": "IP sau prefix",
   "admin.audit.filter_q": "Caută acțiune, țintă, detalii",
   "admin.audit.filter_target": "ID țintă",
@@ -6985,5 +6985,8 @@
   "site.admin.widget.announcements": "Anunțuri",
   "site.admin.widget.kb": "Bază de cunoștințe",
   "billable.trial_days": "Free trial (days)",
-  "billable.trial_days_hint": "First invoice waives the product charge and setup fee; billing starts after this many days. One trial per client per product. Leave empty to disable."
+  "billable.trial_days_hint": "First invoice waives the product charge and setup fee; billing starts after this many days. One trial per client per product. Leave empty to disable.",
+  "admin.audit.filter_admin": "Admin",
+  "admin.audit.filter_admin_any": "Orice admin",
+  "admin.audit.filter_client": "Client (email sau id)"
 }
