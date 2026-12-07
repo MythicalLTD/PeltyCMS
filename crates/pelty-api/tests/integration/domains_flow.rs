@@ -235,9 +235,90 @@ async fn domains_end_to_end() {
         r.body["domain"]["nameservers"],
         json!(["ns1.new.test", "ns2.new.test", "ns3.new.test"])
     );
-    let r = call(&app, "PUT", &format!("/api/v1/client/domains/{did}/contact"), Some(json!({"contact": {"name": "Ana P", "email": "ana2@example.test", "city": "Cluj"}, "privacy": true})), &cust.h()).await;
+    let r = call(&app, "PUT", &format!("/api/v1/client/domains/{did}/contact"), Some(json!({"contact": {"name": "Ana P", "email": "ana2@example.test", "city": "Cluj", "country": "RO"}, "privacy": true})), &cust.h()).await;
     assert_eq!(r.body["domain"]["contact"]["city"], "Cluj");
     assert_eq!(r.body["domain"]["privacy"], true);
+    // Local WHOIS drift: refresh from the registrar restores the remote contact.
+    let drifted = json!({"name": "Drifted", "email": "drift@example.test", "country": "RO"});
+    sqlx::query("UPDATE domains SET contact = $2 WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .bind(&drifted)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/domains/{did}/contact/sync"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["contact"]["city"], "Cluj");
+    assert_eq!(r.body["domain"]["contact"]["email"], "ana2@example.test");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/client/domains/{did}/contact/sync"),
+            None,
+            &other.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("UPDATE domains SET contact = $2 WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .bind(&drifted)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/contact/sync"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["contact"]["name"], "Ana P");
+    sqlx::query("UPDATE domains SET contact = $2 WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .bind(&drifted)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/bulk",
+        Some(json!({"ids": [did], "action": "sync_contacts"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    assert_eq!(r.body["failed"], 0, "{:?}", r.body);
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/domains/{did}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["contact"]["email"], "ana2@example.test");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains/bulk",
+        Some(json!({"ids": [did], "action": "sync_contacts"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
     assert_eq!(
         call(
             &app,
@@ -454,6 +535,17 @@ async fn domains_end_to_end() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "active", "{:?}", r.body);
+    // Bulk sync uses the same registrar pull for selected domains.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/bulk",
+        Some(json!({"ids": [did], "action": "sync"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    assert_eq!(r.body["failed"], 0, "{:?}", r.body);
 
     // Transfer: EPP code required, sealed, bad code fails the order.
     let tname = format!(

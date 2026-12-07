@@ -524,6 +524,18 @@ impl RegistrarModule for WasmRegistrar {
             .map(|_| ())
         })
     }
+    fn get_contact<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<Contact>> {
+        Box::pin(async move {
+            match self.op("get_contact", json!({ "domain": domain })).await {
+                Ok(v) => serde_json::from_value(v)
+                    .map_err(|e| registrar::RegistrarError::Remote(e.to_string())),
+                Err(registrar::RegistrarError::Remote(m)) if m.starts_with("unknown op") => {
+                    Err(registrar::RegistrarError::Unsupported)
+                }
+                Err(e) => Err(e),
+            }
+        })
+    }
     fn info<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<RemoteDomain>> {
         Box::pin(async move {
             Ok(wire::remote_from(

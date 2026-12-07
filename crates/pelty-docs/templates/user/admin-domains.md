@@ -9,7 +9,11 @@ Set TLD prices in Admin → Domains (the setup checklist asks for at least one T
 - `domains.process` (every 5 minutes) sends pending registrations and transfers to the registrar.
 - `domains.daily` handles renewals and expiry.
 
-Clients manage nameservers, contacts, DNS, auto-renew, registrar transfer lock, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can toggle the lock on a domain (or in bulk); sync also refreshes the lock state from the registrar when supported.
+On the **Pricing** tab you can select extensions and bulk-edit active state, group, or the per-TLD **Allow premium names** flag (WHMCS-style). **Price sync** can preview and apply registrar cost updates with margin rules, and optionally **add missing TLDs** from the registrar that are not yet on your price list. Global premium markup still lives under Price sync → Premium domains.
+
+Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+
+Staff can **Sync with registrar** (expiry, status, nameservers and WHOIS contact when the registrar returns it) or **Refresh WHOIS contacts** alone from a domain’s detail page or the domains mass bar. Clients have the same WHOIS refresh on their domain page and in bulk actions.
 
 ## Registrars
 
@@ -18,3 +22,4 @@ Registrars are addons of kind `registrar`. Install, then configure their API cre
 {{addons:registrar}}
 
 Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`.
+Clients manage nameservers, contacts, DNS, auto-renew, registrar transfer lock, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can toggle the lock on a domain (or in bulk); sync also refreshes the lock state from the registrar when supported.

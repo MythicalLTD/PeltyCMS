@@ -4,7 +4,6 @@ import { Link, useParams } from "react-router";
 import { ArrowClockwiseIcon, ArrowLeftIcon, GlobeIcon, PlayIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -16,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/PageHeader";
 import { ListCard } from "@/components/ListPage";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { Checkbox } from "@/components/ui/checkbox";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
 import { FormError } from "@/components/Field";
 import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
@@ -27,7 +27,7 @@ import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
 import { AdminSslList } from "@/components/domains/SslStatus";
 import { Textarea } from "@/components/ui/textarea";
-import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, parseTldRowKey, tldRowKey, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
 import { DomainStatus } from "@/pages/client/services/Domains";
 import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
 
@@ -81,6 +81,10 @@ function TldDialog({ initial, trigger }: { initial?: Tld; trigger: React.ReactNo
           </div>
           <div className="flex items-center gap-2"><Switch id="tld-act" checked={d.active} onCheckedChange={(v) => setD({ ...d, active: v })} /><Label htmlFor="tld-act">{t("domains.field.active")}</Label></div>
           <div className="flex items-center gap-2"><Switch id="tld-epp" checked={d.epp_required} onCheckedChange={(v) => setD({ ...d, epp_required: v })} /><Label htmlFor="tld-epp">{t("domains.field.epp_required")}</Label></div>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2"><Switch id="tld-prem" checked={d.allow_premium} onCheckedChange={(v) => setD({ ...d, allow_premium: v })} /><Label htmlFor="tld-prem">{t("domains.allow_premium")}</Label></div>
+            <p className="text-xs text-muted-foreground">{t("domains.premium_tld_hint")}</p>
+          </div>
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -94,7 +98,7 @@ function tldToolField(id: string, label: string, v: string, set: (x: string) => 
   );
 }
 
-function TldTools() {
+function TldTools({ selectedTlds }: { selectedTlds: string[] }) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState<"adjust" | "copy" | null>(null);
@@ -108,14 +112,14 @@ function TldTools() {
   const [error, setError] = useState<string | null>(null);
   const run = useMutation({
     mutationFn: () => open === "adjust"
-      ? api<{ updated: number }>("/admin/tlds/bulk-adjust", { method: "POST", body: { percent, currency: currency.trim() || null } })
+      ? api<{ updated: number }>("/admin/tlds/bulk-adjust", { method: "POST", body: { percent, currency: currency.trim() || null, tlds: selectedTlds } })
       : api<{ updated: number }>("/admin/tlds/copy-currency", { method: "POST", body: { from, to, rate, overwrite } }),
     onSuccess: (r) => { setMsg(t("domains.tld_updated_n", { n: r.updated })); setError(null); qc.invalidateQueries({ queryKey: ["admin", "tlds"] }); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
     <>
-      <Button variant="outline" onClick={() => { setOpen("adjust"); setMsg(null); setError(null); }}>{t("domains.bulk_adjust")}</Button>
+      <Button variant="outline" onClick={() => { setOpen("adjust"); setMsg(null); setError(null); }}>{selectedTlds.length ? t("domains.bulk_apply", { n: selectedTlds.length }) : t("domains.bulk_adjust")}</Button>
       <Button variant="outline" onClick={() => { setOpen("copy"); setMsg(null); setError(null); }}>{t("domains.copy_currency")}</Button>
       <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="sm:max-w-md">
@@ -124,6 +128,7 @@ function TldTools() {
             <FormError message={error} />
             {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
             {open === "adjust" ? (<>
+              {selectedTlds.length > 0 && <p className="text-sm text-muted-foreground">{t("domains.bulk_select", { n: selectedTlds.length })}</p>}
               {tldToolField("ba-pct", t("domains.percent"), percent, setPercent)}
               {tldToolField("ba-cur", t("domains.currency_optional"), currency, setCurrency, true)}
             </>) : (<>
@@ -139,21 +144,44 @@ function TldTools() {
   );
 }
 
+function tldBulkBody(ids: string[], patch: Record<string, unknown>) {
+  const keys = ids.map(parseTldRowKey).filter((x): x is { tld: string; currency: string } => !!x);
+  return { keys, ...patch };
+}
+
 function TldPricing() {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
+  const sel = useSelection();
   const { data, isLoading } = useQuery({ queryKey: ["admin", "tlds"], queryFn: () => api<{ items: Tld[] }>("/admin/tlds") });
+  const costs = useQuery({ queryKey: ["admin", "tld-costs"], queryFn: () => api<{ items: { tld: string; currency: string; cost_synced_at: string | null }[] }>("/admin/domains/costs") });
+  const costAt = new Map((costs.data?.items ?? []).map((c) => [`${c.tld}:${c.currency}`, c.cost_synced_at]));
+  const selectedTlds = [...new Set(sel.ids.map(parseTldRowKey).filter(Boolean).map((k) => k!.tld))];
   const del = useMutation({ mutationFn: (x: Tld) => api(`/admin/tlds/${encodeURIComponent(x.tld)}/${x.currency}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "tlds"] }) });
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-2"><TldDialog trigger={<Button><PlusIcon aria-hidden />{t("domains.add_tld")}</Button>} /><TldTools /></div>
-      <ListCard<Tld> rows={data?.items} rowKey={(x) => `${x.tld}-${x.currency}`} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.no_tlds")}
+      <div className="flex flex-wrap gap-2"><TldDialog trigger={<Button><PlusIcon aria-hidden />{t("domains.add_tld")}</Button>} /><TldTools selectedTlds={selectedTlds} /></div>
+      <MassBar sel={sel} endpoint="/admin/tlds/bulk-edit" invalidate={["admin", "tlds"]} actions={[
+        { key: "activate", label: t("domains.bulk_activate"), body: (ids) => tldBulkBody(ids, { active: true }) },
+        { key: "deactivate", label: t("domains.bulk_deactivate"), body: (ids) => tldBulkBody(ids, { active: false }) },
+        { key: "premium_on", label: t("domains.bulk_premium_on"), body: (ids) => tldBulkBody(ids, { allow_premium: true }) },
+        { key: "premium_off", label: t("domains.bulk_premium_off"), body: (ids) => tldBulkBody(ids, { allow_premium: false }) },
+        { key: "set_group", label: t("domains.bulk_set_group"), options: TLD_GROUPS.map((g) => ({ value: g || "__none", label: t(`domains.group.${g || "none"}`) })),
+          body: (ids, value) => tldBulkBody(ids, { tld_group: value === "__none" || value == null ? "" : value }) },
+      ]} />
+      <ListCard<Tld> rows={data?.items} rowKey={tldRowKey} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.no_tlds")}
         columns={[
+          { header: "", className: "w-10", cell: (x) => {
+            const id = tldRowKey(x);
+            return <Checkbox aria-label={`.${x.tld} ${x.currency}`} checked={sel.has(id)} onCheckedChange={() => sel.toggle(id)} />;
+          } },
           { header: t("domains.tld"), primary: true, cell: (x) => <TldDialog initial={x} trigger={<Button variant="link" className="h-auto p-0">.{x.tld} · {x.currency}</Button>} /> },
           { header: t("domains.kind.register"), cell: (x) => formatMoney(x.register_price, x.currency, lang) },
           { header: t("domains.renew"), cell: (x) => formatMoney(x.renew_price, x.currency, lang) },
           { header: t("domains.kind.transfer"), cell: (x) => formatMoney(x.transfer_price, x.currency, lang) },
           { header: t("domains.field.redemption_fee"), cell: (x) => formatMoney(x.redemption_fee, x.currency, lang) },
+          { header: t("domains.allow_premium"), cell: (x) => (x.allow_premium ? t("content.yes") : t("content.no")) },
+          { header: t("domains.cost_synced"), cell: (x) => formatDate(costAt.get(tldRowKey(x)) ?? null, lang) },
           { header: t("domains.registrar"), cell: (x) => `${x.registrar}${x.active ? "" : ` (${t("domains.inactive")})`}${x.tld_group ? ` · ${t(`domains.group.${x.tld_group}`)}` : ""}` },
           { header: "", cell: (x) => (
             <ConfirmAction description={t("domains.delete_tld_confirm")} onConfirm={() => del.mutate(x)}>
@@ -188,23 +216,13 @@ function DomainList() {
       <MassBar sel={sel} endpoint="/admin/mass/domains" invalidate={["admin", "domains"]} actions={[
         { key: "auto_renew_on", label: t("mass.auto_renew_on") },
         { key: "auto_renew_off", label: t("mass.auto_renew_off") },
-        {
-          key: "lock",
-          label: t("domains.registrar_lock"),
-          endpoint: "/admin/domains/bulk",
-          options: [
-            { value: "true", label: t("domains.lock_enable") },
-            { value: "false", label: t("domains.lock_disable") },
-          ],
-          body: (ids, value) => ({ ids, action: "lock", value: value === "true" }),
-        },
+        { key: "sync", label: t("mass.sync"), endpoint: "/admin/domains/bulk" },
       ]} />
       <ListCard<Domain> rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.empty")}
         columns={[
           selectColumn<Domain>(sel, (x) => x.name),
           { header: t("domains.name"), primary: true, cell: (x) => <Link className="font-medium break-all hover:underline" to={`/admin/domains/${x.id}`}>{x.name}</Link> },
           { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
-          { header: t("domains.registrar_lock"), cell: (x) => (x.registrar_lock ? t("domains.locked") : t("domains.unlocked")) },
           { header: t("domains.order_kind"), cell: (x) => tCode(`domains.kind.${x.kind}`) },
           { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
         ]} />
@@ -311,18 +329,15 @@ export function AdminDomainPage() {
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); };
   const update = useMutation({ mutationFn: (body: Record<string, unknown>) => api<DomainDetail>(`/admin/domains/${id}`, { method: "PATCH", body }), onSuccess: done, onError: onErr });
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
-  const lock = useMutation({
-    mutationFn: (locked: boolean) => api<DomainDetail>(`/admin/domains/${id}/lock`, { method: "PUT", body: { locked } }),
-    onSuccess: (r) => { done(r); toast.success(r.domain.registrar_lock ? t("domains.lock_enabled") : t("domains.lock_disabled")); },
-    onError: onErr,
-  });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const dnsHost = d.registrar === "cloudflare";
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><Badge variant={d.registrar_lock ? "default" : "outline"}>{d.registrar_lock ? t("domains.locked") : t("domains.unlocked")}</Badge><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
+      <PageHeader title={d.name} actions={<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button>} />
       <FormError message={error} />
+      {dnsHost && <p className="text-sm text-muted-foreground">{t("domains.dns_host_hint")}</p>}
       {d.last_error && <p className="text-sm text-destructive break-words">{d.last_error}</p>}
       <AdminRegistrantCard domainId={id} v={data.registrant_verification} onDone={done} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -339,17 +354,20 @@ export function AdminDomainPage() {
               <div className="flex gap-2"><Input id="a-exp" type="date" value={exp ?? d.expires_on ?? ""} onChange={(e) => setExp(e.target.value)} />
                 <Button type="submit" disabled={!exp || update.isPending}>{t("common.save")}</Button></div>
             </form>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
-              <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
+            {!dnsHost && (
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
+                <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
+            )}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dns">{t("domains.dns_management")}</Label>
               <Switch id="a-dns" checked={!!d.dns_management} onCheckedChange={(v) => update.mutate({ dns_management: v })} /></div>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
-              <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
-                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={d.status !== "active" || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
-              <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
-            </div>
+            {!dnsHost && (
+              <>
+                <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
+                  <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
+                <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+                  <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+              </>
+            )}
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
@@ -401,3 +419,47 @@ export function AdminDomainPage() {
     </div>
   );
 }
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+function TldTools() {
+      ? api<{ updated: number }>("/admin/tlds/bulk-adjust", { method: "POST", body: { percent, currency: currency.trim() || null } })
+      <Button variant="outline" onClick={() => { setOpen("adjust"); setMsg(null); setError(null); }}>{t("domains.bulk_adjust")}</Button>
+      <div className="flex flex-wrap gap-2"><TldDialog trigger={<Button><PlusIcon aria-hidden />{t("domains.add_tld")}</Button>} /><TldTools /></div>
+      <ListCard<Tld> rows={data?.items} rowKey={(x) => `${x.tld}-${x.currency}`} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.no_tlds")}
+        { key: "sync_contacts", label: t("mass.sync_contacts"), endpoint: "/admin/domains/bulk" },
+  const syncWhois = useMutation({
+    mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/contact/sync`, { method: "POST" }),
+    onSuccess: (r) => { done(r); toast.success(t("domains.whois_refreshed")); },
+    onError: onErr,
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
+              <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
+              <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+              <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <CardTitle>{t("domains.whois")}</CardTitle>
+            <Button type="button" size="sm" variant="outline" onClick={() => syncWhois.mutate()} disabled={syncWhois.isPending}>
+              <ArrowClockwiseIcon aria-hidden />{t("domains.refresh_whois")}
+            </Button>
+          </CardHeader>
+import { Badge } from "@/components/ui/badge";
+        {
+          key: "lock",
+          label: t("domains.registrar_lock"),
+          endpoint: "/admin/domains/bulk",
+          options: [
+            { value: "true", label: t("domains.lock_enable") },
+            { value: "false", label: t("domains.lock_disable") },
+          ],
+          body: (ids, value) => ({ ids, action: "lock", value: value === "true" }),
+        },
+          { header: t("domains.registrar_lock"), cell: (x) => (x.registrar_lock ? t("domains.locked") : t("domains.unlocked")) },
+  const lock = useMutation({
+    mutationFn: (locked: boolean) => api<DomainDetail>(`/admin/domains/${id}/lock`, { method: "PUT", body: { locked } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.registrar_lock ? t("domains.lock_enabled") : t("domains.lock_disabled")); },
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><Badge variant={d.registrar_lock ? "default" : "outline"}>{d.registrar_lock ? t("domains.locked") : t("domains.unlocked")}</Badge><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={d.status !== "active" || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
+            </div>

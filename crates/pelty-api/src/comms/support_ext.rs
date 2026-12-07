@@ -145,7 +145,7 @@ pub async fn run_pipe(s: &AppState, only: Option<Uuid>) -> ApiResult<Value> {
         {
             Ok(st) => {
                 db::mark_pipe_run(&s.pool, d.id, "").await?;
-                out.push(json!({ "department": d.id, "opened": st.opened, "replied": st.replied, "rejected": st.rejected, "duplicate": st.duplicate, "spam": st.spam }));
+                out.push(json!({ "department": d.id, "opened": st.opened, "replied": st.replied, "rejected": st.rejected, "duplicate": st.duplicate, "spam": st.spam, "bounced": st.bounced }));
             }
             Err(e) => {
                 db::mark_pipe_run(&s.pool, d.id, &e).await?;
