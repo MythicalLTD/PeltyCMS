@@ -352,3 +352,7 @@ import { ArrowClockwiseIcon, ArrowLeftIcon, CopyIcon, GlobeIcon, KeyIcon, Magnif
                   <p className="text-xs text-muted-foreground">{t("domains.epp_hint")}</p>
                   {!!d.registrar_lock && <p className="text-xs text-muted-foreground">{t("domains.lock_unlock_for_transfer")}</p>}
         <CardHeader><CardTitle>{t("domains.whois")}</CardTitle></CardHeader>
+import { DnssecEditor } from "@/components/domains/DnssecEditor";
+      <Replaceable section="dnssec" ctx={{ domain_id: d.id, status: d.status }}><Card>
+        <CardHeader><CardTitle>{t("domains.dnssec")}</CardTitle><CardDescription>{t("domains.dnssec_hint")}</CardDescription></CardHeader>
+        <CardContent><DnssecEditor base={`/client/domains/${id}`} disabled={!editable} /></CardContent>

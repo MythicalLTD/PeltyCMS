@@ -67,6 +67,7 @@ export interface Domain {
   created_at: string;
   dns_management?: boolean;
   registrar_lock?: boolean;
+  dnssec?: boolean;
   admin_notes?: string;
   synced_at?: string | null;
   premium?: boolean;
@@ -99,6 +100,10 @@ export const TLD_GROUPS = ["", "hot", "new", "sale"] as const;
 export interface DnsRecord { id?: string; rtype: string; host: string; value: string; ttl: number; priority?: number | null }
 export const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS", "URL", "FRAME"] as const;
 export const needsPriority = (t: string) => t === "MX" || t === "SRV";
+
+export interface DsRecord { id?: string; key_tag: number; algorithm: number; digest_type: number; digest: string }
+export interface DsOption { value: number; label: string }
+export interface DnssecState { enabled: boolean; items: DsRecord[]; algorithms: DsOption[]; digest_types: DsOption[] }
 
 export interface PublicCheck { name: string; supported: boolean; available: boolean; pricing?: Tld | null }
 export interface WhoisInfo { registered: boolean; registrar?: string | null; created?: string | null; expires?: string | null; status: string[]; nameservers: string[] }

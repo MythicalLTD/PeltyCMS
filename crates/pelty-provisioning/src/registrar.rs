@@ -82,6 +82,23 @@ fn dns_ttl_default() -> u32 {
     3600
 }
 
+/// Delegation Signer (DS) record published at the parent / registry.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct DsRecord {
+    pub key_tag: u16,
+    pub algorithm: u8,
+    pub digest_type: u8,
+    pub digest: String,
+}
+
+/// DNSSEC status returned by a registrar or DNS host.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq, Default)]
+pub struct DnssecInfo {
+    pub enabled: bool,
+    #[serde(default)]
+    pub ds_records: Vec<DsRecord>,
+}
+
 /// Custom domain fields as flat `(key, value)` registrar parameters (pure).
 /// Only scalar values and safe keys pass; keys in `reserved` (compared
 /// case-insensitively) are dropped so a field can't override credentials
@@ -254,11 +271,24 @@ pub trait RegistrarModule: Send + Sync {
     ) -> BoxFuture<'a, RegistrarResult<Vec<DnsZoneRecord>>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
-    /// Enable or disable DNSSEC (DS at registry). Default: unsupported.
+    /// Enable or disable DNSSEC (zone signing / DS at registry). Default: unsupported.
     fn set_dnssec<'a>(
         &'a self,
         _domain: &'a str,
         _enabled: bool,
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Read DNSSEC status and DS records. Default: unsupported.
+    fn get_dnssec<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<DnssecInfo>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
+    /// Replace DS records at the registry (WHMCS-style DNSSEC management).
+    /// Default: unsupported.
+    fn replace_ds<'a>(
+        &'a self,
+        _domain: &'a str,
+        _records: &'a [DsRecord],
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }

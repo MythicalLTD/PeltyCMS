@@ -1518,3 +1518,8 @@ mod coverage {
         super::sms_settings::SmsInput,
         super::sms_settings::SmsTest,
         super::sms_settings::SmsTestResult,
+        super::domains::client_dnssec,
+        super::domains::client_dnssec_put,
+        super::domains::admin_dnssec,
+        super::domains::admin_dnssec_put,
+            super::domains::OrderBody, super::domains::NsBody, super::domains::ContactBody, super::domains::AutoRenewBody, super::domains::RenewBody, super::domains::AdminUpdate, super::domains::DnssecBody,

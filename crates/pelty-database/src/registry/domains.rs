@@ -83,6 +83,9 @@ pub struct Domain {
     pub created_at: OffsetDateTime,
     pub dns_management: bool,
     pub registrar_lock: bool,
+    /// DNSSEC enabled at the registrar / DNS host.
+    #[serde(default)]
+    pub dnssec: bool,
     pub admin_notes: String,
     #[serde(with = "time::serde::rfc3339::option")]
     pub synced_at: Option<OffsetDateTime>,
@@ -94,7 +97,7 @@ pub struct Domain {
 }
 
 const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, auto_renew, \
-    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
+    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, dnssec, admin_notes, synced_at, \
     premium, premium_renew_price, extra_fields";
 
 pub const STATUSES: &[&str] = &[
@@ -1025,6 +1028,123 @@ pub async fn set_flags(
     Ok(())
 }
 
+pub async fn set_dnssec(pool: &PgPool, id: Uuid, enabled: bool) -> AppResult<()> {
+    sqlx::query("UPDATE domains SET dnssec = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(enabled)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+// ---- DNSSEC DS records ----
+
+/// Common DNSSEC algorithms offered in the DS editor (IANA registry).
+pub const DS_ALGORITHMS: &[(u8, &str)] = &[
+    (8, "RSA/SHA-256"),
+    (13, "ECDSA P-256 SHA-256"),
+    (14, "ECDSA P-384 SHA-384"),
+    (15, "Ed25519"),
+    (16, "Ed448"),
+];
+
+/// Common DS digest types (IANA registry).
+pub const DS_DIGEST_TYPES: &[(u8, &str)] = &[(1, "SHA-1"), (2, "SHA-256"), (4, "SHA-384")];
+
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize, PartialEq)]
+pub struct DsRecord {
+    #[serde(default = "Uuid::nil")]
+    pub id: Uuid,
+    pub key_tag: i32,
+    pub algorithm: i32,
+    pub digest_type: i32,
+    pub digest: String,
+}
+
+/// Validate one DS record (key tag, algorithm, digest type, hex digest).
+pub fn validate_ds(r: &DsRecord) -> AppResult<DsRecord> {
+    let bad = || AppError::Validation("error.invalid_ds_record");
+    if !(0..=65_535).contains(&r.key_tag) {
+        return Err(bad());
+    }
+    if !(1..=255).contains(&r.algorithm) || !(1..=255).contains(&r.digest_type) {
+        return Err(bad());
+    }
+    let digest = r.digest.trim().to_ascii_uppercase().replace(' ', "");
+    if digest.len() < 8 || digest.len() > 256 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    // Digest length hints for common types (SHA-1 / SHA-256 / SHA-384 hex).
+    let len_ok = match r.digest_type {
+        1 => digest.len() == 40,
+        2 => digest.len() == 64,
+        4 => digest.len() == 96,
+        _ => true,
+    };
+    if !len_ok {
+        return Err(bad());
+    }
+    Ok(DsRecord {
+        id: r.id,
+        key_tag: r.key_tag,
+        algorithm: r.algorithm,
+        digest_type: r.digest_type,
+        digest,
+    })
+}
+
+pub async fn ds_records(pool: &PgPool, domain_id: Uuid) -> AppResult<Vec<DsRecord>> {
+    sqlx::query_as(
+        "SELECT id, key_tag, algorithm, digest_type, digest FROM domain_ds_records \
+         WHERE domain_id = $1 ORDER BY key_tag, algorithm, digest_type, created_at",
+    )
+    .bind(domain_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Replace all DS records atomically (max 20).
+pub async fn replace_ds(
+    pool: &PgPool,
+    domain_id: Uuid,
+    records: &[DsRecord],
+) -> AppResult<Vec<DsRecord>> {
+    if records.len() > 20 {
+        return Err(AppError::Validation("error.too_many_records"));
+    }
+    let clean: Vec<DsRecord> = records.iter().map(validate_ds).collect::<AppResult<_>>()?;
+    let mut seen = std::collections::BTreeSet::new();
+    for r in &clean {
+        if !seen.insert((r.key_tag, r.algorithm, r.digest_type, r.digest.clone())) {
+            return Err(AppError::Validation("error.invalid_ds_record"));
+        }
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM domain_ds_records WHERE domain_id = $1")
+        .bind(domain_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    for r in &clean {
+        sqlx::query(
+            "INSERT INTO domain_ds_records (domain_id, key_tag, algorithm, digest_type, digest) \
+             VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(domain_id)
+        .bind(r.key_tag)
+        .bind(r.algorithm)
+        .bind(r.digest_type)
+        .bind(&r.digest)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    ds_records(pool, domain_id).await
+}
+
 pub async fn set_admin_notes(pool: &PgPool, id: Uuid, notes: &str) -> AppResult<()> {
     sqlx::query(
         "UPDATE domains SET admin_notes = left($2, 5000), updated_at = now() WHERE id = $1",
@@ -1371,6 +1491,28 @@ mod tests {
         assert!(validate_dns(&r("BOGUS", "@", "x")).is_err());
         assert!(validate_dns(&r("A", "bad host", "1.1.1.1")).is_err());
         assert!(validate_dns(&r("TXT", "@", "a\nb")).is_err());
+        let ds = |tag, alg, dt, dig: &str| DsRecord {
+            id: Uuid::nil(),
+            key_tag: tag,
+            algorithm: alg,
+            digest_type: dt,
+            digest: dig.into(),
+        };
+        assert_eq!(
+            validate_ds(&ds(
+                2371,
+                13,
+                2,
+                "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+            ))
+            .unwrap()
+            .digest
+            .len(),
+            64
+        );
+        assert!(validate_ds(&ds(2371, 13, 2, "not-hex")).is_err());
+        assert!(validate_ds(&ds(2371, 13, 2, "abcd")).is_err());
+        assert!(validate_ds(&ds(-1, 13, 2, &"aa".repeat(32))).is_err());
     }
     #[test]
     fn dates_and_thresholds() {

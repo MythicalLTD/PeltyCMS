@@ -1800,3 +1800,108 @@ pub async fn admin_lock(
 /// Pull the registrar's view (expiry, status, nameservers, transfer lock) into the database.
     if let Ok(locked) = reg.get_lock(&d.name).await {
         let _ = s.domains().set_flags(d.id, None, Some(locked), None).await;
+use pelty_provisioning::registrar::{Contact, DnsZoneRecord, DsRecord as RegDs, RegistrarError};
+async fn push_dnssec(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> {
+    reg_ok(reg.set_dnssec(&d.name, enabled).await).await
+async fn push_ds(s: &AppState, d: &Domain, records: &[db::DsRecord]) -> ApiResult<()> {
+    let ds: Vec<RegDs> = records
+        .map(|r| RegDs {
+            key_tag: r.key_tag.clamp(0, 65_535) as u16,
+            algorithm: r.algorithm.clamp(0, 255) as u8,
+            digest_type: r.digest_type.clamp(0, 255) as u8,
+            digest: r.digest.clone(),
+    reg_ok(reg.replace_ds(&d.name, &ds).await).await
+fn dnssec_json(enabled: bool, items: Vec<db::DsRecord>) -> Value {
+    json!({
+        "enabled": enabled,
+        "algorithms": db::DS_ALGORITHMS.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
+        "digest_types": db::DS_DIGEST_TYPES.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
+    })
+            "/client/domains/{id}/dnssec",
+            get(client_dnssec).put(client_dnssec_put),
+            "/admin/domains/{id}/dnssec",
+            get(admin_dnssec).put(admin_dnssec_put),
+    pub dnssec: Option<bool>,
+    if let Some(enabled) = b.dnssec {
+        push_dnssec(&s, &d, enabled).await?;
+        if !enabled {
+            s.domains().replace_ds(id, &[]).await?;
+            push_ds(&s, &d, &[]).await?;
+        s.domains().set_dnssec(id, enabled).await?;
+// ---- DNSSEC / DS records ----
+pub struct DnssecBody {
+    pub enabled: Option<bool>,
+    #[schema(value_type = Option<Vec<Object>>)]
+    pub records: Option<Vec<db::DsRecord>>,
+#[utoipa::path(get, path = "/api/v1/client/domains/{id}/dnssec", responses((status = 200), (status = 404)))]
+pub async fn client_dnssec(
+    Ok(Json(dnssec_json(
+        d.dnssec,
+        s.domains().ds_records(id).await?,
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/dnssec", request_body = DnssecBody, responses((status = 200), (status = 422)))]
+pub async fn client_dnssec_put(
+    Json(b): Json<DnssecBody>,
+    apply_dnssec(&s, &d, &b, false, u.user_id, u.ip.as_deref()).await
+#[utoipa::path(get, path = "/api/v1/admin/domains/{id}/dnssec", responses((status = 200), (status = 404)))]
+pub async fn admin_dnssec(
+    Ok(Json(dnssec_json(
+        d.dnssec,
+        s.domains().ds_records(id).await?,
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/dnssec", request_body = DnssecBody, responses((status = 200), (status = 422)))]
+pub async fn admin_dnssec_put(
+    Json(b): Json<DnssecBody>,
+    apply_dnssec(&s, &d, &b, true, u.user_id, u.ip.as_deref()).await
+async fn pull_remote_ds(s: &AppState, d: &Domain) -> ApiResult<Option<Vec<db::DsRecord>>> {
+        return Ok(None);
+        return Ok(None);
+    match reg.get_dnssec(&d.name).await {
+        Ok(info) if !info.ds_records.is_empty() => {
+            let mapped: Vec<db::DsRecord> = info
+                .ds_records
+                .into_iter()
+                .map(|r| db::DsRecord {
+                    id: Uuid::nil(),
+                    key_tag: i32::from(r.key_tag),
+                    algorithm: i32::from(r.algorithm),
+                    digest_type: i32::from(r.digest_type),
+                    digest: r.digest,
+                })
+                .collect();
+            Ok(Some(s.domains().replace_ds(d.id, &mapped).await?))
+        Ok(_) | Err(RegistrarError::Unsupported) => Ok(None),
+async fn apply_dnssec(
+    b: &DnssecBody,
+    by_staff: bool,
+    user_id: Uuid,
+    ip: Option<&str>,
+    let mut enabled = d.dnssec;
+    if let Some(v) = b.enabled {
+        push_dnssec(s, d, v).await?;
+        if !v {
+            s.domains().replace_ds(d.id, &[]).await?;
+            push_ds(s, d, &[]).await?;
+        s.domains().set_dnssec(d.id, v).await?;
+        enabled = v;
+    let items = if let Some(recs) = &b.records {
+        if !enabled && !recs.is_empty() {
+            // Publishing DS implies enabling DNSSEC.
+            push_dnssec(s, d, true).await?;
+            s.domains().set_dnssec(d.id, true).await?;
+            enabled = true;
+        let items = s.domains().replace_ds(d.id, recs).await?;
+        push_ds(s, d, &items).await?;
+        items
+    } else if enabled && b.enabled == Some(true) {
+        // After enabling, adopt DS from the registrar/DNS host when available.
+        match pull_remote_ds(s, d).await? {
+            Some(items) => items,
+            None => s.domains().ds_records(d.id).await?,
+        s.domains().ds_records(d.id).await?
+        Some(user_id),
+        "domain.dnssec_changed",
+        ip,
+        json!({ "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
+        "domain.dnssec_changed",
+        json!({ "domain_id": d.id, "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
+    Ok(Json(dnssec_json(enabled, items)))
+/// Pull the registrar's view (expiry, status, nameservers) into the database.

@@ -463,3 +463,8 @@ import { Badge } from "@/components/ui/badge";
                 <Switch id="a-lock" checked={!!d.registrar_lock} disabled={d.status !== "active" || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
               <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
             </div>
+import { DnssecEditor } from "@/components/domains/DnssecEditor";
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dnssec">{t("domains.dnssec")}</Label>
+              <Switch id="a-dnssec" checked={!!d.dnssec} onCheckedChange={(v) => update.mutate({ dnssec: v })} /></div>
+          <CardHeader><CardTitle>{t("domains.dnssec")}</CardTitle><CardDescription>{t("domains.dnssec_hint")}</CardDescription></CardHeader>
+          <CardContent><DnssecEditor base={`/admin/domains/${id}`} /></CardContent>
