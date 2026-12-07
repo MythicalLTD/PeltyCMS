@@ -307,7 +307,10 @@ mod registrars {
             r.transfer("pelty.io", "bad", "").await,
             Err(RegistrarError::BadAuthCode)
         ));
-        t.push(200, r#"[{"type":"A","name":"@","data":"1.2.3.4","ttl":600}]"#);
+        t.push(
+            200,
+            r#"[{"type":"A","name":"@","data":"1.2.3.4","ttl":600}]"#,
+        );
         assert_eq!(r.get_dns("pelty.io").await.unwrap()[0].value, "1.2.3.4");
         t.push(200, "");
         r.replace_dns(
