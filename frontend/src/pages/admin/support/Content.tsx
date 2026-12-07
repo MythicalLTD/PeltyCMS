@@ -8,6 +8,7 @@ import { Field, FormError } from "@/components/Field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,10 +18,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { Announcement, KbArticle, KbCategory } from "@/lib/support/content";
+import { articlePayload, toggleRelatedId, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
 import { ConfirmAction } from "@/components/ConfirmAction";
 
-type Draft = Record<string, string | boolean>;
+type Draft = Record<string, string | boolean | string[]>;
 
 /** Save via POST (new) or PUT (existing), refresh `prefix`, translate errors. */
 function useSave(prefix: string[], onDone: () => void) {
@@ -140,10 +141,22 @@ function KbTab() {
   const saveCat = useSave(["admin", "kb"], () => setCat(null));
   const saveArt = useSave(["admin", "kb"], () => setArt(null));
   const catName = (id: string) => cats.data?.items.find((c) => c.id === id)?.name ?? "-";
-  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
+  const openArt = async (a?: KbArticle) => {
+    saveArt.reset();
+    let related: string[] = [];
+    if (a?.id) {
+      try {
+        const detail = await api<{ related_ids: string[] }>(`/admin/kb/articles/${a.id}`);
+        related = detail.related_ids ?? [];
+      } catch { related = []; }
+    }
+    setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false, related_ids: related } });
+  };
   const openCat = (c?: KbCategory) => { saveCat.reset(); setCat({ id: c?.id, d: { slug: c?.slug ?? "", name: c?.name ?? "", description: c?.description ?? "" } }); };
-  const setA = (k: string, v: string | boolean) => setArt((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
+  const setA = (k: string, v: string | boolean | string[]) => setArt((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
   const setC = (k: string, v: string) => setCat((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
+  const relatedIds = (art?.d.related_ids as string[] | undefined) ?? [];
+  const otherArticles = (arts.data?.items ?? []).filter((a) => a.id !== art?.id);
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
@@ -202,7 +215,7 @@ function KbTab() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader><DialogTitle>{art?.id ? t("content.edit_article") : t("content.new_article")}</DialogTitle></DialogHeader>
           {art && (
-            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", { ...art.d, locale: art.d.locale || null }); }}>
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", articlePayload({ category_id: String(art.d.category_id), slug: String(art.d.slug), title: String(art.d.title), body: String(art.d.body), locale: String(art.d.locale ?? ""), is_published: Boolean(art.d.is_published), related_ids: relatedIds }, art.id)); }}>
               <Field id="art-title" label={t("content.title")} value={String(art.d.title)} onChange={(e) => setA("title", e.target.value)} required maxLength={200} />
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <Field id="art-slug" label={t("content.slug")} hint={t("content.slug_hint")} value={String(art.d.slug)} onChange={(e) => setA("slug", e.target.value)} required />
@@ -221,6 +234,29 @@ function KbTab() {
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <LocaleSelect value={String(art.d.locale)} onChange={(v) => setA("locale", v)} />
                 <PublishSwitch value={Boolean(art.d.is_published)} onChange={(v) => setA("is_published", v)} />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label>{t("content.related_articles")}</Label>
+                <p className="text-xs text-muted-foreground">{t("content.related_hint")}</p>
+                {otherArticles.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t("content.related_none")}</p>
+                ) : (
+                  <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                    {otherArticles.map((a) => (
+                      <label key={a.id} className="flex items-start gap-2 text-sm">
+                        <Checkbox
+                          className="mt-0.5"
+                          checked={relatedIds.includes(a.id)}
+                          onCheckedChange={(v) => setA("related_ids", toggleRelatedId(relatedIds, a.id, v === true))}
+                        />
+                        <span className="min-w-0">
+                          <span className="font-medium">{a.title}</span>
+                          <span className="block text-xs text-muted-foreground">{a.slug}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
               <FormError message={saveArt.error} />
               <DialogFooter><Button type="submit" disabled={saveArt.pending}>{t("common.save")}</Button></DialogFooter>

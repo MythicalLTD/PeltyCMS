@@ -285,6 +285,156 @@ pub async fn delete_article(pool: &PgPool, id: Uuid) -> AppResult<bool> {
     Ok(r.rows_affected() == 1)
 }
 
+/// Lightweight related-article card (public + admin picker).
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct RelatedArticle {
+    pub id: Uuid,
+    pub slug: String,
+    pub title: String,
+    pub category_id: Uuid,
+}
+
+/// Ordered manual related IDs for an article (admin edit).
+pub async fn related_ids(pool: &PgPool, article_id: Uuid) -> AppResult<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT related_id FROM kb_article_related WHERE article_id = $1 ORDER BY sort_order, related_id",
+    )
+    .bind(article_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Dedupes, drops self, preserves order, caps at 20.
+pub fn clean_related_ids(article_id: Uuid, ids: &[Uuid]) -> Vec<Uuid> {
+    let mut seen = std::collections::BTreeSet::new();
+    ids.iter()
+        .copied()
+        .filter(|id| *id != article_id && seen.insert(*id))
+        .take(20)
+        .collect()
+}
+
+/// Replace manual related links. Ignores self and unknown IDs; caps at 20.
+pub async fn set_related_ids(pool: &PgPool, article_id: Uuid, ids: &[Uuid]) -> AppResult<()> {
+    let clean = clean_related_ids(article_id, ids);
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM kb_article_related WHERE article_id = $1")
+        .bind(article_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    for (i, rid) in clean.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO kb_article_related (article_id, related_id, sort_order)
+             SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM kb_articles WHERE id = $2)",
+        )
+        .bind(article_id)
+        .bind(rid)
+        .bind(i as i32)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+/// Manual related rows that are published (and locale-compatible).
+async fn related_manual(
+    pool: &PgPool,
+    article_id: Uuid,
+    locale: Option<&str>,
+    limit: i64,
+) -> AppResult<Vec<RelatedArticle>> {
+    sqlx::query_as(
+        "SELECT a.id, a.slug, a.title, a.category_id
+         FROM kb_article_related r
+         JOIN kb_articles a ON a.id = r.related_id
+         WHERE r.article_id = $1 AND a.is_published
+           AND ($2::text IS NULL OR a.locale IS NULL OR a.locale = $2)
+         ORDER BY r.sort_order, a.title
+         LIMIT $3",
+    )
+    .bind(article_id)
+    .bind(locale)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Published articles sharing at least one tag, ranked by overlap then views.
+async fn related_by_tags(
+    pool: &PgPool,
+    article_id: Uuid,
+    locale: Option<&str>,
+    limit: i64,
+) -> AppResult<Vec<RelatedArticle>> {
+    sqlx::query_as(
+        "SELECT a.id, a.slug, a.title, a.category_id
+         FROM kb_articles a
+         JOIN kb_articles src ON src.id = $1
+         WHERE a.id <> $1 AND a.is_published
+           AND cardinality(src.tags) > 0
+           AND a.tags && src.tags
+           AND ($2::text IS NULL OR a.locale IS NULL OR a.locale = $2)
+         ORDER BY (
+             SELECT count(*) FROM unnest(a.tags) t WHERE t = ANY(src.tags)
+         ) DESC, a.views DESC, a.title
+         LIMIT $3",
+    )
+    .bind(article_id)
+    .bind(locale)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Other published articles in the same category.
+async fn related_by_category(
+    pool: &PgPool,
+    article_id: Uuid,
+    category_id: Uuid,
+    locale: Option<&str>,
+    limit: i64,
+) -> AppResult<Vec<RelatedArticle>> {
+    sqlx::query_as(
+        "SELECT id, slug, title, category_id FROM kb_articles
+         WHERE id <> $1 AND category_id = $2 AND is_published
+           AND ($3::text IS NULL OR locale IS NULL OR locale = $3)
+         ORDER BY views DESC, title
+         LIMIT $4",
+    )
+    .bind(article_id)
+    .bind(category_id)
+    .bind(locale)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Related articles for the public article view: manual links first, else
+/// shared tags, else same category. At most `limit` rows.
+pub async fn related_articles(
+    pool: &PgPool,
+    article: &Article,
+    locale: Option<&str>,
+    limit: i64,
+) -> AppResult<Vec<RelatedArticle>> {
+    let manual = related_manual(pool, article.id, locale, limit).await?;
+    if !manual.is_empty() {
+        return Ok(manual);
+    }
+    let by_tag = related_by_tags(pool, article.id, locale, limit).await?;
+    if !by_tag.is_empty() {
+        return Ok(by_tag);
+    }
+    related_by_category(pool, article.id, article.category_id, locale, limit).await
+}
+
 pub async fn announcements(
     pool: &PgPool,
     published_only: bool,
@@ -384,5 +534,23 @@ mod suggest_tests {
             super::suggest_query("o'reilly & co"),
             Some("reilly:*".into())
         );
+    }
+}
+
+#[cfg(test)]
+mod related_tests {
+    use uuid::Uuid;
+
+    #[test]
+    fn clean_related_ids_dedupes_and_drops_self() {
+        let self_id = Uuid::nil();
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        assert_eq!(
+            super::clean_related_ids(self_id, &[a, self_id, a, b]),
+            vec![a, b]
+        );
+        let many: Vec<_> = (1..=25).map(Uuid::from_u128).collect();
+        assert_eq!(super::clean_related_ids(self_id, &many).len(), 20);
     }
 }

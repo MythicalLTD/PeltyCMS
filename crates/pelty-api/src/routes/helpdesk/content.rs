@@ -87,6 +87,10 @@ pub struct ArticleBody {
     pub locale: Option<String>,
     #[serde(default)]
     pub is_published: bool,
+    /// Manual related article IDs (order preserved). Omitted = leave unchanged
+    /// on update; empty list clears. Create defaults to none.
+    #[serde(default)]
+    pub related_ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -195,11 +199,13 @@ fn excerpt(b: &str) -> String {
 pub async fn public_article(
     State(s): State<AppState>,
     Path(slug): Path<String>,
+    Query(q): Query<KbQuery>,
 ) -> ApiResult<Json<Value>> {
     let a = content::view_article(&s.pool, &slug)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(Json(json!({ "article": a })))
+    let related = content::related_articles(&s.pool, &a, public_locale(&s, &q.locale), 8).await?;
+    Ok(Json(json!({ "article": a, "related": related })))
 }
 
 #[utoipa::path(post, path = "/api/v1/public/kb/articles/{slug}/vote", request_body = VoteBody, responses((status = 204), (status = 404)))]
@@ -363,9 +369,19 @@ pub async fn admin_article(
     _p: RequirePermission<perms::ContentManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "article": content::article(&s.pool, id).await?.ok_or(AppError::NotFound)? }),
-    ))
+    let a = content::article(&s.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let related_ids = content::related_ids(&s.pool, id).await?;
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+}
+
+fn check_related_ids(ids: &Option<Vec<Uuid>>) -> Result<Option<Vec<Uuid>>, AppError> {
+    match ids {
+        None => Ok(None),
+        Some(ids) if ids.len() > 20 => Err(AppError::Validation("error.validation")),
+        Some(ids) => Ok(Some(ids.clone())),
+    }
 }
 
 fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
@@ -386,6 +402,7 @@ pub async fn create_article(
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
     let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
     let a = content::create_article(
         &s.pool,
         &ArticleInput {
@@ -398,16 +415,20 @@ pub async fn create_article(
         },
     )
     .await?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, a.id, ids).await?;
+    }
+    let related_ids = content::related_ids(&s.pool, a.id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "kb.article_created",
         Some(&a.id.to_string()),
         u.ip.as_deref(),
-        json!({ "slug": a.slug }),
+        json!({ "slug": a.slug, "related": related_ids.len() }),
     )
     .await?;
-    Ok(Json(json!({ "article": a })))
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/kb/articles/{id}", request_body = ArticleBody, responses((status = 200), (status = 404)))]
@@ -418,6 +439,7 @@ pub async fn update_article(
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
     let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
     let a = content::update_article(
         &s.pool,
         id,
@@ -432,16 +454,20 @@ pub async fn update_article(
     )
     .await?
     .ok_or(AppError::NotFound)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, id, ids).await?;
+    }
+    let related_ids = content::related_ids(&s.pool, id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "kb.article_updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "published": a.is_published }),
+        json!({ "published": a.is_published, "related": related_ids.len() }),
     )
     .await?;
-    Ok(Json(json!({ "article": a })))
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
 }
 
 #[utoipa::path(delete, path = "/api/v1/admin/kb/articles/{id}", responses((status = 204), (status = 404)))]
