@@ -243,11 +243,12 @@ async fn support_suite_end_to_end() {
         &app,
         "POST",
         "/api/v1/admin/ticket-canned",
-        Some(json!({"title": "Greeting", "body": "Hello!", "department_id": dep})),
+        Some(json!({"title": "Greeting", "body": "Hello!", "department_id": dep, "category": "General"})),
         &admin.h(),
     )
     .await;
     let cid = r.body["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["category"], "General");
     let r = call(
         &app,
         "PUT",
@@ -391,7 +392,15 @@ async fn support_suite_end_to_end() {
         &admin.h(),
     )
     .await;
-    assert_eq!(r.body["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(r.body["messages"].as_array().unwrap().len(), 5);
+    assert!(
+        r.body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["is_internal"] == true
+                && m["body"].as_str().unwrap().contains("Merged ticket"))
+    );
 
     // Escalation: rule on this department, ticket idle 10 minutes.
     let r = call(
@@ -558,7 +567,8 @@ async fn support_suite_end_to_end() {
             replied: 1,
             rejected: 2,
             duplicate: 1,
-            spam: 0
+            spam: 0,
+            bounced: 0,
         }
     );
     let r = call(

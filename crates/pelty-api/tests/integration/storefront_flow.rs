@@ -277,6 +277,126 @@ async fn public_cart_preview_checkout_status_and_recovery() {
 }
 
 #[tokio::test]
+async fn cart_abandon_settings_and_disabled_skip() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let ah = admin.h();
+
+    let g = call(
+        &app,
+        "GET",
+        "/api/v1/admin/settings/cart-abandon",
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(g.status, StatusCode::OK, "{:?}", g.body);
+    assert_eq!(g.body["enabled"], json!(true));
+    assert_eq!(g.body["idle_hours"], json!(2));
+
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/cart-abandon",
+            Some(json!({"enabled": true, "idle_hours": 0})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/cart-abandon",
+            Some(json!({"enabled": true, "idle_hours": 169})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": false, "idle_hours": 6})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body, json!({"enabled": false, "idle_hours": 6}));
+
+    let (pid, _, _) = seed_product(&app, &admin).await;
+    let idle = uuid4();
+    let mail = email();
+    let item = json!({"product_id": pid, "cycle": "monthly", "config": {}});
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/store/carts/{idle}"),
+            Some(json!({"currency": "EUR", "items": [item], "email": mail, "locale": "en"})),
+            &[],
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    pelty_database::raw_execute(
+        &st.pool,
+        &format!("UPDATE carts SET updated_at = now() - interval '10 hours' WHERE id = '{idle}'"),
+    )
+    .await
+    .unwrap();
+
+    assert!(pelty_api::routes::store::schedule_recovery(&st)
+        .await
+        .unwrap()
+        .is_none());
+    let (n, cfg) = pelty_api::routes::store::run_recovery_configured(&st)
+        .await
+        .unwrap();
+    assert!(!cfg.enabled);
+    assert_eq!(n, 0);
+    assert!(mails_to(&st, &mail).await.is_empty());
+
+    let run = call(&app, "POST", "/api/v1/admin/cart-abandon/run", None, &ah).await;
+    assert_eq!(run.status, StatusCode::OK, "{:?}", run.body);
+    assert_eq!(run.body["reminded"], json!(0));
+    assert_eq!(run.body["enabled"], json!(false));
+
+    let on = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": true, "idle_hours": 4})),
+        &ah,
+    )
+    .await;
+    assert_eq!(on.status, StatusCode::OK);
+    let (n, cfg) = pelty_api::routes::store::run_recovery_configured(&st)
+        .await
+        .unwrap();
+    assert!(cfg.enabled);
+    assert_eq!(cfg.idle_hours, 4);
+    assert_eq!(n, 1);
+    assert_eq!(mails_to(&st, &mail).await.len(), 1);
+
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": true, "idle_hours": 2})),
+        &ah,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn contacts_permissions_prefs_history_and_home() {
     let (app, st) = app().await;
     let owner = sess(&app, &st, "customer").await;
@@ -294,6 +414,9 @@ async fn contacts_permissions_prefs_history_and_home() {
         h.body["services"].is_array()
             && h.body["kb"].is_array()
             && h.body["announcements"].is_array()
+            && h.body["domains"].is_array()
+            && h.body["tickets"].is_array()
+            && h.body["invoices"].is_array()
     );
     assert_eq!(h.body["owner"], json!(true));
 
@@ -378,7 +501,10 @@ async fn contacts_permissions_prefs_history_and_home() {
     );
     let hc = call(&app, "GET", "/api/v1/client/home", None, &ch).await;
     assert!(
-        hc.body["services"].is_null() && hc.body["invoices"].is_array(),
+        hc.body["services"].is_null()
+            && hc.body["invoices"].is_array()
+            && hc.body["domains"].is_null()
+            && hc.body["tickets"].is_null(),
         "{:?}",
         hc.body
     );
@@ -553,7 +679,19 @@ async fn admin_manual_order_detail_notes_and_refund() {
         StatusCode::CONFLICT
     );
 
-    // Notes.
+    // Staff notes timeline (admin only; never on the client order page).
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/orders/{order}/notes"),
+            Some(json!({"body": "Called the customer"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(
             &app,
@@ -590,6 +728,45 @@ async fn admin_manual_order_detail_notes_and_refund() {
         .status,
         StatusCode::OK
     );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/orders/{order}/notes"),
+            Some(json!({"body": "Followed up by email"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let listed = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/orders/{order}/notes"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(listed.status, StatusCode::OK, "{:?}", listed.body);
+    let items = listed.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["body"], json!("Called the customer"));
+    assert_eq!(items[1]["body"], json!("Followed up by email"));
+    assert!(items[0]["author"].as_str().is_some());
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/orders/{order}/notes"),
+            None,
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
 
     let d = call(
         &app,
@@ -603,7 +780,39 @@ async fn admin_manual_order_detail_notes_and_refund() {
     assert_eq!(d.body["customer"]["id"], json!(cust));
     assert_eq!(d.body["invoice"]["id"], json!(inv));
     assert_eq!(d.body["notes"][0]["body"], json!("Called the customer"));
+    assert_eq!(d.body["notes"][1]["body"], json!("Followed up by email"));
     assert_eq!(d.body["items"].as_array().unwrap().len(), 1);
+    let hist: Vec<&str> = d.body["status_history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["to_status"].as_str().unwrap())
+        .collect();
+    assert!(hist.contains(&"pending"), "{hist:?}");
+
+    let client_view = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/orders/{order}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(client_view.status, StatusCode::OK, "{:?}", client_view.body);
+    assert!(
+        client_view.body.get("notes").is_none(),
+        "staff notes must not leak to the client: {:?}",
+        client_view.body
+    );
+
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'order.note_added' AND target = $1",
+    )
+    .bind(&order)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 2);
 
     // The detail route also resolves the human order number shown in lists.
     let num = d.body["order"]["number"].as_i64().unwrap();
@@ -685,6 +894,15 @@ async fn admin_manual_order_detail_notes_and_refund() {
     )
     .await;
     assert_eq!(d.body["order"]["status"], json!("cancelled"));
+    let hist: Vec<&str> = d.body["status_history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["to_status"].as_str().unwrap())
+        .collect();
+    assert_eq!(hist.first(), Some(&"pending"));
+    assert_eq!(hist.last(), Some(&"cancelled"));
+    assert!(hist.contains(&"active") || hist.len() == 2, "{hist:?}");
 
     // Manual order with immediate approval creates the services.
     let r = call(

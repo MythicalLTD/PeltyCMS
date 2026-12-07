@@ -67,7 +67,8 @@ async fn locked_balance(tx: &mut Tx<'_>, customer: Uuid, currency: &str) -> AppR
         .map_err(db_err)
 }
 
-/// Staff adjustment (+ adds credit, − removes it). Returns the new balance.
+/// Staff adjustment (+ adds credit, − removes it). `note` is the required
+/// reason (WHMCS `description`). Returns the new balance.
 pub async fn adjust(
     pool: &PgPool,
     customer: Uuid,
@@ -76,6 +77,10 @@ pub async fn adjust(
     note: &str,
     actor: Option<Uuid>,
 ) -> AppResult<Decimal> {
+    let note = note.trim();
+    if note.is_empty() {
+        return Err(AppError::Validation("error.field_required"));
+    }
     if note.chars().count() > 500 {
         return Err(AppError::Validation("error.field_too_long"));
     }
@@ -97,7 +102,7 @@ pub async fn adjust(
         .bind(customer)
         .bind(&currency)
         .bind(amount)
-        .bind(note.trim())
+        .bind(note)
         .bind(actor)
         .execute(&mut *tx)
         .await
