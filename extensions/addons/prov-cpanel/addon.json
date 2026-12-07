@@ -1,0 +1,26 @@
+{
+  "id": "provisioning-cpanel",
+  "name": "cPanel / WHM",
+  "version": "0.2.0",
+  "kind": "provisioning",
+  "engine": "wasm",
+  "provides": "cpanel",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.provisioning.cpanel",
+  "author": "MythicalSystems",
+  "maturity": "mock",
+  "permissions": [
+    "provisioning.manage",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "$server"
+    ],
+    "secrets": [
+      "api_key"
+    ]
+  },
+  "settings": []
+}

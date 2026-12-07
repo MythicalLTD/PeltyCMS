@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { DownloadSimpleIcon, FunnelXIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,6 @@ export interface AuditFilters {
   action: string;
   admin_id: string;
   client: string;
-  client_id: string;
   actor: string;
   ip: string;
   q: string;
@@ -31,29 +29,10 @@ export interface AuditFilters {
   system: boolean;
 }
 export const EMPTY_FILTERS: AuditFilters = {
-  action: "", admin_id: "", client: "", client_id: "", actor: "", ip: "", q: "", target: "", from: "", to: "", system: false,
+  action: "", admin_id: "", client: "", actor: "", ip: "", q: "", target: "", from: "", to: "", system: false,
 };
 
-const TEXT_KEYS = ["action", "admin_id", "client", "client_id", "actor", "ip", "q", "target", "from", "to"] as const;
-
-/** Read filter fields from the admin audit page URL (`/admin/audit?…`). */
-export function auditFiltersFromSearch(params: URLSearchParams): AuditFilters {
-  const pick = (k: (typeof TEXT_KEYS)[number]) => params.get(k) ?? "";
-  return {
-    ...EMPTY_FILTERS,
-    action: pick("action"),
-    admin_id: pick("admin_id"),
-    client: pick("client"),
-    client_id: pick("client_id"),
-    actor: pick("actor"),
-    ip: pick("ip"),
-    q: pick("q"),
-    target: pick("target"),
-    from: pick("from"),
-    to: pick("to"),
-    system: params.get("system") === "true",
-  };
-}
+const TEXT_KEYS = ["action", "admin_id", "client", "actor", "ip", "q", "target", "from", "to"] as const;
 
 /** Query string for the filters (blank fields dropped). */
 export function auditQuery(f: Partial<AuditFilters>): string {
@@ -84,19 +63,9 @@ function useDebounced<T>(v: T, ms = 300): T {
 
 export function AdminAuditPage() {
   const { t, tCode, lang } = useI18n();
-  const [search, setSearch] = useSearchParams();
-  const searchKey = search.toString();
-  const [f, setF] = useState(() => auditFiltersFromSearch(search));
+  const [f, setF] = useState<AuditFilters>(EMPTY_FILTERS);
   const [open, setOpen] = useState<Entry | null>(null);
   const df = useDebounced(f);
-  useEffect(() => {
-    setF(auditFiltersFromSearch(new URLSearchParams(searchKey)));
-  }, [searchKey]);
-  useEffect(() => {
-    const q = auditQuery(df);
-    if (q === searchKey) return;
-    setSearch(q ? new URLSearchParams(q) : new URLSearchParams(), { replace: true });
-  }, [df, searchKey, setSearch]);
   const set = (k: keyof AuditFilters, v: string | boolean) => setF((p) => ({ ...p, [k]: v }));
   const actions = useQuery({ queryKey: ["admin", "audit", "actions"], queryFn: () => api<{ items: { action: string; count: number }[] }>("/admin/audit-logs/actions"), staleTime: 60_000 });
   const admins = useQuery({ queryKey: ["admin", "audit", "admins"], queryFn: () => api<{ items: AuditAdmin[] }>("/admin/audit-logs/admins"), staleTime: 60_000 });
@@ -146,7 +115,7 @@ export function AdminAuditPage() {
               <label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={f.system} onCheckedChange={(v) => { set("system", v === true); if (v === true) set("admin_id", ""); }} />{t("admin.audit.system_only")}</label>
               <div className="ml-auto flex gap-2">
                 {active && <Button type="button" variant="ghost" size="sm" onClick={() => setF(EMPTY_FILTERS)}><FunnelXIcon aria-hidden />{t("admin.audit.clear")}</Button>}
-                <Button asChild variant="outline" size="sm" title={t("admin.audit.export_hint")}><a href={`/api/v1/admin/audit-logs/export.csv${qs ? `?${qs}` : ""}`} download><DownloadSimpleIcon aria-hidden />{t("admin.audit.export")}</a></Button>
+                <Button asChild variant="outline" size="sm"><a href={`/api/v1/admin/audit-logs/export.csv${qs ? `?${qs}` : ""}`} download><DownloadSimpleIcon aria-hidden />{t("admin.audit.export")}</a></Button>
               </div>
             </div>
           </div>
@@ -190,3 +159,34 @@ export function AdminAuditPage() {
     </>
   );
 }
+import { useSearchParams } from "react-router";
+  client_id: string;
+  action: "", admin_id: "", client: "", client_id: "", actor: "", ip: "", q: "", target: "", from: "", to: "", system: false,
+const TEXT_KEYS = ["action", "admin_id", "client", "client_id", "actor", "ip", "q", "target", "from", "to"] as const;
+/** Read filter fields from the admin audit page URL (`/admin/audit?…`). */
+export function auditFiltersFromSearch(params: URLSearchParams): AuditFilters {
+  const pick = (k: (typeof TEXT_KEYS)[number]) => params.get(k) ?? "";
+  return {
+    ...EMPTY_FILTERS,
+    action: pick("action"),
+    admin_id: pick("admin_id"),
+    client: pick("client"),
+    client_id: pick("client_id"),
+    actor: pick("actor"),
+    ip: pick("ip"),
+    q: pick("q"),
+    target: pick("target"),
+    from: pick("from"),
+    to: pick("to"),
+    system: params.get("system") === "true",
+  };
+  const [search, setSearch] = useSearchParams();
+  const searchKey = search.toString();
+  const [f, setF] = useState(() => auditFiltersFromSearch(search));
+    setF(auditFiltersFromSearch(new URLSearchParams(searchKey)));
+  }, [searchKey]);
+    const q = auditQuery(df);
+    if (q === searchKey) return;
+    setSearch(q ? new URLSearchParams(q) : new URLSearchParams(), { replace: true });
+  }, [df, searchKey, setSearch]);
+                <Button asChild variant="outline" size="sm" title={t("admin.audit.export_hint")}><a href={`/api/v1/admin/audit-logs/export.csv${qs ? `?${qs}` : ""}`} download><DownloadSimpleIcon aria-hidden />{t("admin.audit.export")}</a></Button>

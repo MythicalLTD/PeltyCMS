@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditFiltersFromSearch, auditPath, auditQuery, EMPTY_FILTERS } from "./Audit";
+import { auditPath, auditQuery, EMPTY_FILTERS } from "./Audit";
 
 describe("audit filters", () => {
   it("drops blank fields", () => {
@@ -39,6 +39,8 @@ describe("audit filters", () => {
     expect(auditPath("auth.", "", { ip: "1.2.3.4" })).toBe("/admin/audit-logs?action=auth.&ip=1.2.3.4");
     expect(auditPath("", "", { admin_id: "a1", client: "c1" })).toBe("/admin/audit-logs?admin_id=a1&client=c1");
   });
+});
+import { auditFiltersFromSearch, auditPath, auditQuery, EMPTY_FILTERS } from "./Audit";
   it("reads filters from the page URL", () => {
     const params = new URLSearchParams("action=auth.&admin_id=a&client_id=c&system=true");
     expect(auditFiltersFromSearch(params)).toEqual({
@@ -46,7 +48,3 @@ describe("audit filters", () => {
       action: "auth.",
       admin_id: "a",
       client_id: "c",
-      system: true,
-    });
-  });
-});

@@ -8,6 +8,11 @@ use uuid::Uuid;
 
 pub const MAX_PER_MESSAGE: usize = 5;
 
+/// Malware-scan outcome stored with the attachment (WHMCS-style stub).
+pub const SCAN_SKIPPED: &str = "skipped";
+pub const SCAN_CLEAN: &str = "clean";
+pub const SCAN_UNSCANNED: &str = "unscanned";
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Attachment {
     pub id: Uuid,
@@ -15,6 +20,7 @@ pub struct Attachment {
     pub filename: String,
     pub content_type: String,
     pub size_bytes: i32,
+    pub scan_status: String,
 }
 
 pub async fn create_pending(
@@ -23,7 +29,12 @@ pub async fn create_pending(
     filename: &str,
     content_type: &str,
     data: &[u8],
+    scan_status: &str,
 ) -> AppResult<Attachment> {
+    let status = match scan_status {
+        SCAN_CLEAN | SCAN_UNSCANNED | SCAN_SKIPPED => scan_status,
+        _ => SCAN_UNSCANNED,
+    };
     // Drop this user's stale, never-linked uploads.
     sqlx::query("DELETE FROM ticket_attachments WHERE uploaded_by = $1 AND message_id IS NULL AND created_at < now() - interval '1 day'")
         .bind(user).execute(pool).await.map_err(db_err)?;
@@ -37,10 +48,20 @@ pub async fn create_pending(
     if pending >= MAX_PENDING_PER_USER {
         return Err(AppError::Validation("error.too_many_attachments"));
     }
-    sqlx::query_as("INSERT INTO ticket_attachments (uploaded_by, filename, content_type, size_bytes, data) VALUES ($1,$2,$3,$4,$5)
-                    RETURNING id, message_id, filename, content_type, size_bytes")
-        .bind(user).bind(filename).bind(content_type).bind(data.len() as i32).bind(data)
-        .fetch_one(pool).await.map_err(db_err)
+    sqlx::query_as(
+        "INSERT INTO ticket_attachments (uploaded_by, filename, content_type, size_bytes, data, scan_status)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         RETURNING id, message_id, filename, content_type, size_bytes, scan_status",
+    )
+    .bind(user)
+    .bind(filename)
+    .bind(content_type)
+    .bind(data.len() as i32)
+    .bind(data)
+    .bind(status)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// Max never-linked uploads a single user may hold at once.
@@ -86,10 +107,17 @@ pub async fn for_ticket(
     ticket: Uuid,
     include_internal: bool,
 ) -> AppResult<Vec<Attachment>> {
-    sqlx::query_as("SELECT a.id, a.message_id, a.filename, a.content_type, a.size_bytes FROM ticket_attachments a
-                    JOIN ticket_messages m ON m.id = a.message_id
-                    WHERE a.ticket_id = $1 AND (NOT m.is_internal OR $2) ORDER BY a.created_at, a.id")
-        .bind(ticket).bind(include_internal).fetch_all(pool).await.map_err(db_err)
+    sqlx::query_as(
+        "SELECT a.id, a.message_id, a.filename, a.content_type, a.size_bytes, a.scan_status
+         FROM ticket_attachments a
+         JOIN ticket_messages m ON m.id = a.message_id
+         WHERE a.ticket_id = $1 AND (NOT m.is_internal OR $2) ORDER BY a.created_at, a.id",
+    )
+    .bind(ticket)
+    .bind(include_internal)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// (filename, content_type, bytes) of a linked attachment on `ticket`.

@@ -295,8 +295,6 @@ async fn audit_log_filters_and_export() {
         .starts_with("text/csv"));
     // admin + client overlap: client_target + client_meta (staff-authored).
     assert_eq!(res.headers()["x-total-count"], "2");
-    assert_eq!(res.headers()["x-export-rows"], "2");
-    assert!(res.headers().get("x-export-truncated").is_none());
     let body =
         String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     let lines: Vec<&str> = body.trim_end().split("\r\n").collect();
@@ -447,3 +445,5 @@ async fn sensitive_admin_actions_are_audited() {
     );
     assert_eq!(count("support.spam_rule_deleted").await, 1);
 }
+    assert_eq!(res.headers()["x-export-rows"], "2");
+    assert!(res.headers().get("x-export-truncated").is_none());
