@@ -255,7 +255,7 @@ pub async fn calendar(pool: &PgPool, month: &str) -> AppResult<Value> {
            UNION ALL SELECT 'domain', d.id::text, d.expires_on, d.name, d.customer_id::text FROM domains d, r WHERE d.status = 'active' AND d.expires_on >= r.a AND d.expires_on < r.b
            UNION ALL SELECT 'service', s.id::text, s.next_due_date, p.name, s.customer_id::text FROM services s JOIN products p ON p.id = s.product_id, r
              WHERE s.status IN ('active','suspended') AND s.next_due_date >= r.a AND s.next_due_date < r.b
-           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, NULL FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
+           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, t.customer_id::text FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
          ) x",
     ).bind(from).fetch_one(pool).await.map_err(db_err)
 }

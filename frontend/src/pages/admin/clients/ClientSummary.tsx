@@ -14,6 +14,7 @@ import { useMe } from "@/lib/auth";
 import { WorkspaceOverview, BoundedListNotice } from "@/components/customer-workspace/WorkspaceOverview";
 import { WorkspaceActivity } from "@/components/customer-workspace/WorkspaceActivity";
 import { WorkspaceNotes } from "@/components/customer-workspace/WorkspaceNotes";
+import { StaffFollowUps } from "@/pages/admin/clients/ClientExtras";
 import { WORKSPACE_TABS, activityKey, canViewTab, effectiveAccess, selectedTab, tabSearch, workspaceKey, type CustomerWorkspace, type WorkspaceTab } from "@/lib/admin/customerWorkspace";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CreditDialog } from "@/components/billing/CreditDialog";
@@ -161,6 +162,12 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           {d.notes.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : d.notes.map((n) => (
             <Card key={n.id}><CardContent className="pt-6 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-2 text-xs text-muted-foreground">{n.author ?? "-"} · {formatDateTime(n.created_at, lang)}</p></CardContent></Card>
           ))}
+          {manage && (
+            <Card>
+              <CardHeader><CardTitle>{t("todos.followups")}</CardTitle></CardHeader>
+              <CardContent><StaffFollowUps customerId={c.id} compact /></CardContent>
+            </Card>
+          )}
         </Replaceable></TabsContent>}
         {tab === "chats" && access.support && <TabsContent value="chats" className="pt-2"><Replaceable section="tab-chats" ctx={{ customer_id: c.id, status: c.status }}>
           <ResponsiveTable rows={d.chats} rowKey={x => x.id} columns={[
