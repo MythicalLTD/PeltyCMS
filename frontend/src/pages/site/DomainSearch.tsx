@@ -15,27 +15,32 @@ import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { PublicCheck, Tld, WhoisInfo } from "@/lib/store/domains";
+import { CurrencySelect, useStoreCurrency } from "@/pages/store/Store";
 
 /** Storefront domain search, TLD price list and WHOIS (no login needed). */
 export function DomainSearchPage() {
   const { t, tCode, lang } = useI18n();
+  const { currency } = useStoreCurrency();
   const [q, setQ] = useState("");
   const [w, setW] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { data: tlds, isLoading } = useQuery({ queryKey: ["public", "tlds"], queryFn: () => api<{ items: Tld[] }>("/public/domains/tlds") });
+  const { data: tlds, isLoading } = useQuery({
+    queryKey: ["public", "tlds", currency],
+    queryFn: () => api<{ items: Tld[] }>(`/public/domains/tlds?currency=${encodeURIComponent(currency)}`),
+  });
   const err = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const check = useMutation({
     mutationFn: () => {
       let name = q.trim().toLowerCase();
       if (name && !name.includes(".") && tlds?.items[0]) name = `${name}.${tlds.items[0].tld}`;
-      return api<{ supported: boolean; results: PublicCheck[] }>(`/public/domains/check?suggest=true&name=${encodeURIComponent(name)}`);
+      return api<{ supported: boolean; results: PublicCheck[] }>(`/public/domains/check?suggest=true&name=${encodeURIComponent(name)}&currency=${encodeURIComponent(currency)}`);
     },
     onSuccess: () => setError(null), onError: err,
   });
   const whois = useMutation({ mutationFn: () => api<{ whois: WhoisInfo }>(`/public/domains/whois?name=${encodeURIComponent(w.trim())}`), onSuccess: () => setError(null), onError: err });
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-8">
-      <PageHeader title={t("domains.find_title")} description={t("domains.find_hint")} />
+      <PageHeader title={t("domains.find_title")} description={t("domains.find_hint")} actions={<CurrencySelect />} />
       <FormError message={error} />
       <Tabs defaultValue="search">
         <TabsList className="w-full sm:w-auto">

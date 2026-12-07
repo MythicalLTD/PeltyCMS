@@ -6,7 +6,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{perms, CurrentUser, RequirePermission, SESSION_COOKIE};
 use crate::routes::auth::{cookie_header, AuthGuard};
 use crate::AppState;
-use axum::extract::{ConnectInfo, Path, Request, State};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -38,10 +38,22 @@ pub fn router() -> Router<AppState> {
         .route("/admin/security/ip-rules/{id}", delete(delete_rule))
         .route("/admin/customers/{id}/login-as", post(login_as_customer))
         .route("/admin/users/{id}/login-as", post(login_as_user))
+        .route(
+            "/admin/users/{id}/force-password-change",
+            post(force_password_change_user),
+        )
+        .route(
+            "/admin/customers/{id}/force-password-change",
+            post(force_password_change_customer),
+        )
         .route("/auth/impersonation", get(impersonation_status))
         .route("/auth/impersonation/stop", post(stop_impersonation))
         .route("/admin/customers/{id}/close", post(close_customer))
         .route("/admin/customers/{id}/merge", post(merge_customer))
+        .route(
+            "/admin/customers/{id}/merge-preview",
+            get(merge_customer_preview),
+        )
         .route("/admin/security/tos", get(list_tos).post(publish_tos))
         .route("/account/tos", get(my_tos))
         .route("/account/tos/accept", post(accept_tos))
@@ -506,6 +518,53 @@ pub async fn login_as_user(
     impersonate(&s, &u, &g, &headers, id, None).await
 }
 
+async fn mark_force_password_change(
+    s: &AppState,
+    actor: &CurrentUser,
+    target: Uuid,
+) -> ApiResult<Json<Value>> {
+    users::find(&s.pool, target)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    users::set_force_password_change(&s.pool, target, true).await?;
+    audit::record(
+        &s.pool,
+        Some(actor.user_id),
+        "user.force_password_change",
+        Some(&target.to_string()),
+        actor.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true, "user_id": target })))
+}
+
+/// Staff: require a password change before this user can use the app again.
+#[utoipa::path(post, path = "/api/v1/admin/users/{id}/force-password-change", params(("id" = Uuid, Path)), responses((status = 200), (status = 403), (status = 404)))]
+pub async fn force_password_change_user(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::UsersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    mark_force_password_change(&s, &u, id).await
+}
+
+/// Staff: force password change for the customer's login user (owner).
+#[utoipa::path(post, path = "/api/v1/admin/customers/{id}/force-password-change", params(("id" = Uuid, Path)), responses((status = 200), (status = 403), (status = 404), (status = 422)))]
+pub async fn force_password_change_customer(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customers::get(&s.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let owner = c
+        .owner_user_id
+        .ok_or(AppError::Validation("error.customer_no_login"))?;
+    mark_force_password_change(&s, &u, owner).await
+}
+
 #[utoipa::path(get, path = "/api/v1/auth/impersonation", responses((status = 200), (status = 401)))]
 pub async fn impersonation_status(
     State(s): State<AppState>,
@@ -600,6 +659,25 @@ pub async fn close_customer(
 pub struct MergeBody {
     /// Customer that keeps everything.
     pub into: Uuid,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct MergePreviewQuery {
+    /// Customer that keeps everything.
+    pub into: Uuid,
+}
+
+/// Dry-run of a client merge: counts of rows that would move, by bucket.
+#[utoipa::path(get, path = "/api/v1/admin/customers/{id}/merge-preview", params(("id" = Uuid, Path), ("into" = Uuid, Query, description = "Surviving customer")), responses((status = 200), (status = 404), (status = 422)))]
+pub async fn merge_customer_preview(
+    State(s): State<AppState>,
+    RequirePermission(_u, _): RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<MergePreviewQuery>,
+) -> ApiResult<Json<db::MergePreview>> {
+    Ok(Json(
+        db::preview_merge_customers(&s.pool, id, q.into).await?,
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/customers/{id}/merge", params(("id" = Uuid, Path)), request_body = MergeBody, responses((status = 200), (status = 404), (status = 422)))]

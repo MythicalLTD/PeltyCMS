@@ -36,6 +36,15 @@ export interface FraudSettings {
   shared_ip_score: number;
   http_hook_url?: string;
   http_hook_key?: string;
+  /** `custom` (generic JSON) or `maxmind` (minFraud Score API). */
+  http_hook_provider?: "custom" | "maxmind" | string;
+}
+
+export type FraudHttpProvider = "custom" | "maxmind";
+
+/** Normalize the HTTP fraud provider select value. */
+export function fraudHttpProvider(v: string | undefined | null): FraudHttpProvider {
+  return v === "maxmind" ? "maxmind" : "custom";
 }
 interface Signals { billing_country?: string; geo_country?: string | null; proxy_headers?: string[]; vpn_range?: string | null; email_domain?: string }
 export interface FraudCheck {
@@ -217,8 +226,41 @@ export function AdminFraudPage() {
                 </div>
               </div>
               <div className="grid gap-4 *:min-w-0 sm:grid-cols-2">
-                <Field id="fraud-http-url" label={t("fraud.http_hook_url")} hint={t("fraud.http_hook_hint")} value={f.http_hook_url ?? ""} onChange={(e) => setF({ ...f, http_hook_url: e.target.value })} placeholder="https://fraud.example/score" />
-                <Field id="fraud-http-key" type="password" autoComplete="off" label={t("fraud.http_hook_key")} value={f.http_hook_key ?? ""} onChange={(e) => setF({ ...f, http_hook_key: e.target.value })} />
+                <div className="grid gap-1.5 sm:col-span-2">
+                  <Label htmlFor="fraud-http-provider">{t("fraud.http_hook_provider")}</Label>
+                  <Select
+                    value={fraudHttpProvider(f.http_hook_provider)}
+                    onValueChange={(v) => setF({ ...f, http_hook_provider: fraudHttpProvider(v) })}
+                  >
+                    <SelectTrigger id="fraud-http-provider" className="w-full sm:w-72" aria-label={t("fraud.http_hook_provider")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="custom">{t("fraud.http_hook_provider_custom")}</SelectItem>
+                      <SelectItem value="maxmind">{t("fraud.http_hook_provider_maxmind")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {fraudHttpProvider(f.http_hook_provider) === "maxmind" ? t("fraud.http_hook_maxmind_hint") : t("fraud.http_hook_hint")}
+                  </p>
+                </div>
+                <Field
+                  id="fraud-http-url"
+                  label={t("fraud.http_hook_url")}
+                  hint={fraudHttpProvider(f.http_hook_provider) === "maxmind" ? t("fraud.http_hook_url_maxmind_hint") : t("fraud.http_hook_url_hint")}
+                  value={f.http_hook_url ?? ""}
+                  onChange={(e) => setF({ ...f, http_hook_url: e.target.value })}
+                  placeholder={fraudHttpProvider(f.http_hook_provider) === "maxmind" ? "https://minfraud.maxmind.com/minfraud/v2.0/score" : "https://fraud.example/score"}
+                />
+                <Field
+                  id="fraud-http-key"
+                  type="password"
+                  autoComplete="off"
+                  label={fraudHttpProvider(f.http_hook_provider) === "maxmind" ? t("fraud.http_hook_key_maxmind") : t("fraud.http_hook_key")}
+                  hint={fraudHttpProvider(f.http_hook_provider) === "maxmind" ? t("fraud.http_hook_key_maxmind_hint") : undefined}
+                  value={f.http_hook_key ?? ""}
+                  onChange={(e) => setF({ ...f, http_hook_key: e.target.value })}
+                />
               </div>
               <FormError message={err} />
               <div><Button type="submit" disabled={save.isPending}>{t("fraud.save")}</Button></div>
@@ -259,3 +301,43 @@ export function AdminFraudPage() {
     </div>
   );
 }
+  /** `custom` (generic JSON), `maxmind` (minFraud Score), or `fraudlabs` (FraudLabs Pro). */
+  http_hook_provider?: "custom" | "maxmind" | "fraudlabs" | string;
+export type FraudHttpProvider = "custom" | "maxmind" | "fraudlabs";
+  if (v === "maxmind") return "maxmind";
+  if (v === "fraudlabs" || v === "fraudlabspro") return "fraudlabs";
+  return "custom";
+                      <SelectItem value="fraudlabs">{t("fraud.http_hook_provider_fraudlabs")}</SelectItem>
+                    {fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_maxmind_hint")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_fraudlabs_hint")
+                        : t("fraud.http_hook_hint")}
+                  hint={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_url_maxmind_hint")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_url_fraudlabs_hint")
+                        : t("fraud.http_hook_url_hint")
+                  }
+                  placeholder={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? "https://minfraud.maxmind.com/minfraud/v2.0/score"
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? "https://api.fraudlabspro.com/v2/order/screen"
+                        : "https://fraud.example/score"
+                  }
+                  label={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_key_maxmind")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_key_fraudlabs")
+                        : t("fraud.http_hook_key")
+                  }
+                  hint={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_key_maxmind_hint")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_key_fraudlabs_hint")
+                        : undefined
+                  }
