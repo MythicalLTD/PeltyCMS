@@ -377,6 +377,17 @@ async fn domains_end_to_end() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "active", "{:?}", r.body);
+    // Bulk sync uses the same registrar pull for selected domains.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/domains/bulk",
+        Some(json!({"ids": [did], "action": "sync"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    assert_eq!(r.body["failed"], 0, "{:?}", r.body);
 
     // Transfer: EPP code required, sealed, bad code fails the order.
     let tname = format!(

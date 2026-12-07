@@ -1,8 +1,11 @@
 use crate::common;
 use axum::http::StatusCode;
 use common::*;
+use pelty_payments::MockTransport;
 use serde_json::json;
 use std::sync::Arc;
+
+static FRAUD_SUITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct Flagger;
 impl pelty_api::fraud::FraudHook for Flagger {
@@ -31,6 +34,7 @@ impl pelty_api::fraud::FraudHook for Flagger {
 // One test: fraud settings are global.
 #[tokio::test]
 async fn fraud_screening_accept_review_reject() {
+    let _gate = FRAUD_SUITE.lock().await;
     let (app, st) = app().await;
     st.fraud_hooks.write().unwrap().push(Arc::new(Flagger));
     let admin = sess(&app, &st, "admin").await;
@@ -467,6 +471,115 @@ async fn fraud_screening_accept_review_reject() {
         json!([{"rule": "vpn_ip", "score": 40}])
     );
 
+    let off = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/fraud",
+        Some(json!({"enabled": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn maxmind_http_hook_scores_orders() {
+    let _gate = FRAUD_SUITE.lock().await;
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    let body = json!({"currency": "EUR", "items": [{"product_id": pid, "cycle": "monthly", "config": {oid: ch[0]}}]});
+
+    let bad = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/fraud",
+        Some(json!({
+            "enabled": true,
+            "http_hook_provider": "maxmind",
+            "http_hook_key": "license-only"
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(bad.body["error"]["code"], "error.fraud_maxmind_key");
+
+    let mock = MockTransport::new();
+    mock.push(200, r#"{"risk_score":68.2,"id":"abc"}"#);
+    st.set_http(Arc::new(mock.clone()));
+
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/fraud",
+        Some(json!({
+            "enabled": true,
+            "review_score": 50,
+            "reject_score": 90,
+            "max_orders_per_ip_day": 0,
+            "max_orders_per_customer_day": 0,
+            "max_customers_per_ip": 0,
+            "http_hook_provider": "maxmind",
+            "http_hook_url": "https://minfraud.test/minfraud/v2.0/score",
+            "http_hook_key": "42:test-license"
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["http_hook_provider"], "maxmind");
+
+    let cust = sess(&app, &st, "customer").await;
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/profile",
+            Some(json!({"country": "DE", "first_name": "Max"})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let r = call(&app, "POST", "/api/v1/client/orders", Some(body), &cust.h()).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let order = r.body["order"]["id"].as_str().unwrap().to_string();
+    let q = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/fraud/checks?order_id={order}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::OK, "{:?}", q.body);
+    let row = &q.body["items"][0];
+    assert_eq!(
+        (
+            row["verdict"].clone(),
+            row["score"].clone(),
+            row["reasons"].clone()
+        ),
+        (
+            json!("review"),
+            json!(68),
+            json!([{"rule": "http:risk_score", "score": 68}])
+        ),
+        "{row:?}"
+    );
+    let reqs = mock.requests();
+    assert_eq!(reqs.len(), 1);
+    assert!(reqs[0].url.ends_with("/minfraud/v2.0/score"));
+    assert!(reqs[0]
+        .header("authorization")
+        .unwrap()
+        .starts_with("Basic "));
+    let posted: serde_json::Value = serde_json::from_str(&reqs[0].body).unwrap();
+    assert_eq!(posted["billing"]["country"], "DE");
+    assert_eq!(posted["email"]["address"], cust.email);
+
+    st.set_http(Arc::new(pelty_payments::NoTransport));
     let off = call(
         &app,
         "PUT",

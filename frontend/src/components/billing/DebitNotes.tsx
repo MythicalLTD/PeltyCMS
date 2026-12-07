@@ -63,12 +63,16 @@ export function DebitNoteDialog({ invoice, trigger }: { invoice: Invoice; trigge
   );
 }
 
-/** Linked documents: the invoice a note refers to, and debit notes on an invoice. */
+/** Linked documents: the invoice a note refers to, debit notes, and late fees. */
 export function RelatedDocsCard({ scope, d }: { scope: "client" | "admin"; d: InvoiceDetail }) {
   const { t, lang } = useI18n();
   const base = scope === "admin" ? "/admin/invoices" : "/invoices";
   const notes = d.debit_notes ?? [];
-  if (!d.related && notes.length === 0) return null;
+  const lateFee = d.late_fee;
+  const lateFor = d.late_fee_for;
+  // Avoid listing the same late-fee debit note twice when it is also in debit_notes.
+  const otherNotes = lateFee ? notes.filter((n) => n.id !== lateFee.id) : notes;
+  if (!d.related && otherNotes.length === 0 && !lateFee && !lateFor) return null;
   return (
     <Card data-testid="related-docs">
       <CardHeader><CardTitle>{t("debit.related")}</CardTitle></CardHeader>
@@ -80,9 +84,27 @@ export function RelatedDocsCard({ scope, d }: { scope: "client" | "admin"; d: In
             {d.note_reason && <span className="text-muted-foreground">{t("debit.reason")}: <span className="text-foreground">{d.note_reason}</span></span>}
           </div>
         )}
-        {notes.length > 0 && (
+        {lateFor && (
+          <div className="flex flex-col gap-1" data-testid="related-late-fee-for">
+            <span className="text-muted-foreground">{t("billing.late_fee_for_title")}</span>
+            <Link className="font-medium tabular-nums underline-offset-4 hover:underline" to={`${base}/${lateFor.id}`}>{t(docTitleKey(lateFor.kind))} {lateFor.number}</Link>
+          </div>
+        )}
+        {lateFee && (
+          <div className="flex items-center justify-between gap-3 border-y py-2" data-testid="related-late-fee">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-muted-foreground">{t("billing.late_fee_applied")}</span>
+              <Link className="font-medium tabular-nums underline-offset-4 hover:underline" to={`${base}/${lateFee.id}`}>{t(docTitleKey(lateFee.kind))} {lateFee.number}</Link>
+            </div>
+            <span className="flex items-center gap-2">
+              {lateFee.total && lateFee.currency && <span className="tabular-nums">{formatMoney(lateFee.total, lateFee.currency, lang)}</span>}
+              {lateFee.status && <StatusBadge status={lateFee.status} />}
+            </span>
+          </div>
+        )}
+        {otherNotes.length > 0 && (
           <ul className="flex flex-col divide-y border-y">
-            {notes.map((n) => (
+            {otherNotes.map((n) => (
               <li key={n.id} className="flex items-center justify-between gap-3 py-2">
                 <Link className="font-medium tabular-nums underline-offset-4 hover:underline" to={`${base}/${n.id}`}>{t("pdf.debit_note")} {n.number}</Link>
                 <span className="flex items-center gap-2"><span className="tabular-nums">{formatMoney(n.total, n.currency, lang)}</span><StatusBadge status={n.status} /></span>
