@@ -152,6 +152,7 @@ const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExt
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
 const AdminCsvImportPage = lazy(() => import("@/pages/admin/ops/CsvImport").then((m) => ({ default: m.AdminCsvImportPage })));
 const AdminBundlesPage = lazy(() => import("@/pages/admin/catalog/Bundles").then((m) => ({ default: m.AdminBundlesPage })));
+const AdminProductAddonsPage = lazy(() => import("@/pages/admin/catalog/ProductAddons").then((m) => ({ default: m.AdminProductAddonsPage })));
 const AdminLegalEntitiesPage = lazy(() => import("@/pages/admin/billing/LegalEntities").then((m) => ({ default: m.AdminLegalEntitiesPage })));
 const AdminCurrenciesPage = lazy(() => import("@/pages/admin/billing/Currencies").then((m) => ({ default: m.AdminCurrenciesPage })));
 const AdminStaffPage = lazy(() => import("@/pages/admin/settings/Staff").then((m) => ({ default: m.AdminStaffPage })));
@@ -450,6 +451,7 @@ export function App() {
         <Route path="csv-import" element={<AdminCsvImportPage />} />
         <Route path="live-chat" element={<AdminLiveChatPage />} />
         <Route path="bundles" element={<AdminBundlesPage />} />
+        <Route path="product-addons" element={<AdminProductAddonsPage />} />
         <Route path="usage-metrics" element={<AdminUsageMetricsPage />} />
         <Route path="settings" element={<HubPage scope="admin" id="system" />} />
         <Route path="hub/:id" element={<HubPage scope="admin" />} />

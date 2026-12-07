@@ -165,8 +165,10 @@ export function StoreProductPage() {
   const wanted = new URLSearchParams(loc.search).get("cycle") ?? "";
   const [cycle, setCycle] = useState(wanted);
   const [config, setConfig] = useState<ConfigSel>({});
-  const [addons, setAddons] = useState<string[]>([]);
+  /** Selected addon id → quantity (0 omitted). */
+  const [addons, setAddons] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
+  const [seeded, setSeeded] = useState("");
   const rule = usePackageRules()(id);
   const sales = useSales();
   const { enabled: mods } = useModules();
@@ -182,6 +184,8 @@ export function StoreProductPage() {
     if (product) {
       setConfig(defaultConfig(product.options));
       setCycle((c) => (product.prices.some((p) => p.currency === currency && p.cycle === c) ? c : product.prices.find((p) => p.currency === currency)?.cycle ?? ""));
+      setAddons({});
+      setSeeded("");
     }
   }
   if (data && !product) return <EmptyState icon={PackageIcon} title={t("store.not_found")} />;
@@ -192,9 +196,25 @@ export function StoreProductPage() {
   const canGift = mods.has("gaming_storefront") && (rule?.giftable ?? true);
   const giftOk = !gift || giftNameValid(giftTo);
   const available = (extras.data?.addons ?? []).filter((a) => addonPrice(a, currency, cycle));
+  const addonSelection = Object.entries(addons)
+    .filter(([, q]) => q > 0)
+    .map(([addonId, quantity]) => (quantity === 1 ? addonId : { addon_id: addonId, quantity }));
+  // Seed required addons (qty_min > 0) once extras load.
+  const reqKey = available.map((a) => `${a.id}:${a.qty_min ?? 0}`).join("|");
+  if (reqKey && reqKey !== seeded) {
+    setSeeded(reqKey);
+    setAddons((prev) => {
+      const next = { ...prev };
+      for (const a of available) {
+        const min = a.qty_min ?? 0;
+        if (min > 0 && !(next[a.id] && next[a.id]! >= min)) next[a.id] = min;
+      }
+      return next;
+    });
+  }
   const add = () => {
     const base = view && !view.cart.order_id ? view.cart : { items: [] as StoreLine[], country: "", coupon: null, email: null };
-    const line: StoreLine = { product_id: product.id, cycle, config, addons };
+    const line: StoreLine = { product_id: product.id, cycle, config, addons: addonSelection };
     if (pwyw && pay.trim()) line.pay_amount = pay.trim();
     if (canGift && gift) line.gift_to = giftTo.trim();
     save.mutate({ ...base, currency, items: [...base.items, line], locale: lang }, {
@@ -260,13 +280,52 @@ export function StoreProductPage() {
             <fieldset className="grid gap-2 sm:col-span-2"><legend className="mb-2 text-sm font-medium">{t("store.addons")}</legend>
               {available.map((a) => {
                 const p = addonPrice(a, currency, cycle)!;
-                const on = addons.includes(a.id);
+                const min = a.qty_min ?? 0;
+                const max = a.qty_max ?? 1;
+                const qty = addons[a.id] ?? 0;
+                const multi = max > 1;
                 return (
-                  <label key={a.id} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border p-3">
-                    <Checkbox checked={on} onCheckedChange={(v) => setAddons((x) => (v ? [...x, a.id] : x.filter((y) => y !== a.id)))} className="mt-0.5" />
-                    <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium">{a.name}</span>{a.description && <span className="text-xs text-muted-foreground">{a.description}</span>}</span>
-                    <span className="text-sm tabular-nums">{formatMoney(p.amount, currency, lang)}</span>
-                  </label>
+                  <div key={a.id} className="flex min-h-11 items-start gap-3 rounded-md border p-3">
+                    {multi ? (
+                      <div className="grid gap-1">
+                        <Label htmlFor={`addon-qty-${a.id}`} className="sr-only">{t("store.addon_qty")}</Label>
+                        <Input
+                          id={`addon-qty-${a.id}`}
+                          type="number"
+                          min={min}
+                          max={max}
+                          className="h-9 w-20 tabular-nums"
+                          value={qty}
+                          onChange={(e) => {
+                            const n = Math.max(min, Math.min(max, Number(e.target.value) || 0));
+                            setAddons((x) => {
+                              const next = { ...x };
+                              if (n <= 0 && min === 0) delete next[a.id];
+                              else next[a.id] = n;
+                              return next;
+                            });
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <Checkbox
+                        checked={qty > 0}
+                        disabled={min > 0}
+                        onCheckedChange={(v) => setAddons((x) => {
+                          const next = { ...x };
+                          if (v) next[a.id] = 1;
+                          else delete next[a.id];
+                          return next;
+                        })}
+                        className="mt-0.5"
+                      />
+                    )}
+                    <span className="grid flex-1 gap-0.5">
+                      <span className="text-sm font-medium">{a.name}{min > 0 ? " *" : ""}</span>
+                      {a.description && <span className="text-xs text-muted-foreground">{a.description}</span>}
+                    </span>
+                    <span className="text-sm tabular-nums">{formatMoney(p.amount, currency, lang)}{multi && qty > 1 ? ` × ${qty}` : ""}</span>
+                  </div>
                 );
               })}
             </fieldset>
@@ -359,7 +418,7 @@ export function CartPage() {
                   <p className="text-xs text-muted-foreground">{tCode(`cycle.${l.cycle}`)}{line && line.labels.length > 0 ? ` · ${line.labels.join(", ")}` : ""}</p>
                   {l.gift_to && <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="cart-gift"><GiftIcon aria-hidden />{t("rules.gift_for", { name: l.gift_to })}</p>}
                   {line && Number(line.upgrade_credit ?? 0) > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="cart-upgrade-line"><ArrowFatLinesUpIcon aria-hidden />{t("tiers.line", { from: line.upgrade_from ?? "", amount: formatMoney(line.upgrade_credit ?? "0", p!.currency, lang) })}</p>}
-                  {line?.addons.map((a) => <p key={a.addon_id} className="text-xs text-muted-foreground">+ {a.name} · {formatMoney(a.amount, p!.currency, lang)}</p>)}
+                  {line?.addons.map((a) => <p key={a.addon_id} className="text-xs text-muted-foreground">+ {a.name}{(a.quantity ?? 1) > 1 ? ` × ${a.quantity}` : ""} · {formatMoney(a.amount, p!.currency, lang)}</p>)}
                 </div>
                 {line && <span className="text-sm tabular-nums">{formatMoney((Number(line.amount) + Number(line.setup_fee)).toFixed(2), p!.currency, lang)}</span>}
                 <Button size="icon" variant="ghost" className="size-9" aria-label={t("cart.remove")} disabled={save.isPending} onClick={() => update({ items: cart.items.filter((_, j) => j !== i) })}><TrashIcon aria-hidden /></Button>

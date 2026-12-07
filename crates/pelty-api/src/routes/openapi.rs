@@ -1252,6 +1252,7 @@ use utoipa::OpenApi;
         pelty_database::addons::FieldInput,
         pelty_database::catalog::ChoicePrice,
         super::billing::PlaceOrder,
+        pelty_database::orders::CartAddon,
         pelty_database::orders::CartItem,
         super::billing::PayBody,
         super::billing::CancelBody,

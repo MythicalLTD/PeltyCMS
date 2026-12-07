@@ -1202,3 +1202,80 @@ pub async fn disable_user(pool: &PgPool, user: Uuid) -> AppResult<()> {
         .map_err(db_err)?;
     Ok(())
 }
+//! preferences, login history and admin order notes.
+const CART_COLS: &str =
+    "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
+    /// Unit recurring/one-time price.
+    pub quantity: i32,
+        let extras = addons::quote_qty(
+            &mut tx,
+            it.product_id,
+            &it.cycle,
+            &currency,
+            &it.addon_qty()?,
+        )
+        .await?;
+        // the upgrade price).
+        let credit = crate::tiers::credit_for(
+            &mut tx,
+            customer,
+            it.gift_to.as_deref(),
+            it.product_id,
+            &currency,
+            exp,
+            false,
+        )
+        .filter(|c| sources.insert(c.source));
+        upgrade_total += up;
+        let d = match &promo {
+            Some(c) if c.applies_to(q.product_id) => {
+                coupons::line_discount(&c.kind, c.value, base, exp)
+            _ => Decimal::ZERO,
+        let bundle_line = match &bundle {
+            Some(b) if b.items.contains(&idx) => {
+                coupons::line_discount("percent", b.percent, (base - d).max(Decimal::ZERO), exp)
+            _ => Decimal::ZERO,
+        if let Some(pct) = group_pct {
+            let base = base - d + extras.iter().map(|a| a.line_amount()).sum::<Decimal>();
+            group_line = coupons::line_discount("percent", pct, base, exp);
+            group += group_line;
+        let sale = product_groups
+            .get(&q.product_id)
+            .and_then(|g| crate::timed_sales::best(&sales, q.product_id, *g));
+        let sale_discount = sale.map_or(Decimal::ZERO, |x| {
+            (base * x.percent / Decimal::from(100))
+                .min((base - d - bundle_line - group_line).max(Decimal::ZERO))
+        let creator_discount = (base * creator_pct / Decimal::from(100))
+            .round_dp(exp)
+            .min((base - d - bundle_line - group_line - sale_discount).max(Decimal::ZERO));
+        amounts.push(q.amount);
+        if up > Decimal::ZERO {
+            amounts.push(-up);
+        if q.setup_fee > Decimal::ZERO {
+            amounts.push(q.setup_fee);
+            amounts.push(a.line_amount());
+                amounts.push(a.line_setup());
+            amount: q.amount,
+            setup_fee: q.setup_fee,
+                    quantity: a.quantity,
+                    .map(|a| (a.amount + a.setup_fee) * Decimal::from(a.quantity))
+// login history
+pub struct LoginEvent {
+    pub action: String,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+pub async fn login_history(pool: &PgPool, user: Uuid, limit: i64) -> AppResult<Vec<LoginEvent>> {
+        "SELECT action, ip,
+                COALESCE(metadata->>'user_agent', (SELECT s.user_agent FROM sessions s WHERE s.id::text = audit_logs.target)) AS user_agent,
+                created_at FROM audit_logs
+         WHERE actor_id = $1 AND action IN ('auth.login','auth.login_failed','auth.login_locked','auth.logout')
+         ORDER BY created_at DESC, id DESC LIMIT $2",
+         LEFT JOIN users u ON u.id = n.author_id WHERE n.order_id = $1 ORDER BY n.created_at, n.id",
+pub async fn mark_order_refunded(pool: &PgPool, order: Uuid) -> AppResult<()> {
+    sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = $1 AND status <> 'fraud'")
+/// Client home: active services, unpaid invoices, open tickets, latest
+/// announcements and suggested knowledge-base articles (locale-aware).
+        "SELECT id, number, currency::text AS currency, total, amount_paid, due_at, (due_at < now()) AS overdue
+         FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at, id LIMIT 5",
+         WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC, id LIMIT 5",
+        "services": services, "invoices": invoices, "tickets": tickets,

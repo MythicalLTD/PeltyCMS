@@ -56,6 +56,7 @@ export const ADMIN_NAV: NavCategory[] = [
   ] },
   { id: "products", label: "navcat.products", icon: PackageIcon, items: [
     { to: "/admin/products", label: "nav.products", desc: "navdesc.admin_products", icon: PackageIcon, primary: true },
+    { to: "/admin/product-addons", label: "nav.product_addons", desc: "navdesc.admin_product_addons", icon: StackIcon },
     { to: "/admin/services", label: "nav.services", desc: "navdesc.admin_services", icon: HardDrivesIcon, primary: true },
     { to: "/admin/orders", label: "nav.orders", desc: "navdesc.admin_orders", icon: ShoppingCartIcon, primary: true },
     { to: "/admin/servers", label: "nav.servers", desc: "navdesc.admin_servers", icon: ComputerTowerIcon, primary: true },
