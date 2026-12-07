@@ -258,6 +258,9 @@ pub fn call_registrar(
         "set_contact" => block_on(Box::pin(async move {
             m.set_contact(d, c).await.map(|_| Value::Null).map_err(e)
         }))?,
+        "get_contact" => block_on(Box::pin(async move {
+            m.get_contact(d).await.map(|c| json!(c)).map_err(e)
+        }))?,
         "info" => block_on(Box::pin(async move {
             m.info(d).await.map(|r| remote_to(&r)).map_err(e)
         }))?,

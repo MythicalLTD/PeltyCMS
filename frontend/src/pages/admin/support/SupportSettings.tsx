@@ -54,7 +54,7 @@ function DeptSelect({ value, onChange, anyLabel }: { value: string | null; onCha
 function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: () => void; trigger: React.ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const blank = { title: "", body: "", department_id: null as string | null };
+  const blank = { title: "", body: "", department_id: null as string | null, category: "" };
   const [d, setD] = useState(initial ?? blank);
   const { error, setError, onError } = useErr();
   const save = useMutation({
@@ -62,7 +62,7 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
     onSuccess: () => { setOpen(false); setError(null); onDone(); }, onError,
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ?? blank); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { ...blank, ...initial, category: initial.category ?? "" } : blank); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{initial ? t("support.canned_edit") : t("support.canned_new")}</DialogTitle></DialogHeader>
@@ -70,6 +70,7 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
           <FormError message={error} />
           <div className="grid gap-2"><Label htmlFor="cn-t">{t("support.title_field")}</Label><Input id="cn-t" required maxLength={150} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></div>
           <div className="grid gap-2"><Label>{t("tickets.department")}</Label><DeptSelect value={d.department_id} onChange={(v) => setD({ ...d, department_id: v })} anyLabel={t("support.all_departments")} /></div>
+          <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
           <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} /></div>
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
@@ -95,6 +96,7 @@ function CannedTab() {
       </Card>
       <ListCard<Canned> rows={data?.items} rowKey={(c) => c.id} loading={isLoading} columns={[
         { header: t("support.title_field"), primary: true, cell: (c) => <span className="font-medium">{c.title}</span> },
+        { header: t("support.canned_category"), cell: (c) => c.category?.trim() ? c.category : t("tickets.canned_general") },
         { header: t("tickets.department"), cell: (c) => deps.find((d) => d.id === c.department_id)?.name ?? t("support.all_departments") },
         { header: "", cell: (c) => (
           <div className="flex justify-end gap-1">

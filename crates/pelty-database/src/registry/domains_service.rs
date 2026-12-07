@@ -234,6 +234,15 @@ impl DomainService {
         domains::copy_currency(&self.pool, from, to, rate, overwrite).await
     }
 
+    /// Same as [`domains::bulk_edit_tlds`].
+    pub async fn bulk_edit_tlds(
+        &self,
+        keys: &[TldKey],
+        patch: &TldBulkPatch,
+    ) -> AppResult<(u64, Vec<TldBulkResult>)> {
+        domains::bulk_edit_tlds(&self.pool, keys, patch).await
+    }
+
     /// Same as [`domains::claim_reminder`].
     pub async fn claim_reminder(&self, d: &Domain, days_before: i64) -> AppResult<bool> {
         domains::claim_reminder(&self.pool, d, days_before).await
