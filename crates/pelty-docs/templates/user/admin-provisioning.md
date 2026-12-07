@@ -20,6 +20,8 @@ Each module's server and product fields are listed on its page in the developer 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:
 
 - **cPanel / WHM** creates a real session token via the API.
+- **VirtFusion** prefers a configured `sso_url` template; otherwise it requests a panel authentication token via the API (falling back to the server page in the panel when the API is unavailable).
+- **Proxmox VE** uses a configured `sso_url` template when set; otherwise the client is sent to the noVNC console for their VM or container.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
 
 ## Custom-field kit
