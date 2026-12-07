@@ -6546,5 +6546,12 @@
   "error.credit_note_mode": "Choose either invoice lines or an amount, not both.",
   "error.credit_note_amount": "Credit amount must be positive and within the remaining invoice total.",
   "error.credit_note_lines": "One or more selected lines were not found on this invoice.",
-  "error.invoice_fully_credited": "This invoice has already been fully credited."
+  "error.invoice_fully_credited": "This invoice has already been fully credited.",
+  "order_forms.drag_field": "Drag to reorder",
+  "order_forms.preview": "Live preview",
+  "order_forms.preview_empty": "Add fields to see a preview.",
+  "order_forms.untitled_field": "Untitled field",
+  "order_forms.preview_hint": "How shoppers see these questions on checkout.",
+  "order_forms.move_up": "Move field up",
+  "order_forms.move_down": "Move field down"
 }

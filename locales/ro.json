@@ -6546,5 +6546,12 @@
   "error.credit_note_mode": "Alege fie linii, fie o sumă, nu ambele.",
   "error.credit_note_amount": "Suma trebuie să fie pozitivă și în limita restului facturii.",
   "error.credit_note_lines": "Una sau mai multe linii selectate nu există pe această factură.",
-  "error.invoice_fully_credited": "Această factură a fost deja stornată complet."
+  "error.invoice_fully_credited": "Această factură a fost deja stornată complet.",
+  "order_forms.drag_field": "Trage pentru a reordona",
+  "order_forms.preview": "Previzualizare live",
+  "order_forms.preview_empty": "Adaugă câmpuri pentru previzualizare.",
+  "order_forms.untitled_field": "Câmp fără titlu",
+  "order_forms.preview_hint": "Cum văd clienții aceste întrebări la finalizarea comenzii.",
+  "order_forms.move_up": "Mută câmpul în sus",
+  "order_forms.move_down": "Mută câmpul în jos"
 }
