@@ -482,3 +482,11 @@ export function AdminSupportSettingsPage() {
     </div>
   );
 }
+  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0 };
+  const [d, setD] = useState(blank);
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0 } : blank); }}>
+            <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
+            <div className="grid gap-2"><Label htmlFor="cn-o">{t("support.canned_sort")}</Label><Input id="cn-o" type="number" value={d.sort_order} onChange={(e) => setD({ ...d, sort_order: Number(e.target.value) || 0 })} /></div>
+          <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
+            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"].map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
+        { header: t("macros.uses"), cell: (c) => <span className="tabular-nums">{c.uses ?? 0}</span> },

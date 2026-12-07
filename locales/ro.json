@@ -2074,7 +2074,7 @@
   "support.canned": "Răspunsuri predefinite",
   "support.canned_delete_confirm": "Ștergi acest răspuns predefinit?",
   "support.canned_edit": "Editează răspunsul predefinit",
-  "support.canned_hint": "Răspunsuri reutilizabile pe care echipa le poate insera într-un răspuns.",
+  "support.canned_hint": "Răspunsuri reutilizabile pe care personalul le poate insera. Folosește aceleași placeholder-e ca macrocomenzile.",
   "support.canned_new": "Răspuns predefinit nou",
   "support.departments": "Departamente: piping și SLA",
   "support.departments_hint": "E-mailurile trimise la adresa unui departament deschid un tichet pentru un client existent. SLA-ul este timpul țintă până la primul răspuns al echipei.",
@@ -7011,5 +7011,6 @@
   "ops.widget.orders_today": "Comenzi azi",
   "ops.widget.overdue_invoices": "Facturi restante",
   "ops.widget.open_tickets": "Tichete deschise",
-  "ops.widget.expiring_domains": "Domenii pe cale să expire"
+  "ops.widget.expiring_domains": "Domenii pe cale să expire",
+  "support.canned_sort": "Ordine"
 }

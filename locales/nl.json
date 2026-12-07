@@ -2074,7 +2074,7 @@
   "support.canned": "Canned replies",
   "support.canned_delete_confirm": "Delete this canned reply?",
   "support.canned_edit": "Edit canned reply",
-  "support.canned_hint": "Reusable answers staff can insert into a reply.",
+  "support.canned_hint": "Herbruikbare antwoorden die medewerkers kunnen invoegen. Dezelfde placeholders als macro's.",
   "support.canned_new": "New canned reply",
   "support.departments": "Departments: piping and SLA",
   "support.departments_hint": "Mail sent to a department address opens a ticket for a known customer. The SLA is the target time to the first staff reply.",
@@ -6531,8 +6531,8 @@
   "error.email_template_disabled": "Dat e-mailsjabloon is uitgeschakeld.",
   "mass.cancel_end_of_period": "Cancel at end of billing period",
   "mass.reason": "Reason (optional)",
-  "support.canned_category": "Category",
-  "tickets.canned_general": "General",
+  "support.canned_category": "Categorie",
+  "tickets.canned_general": "Algemeen",
   "tickets.merge_confirm": "Merge this ticket into ticket {number} ({subject})? Messages move to the target ticket and this ticket will close.",
   "options.edit": "Optie bewerken",
   "options.move_up": "Optie omhoog",
@@ -7011,5 +7011,6 @@
   "ops.widget.orders_today": "Bestellingen vandaag",
   "ops.widget.overdue_invoices": "Achterstallige facturen",
   "ops.widget.open_tickets": "Open tickets",
-  "ops.widget.expiring_domains": "Verlopende domeinen"
+  "ops.widget.expiring_domains": "Verlopende domeinen",
+  "support.canned_sort": "Volgorde"
 }

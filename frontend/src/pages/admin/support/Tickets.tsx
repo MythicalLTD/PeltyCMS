@@ -298,3 +298,10 @@ import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type T
                       <SelectContent>{canned?.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
           {data && <TicketTimeCard ticketId={data.ticket.id} customerId={data.ticket.customer_id} />}
                   <Button variant="outline" disabled={!mergeNo || merge.isPending} onClick={() => merge.mutate()}>{t("tickets.merge")}</Button>
+import { appendCannedBody, cannedByCategory, parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+  const insertCanned = useMutation({
+    mutationFn: (cannedId: string) => api<{ body: string }>(`/admin/tickets/${id}/canned/${cannedId}/insert`, { method: "POST" }),
+    onSuccess: (r) => { setBody((b) => appendCannedBody(b, r.body)); setError(null); void qc.invalidateQueries({ queryKey: ["admin", "ticket-canned"] }); },
+    onError: onErr,
+                    <Select value="" onValueChange={(v) => insertCanned.mutate(v)} disabled={insertCanned.isPending}>
+                            <SelectLabel>{g.key ? g.key : t("tickets.canned_general")}</SelectLabel>

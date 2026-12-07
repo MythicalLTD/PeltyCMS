@@ -84,3 +84,6 @@ describe("ticket merge target", () => {
     expect(findMergeTarget(rows, "99", "a")).toBeNull();
   });
 });
+import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+const canned = (id: string, title: string, category = ""): Canned => ({
+  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,

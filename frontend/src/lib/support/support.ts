@@ -212,3 +212,8 @@ export function macroActions(d: Pick<MacroDraft, "reply_body" | "reply_internal"
   if (d.add_tags.length) out.push("macros.do.tags");
   return out;
 }
+export interface Canned {
+  id: string; title: string; body: string; department_id: string | null; category: string;
+  sort_order: number; uses: number; updated_at?: string;
+/** Same placeholders as macros — expanded when inserting a canned reply. */
+export const CANNED_PLACEHOLDERS = MACRO_PLACEHOLDERS;

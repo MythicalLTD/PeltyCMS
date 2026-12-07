@@ -695,3 +695,29 @@ pub async fn close_inactive(
     .await
     .map_err(db_err)
 }
+const CANNED_COLS: &str = "id, title, body, department_id, category, sort_order, uses, updated_at";
+    pub sort_order: i32,
+    pub uses: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+        "SELECT {CANNED_COLS} FROM ticket_canned_replies
+         WHERE ($1::uuid IS NULL OR department_id IS NULL OR department_id = $1)
+         ORDER BY sort_order, category, title"
+pub async fn canned_by_id(pool: &PgPool, id: Uuid) -> AppResult<CannedReply> {
+        "SELECT {CANNED_COLS} FROM ticket_canned_replies WHERE id = $1"
+    .ok_or(AppError::NotFound)
+    sort_order: i32,
+            "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5,
+                sort_order=$6, updated_at=now() WHERE id=$1 RETURNING {CANNED_COLS}"
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category, sort_order)
+             VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6)
+             RETURNING {CANNED_COLS}"
+        .bind(sort_order)
+/// Record a staff insert into the reply composer; returns the updated row.
+pub async fn bump_canned_uses(pool: &PgPool, id: Uuid) -> AppResult<CannedReply> {
+        "UPDATE ticket_canned_replies SET uses = uses + 1, updated_at = now()
+         WHERE id = $1 RETURNING {CANNED_COLS}"
+    .ok_or(AppError::NotFound)
+pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
+        Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"),
+        None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"),

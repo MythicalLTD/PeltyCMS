@@ -700,3 +700,59 @@ pub async fn run_auto_close(s: &AppState) -> pelty_core::AppResult<usize> {
     }
     Ok(ids.len())
 }
+//! escalation rules, SLA metrics, staff list; client ratings.
+use pelty_database::ticket_macros;
+use pelty_database::tickets::PRIORITIES;
+use pelty_database::{audit, jobs, users};
+            "/admin/tickets/{ticket_id}/canned/{id}/insert",
+            post(canned_insert),
+    /// Lower sorts first in the ticket reply picker.
+    pub sort_order: i32,
+    if !(-1_000_000..=1_000_000).contains(&b.sort_order) {
+        return Err(AppError::Validation("error.validation").into());
+    let r = support::upsert_canned(
+        &title,
+        &body,
+        &b.category,
+        b.sort_order,
+/// Expand placeholders for a ticket and bump the canned reply's use counter.
+    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/insert",
+pub async fn canned_insert(
+    Path((ticket_id, id)): Path<(Uuid, Uuid)>,
+    let t = s
+        .tickets()
+        .get(ticket_id, None)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let canned = support::canned_by_id(&s.pool, id).await?;
+    if canned.department_id.is_some_and(|d| d != t.department_id) {
+        return Err(AppError::Validation("error.validation").into());
+    let me = users::find(&s.pool, u.user_id).await?;
+    let staff_name = me
+        .as_ref()
+        .map(|x| {
+            if x.display_name.trim().is_empty() {
+                x.email.as_str()
+            } else {
+                x.display_name.as_str()
+        })
+        .unwrap_or("");
+    let body = ticket_macros::render(
+        &canned.body,
+        &ticket_macros::Vars {
+            customer_name: &t.customer_name,
+            customer_email: &t.customer_email,
+            ticket_number: t.number,
+            ticket_subject: &t.subject,
+            department: &t.department_name,
+            staff_name,
+        },
+    let updated = support::bump_canned_uses(&s.pool, id).await?;
+        "ticket.canned_inserted",
+        Some(&ticket_id.to_string()),
+        json!({ "canned_id": id }),
+    Ok(Json(json!({
+        "body": body,
+        "canned": updated,
+    })))
+    support::merge(&s.pool, id, b.target_id).await?;
