@@ -11,7 +11,7 @@ vi.mock("@/lib/addons/plugins", () => ({ usePluginRenderSlots: () => [] }));
 vi.mock("@/lib/i18n", async () => {
   const { default: messages } = await import("../../../../../locales/en.json");
   const translate = (key: string) => (messages as Record<string, string>)[key] ?? key;
-  return { useI18n: () => ({ lang: "en", languages: [{ code: "en", name: "English" }, { code: "ro", name: "Română" }], t: translate, tCode: translate }) };
+  return { useI18n: () => ({ lang: "en", t: translate, tCode: translate }) };
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -19,7 +19,7 @@ Element.prototype.scrollIntoView ??= () => {};
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
 
 function workspace(id = "c1", manage = false): CustomerWorkspace {
-  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z", owner_user_id: "u1", locale: "ro" };
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", vat_number: "", tax_exempt: false, created_at: "2026-01-01T00:00:00Z" };
   return {
     customer, access: { finance: false, services: false, support: false, operations: false, audit: false, manage_customer: manage },
     counts: { services_active: null, services_total: null, domains_total: null, tickets_open: null },
@@ -67,7 +67,7 @@ describe("unified customer workspace", () => {
     selectTab("Email");
     selectTab("Notes");
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?"))).toBe(true);
+    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?") || u.includes("/login-history"))).toBe(true);
     expect(screen.getByTestId("location").textContent).toContain("core=1&tab=notes");
   });
   it("requires both backend access and actual manage permissions even with a permissive mask", async () => {
@@ -89,7 +89,7 @@ describe("unified customer workspace", () => {
     expect(screen.getByRole("button", { name: "Sign in as client" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Identity verification" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Credit" })).toBeTruthy();
-    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?"))).toBe(true);
+    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?") || u.includes("/login-history"))).toBe(true);
   });
   it("hides credit adjustment from invoice managers without customer manage permission", async () => {
     const data = workspace("c1", true); data.access.finance = true;
@@ -116,12 +116,12 @@ describe("unified customer workspace", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Credit" }));
     await screen.findByRole("dialog");
-    fireEvent.change(screen.getByLabelText("Adjustment"), { target: { value: "10.00" } });
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Adjustment" } });
-    fireEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "10.00" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Goodwill credit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add credit" }));
     await screen.findByText("15.00 USD");
     const post = fetcher.mock.calls.find(([u, init]) => u.endsWith("/credit") && init?.method === "POST");
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ currency: "USD", amount: "10.00", note: "Adjustment" });
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ currency: "USD", amount: "10.00", action: "add", note: "Goodwill credit" });
     expect(fetcher.mock.calls.filter(([u]) => u.includes("/workspace"))).toHaveLength(2);
     expect(fetcher.mock.calls.filter(([u]) => u.includes("/activity?"))).toHaveLength(2);
     expect(fetcher.mock.calls.filter(([u, init]) => u.endsWith("/credit") && init?.method === "GET")).toHaveLength(2);
@@ -208,6 +208,14 @@ describe("unified customer workspace", () => {
     const { fetcher } = mount(data, ["customers.read"], "/admin/customers/c1?tab=emails");
     await screen.findAllByText("Welcome Ada");
     expect(fetcher.mock.calls.some(([u]) => /email-log|\/emails/.test(u))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Send email" })).toBeNull();
+  });
+  it("offers Send email for staff who can manage the customer", async () => {
+    const data = workspace("c1", true); data.emails = [];
+    const { fetcher } = mount(data, ["customers.manage"], "/admin/customers/c1?tab=emails");
+    const btn = await screen.findByRole("button", { name: "Send email" });
+    fireEvent.click(btn);
+    await waitFor(() => expect(fetcher.mock.calls.some(([u]) => String(u).includes("/admin/customer-email-templates"))).toBe(true));
   });
   it("preserves payment, credit, and refund details", async () => {
     const data = workspace(); data.access.finance = true;
@@ -219,22 +227,45 @@ describe("unified customer workspace", () => {
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getAllByRole("link").some(link => link.getAttribute("href") === "/admin/invoices/i")).toBe(true);
   });
-  it("shows preferred language on the profile tab and lets managers change it", async () => {
+  it("shows a tax-exempt switch on the profile tab for managers and a badge in the header when set", async () => {
     const data = workspace("c1", true);
+    data.customer.tax_exempt = true;
+    data.customer.vat_number = "RO1234567890";
     const { fetcher } = mount(data, ["customers.manage"], "/admin/customers/c1?tab=summary");
+    await screen.findByText("Ada Customer");
+    expect(screen.getAllByText("Tax exempt").length).toBeGreaterThan(0);
+    expect(screen.getByText("RO1234567890")).toBeTruthy();
+    const toggle = screen.getByRole("switch", { name: "Tax exempt" });
+    expect(toggle.getAttribute("data-state")).toBe("checked");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetcher.mock.calls.some(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH")).toBe(true));
+    const patch = fetcher.mock.calls.find(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ tax_exempt: false });
+  });
+  it("does not offer the tax-exempt toggle without manage permission", async () => {
+    const data = workspace();
+    data.customer.tax_exempt = true;
+    mount(data, ["customers.read"], "/admin/customers/c1?tab=summary");
+    await screen.findByText("Ada Customer");
+    expect(screen.getAllByText("Tax exempt").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("switch", { name: "Tax exempt" })).toBeNull();
+  });
+});
+  return { useI18n: () => ({ lang: "en", languages: [{ code: "en", name: "English" }, { code: "ro", name: "Română" }], t: translate, tCode: translate }) };
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z", owner_user_id: "u1", locale: "ro" };
+    fireEvent.change(screen.getByLabelText("Adjustment"), { target: { value: "10.00" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Adjustment" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ currency: "USD", amount: "10.00", note: "Adjustment" });
+  it("shows preferred language on the profile tab and lets managers change it", async () => {
     await screen.findByTestId("preferred-language");
     expect(screen.getByLabelText("Language")).toBeTruthy();
     fireEvent.click(screen.getByRole("combobox", { name: "Language" }));
     fireEvent.click(await screen.findByRole("option", { name: "English" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(fetcher.mock.calls.some(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH")).toBe(true));
-    const patch = fetcher.mock.calls.find(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH");
     expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ locale: "en" });
-  });
   it("shows preferred language read-only without manage access", async () => {
     mount(workspace(), ["customers.read"], "/admin/customers/c1?tab=summary");
     await screen.findByTestId("preferred-language-value");
     expect(screen.getByTestId("preferred-language-value").textContent).toMatch(/Română|ro/);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-  });
-});

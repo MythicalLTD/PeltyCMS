@@ -113,7 +113,21 @@ pub async fn mail_due(s: &AppState, m: &invoice_tools::DueSoon) -> AppResult<()>
         ("link", &link),
     ]);
     v.insert("name".into(), name);
-    crate::mail::enqueue(s, "invoice_due_soon", &locale, &to, v).await
+    crate::mail::enqueue(s, "invoice_due_soon", &locale, &to, v).await?;
+    let _ = crate::sms::notify_customer(
+        s,
+        m.customer_id,
+        "invoice_due_soon",
+        &[
+            ("invoice_number", &m.number),
+            ("total", &total),
+            ("due_date", &due),
+            ("days_left", &days),
+            ("link", &link),
+        ],
+    )
+    .await;
+    Ok(())
 }
 
 pub async fn run_due(s: &AppState, today: Date) -> AppResult<Value> {

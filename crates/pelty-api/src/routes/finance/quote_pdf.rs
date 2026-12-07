@@ -1,17 +1,18 @@
 //! Quote PDF download (client: own sent/decided quotes; staff: any), rendered
-//! with the same branded layout as invoices.
-use crate::AppState;
+//! with the same branded letterhead as invoices, plus subject, line items and
+//! a clickable accept link while the quote is still awaiting an answer.
 use crate::error::ApiResult;
-use crate::extract::{CurrentUser, RequirePermission, perms};
-use crate::pdf::{self, InvoiceDoc, Line};
+use crate::extract::{perms, CurrentUser, RequirePermission};
+use crate::pdf::{self, Cta, InvoiceDoc, Line};
 use crate::routes::customers::customer_of;
-use axum::Router;
+use crate::AppState;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::Router;
 use pelty_core::AppError;
-use pelty_database::{branding, quotes};
+use pelty_database::{branding, overdue, quotes};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -46,6 +47,16 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
         .await?
         .map(|c| serde_json::to_value(c).unwrap_or_default())
         .unwrap_or_default();
+    let subject = (!q.subject.trim().is_empty()).then(|| q.subject.clone());
+    let notes = [q.notes.clone()]
+        .into_iter()
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    // Only open quotes get the client portal accept link in the PDF.
+    let cta = (q.status == "sent").then(|| Cta {
+        label: t("quotes.accept"),
+        url: format!("{}/quotes/{}", s.cfg.public_url.trim_end_matches('/'), q.id),
+    });
     let doc = InvoiceDoc {
         title: t("pdf.quote"),
         number: q.number.clone(),
@@ -57,6 +68,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
         seller,
         bill_to_label: t("pdf.bill_to"),
         bill_to: crate::routes::invoice_pdf::bill_to(&cust),
+        subject,
         headers: [
             t("pdf.description"),
             t("pdf.qty"),
@@ -69,6 +81,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
             .iter()
             .map(|i| Line {
                 description: i.description.clone(),
+                notes: String::new(),
                 quantity: i.quantity.normalize().to_string(),
                 unit_price: i.unit_price.round_dp(exp).to_string(),
                 tax: format!("{}%", i.tax_rate.normalize()),
@@ -80,14 +93,13 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
             (t("pdf.tax"), money(q.tax_total), false),
             (t("pdf.total"), money(q.total), true),
         ],
-        notes: [q.subject.clone(), q.notes.clone()]
-            .into_iter()
-            .filter(|n| !n.trim().is_empty())
-            .collect(),
+        notes,
+        cta,
         footer: b.footer.lines().map(str::to_string).collect(),
         accent: b.rgb(),
         page_label: t("pdf.page"),
         logo: crate::routes::invoice_pdf::logo(s).await,
+        watermark: (!b.watermark.is_empty()).then_some(b.watermark),
     };
     Ok(pdf::render(&doc))
 }
@@ -113,7 +125,11 @@ fn respond(q: &quotes::Quote, bytes: Vec<u8>) -> Response {
 }
 
 async fn locale_for(s: &AppState, cid: Uuid) -> ApiResult<String> {
-    Ok(crate::mail::customer_locale(s, cid).await?)
+    Ok(overdue::recipient(&s.pool, cid)
+        .await?
+        .and_then(|r| r.2)
+        .filter(|l| s.i18n.has(l))
+        .unwrap_or_else(|| s.cfg.default_locale.clone()))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/quotes/{id}/pdf", responses((status = 200, content_type = "application/pdf"), (status = 404)))]
@@ -145,3 +161,11 @@ pub async fn admin_pdf(
     let bytes = build(&s, &q, &locale_for(&s, q.customer_id).await?).await?;
     Ok(respond(&q, bytes))
 }
+//! with the same branded layout as invoices.
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::pdf::{self, InvoiceDoc, Line};
+use pelty_database::{branding, quotes};
+        notes: [q.subject.clone(), q.notes.clone()]
+            .into_iter()
+            .filter(|n| !n.trim().is_empty())
+    Ok(crate::mail::customer_locale(s, cid).await?)

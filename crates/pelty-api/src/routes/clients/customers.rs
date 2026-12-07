@@ -1,9 +1,9 @@
 //! Customer profiles. `/client/*` is always scoped to the caller's own
 //! customer record; `/admin/customers*` requires `customers.manage`.
-use crate::AppState;
 use crate::error::ApiResult;
-use crate::extract::{CurrentUser, RequirePermission, perms};
-use crate::routes::{ListQuery, paged};
+use crate::extract::{perms, CurrentUser, RequirePermission};
+use crate::routes::{paged, ListQuery};
+use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -11,7 +11,7 @@ use pelty_core::AppError;
 use pelty_database::audit;
 use pelty_database::customers::{self, Profile};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -28,6 +28,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/customers/{id}/contacts/{cid}",
             put(admin_update_contact),
+        )
+        .route(
+            "/admin/customers/{id}/login-history",
+            get(admin_login_history),
         )
         .route("/admin/customers", get(admin_list).post(admin_create))
         .route("/admin/customers/{id}", get(admin_get).patch(admin_update))
@@ -232,6 +236,27 @@ pub async fn admin_update_contact(
     Ok(Json(json!(c)))
 }
 
+#[derive(Debug, Deserialize, utoipa::IntoParams, utoipa::ToSchema)]
+pub struct LoginHistoryQuery {
+    pub limit: Option<i64>,
+}
+
+/// Successful client sign-ins for this customer (WHMCS Login History).
+#[utoipa::path(get, path = "/api/v1/admin/customers/{id}/login-history", params(LoginHistoryQuery), responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_login_history(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CustomersManage>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<LoginHistoryQuery>,
+) -> ApiResult<Json<Value>> {
+    if s.clients().get(id).await?.is_none() {
+        return Err(AppError::NotFound.into());
+    }
+    Ok(Json(json!({
+        "items": pelty_database::login_history::for_customer(&s.pool, id, q.limit.unwrap_or(100)).await?
+    })))
+}
+
 #[utoipa::path(get, path = "/api/v1/admin/customers", params(ListQuery), responses((status = 200), (status = 403)))]
 pub async fn admin_list(
     State(s): State<AppState>,
@@ -356,7 +381,7 @@ pub async fn admin_create(
             let pw = match (login, b.password.as_deref()) {
                 ("password", Some(p)) if !p.is_empty() => p.to_string(),
                 ("password", _) => {
-                    return Err(AppError::Validation("error.password_required").into());
+                    return Err(AppError::Validation("error.password_required").into())
                 }
                 _ => format!("{}aA1!", pelty_auth::token::generate()),
             };
@@ -383,7 +408,7 @@ pub async fn admin_create(
     };
     if b.status.is_some() || b.notes.is_some() {
         s.clients()
-            .update_admin(c.id, b.status.as_deref(), b.notes.as_deref(), None)
+            .update_admin(c.id, b.status.as_deref(), b.notes.as_deref(), None, None)
             .await?;
     }
     if let Some(g) = b.group_id {
@@ -455,8 +480,7 @@ pub struct AdminUpdate {
     pub status: Option<String>,
     pub notes: Option<String>,
     pub tax_exempt: Option<bool>,
-    /// Owner preferred language (`null` / omitted leaves it unchanged; `""` clears).
-    pub locale: Option<String>,
+    pub overdue_reminders_opt_out: Option<bool>,
     #[serde(flatten)]
     pub profile: Profile,
 }
@@ -469,11 +493,6 @@ pub async fn admin_update(
     Json(mut b): Json<AdminUpdate>,
 ) -> ApiResult<Json<Value>> {
     b.profile.validate()?;
-    if let Some(l) = b.locale.as_deref().filter(|l| !l.is_empty()) {
-        if !s.i18n.has(l) {
-            return Err(AppError::Validation("error.invalid_locale").into());
-        }
-    }
     let profile = pre_profile(&s, Some(id), std::mem::take(&mut b.profile), true).await?;
     s.clients()
         .update_profile(id, &profile)
@@ -485,37 +504,45 @@ pub async fn admin_update(
         b.status.as_deref(),
         b.notes.as_deref(),
         b.tax_exempt,
+        b.overdue_reminders_opt_out,
     )
     .await?
     .ok_or(AppError::NotFound)?;
-    if let Some(raw) = b.locale.as_ref() {
-        let Some(owner) = c.owner_user_id else {
-            return Err(AppError::Validation("error.customer_no_login").into());
-        };
-        let locale = raw.trim();
-        pelty_database::users::set_locale(
-            &s.pool,
-            owner,
-            if locale.is_empty() {
-                None
-            } else {
-                Some(locale)
-            },
-        )
-        .await?;
-    }
     pelty_database::audit::record(
         &s.pool,
         Some(u.user_id),
         "customer.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status, "locale": b.locale }),
+        json!({ "status": b.status, "tax_exempt": b.tax_exempt }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "customer.updated",
-        json!({ "customer_id": id, "by_staff": true, "status": b.status }),
+        json!({ "customer_id": id, "by_staff": true, "status": b.status, "tax_exempt": b.tax_exempt }),
     ));
     Ok(Json(json!(c)))
 }
+    pub marketing_opt_out: Option<bool>,
+        b.marketing_opt_out,
+        json!({ "status": b.status, "marketing_opt_out": b.marketing_opt_out }),
+        json!({ "customer_id": id, "by_staff": true, "status": b.status }),
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::{ListQuery, paged};
+use serde_json::{Value, json};
+                    return Err(AppError::Validation("error.password_required").into());
+            .update_admin(c.id, b.status.as_deref(), b.notes.as_deref(), None)
+    /// Owner preferred language (`null` / omitted leaves it unchanged; `""` clears).
+    if let Some(l) = b.locale.as_deref().filter(|l| !l.is_empty()) {
+    if let Some(raw) = b.locale.as_ref() {
+        let Some(owner) = c.owner_user_id else {
+            return Err(AppError::Validation("error.customer_no_login").into());
+        let locale = raw.trim();
+        pelty_database::users::set_locale(
+            &s.pool,
+            owner,
+            if locale.is_empty() {
+                None
+                Some(locale)
+            },
+        json!({ "status": b.status, "locale": b.locale }),

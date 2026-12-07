@@ -71,7 +71,13 @@ pub async fn run(s: &AppState, today: Date) -> AppResult<Value> {
 }
 
 /// Mail each customer whose saved card expires this month or next, once per card.
+/// Honours WHMCS "CC Expiry Notices Date" (`cc_expiry_notice_day`): when set
+/// to 1..=28, notices are only claimed on that day of the month.
 pub async fn card_expiry_notices(s: &AppState, today: Date) -> AppResult<usize> {
+    let cfg = autopay::get_settings(&s.pool).await?;
+    if cfg.cc_expiry_notice_day > 0 && i32::from(today.day()) != cfg.cc_expiry_notice_day {
+        return Ok(0);
+    }
     let cards = pelty_database::card_expiry::claim(&s.pool, today).await?;
     for c in &cards {
         let Some((to, name, locale)) =
