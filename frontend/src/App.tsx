@@ -129,6 +129,7 @@ const CreatorPage = lazy(() => import("@/pages/client/Creator").then((m) => ({ d
 const GameAccountsPage = lazy(() => import("@/pages/client/GameAccounts").then((m) => ({ default: m.GameAccountsPage })));
 const AdminModulesPage = lazy(() => import("@/pages/admin/gaming/Modules").then((m) => ({ default: m.AdminModulesPage })));
 const AdminNoticeboardPage = lazy(() => import("@/pages/admin/support/Noticeboard").then((m) => ({ default: m.AdminNoticeboardPage })));
+const AdminAppointmentsPage = lazy(() => import("@/pages/admin/support/Appointments").then((m) => ({ default: m.AdminAppointmentsPage })));
 const AdminKycPage = lazy(() => import("@/pages/admin/clients/Kyc").then((m) => ({ default: m.AdminKycPage })));
 const ClientVerificationPage = lazy(() => import("@/pages/client/account/Verification").then((m) => ({ default: m.ClientVerificationPage })));
 const AdminPremiumPage = lazy(() => import("@/pages/admin/premium/Premium").then((m) => ({ default: m.AdminPremiumPage })));
@@ -143,6 +144,7 @@ const AdminGettingStartedPage = lazy(() => import("@/pages/admin/settings/Gettin
 const AdminTrackedLinksPage = lazy(() => import("@/pages/admin/messaging/TrackedLinks").then((m) => ({ default: m.AdminTrackedLinksPage })));
 const AdminMyNotesPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminMyNotesPage })));
 const AdminNotificationsPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminNotificationsPage })));
+const AdminNotificationCenterPage = lazy(() => import("@/pages/admin/ops/NotificationCenter").then((m) => ({ default: m.AdminNotificationCenterPage })));
 const AdminNetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.AdminNetworkStatusPage })));
 const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminClientFieldsPage })));
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
@@ -396,6 +398,7 @@ export function App() {
         <Route path="customers/:id" element={<AdminClientSummaryPage />} />
         <Route path="my-notes" element={<AdminMyNotesPage />} />
         <Route path="noticeboard" element={<AdminNoticeboardPage />} />
+        <Route path="appointments" element={<AdminAppointmentsPage />} />
         <Route path="modules" element={<AdminModulesPage />} />
         <Route path="game-servers" element={<RequireModule id="game_profiles"><AdminGameServersPage /></RequireModule>} />
         <Route path="game-delivery" element={<RequireModule id="game_delivery"><AdminGameDeliveryPage /></RequireModule>} />
@@ -414,6 +417,7 @@ export function App() {
         <Route path="login-history" element={<AdminLoginHistoryPage />} />
         <Route path="backups" element={<AdminBackupsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />
+        <Route path="notification-center" element={<AdminNotificationCenterPage />} />
         <Route path="client-fields" element={<AdminClientFieldsPage />} />
         <Route path="todos" element={<AdminTodosPage />} />
         <Route path="projects" element={<AdminProjectsPage />} />
@@ -444,3 +448,5 @@ export function App() {
     </>
   );
 }
+const AdminClientAnnouncementsPage = lazy(() => import("@/pages/admin/support/ClientAnnouncements").then((m) => ({ default: m.AdminClientAnnouncementsPage })));
+        <Route path="client-announcements" element={<AdminClientAnnouncementsPage />} />

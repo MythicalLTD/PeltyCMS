@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, linkOk, monthGrid, move, shiftMonth, toggle } from "./adminOps";
+import { enabledSendable, formatBytes, linkOk, monthGrid, move, shiftMonth, toggle } from "./adminOps";
 
 describe("admin ops helpers", () => {
   it("moves and toggles", () => {
@@ -26,5 +26,13 @@ describe("admin ops helpers", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(null)).toBe("-");
+  });
+  it("keeps only enabled sendable templates, sorted", () => {
+    const rows = [
+      { name: "zebra", vars: [], category: "general", enabled: true },
+      { name: "alpha", vars: [], category: "invoice", enabled: true },
+      { name: "off", vars: [], category: "general", enabled: false },
+    ];
+    expect(enabledSendable(rows).map((x) => x.name)).toEqual(["alpha", "zebra"]);
   });
 });

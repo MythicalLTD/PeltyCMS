@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { ArrowsClockwiseIcon, PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, CopyIcon, PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +18,16 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
+import { defaultPort, formatMinutes, inboundPipeCommand, inboundWebhookPath, PIPE_PROTOCOLS, SPAM_KINDS, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
 
 function useErr() {
   const { t, tCode } = useI18n();
   const [error, setError] = useState<string | null>(null);
   return { error, setError, onError: (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")) };
+}
+
+function copyText(value: string, ok: string) {
+  void navigator.clipboard?.writeText(value).then(() => toast.success(ok));
 }
 
 function MailboxDialog({ dep, onDone }: { dep: DeptSettings; onDone: () => void }) {
@@ -32,6 +36,8 @@ function MailboxDialog({ dep, onDone }: { dep: DeptSettings; onDone: () => void 
   const [f, setF] = useState({ ...dep, pipe_password: "" });
   const [inboundToken, setInboundToken] = useState<string | null>(null);
   const { error, setError, onError } = useErr();
+  const webhookPath = inboundWebhookPath(dep.id);
+  const pipeCmd = inboundPipeCommand(dep.id);
   const save = useMutation({
     mutationFn: () => api(`/admin/support/departments/${dep.id}`, { method: "PUT", body: { ...f, pipe_password: f.pipe_password || null } }),
     onSuccess: () => { setOpen(false); setInboundToken(null); toast.success(t("common.saved")); onDone(); },
@@ -39,40 +45,88 @@ function MailboxDialog({ dep, onDone }: { dep: DeptSettings; onDone: () => void 
   });
   const rotate = useMutation({
     mutationFn: () => api<{ token: string }>("/admin/support/departments/" + dep.id + "/inbound-token", { method: "POST" }),
-    onSuccess: (result) => setInboundToken(result.token), onError,
+    onSuccess: (result) => { setInboundToken(result.token); onDone(); }, onError,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const piped = f.pipe_protocol !== "none";
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setInboundToken(null); if (o) { setF({ ...dep, pipe_password: "" }); setError(null); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline">{t("common.edit")}</Button></DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{dep.name}</DialogTitle></DialogHeader>
-        <div className="grid gap-3">
-          <div className="flex items-center gap-2"><Switch id="ar" checked={f.auto_reply} onCheckedChange={(v) => set("auto_reply", v)} /><Label htmlFor="ar">{t("support_ext.auto_reply")}</Label></div>
-          {f.auto_reply && <Textarea aria-label={t("support_ext.auto_reply_text")} placeholder={t("support_ext.auto_reply_text")} value={f.auto_reply_text} onChange={(e) => set("auto_reply_text", e.target.value)} rows={3} />}
-          <div className="grid gap-1.5">
-            <Label>{t("support_ext.protocol")}</Label>
-            <Select value={f.pipe_protocol} onValueChange={(v) => setF((x) => ({ ...x, pipe_protocol: v as PipeProtocol, pipe_port: v === "none" ? x.pipe_port : defaultPort(v as PipeProtocol, x.pipe_tls) }))}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{PIPE_PROTOCOLS.map((p) => <SelectItem key={p} value={p}>{tCode(`support_ext.protocol.${p}`)}</SelectItem>)}</SelectContent>
-            </Select>
+        <div className="grid gap-4">
+          <div className="grid gap-1.5 rounded-md border p-3">
+            <Label>{t("support.pipe_email")}</Label>
+            <p className="font-mono text-sm break-all">{dep.email || t("support_ext.no_pipe_email")}</p>
+            <p className="text-xs text-muted-foreground">{t("support_ext.pipe_email_hint")}</p>
           </div>
-          {piped && (
-            <>
-              <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
-                <div className="grid gap-1.5"><Label htmlFor="ph">{t("support_ext.host")}</Label><Input id="ph" value={f.pipe_host} onChange={(e) => set("pipe_host", e.target.value)} /></div>
-                <div className="grid gap-1.5"><Label htmlFor="pp">{t("support_ext.port")}</Label><Input id="pp" type="number" inputMode="numeric" value={f.pipe_port} onChange={(e) => set("pipe_port", Number(e.target.value))} /></div>
+
+          <div className="grid gap-3">
+            <p className="text-sm font-medium">{t("support_ext.section_autoreply")}</p>
+            <div className="flex items-center gap-2"><Switch id="ar" checked={f.auto_reply} onCheckedChange={(v) => set("auto_reply", v)} /><Label htmlFor="ar">{t("support_ext.auto_reply")}</Label></div>
+            {f.auto_reply && <Textarea aria-label={t("support_ext.auto_reply_text")} placeholder={t("support_ext.auto_reply_text")} value={f.auto_reply_text} onChange={(e) => set("auto_reply_text", e.target.value)} rows={3} />}
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-sm font-medium">{t("support_ext.section_mailbox")}</p>
+            <p className="text-xs text-muted-foreground">{t("support_ext.section_mailbox_hint")}</p>
+            <div className="grid gap-1.5">
+              <Label>{t("support_ext.protocol")}</Label>
+              <Select value={f.pipe_protocol} onValueChange={(v) => setF((x) => ({ ...x, pipe_protocol: v as PipeProtocol, pipe_port: v === "none" ? x.pipe_port : defaultPort(v as PipeProtocol, x.pipe_tls) }))}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{PIPE_PROTOCOLS.map((p) => <SelectItem key={p} value={p}>{tCode(`support_ext.protocol.${p}`)}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            {piped && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
+                  <div className="grid gap-1.5"><Label htmlFor="ph">{t("support_ext.host")}</Label><Input id="ph" value={f.pipe_host} onChange={(e) => set("pipe_host", e.target.value)} /></div>
+                  <div className="grid gap-1.5"><Label htmlFor="pp">{t("support_ext.port")}</Label><Input id="pp" type="number" inputMode="numeric" value={f.pipe_port} onChange={(e) => set("pipe_port", Number(e.target.value))} /></div>
+                </div>
+                <div className="flex items-center gap-2"><Switch id="tls" checked={f.pipe_tls} onCheckedChange={(v) => setF((x) => ({ ...x, pipe_tls: v, pipe_port: defaultPort(x.pipe_protocol, v) }))} /><Label htmlFor="tls">{t("support_ext.tls")}</Label></div>
+                <div className="grid gap-1.5"><Label htmlFor="pu">{t("support_ext.username")}</Label><Input id="pu" autoComplete="off" value={f.pipe_username} onChange={(e) => set("pipe_username", e.target.value)} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="pw">{t("support_ext.password")}</Label><Input id="pw" type="password" autoComplete="new-password" placeholder={dep.has_password ? t("support_ext.password_keep") : ""} value={f.pipe_password} onChange={(e) => set("pipe_password", e.target.value)} /></div>
+              </>
+            )}
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-sm font-medium">{t("support_ext.section_webhook")}</p>
+            <p className="text-xs text-muted-foreground">{t("support_ext.section_webhook_hint")}</p>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbound-path">{t("support_ext.inbound_endpoint")}</Label>
+              <div className="flex gap-2">
+                <Input id="inbound-path" readOnly className="font-mono text-xs" value={webhookPath} />
+                <Button type="button" size="icon" variant="outline" aria-label={t("support_ext.copy")} onClick={() => copyText(webhookPath, t("support_ext.copied"))}><CopyIcon aria-hidden /></Button>
               </div>
-              <div className="flex items-center gap-2"><Switch id="tls" checked={f.pipe_tls} onCheckedChange={(v) => setF((x) => ({ ...x, pipe_tls: v, pipe_port: defaultPort(x.pipe_protocol, v) }))} /><Label htmlFor="tls">{t("support_ext.tls")}</Label></div>
-              <div className="grid gap-1.5"><Label htmlFor="pu">{t("support_ext.username")}</Label><Input id="pu" autoComplete="off" value={f.pipe_username} onChange={(e) => set("pipe_username", e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="pw">{t("support_ext.password")}</Label><Input id="pw" type="password" autoComplete="new-password" placeholder={dep.has_password ? t("support_ext.password_keep") : ""} value={f.pipe_password} onChange={(e) => set("pipe_password", e.target.value)} /></div>
-            </>
-          )}
-          <div className="flex items-center gap-2"><Switch id="guest-mail" checked={f.pipe_unknown_sender === "guest"} onCheckedChange={(v) => set("pipe_unknown_sender", v ? "guest" : "reject")} /><Label htmlFor="guest-mail">{t("support_ext.email_guests")}</Label></div>
-          <p className="text-xs text-muted-foreground">{t("support_ext.email_guests_hint")}</p>
-          <Button type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{t("support_ext.inbound_token_rotate")}</Button>
-          {inboundToken && <><p className="text-xs text-muted-foreground">{t("support_ext.inbound_token_hint")}</p><Textarea readOnly aria-label={t("support_ext.inbound_token_rotate")} value={inboundToken} /></>}
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbound-pipe">{t("support_ext.inbound_pipe_cmd")}</Label>
+              <div className="flex gap-2">
+                <Input id="inbound-pipe" readOnly className="font-mono text-xs" value={pipeCmd} />
+                <Button type="button" size="icon" variant="outline" aria-label={t("support_ext.copy")} onClick={() => copyText(pipeCmd, t("support_ext.copied"))}><CopyIcon aria-hidden /></Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={dep.has_inbound_token || inboundToken ? "default" : "outline"}>{dep.has_inbound_token || inboundToken ? t("support_ext.inbound_token_set") : t("support_ext.inbound_token_missing")}</Badge>
+              <Button type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{t("support_ext.inbound_token_rotate")}</Button>
+            </div>
+            {inboundToken && (
+              <div className="grid gap-1.5">
+                <p className="text-xs text-muted-foreground">{t("support_ext.inbound_token_hint")}</p>
+                <div className="flex gap-2">
+                  <Textarea readOnly aria-label={t("support_ext.inbound_token_rotate")} value={inboundToken} className="font-mono text-xs" />
+                  <Button type="button" size="icon" variant="outline" aria-label={t("support_ext.copy")} onClick={() => copyText(inboundToken, t("support_ext.copied"))}><CopyIcon aria-hidden /></Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-2">
+            <p className="text-sm font-medium">{t("support_ext.section_guests")}</p>
+            <div className="flex items-center gap-2"><Switch id="guest-mail" checked={f.pipe_unknown_sender === "guest"} onCheckedChange={(v) => set("pipe_unknown_sender", v ? "guest" : "reject")} /><Label htmlFor="guest-mail">{t("support_ext.email_guests")}</Label></div>
+            <p className="text-xs text-muted-foreground">{t("support_ext.email_guests_hint")}</p>
+          </div>
           <FormError message={error} />
         </div>
         <DialogFooter><Button onClick={() => save.mutate()} disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
@@ -99,8 +153,9 @@ export function MailboxesTab() {
         </CardContent>
       </Card>
       <ListCard<DeptSettings> rows={data?.departments} rowKey={(d) => d.id} loading={isLoading} columns={[
-        { header: t("support_ext.department"), primary: true, cell: (d) => <div className="min-w-0"><p className="font-medium">{d.name}</p><p className="truncate text-xs text-muted-foreground">{d.email || "-"}</p></div> },
+        { header: t("support_ext.department"), primary: true, cell: (d) => <div className="min-w-0"><p className="font-medium">{d.name}</p><p className="truncate text-xs text-muted-foreground">{d.email || t("support_ext.no_pipe_email")}</p></div> },
         { header: t("support_ext.protocol"), cell: (d) => <Badge variant={d.pipe_protocol === "none" ? "outline" : "default"}>{tCode(`support_ext.protocol.${d.pipe_protocol}`)}</Badge> },
+        { header: t("support_ext.inbound_token_label"), cell: (d) => <Badge variant={d.has_inbound_token ? "default" : "outline"}>{d.has_inbound_token ? t("support_ext.inbound_token_set") : t("support_ext.inbound_token_missing")}</Badge> },
         { header: t("support_ext.auto_reply"), cell: (d) => (d.auto_reply ? t("support_ext.yes") : t("support_ext.no")) },
         { header: t("automation.last_run"), cell: (d) => <div className="min-w-0 text-xs">{d.pipe_last_run ? formatDateTime(d.pipe_last_run, lang) : "-"}{d.pipe_last_error && <p className="line-clamp-2 text-destructive">{d.pipe_last_error}</p>}</div> },
         { header: "", cell: (d) => (
