@@ -8,6 +8,7 @@ import { categoryForPath, flatNav, hubPath, isActive, navTree, type NavCategory,
 import { PageErrorBoundary } from "@/components/PageErrorBoundary";
 import { VerifyBanner } from "@/components/account/VerifyBanner";
 import { ImpersonationBanner } from "@/components/account/ImpersonationBanner";
+import { ClientAnnouncementBanner } from "@/components/account/ClientAnnouncementBanner";
 import { Logo } from "@/components/Logo";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -31,6 +32,7 @@ import { HostEvents } from "@/components/plugin-ui/HostEvents";
 import { pathAllowed, useClientAccess } from "@/lib/clientAccess";
 import { routeAllowed, useModules } from "@/lib/modules";
 import { useAddonFilter } from "@/lib/addons/use-addon-filter";
+import { AdminNotificationBell } from "@/components/admin/NotificationCenter";
 
 export interface NavItem {
   to: string;
@@ -279,11 +281,12 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
               {crumb && <><BreadcrumbSeparator className="hidden sm:inline-flex" /><BreadcrumbItem className="min-w-0"><BreadcrumbPage className="block truncate">{crumb}</BreadcrumbPage></BreadcrumbItem></>}
             </BreadcrumbList>
           </Breadcrumb>
-          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"><LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="header" className="hidden items-center gap-2 md:flex" /><CommandPalette scope={scope} /><div className="hidden sm:block"><LanguageSwitcher /></div><HeaderUser account={account} /></div>
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"><LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="header" className="hidden items-center gap-2 md:flex" /><CommandPalette scope={scope} />{scope === "admin" && <AdminNotificationBell />}<div className="hidden sm:block"><LanguageSwitcher /></div><HeaderUser account={account} /></div>
         </header>
         <div className="sticky top-14 z-20"><ImpersonationBanner sticky /></div>
         <div className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-5 sm:px-6 sm:py-8">
           <VerifyBanner />
+          {scope === "client" && <ClientAnnouncementBanner />}
           <LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="banner" className="mb-4 flex flex-col gap-2" />
           <PageErrorBoundary resetKey={loc.pathname}>
             <RouteSlot pos="before" className="mb-4 flex flex-col gap-3" />
@@ -300,3 +303,6 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
     </SidebarProvider>
   );
 }
+import { ClientBanners } from "@/components/account/ClientBanners";
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"><LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="header" className="hidden items-center gap-2 md:flex" /><CommandPalette scope={scope} /><div className="hidden sm:block"><LanguageSwitcher /></div><HeaderUser account={account} /></div>
+          {scope === "client" && <ClientBanners />}

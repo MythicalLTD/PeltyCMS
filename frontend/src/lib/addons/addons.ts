@@ -1,10 +1,14 @@
 export type AddonKind = "provisioning" | "gateway" | "registrar" | "theme" | "plugin" | "captcha" | "sso" | "integration";
 export type AddonStatus = "available" | "disabled" | "enabled";
+/** Honest verification level from `addon.json` / host default for gateways. */
+export type AddonMaturity = "local" | "mock" | "sandbox" | "live";
 export interface SettingSpec { key: string; label: string; kind: "text" | "number" | "bool" | "select" | "textarea" | "secret"; required: boolean; choices: string[]; default?: unknown }
 export interface Addon {
   id: string; name: string; version: string; kind: AddonKind; engine: string; description: string; author: string;
   permissions: string[]; settings_schema: SettingSpec[]; source: "builtin" | "disk"; hash: string; status: AddonStatus;
   installed_version: string | null; integrity_ok: boolean;
+  /** Present when declared or defaulted (gateways → mock/local). */
+  maturity?: AddonMaturity | null;
   /** WASM addons: sandbox capabilities approved at install. */
   wasm?: boolean; provides?: string | null; abi?: string | null; capabilities?: AddonCapabilities | null;
 }

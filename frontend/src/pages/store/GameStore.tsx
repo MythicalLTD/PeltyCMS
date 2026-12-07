@@ -52,8 +52,8 @@ function Cover({ src, name, sale }: { src?: string; name: string; sale?: number 
 export function GameStorePage({ home = false }: { home?: boolean }) {
   const { t, tCode, lang } = useI18n();
   const { group } = useParams();
-  const { data, isLoading, isError, refetch } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data, isLoading, isError, refetch } = useCatalog(currency);
   const { view, save } = useStoreCart();
   const [adding, setAdding] = useState<string | null>(null);
   const { enabled } = useModules();
