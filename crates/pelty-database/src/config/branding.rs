@@ -6,7 +6,11 @@ use sqlx::PgPool;
 
 pub const KEY: &str = "billing.invoice_branding";
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InvoiceBranding {
     /// Seller name; empty = the site name.
@@ -19,8 +23,26 @@ pub struct InvoiceBranding {
     pub footer: String,
     /// Accent colour as `#rrggbb`; empty = neutral.
     pub accent: String,
-    /// Optional diagonal PDF stamp (e.g. PAID, COPY, DRAFT); empty = none.
+    /// Optional custom diagonal PDF stamp (e.g. COPY); empty = use status stamp when enabled.
     pub watermark: String,
+    /// WHMCS-parity: stamp PAID / DRAFT / VOID / REFUNDED from invoice status when
+    /// [`Self::watermark`] is empty.
+    #[serde(default = "default_true")]
+    pub status_watermarks: bool,
+}
+
+impl Default for InvoiceBranding {
+    fn default() -> Self {
+        Self {
+            company_name: String::new(),
+            address: String::new(),
+            tax_id: String::new(),
+            footer: String::new(),
+            accent: String::new(),
+            watermark: String::new(),
+            status_watermarks: true,
+        }
+    }
 }
 
 impl InvoiceBranding {
@@ -51,6 +73,27 @@ impl InvoiceBranding {
             return Err("error.invalid_color");
         }
         Ok(self)
+    }
+
+    /// Diagonal stamp for an invoice PDF: custom text wins; else status when enabled.
+    pub fn invoice_watermark(&self, status: &str, finalized: bool) -> Option<String> {
+        if !self.watermark.is_empty() {
+            return Some(self.watermark.clone());
+        }
+        if !self.status_watermarks {
+            return None;
+        }
+        let label = match status {
+            "paid" => "PAID",
+            "void" => "VOID",
+            "refunded" => "REFUNDED",
+            "draft" => "DRAFT",
+            // Unfinalized unpaid drafts still use status=draft in some paths; treat
+            // finalized unpaid as no stamp (WHMCS leaves open invoices unmarked).
+            _ if !finalized => "DRAFT",
+            _ => return None,
+        };
+        Some(label.into())
     }
 
     /// Accent as 0..1 RGB.
@@ -138,5 +181,30 @@ mod tests {
         }
         .normalized()
         .is_err());
+        assert!(InvoiceBranding::default().status_watermarks);
+        assert_eq!(
+            InvoiceBranding::default()
+                .invoice_watermark("paid", true)
+                .as_deref(),
+            Some("PAID")
+        );
+        assert_eq!(
+            InvoiceBranding {
+                watermark: "COPY".into(),
+                ..Default::default()
+            }
+            .invoice_watermark("paid", true)
+            .as_deref(),
+            Some("COPY")
+        );
+        assert!(InvoiceBranding {
+            status_watermarks: false,
+            ..Default::default()
+        }
+        .invoice_watermark("paid", true)
+        .is_none());
+        assert!(InvoiceBranding::default()
+            .invoice_watermark("unpaid", true)
+            .is_none());
     }
 }

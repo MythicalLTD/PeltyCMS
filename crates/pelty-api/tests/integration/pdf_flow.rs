@@ -48,6 +48,14 @@ fn pdf_text(pdf: &[u8]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// Diagonal watermarks often come out of pdftotext as one letter per line, and
+/// sometimes in reverse reading order. Collapse whitespace and accept either.
+fn pdf_has_stamp(text: &str, stamp: &str) -> bool {
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let rev: String = stamp.chars().rev().collect();
+    compact.contains(stamp) || compact.contains(&rev)
+}
+
 #[tokio::test]
 async fn invoice_pdf_branding_and_ownership() {
     let (app, st) = app().await;
@@ -71,18 +79,20 @@ async fn invoice_pdf_branding_and_ownership() {
         call(&app, "GET", br, None, &alice.h()).await.status,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "red", "watermark": ""})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "#111827", "watermark": "x".repeat(41)})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let r = call(&app, "PUT", br, Some(json!({"company_name": "Pelty Test SRL", "address": "Str. Ștefan cel Mare 1\nBucurești", "tax_id": "RO123", "footer": "Thank you!", "accent": "#1E40AF", "watermark": "COPY"})), &admin.h()).await;
+    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "red", "watermark": "", "status_watermarks": true})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(call(&app, "PUT", br, Some(json!({"company_name": "X", "address": "", "tax_id": "", "footer": "", "accent": "#111827", "watermark": "x".repeat(41), "status_watermarks": true})), &admin.h()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = call(&app, "PUT", br, Some(json!({"company_name": "Pelty Test SRL", "address": "Str. Ștefan cel Mare 1\nBucurești", "tax_id": "RO123", "footer": "Thank you!", "accent": "#1E40AF", "watermark": "COPY", "status_watermarks": true})), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["accent"], "#1e40af");
     assert_eq!(r.body["watermark"], "COPY");
+    assert_eq!(r.body["status_watermarks"], true);
 
     let r = call(&app, "POST", "/api/v1/admin/invoices", Some(json!({"customer_id": aid, "currency": "EUR", "finalize": true,
         "items": [{"description": "Hosting plan", "quantity": "2", "unit_price": "12.50", "tax_rate": "19"}]})), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let id = r.body["invoice"]["id"].as_str().unwrap().to_string();
     let number = r.body["invoice"]["number"].as_str().unwrap().to_string();
+    let total = r.body["invoice"]["total"].as_str().unwrap().to_string();
 
     let url = format!("/api/v1/client/invoices/{id}/pdf");
     let (s, ct, pdf) = get_raw(&app, &url, &alice.h()).await;
@@ -102,10 +112,13 @@ async fn invoice_pdf_branding_and_ownership() {
         "Alice",
         &number,
         "Thank you!",
-        "COPY",
     ] {
         assert!(text.contains(needle), "missing {needle} in {text}");
     }
+    assert!(
+        pdf_has_stamp(&text, "COPY"),
+        "missing COPY watermark in {text}"
+    );
     assert_eq!(get_raw(&app, &url, &bob.h()).await.0, StatusCode::NOT_FOUND);
     assert_eq!(get_raw(&app, &url, &[]).await.0, StatusCode::UNAUTHORIZED);
     let (s, _, admin_pdf) = get_raw(
@@ -127,4 +140,54 @@ async fn invoice_pdf_branding_and_ownership() {
         StatusCode::FORBIDDEN
     );
     std::fs::write("/tmp/wtax-invoice.pdf", &pdf).ok();
+
+    // Status overlay: clear custom stamp, pay the invoice, expect PAID watermark.
+    let r = call(
+        &app,
+        "PUT",
+        br,
+        Some(json!({
+            "company_name": "Pelty Test SRL",
+            "address": "Str. Ștefan cel Mare 1\nBucurești",
+            "tax_id": "RO123",
+            "footer": "Thank you!",
+            "accent": "#1E40AF",
+            "watermark": "",
+            "status_watermarks": true
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["watermark"], "");
+    let unpaid = pdf_text(&get_raw(&app, &url, &alice.h()).await.2);
+    assert!(
+        !pdf_has_stamp(&unpaid, "PAID"),
+        "unpaid invoice must not stamp PAID: {unpaid}"
+    );
+    let pay = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{id}/payments"),
+        Some(json!({
+            "amount": total,
+            "idempotency_key": uuid::Uuid::new_v4().to_string(),
+            "reference": format!("wm-paid-{id}"),
+            "gateway": "manual"
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pay.status, StatusCode::OK, "{:?}", pay.body);
+    let (s, _, paid_pdf) = get_raw(&app, &url, &alice.h()).await;
+    assert_eq!(s, StatusCode::OK);
+    let paid_text = pdf_text(&paid_pdf);
+    assert!(
+        pdf_has_stamp(&paid_text, "PAID"),
+        "paid invoice PDF missing PAID watermark: {paid_text}"
+    );
+    assert!(
+        String::from_utf8_lossy(&paid_pdf).contains("/ExtGState"),
+        "paid watermark should use ExtGState alpha"
+    );
 }
