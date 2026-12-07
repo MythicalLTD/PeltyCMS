@@ -4856,7 +4856,7 @@
   "client_pay.select_all": "Select all",
   "client_pay.selected_n": "{n} selected ({currency})",
   "client_pay.credit_avail": "Credit {amount}",
-  "client_pay.mixed_currency": "Card or merge needs one currency. Deselect mixed invoices, or pay with credit instead.",
+  "client_pay.mixed_currency": "Merge needs one currency. Deselect mixed invoices or pay with credit instead.",
   "client_pay.merge_pay": "Merge & pay",
   "billing.invoices_hint": "All invoices. Use the unpaid list above to pay several at once.",
   "credit.client_hint": "Balances and recent credit activity.",
@@ -6674,7 +6674,7 @@
   "mail_http.test_hint": "Uses the saved HTTP provider settings.",
   "mail_http.bounce_url": "Bounce webhook URL",
   "domains.dns_sync": "Synchroniser depuis le registrar",
-  "domains.dns_sync_hint": "Replace the local zone with records currently published at the registrar or DNS host.",
+  "domains.dns_sync_hint": "Remplace la zone locale par les enregistrements publiés chez le registrar ou l'hôte DNS.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS supports A, AAAA, CNAME, MX, TXT, SRV, CAA, and NS. URL/FRAME forwards are not published to Cloudflare.",
   "domains.dns_host_hint": "Ce fournisseur est un hôte DNS : renouvellement, transfert, verrouillage et confidentialité WHOIS relèvent de votre registrar.",
   "modx.action.renew": "Renouveler",
@@ -7554,5 +7554,10 @@
   "email.client_login_alert.subject": "New sign-in to your account",
   "email.client_login_alert.body": "Hi,\n\nYour account {{email}} just signed in from a new IP address: {{ip}}\nLocation: {{location}}\nBrowser: {{user_agent}}\nTime (UTC): {{time}}\n\nIf this was not you, change your password and revoke the session under Sessions right away.\n\n{{company}}",
   "audit.event.account.login_alerts_updated": "Login alerts preference updated",
-  "audit.event.auth.login_new_ip": "Sign-in from a new IP"
+  "audit.event.auth.login_new_ip": "Sign-in from a new IP",
+  "domains.dns_unsupported": "Ce bureau d'enregistrement ne publie ni ne synchronise les zones DNS. Les enregistrements sont stockés uniquement dans PeltyCMS.",
+  "domains.dns_local_only": "Enregistré localement. Le bureau d'enregistrement n'a pas accepté la mise à jour distante.",
+  "domains.dns_preset_aaaa": "Ajouter AAAA",
+  "domains.dns_preset_cname": "Ajouter CNAME",
+  "error.dns_unsupported": "Ce bureau d'enregistrement ne prend pas en charge la synchronisation des zones DNS."
 }

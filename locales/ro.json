@@ -4856,7 +4856,7 @@
   "client_pay.select_all": "Selectează tot",
   "client_pay.selected_n": "{n} selectate ({currency})",
   "client_pay.credit_avail": "Credit {amount}",
-  "client_pay.mixed_currency": "Cardul sau unificarea cer o singură monedă. Deselectează facturile amestecate, sau plătește din credit.",
+  "client_pay.mixed_currency": "Unificarea cere o singură monedă. Deselectează facturile amestecate sau plătește din credit.",
   "client_pay.merge_pay": "Unește și plătește",
   "billing.invoices_hint": "Toate facturile. Folosește lista de mai sus pentru plăți multiple.",
   "credit.client_hint": "Solduri și activitate recentă pe credit.",
@@ -6674,7 +6674,7 @@
   "mail_http.test_hint": "Uses the saved HTTP provider settings.",
   "mail_http.bounce_url": "Bounce webhook URL",
   "domains.dns_sync": "Sincronizează de la registrar",
-  "domains.dns_sync_hint": "Înlocuiește zona locală cu înregistrările publicate acum la registrar sau gazda DNS.",
+  "domains.dns_sync_hint": "Înlocuiește zona locală cu înregistrările publicate la registrar sau gazda DNS.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS acceptă A, AAAA, CNAME, MX, TXT, SRV, CAA și NS. Redirectările URL/FRAME nu sunt publicate la Cloudflare.",
   "domains.dns_host_hint": "Acest provider este gazdă DNS: reînnoirea, transferul, lock-ul și confidențialitatea WHOIS le face registrarul de domenii.",
   "modx.action.renew": "Reînnoire",
@@ -7554,5 +7554,10 @@
   "email.client_login_alert.subject": "Autentificare nouă în contul tău",
   "email.client_login_alert.body": "Salut,\n\nContul {{email}} tocmai s-a autentificat de pe o adresă IP nouă: {{ip}}\nLocație: {{location}}\nBrowser: {{user_agent}}\nOra (UTC): {{time}}\n\nDacă nu ai fost tu, schimbă parola și revocă sesiunea din Sesiuni imediat.\n\n{{company}}",
   "audit.event.account.login_alerts_updated": "Preferința pentru alerte de autentificare actualizată",
-  "audit.event.auth.login_new_ip": "Autentificare de pe un IP nou"
+  "audit.event.auth.login_new_ip": "Autentificare de pe un IP nou",
+  "domains.dns_unsupported": "Acest registrar nu publică și nu sincronizează zone DNS. Înregistrările sunt stocate doar în PeltyCMS.",
+  "domains.dns_local_only": "Salvat local. Registrarul nu a acceptat actualizarea zonei la distanță.",
+  "domains.dns_preset_aaaa": "Adaugă AAAA",
+  "domains.dns_preset_cname": "Adaugă CNAME",
+  "error.dns_unsupported": "Acest registrar nu suportă sincronizarea zonelor DNS."
 }

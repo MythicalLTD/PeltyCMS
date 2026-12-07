@@ -1532,6 +1532,13 @@ mod tests {
         assert!(validate_dns(&r("A", "www", "1.2.3")).is_err());
         assert!(validate_dns(&r("AAAA", "v6", "2001:db8::1")).is_ok());
         assert_eq!(
+            validate_dns(&r("CNAME", "www", "cdn.example.com."))
+                .unwrap()
+                .rtype,
+            "CNAME"
+        );
+        assert!(validate_dns(&r("CNAME", "www", "nospace")).is_err());
+        assert_eq!(
             validate_dns(&r("MX", "@", "mx.example.com"))
                 .unwrap()
                 .priority,

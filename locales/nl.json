@@ -4856,7 +4856,7 @@
   "client_pay.select_all": "Select all",
   "client_pay.selected_n": "{n} selected ({currency})",
   "client_pay.credit_avail": "Credit {amount}",
-  "client_pay.mixed_currency": "Card or merge needs one currency. Deselect mixed invoices, or pay with credit instead.",
+  "client_pay.mixed_currency": "Merge needs one currency. Deselect mixed invoices or pay with credit instead.",
   "client_pay.merge_pay": "Merge & pay",
   "billing.invoices_hint": "All invoices. Use the unpaid list above to pay several at once.",
   "credit.client_hint": "Balances and recent credit activity.",
@@ -6674,7 +6674,7 @@
   "mail_http.test_hint": "Uses the saved HTTP provider settings.",
   "mail_http.bounce_url": "Bounce webhook URL",
   "domains.dns_sync": "Synchroniseren vanaf registrar",
-  "domains.dns_sync_hint": "Replace the local zone with records currently published at the registrar or DNS host.",
+  "domains.dns_sync_hint": "Vervang de lokale zone door records die bij de registrar of DNS-host zijn gepubliceerd.",
   "domains.dns_cloudflare_hint": "Cloudflare DNS supports A, AAAA, CNAME, MX, TXT, SRV, CAA, and NS. URL/FRAME forwards are not published to Cloudflare.",
   "domains.dns_host_hint": "Deze provider is een DNS-host: verlengen, transfer, lock en WHOIS-privacy regelt je domeinregistrar.",
   "modx.action.renew": "Verlengen",
@@ -7554,5 +7554,10 @@
   "email.client_login_alert.subject": "New sign-in to your account",
   "email.client_login_alert.body": "Hi,\n\nYour account {{email}} just signed in from a new IP address: {{ip}}\nLocation: {{location}}\nBrowser: {{user_agent}}\nTime (UTC): {{time}}\n\nIf this was not you, change your password and revoke the session under Sessions right away.\n\n{{company}}",
   "audit.event.account.login_alerts_updated": "Login alerts preference updated",
-  "audit.event.auth.login_new_ip": "Sign-in from a new IP"
+  "audit.event.auth.login_new_ip": "Sign-in from a new IP",
+  "domains.dns_unsupported": "Deze registrar publiceert of synchroniseert geen DNS-zones. Records worden alleen in PeltyCMS opgeslagen.",
+  "domains.dns_local_only": "Lokaal opgeslagen. De registrar heeft de externe zone-update niet geaccepteerd.",
+  "domains.dns_preset_aaaa": "AAAA toevoegen",
+  "domains.dns_preset_cname": "CNAME toevoegen",
+  "error.dns_unsupported": "Deze registrar ondersteunt geen DNS-zonesynchronisatie."
 }

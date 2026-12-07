@@ -183,7 +183,7 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     assert_eq!(r.body["domain"]["status"], "active");
     assert_eq!(r.body["domain"]["dns_management"], true);
 
-    // DNS records: validation, replace, read back.
+    // DNS records: validation, replace, push to reg-mock, sync pull.
     let r = call(
         &app,
         "PUT",
@@ -193,7 +193,13 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["error"]["code"], "error.invalid_dns_record");
-    let recs = json!({"records": [{"rtype": "A", "host": "@", "value": "203.0.113.5"}, {"rtype": "mx", "host": "", "value": "mx.mail.test", "priority": 5}, {"rtype": "TXT", "host": "@", "value": "v=spf1 -all"}]});
+    let recs = json!({"records": [
+        {"rtype": "A", "host": "@", "value": "203.0.113.5"},
+        {"rtype": "AAAA", "host": "@", "value": "2001:db8::5"},
+        {"rtype": "CNAME", "host": "www", "value": "cdn.example.test."},
+        {"rtype": "mx", "host": "", "value": "mx.mail.test", "priority": 5},
+        {"rtype": "TXT", "host": "@", "value": "v=spf1 -all"}
+    ]});
     let r = call(
         &app,
         "PUT",
@@ -203,7 +209,10 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    assert_eq!(r.body["items"].as_array().unwrap().len(), 3);
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 5);
+    assert_eq!(r.body["pushed"], true, "{:?}", r.body);
+    assert_eq!(r.body["registrar_supported"], true);
+    assert_eq!(r.body["syncable"], true);
     let r = call(
         &app,
         "GET",
@@ -217,6 +226,80 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
         .unwrap()
         .iter()
         .any(|x| x["rtype"] == "MX" && x["priority"] == 5));
+    assert!(r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["rtype"] == "AAAA"));
+    assert_eq!(r.body["registrar_supported"], true);
+
+    // Wipe local cache, then sync from reg-mock (proves replace_dns landed).
+    sqlx::query("DELETE FROM domain_dns_records WHERE domain_id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/dns/sync"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 5);
+    assert!(r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["rtype"] == "CNAME" && x["host"] == "www"));
+
+    // Registrar with trait-default DNS (no get/replace) → clear Unsupported;
+    // local save still succeeds with pushed=false (GoDaddy has no DNS hooks).
+    sqlx::query("UPDATE domains SET registrar = 'godaddy' WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/{did}/dns"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["registrar_supported"], false);
+    assert_eq!(r.body["syncable"], false);
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/domains/{did}/dns/sync"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+    assert_eq!(r.body["error"]["code"], "error.dns_unsupported");
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/dns"),
+        Some(json!({"records": [{"rtype": "A", "host": "@", "value": "198.51.100.10"}]})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["pushed"], false);
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 1);
+    sqlx::query("UPDATE domains SET registrar = 'mock' WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&did).unwrap())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+
     // Turning DNS management off locks the zone editor.
     let r = call(
         &app,

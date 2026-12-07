@@ -2399,3 +2399,51 @@ pub async fn admin_privacy(
 /// Pull the registrar's view (expiry, status, nameservers, WHOIS privacy) into the database.
     if let Ok(privacy) = reg.get_id_protection(&d.name).await {
         let _ = s.domains().set_flags(d.id, None, None, Some(privacy)).await;
+/// Push the local zone to the registrar. Returns whether the registrar accepted
+/// the zone. `Unsupported` (or a missing module) still leaves the local cache.
+async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiResult<bool> {
+    match reg.replace_dns(&d.name, &zone).await {
+        Ok(()) => Ok(true),
+        Err(RegistrarError::Unsupported) => Ok(false),
+/// Whether the registrar/DNS host implements zone get/replace (not the trait default).
+/// `Unsupported` → local-only cache; any other outcome means the module has DNS hooks.
+async fn dns_registrar_supported(s: &AppState, d: &Domain) -> ApiResult<bool> {
+    match reg.get_dns(&d.name).await {
+        Err(RegistrarError::Unsupported) => Ok(false),
+        _ => Ok(true),
+fn dns_payload(items: Vec<db::DnsRecord>, supported: bool, pushed: Option<bool>) -> Value {
+    let mut v = json!({
+        "types": db::DNS_TYPES,
+        "registrar_supported": supported,
+        "syncable": supported,
+    if let Some(p) = pushed {
+        v["pushed"] = json!(p);
+    v
+/// Pull the remote zone into `domain_dns_records`. Clear `error.dns_unsupported`
+/// when the registrar has no DNS hooks.
+        return Err(AppError::Validation("error.dns_unsupported").into());
+            return Err(AppError::Validation("error.dns_unsupported").into());
+        .filter(|r| {
+            db::DNS_TYPES
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&r.rtype))
+    let supported = dns_registrar_supported(&s, &d).await?;
+    Ok(Json(dns_payload(
+        s.domains().dns_records(id).await?,
+        supported,
+    let pushed = push_dns(&s, &d, &items).await?;
+    let supported = pushed || dns_registrar_supported(&s, &d).await?;
+        json!({ "records": items.len(), "pushed": pushed }),
+        json!({ "domain_id": id, "records": items.len(), "by_staff": false, "pushed": pushed }),
+    Ok(Json(dns_payload(items, supported, Some(pushed))))
+    let supported = dns_registrar_supported(&s, &d).await?;
+    Ok(Json(dns_payload(
+        s.domains().dns_records(id).await?,
+        supported,
+    let pushed = push_dns(&s, &d, &items).await?;
+    let supported = pushed || dns_registrar_supported(&s, &d).await?;
+        json!({ "records": items.len(), "by": "admin", "pushed": pushed }),
+        json!({ "domain_id": id, "records": items.len(), "by_staff": true, "pushed": pushed }),
+    Ok(Json(dns_payload(items, supported, Some(pushed))))
+    Ok(Json(dns_payload(items, true, None)))
+    Ok(Json(dns_payload(items, true, None)))

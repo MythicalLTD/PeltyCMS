@@ -4856,7 +4856,7 @@
   "client_pay.select_all": "Select all",
   "client_pay.selected_n": "{n} selected ({currency})",
   "client_pay.credit_avail": "Credit {amount}",
-  "client_pay.mixed_currency": "Card or merge needs one currency. Deselect mixed invoices, or pay with credit instead.",
+  "client_pay.mixed_currency": "Merge needs one currency. Deselect mixed invoices or pay with credit instead.",
   "client_pay.merge_pay": "Merge & pay",
   "billing.invoices_hint": "All invoices. Use the unpaid list above to pay several at once.",
   "credit.client_hint": "Balances and recent credit activity.",
@@ -7554,5 +7554,10 @@
   "email.client_login_alert.subject": "New sign-in to your account",
   "email.client_login_alert.body": "Hi,\n\nYour account {{email}} just signed in from a new IP address: {{ip}}\nLocation: {{location}}\nBrowser: {{user_agent}}\nTime (UTC): {{time}}\n\nIf this was not you, change your password and revoke the session under Sessions right away.\n\n{{company}}",
   "audit.event.account.login_alerts_updated": "Login alerts preference updated",
-  "audit.event.auth.login_new_ip": "Sign-in from a new IP"
+  "audit.event.auth.login_new_ip": "Sign-in from a new IP",
+  "domains.dns_unsupported": "Dieser Registrar veröffentlicht oder synchronisiert keine DNS-Zonen. Einträge werden nur in PeltyCMS gespeichert.",
+  "domains.dns_local_only": "Lokal gespeichert. Der Registrar hat die Remote-Zone nicht übernommen.",
+  "domains.dns_preset_aaaa": "AAAA hinzufügen",
+  "domains.dns_preset_cname": "CNAME hinzufügen",
+  "error.dns_unsupported": "Dieser Registrar unterstützt keine DNS-Zonen-Synchronisation."
 }
