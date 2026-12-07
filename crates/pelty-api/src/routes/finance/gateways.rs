@@ -682,3 +682,15 @@ pub async fn configure_from_setup(s: &AppState, g: &SetupGateway) -> Result<Stri
         )
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::maturity;
+
+    #[test]
+    fn gateway_maturity_labels() {
+        assert_eq!(maturity("manual"), "local");
+        assert_eq!(maturity("stripe"), "mock");
+        assert_eq!(maturity("adyen"), "mock");
+    }
+}
