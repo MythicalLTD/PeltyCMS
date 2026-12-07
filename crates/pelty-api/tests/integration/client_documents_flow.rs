@@ -97,6 +97,7 @@ async fn admin_and_client_list_upload_download_with_admin_only() {
     let visible = b["id"].as_str().unwrap().to_string();
     assert_eq!(b["filename"], "msa.pdf");
     assert_eq!(b["admin_only"], false);
+    assert_eq!(b["scan_status"], "skipped");
     assert!(b.get("data").is_none());
 
     let (s, b) = upload(
@@ -193,6 +194,38 @@ async fn admin_and_client_list_upload_download_with_admin_only() {
             .0,
         StatusCode::NOT_FOUND
     );
+
+    // Admin download must match the customer id in the path (no cross-customer ACL leak).
+    assert_eq!(
+        download(
+            &app,
+            &admin,
+            &format!("/api/v1/admin/customers/{}/documents/{visible}", cust_id(&app, &bob).await),
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Client downloads are blocked while scan_status is inconclusive.
+    sqlx::query("UPDATE client_documents SET scan_status = 'unscanned' WHERE id = $1::uuid")
+        .bind(uuid::Uuid::parse_str(&client_doc).unwrap())
+        .execute(&st.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        download(&app, &alice, &format!("/api/v1/client/documents/{client_doc}"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let (s, _, _) = download(
+        &app,
+        &admin,
+        &format!("/api/v1/admin/customers/{acid}/documents/{client_doc}"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
 
     // Customer cannot delete; admin can.
     assert_eq!(
