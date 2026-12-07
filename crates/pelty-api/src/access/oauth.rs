@@ -23,6 +23,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use pelty_core::{AppError, AppResult};
 use pelty_database::{addon_registry as reg, audit, security, users};
+use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -517,6 +518,7 @@ async fn complete(
         security::link_identity(&s.pool, uid, p.id, &prof.subject, &prof.email).await?;
         remember_username(s, p.id, &prof).await?;
         link_game_ids(s, engine, uid, &prof.subject).await;
+        emit_identity_linked(s, uid, p.id);
         audit::record(
             &s.pool,
             Some(uid),
@@ -554,6 +556,7 @@ async fn complete(
                         .await?;
                     remember_username(s, p.id, &prof).await?;
                     link_game_ids(s, engine, u.id, &prof.subject).await;
+                    emit_identity_linked(s, u.id, p.id);
                     audit::record(
                         &s.pool,
                         Some(u.id),
@@ -617,6 +620,7 @@ async fn complete(
                         .await?;
                     remember_username(s, p.id, &prof).await?;
                     link_game_ids(s, engine, u.id, &prof.subject).await;
+                    emit_identity_linked(s, u.id, p.id);
                     audit::record(
                         &s.pool,
                         Some(u.id),
@@ -626,7 +630,7 @@ async fn complete(
                         json!({ "provider": p.id }),
                     )
                     .await?;
-                    s.emit(pelty_extensions::events::DomainEvent::new(
+                    s.emit(DomainEvent::new(
                         "user.registered",
                         json!({ "user_id": u.id, "via": p.id }),
                     ));
@@ -692,6 +696,13 @@ async fn try_link_game_ids(s: &AppState, engine: &str, user: Uuid, subject: &str
         crate::routes::gaming::delivery::kick(s);
     }
     Ok(())
+}
+
+fn emit_identity_linked(s: &AppState, user_id: Uuid, provider: &str) {
+    s.emit(DomainEvent::new(
+        "user.identity_linked",
+        json!({ "user_id": user_id, "provider": provider }),
+    ));
 }
 
 /// Keep the provider handle on the identity.
@@ -867,6 +878,7 @@ pub async fn signup(
         )
         .await?;
     security::link_identity(&s.pool, u.id, &p.id, &su.subject, "").await?;
+    emit_identity_linked(&s, u.id, &p.id);
     if !su.username.is_empty() {
         security::set_identity_username(&s.pool, &p.id, &su.subject, &su.username).await?;
     }

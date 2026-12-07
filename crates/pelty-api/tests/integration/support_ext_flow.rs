@@ -378,7 +378,7 @@ async fn support_ext_end_to_end() {
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs WHERE payload->>'template' = 'ticket_staff_notify' AND payload->>'to' = $1").bind(&staff2.email).fetch_one(&state.pool).await.unwrap();
     assert!(n >= 1);
 
-    // Contact form: honeypot -> spam (still 200), real -> new, convert to ticket.
+    // Contact form: honeypot -> rejected (200, not stored), real -> new, convert to ticket.
     let r = call(
         &app,
         "POST",
@@ -416,12 +416,9 @@ async fn support_ext_end_to_end() {
         .filter(|m| m["email"] == cust.email.as_str())
         .cloned()
         .collect();
-    assert_eq!(mine.len(), 2);
-    assert!(mine.iter().any(|m| m["status"] == "spam"));
-    let real = mine.iter().find(|m| m["status"] == "new").unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    assert_eq!(mine.len(), 1, "honeypot must not be stored: {mine:?}");
+    assert_eq!(mine[0]["status"], "new");
+    let real = mine[0]["id"].as_str().unwrap().to_string();
     let r = call(
         &app,
         "POST",

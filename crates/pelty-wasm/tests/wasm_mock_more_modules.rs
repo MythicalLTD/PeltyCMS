@@ -265,6 +265,22 @@ async fn proxmox_lxc_lifecycle_and_console() {
         out["url"].as_str().unwrap().contains("console=lxc")
             && out["url"].as_str().unwrap().contains("vmid=105")
     );
+    assert_eq!(
+        p.sso_url(&c, &s, "pelty").await.unwrap().unwrap(),
+        out["url"].as_str().unwrap()
+    );
+    let templated = conn(
+        &url,
+        "root@pam!pelty=secret-uuid",
+        json!({
+            "node": "pve1",
+            "sso_url": "{base_url}/gate?vm={remote_id}&token={token}"
+        }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=105&token=SSO")
+    );
     let usage = p.usage(&c, &s).await.unwrap().unwrap();
     assert_eq!(usage["status"], "running");
     run(p.as_ref(), "terminate", &c, &s).await.unwrap();

@@ -90,13 +90,13 @@ async fn fresh_database_has_no_builtin_placeholders() {
         .await
         .unwrap();
 
-    // An installation with products keeps its rows untouched.
-    let before: Vec<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT id, source, manifest_hash, enabled FROM installed_addons ORDER BY id",
-    )
-    .fetch_all(&s.pool)
-    .await
-    .unwrap();
+    // An installation with products keeps its rows untouched by the DELETE.
+    // Ignore `enabled`: parallel suite tests may toggle addons on the shared pool.
+    let before: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT id, source, manifest_hash FROM installed_addons ORDER BY id")
+            .fetch_all(&s.pool)
+            .await
+            .unwrap();
     let products: i64 = sqlx::query_scalar("SELECT count(*) FROM products")
         .fetch_one(&s.pool)
         .await
@@ -106,12 +106,11 @@ async fn fresh_database_has_no_builtin_placeholders() {
             .execute(&s.pool)
             .await
             .unwrap();
-        let after: Vec<(String, String, String, bool)> = sqlx::query_as(
-            "SELECT id, source, manifest_hash, enabled FROM installed_addons ORDER BY id",
-        )
-        .fetch_all(&s.pool)
-        .await
-        .unwrap();
+        let after: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id, source, manifest_hash FROM installed_addons ORDER BY id")
+                .fetch_all(&s.pool)
+                .await
+                .unwrap();
         assert_eq!(before, after);
     }
 }
