@@ -42,7 +42,14 @@ async fn handler(
     });
     for (rm, rp, st, rb) in m.routes.iter() {
         if rm == method.as_str() && path.starts_with(rp.as_str()) {
-            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            let mut res =
+                (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            // Keystone puts the token only in X-Subject-Token.
+            if path.contains("/auth/tokens") {
+                res.headers_mut()
+                    .insert("x-subject-token", "KS-TOKEN".parse().unwrap());
+            }
+            return res;
         }
     }
     (
@@ -236,6 +243,22 @@ async fn proxmox_lxc_lifecycle_and_console() {
     assert!(
         out["url"].as_str().unwrap().contains("console=lxc")
             && out["url"].as_str().unwrap().contains("vmid=105")
+    );
+    assert_eq!(
+        p.sso_url(&c, &s, "pelty").await.unwrap().unwrap(),
+        out["url"].as_str().unwrap()
+    );
+    let templated = conn(
+        &url,
+        "root@pam!pelty=secret-uuid",
+        json!({
+            "node": "pve1",
+            "sso_url": "{base_url}/gate?vm={remote_id}&token={token}"
+        }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=105&token=SSO")
     );
     let usage = p.usage(&c, &s).await.unwrap().unwrap();
     assert_eq!(usage["status"], "running");
@@ -434,6 +457,12 @@ async fn plesk_creates_client_and_subscription() {
             json!({"code": 0, "stdout": "ok", "stderr": ""}),
         ),
         ("POST", "/api/v2/cli/customer/call", 200, json!({"code": 0})),
+        (
+            "POST",
+            "/api/v2/server/session",
+            201,
+            json!({"id": "mock-plesk-sess"}),
+        ),
         ("DELETE", "/api/v2/domains/34", 200, json!({})),
         (
             "DELETE",
@@ -483,9 +512,26 @@ async fn plesk_creates_client_and_subscription() {
     )
     .await
     .unwrap();
+    let sso = p.sso_url(&c, &s, "tok").await.unwrap().unwrap();
     assert!(
-        p.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "Plesk SSO needs sso_url with {{token}}"
+        sso.contains("/enterprise/rsession_init.php?PLESKSESSID=mock-plesk-sess"),
+        "{sso}"
+    );
+    let sess: Value =
+        serde_json::from_str(&find(&reqs(&m), "POST", "/api/v2/server/session").body).unwrap();
+    assert_eq!(sess["login"], created.remote_id);
+    let staff = run_custom(p.as_ref(), "login", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(staff["url"], sso);
+    let templated = conn(
+        &url,
+        "plesk-key",
+        json!({ "sso_url": "{base_url}/consume?t={token}&u={remote_id}" }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "TOK").await.unwrap().unwrap(),
+        format!("{url}/consume?t=TOK&u={}", created.remote_id)
     );
     assert!(p.usage(&c, &s).await.unwrap().is_none());
     let r = reqs(&m);
@@ -532,6 +578,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
             "/CMD_API_USER_PASSWD",
             200,
             json!({"error": "0", "text": "Password Changed"}),
+        ),
+        (
+            "POST",
+            "/CMD_API_LOGIN_KEYS",
+            200,
+            json!({
+                "error": "0",
+                "text": "One-Time Login URL Created",
+                "details": "https://da.test:2222/CMD_LOGIN_URL?hash=mock-sso-hash"
+            }),
         ),
         ("POST", "/CMD_API_SELECT_USERS", 200, json!({"error": "0"})),
         (
@@ -629,9 +685,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     )
     .await
     .unwrap();
+    let sso = da.sso_url(&c, &s, "tok").await.unwrap().unwrap();
+    assert!(sso.contains("CMD_LOGIN_URL?hash="), "{sso}");
+    let r_sso = reqs(&m);
+    let lk = find(&r_sso, "POST", "/CMD_API_LOGIN_KEYS");
     assert!(
-        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "DirectAdmin SSO needs sso_url with {{token}}"
+        lk.body.contains("type=one_time_url")
+            && lk.body.contains("action=create")
+            && lk.body.contains("user=admin%7C"),
+        "{}",
+        lk.body
     );
     assert!(da.usage(&c, &s).await.unwrap().is_none());
     let e = run(da.as_ref(), "change_package", &c, &s)
@@ -651,6 +714,23 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     assert_eq!(b["domainName"], "alice.example");
     let s = svc(json!({}), Some(&made.remote_id), made.module_data);
     run(cp.as_ref(), "suspend", &cc, &s).await.unwrap();
+    assert_eq!(
+        cp.sso_url(&cc, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/")
+    );
+    let cp_tpl = conn(
+        &url,
+        "adminpw",
+        json!({ "sso_url": "{base_url}/bridge?t={token}&u={remote_id}" }),
+    );
+    assert_eq!(
+        cp.sso_url(&cp_tpl, &s, "TOK").await.unwrap().unwrap(),
+        format!("{url}/bridge?t=TOK&u={}", made.remote_id)
+    );
+    let staff = run_custom(cp.as_ref(), "login", &cc, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(staff["url"], format!("{url}/"));
     assert!(run(cp.as_ref(), "terminate", &cc, &s)
         .await
         .unwrap_err()
@@ -915,6 +995,12 @@ async fn virtualizor_and_solusvm() {
         ),
         (
             "POST",
+            "/index.php?act=sso",
+            200,
+            json!({"token_key": "tokABC", "sid": "sidXYZ"}),
+        ),
+        (
+            "POST",
             "/api/admin/command.php",
             200,
             json!({"status": "success", "vserverid": "17", "mainipaddress": "9.9.9.9"}),
@@ -948,6 +1034,35 @@ async fn virtualizor_and_solusvm() {
         "https://vnc"
     );
     assert!(reqs(&m).iter().any(|x| x.path.contains("suspend=88")));
+    let sso = v.sso_url(&c, &s, "pelty").await.unwrap().unwrap();
+    assert_eq!(sso, format!("{url}/tokABC/?as=sidXYZ&svs=88"));
+    let after_sso = reqs(&m);
+    let sso_req = find(&after_sso, "POST", "/index.php?act=sso");
+    assert!(sso_req.path.contains("svs=88"));
+    assert_eq!(
+        run_custom(v.as_ref(), "login", &c, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/tokABC/?as=sidXYZ&svs=88")
+    );
+    let enduser = conn(
+        &url,
+        "akey:apass",
+        json!({ "enduser_url": "https://vz.panel:4083/" }),
+    );
+    assert_eq!(
+        v.sso_url(&enduser, &s, "x").await.unwrap().unwrap(),
+        "https://vz.panel:4083/tokABC/?as=sidXYZ&svs=88"
+    );
+    let templated = conn(
+        &url,
+        "akey:apass",
+        json!({ "sso_url": "{base_url}/gate?vm={remote_id}&t={token}" }),
+    );
+    assert_eq!(
+        v.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=88&t=SSO")
+    );
     // SolusVM
     let sv = reg.get("solusvm").unwrap();
     let sc = conn(&url, "apiid:apikey", json!({}));
@@ -1099,6 +1214,34 @@ async fn amp_docker_openstack_ssl() {
         Some("abc123def"),
         json!({}),
     );
+    assert!(d.sso_url(&c, &s, "tok").await.unwrap().is_none());
+    let ui = conn(
+        &url,
+        "k",
+        json!({ "ui_url": "{base_url}/#!/containers/{remote_id}" }),
+    );
+    assert_eq!(
+        d.sso_url(&ui, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/#!/containers/abc123def")
+    );
+    assert_eq!(
+        run_custom(d.as_ref(), "login", &ui, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/#!/containers/abc123def")
+    );
+    let templated = conn(
+        &url,
+        "k",
+        json!({
+            "sso_url": "{base_url}/sso?c={remote_id}&t={token}",
+            "ui_url": "{base_url}/#!/containers/{remote_id}"
+        }),
+    );
+    assert_eq!(
+        d.sso_url(&templated, &s, "PEL").await.unwrap().unwrap(),
+        format!("{url}/sso?c=abc123def&t=PEL")
+    );
     run(d.as_ref(), "change_package", &c, &s).await.unwrap();
     run(d.as_ref(), "terminate", &c, &s).await.unwrap();
     assert!(reqs(&m)
@@ -1138,6 +1281,50 @@ async fn amp_docker_openstack_ssl() {
             .await
             .unwrap()["url"],
         "https://nova/vnc"
+    );
+    // OpenStack Keystone password login → X-Subject-Token as Nova auth
+    let (mk, urlk) = start(vec![
+        (
+            "POST",
+            "/auth/tokens",
+            201,
+            json!({"token": {"expires_at": "2099-01-01T00:00:00.000000Z"}}),
+        ),
+        (
+            "POST",
+            "/servers",
+            202,
+            json!({"server": {"id": "ks-1", "adminPass": "x"}}),
+        ),
+    ])
+    .await;
+    let ck = conn(
+        &urlk,
+        "s3cret",
+        json!({
+            "auth_url": urlk,
+            "username": "admin",
+            "project_id": "proj-1",
+        }),
+    );
+    let made = run(
+        o.as_ref(),
+        "create",
+        &ck,
+        &svc(
+            json!({"flavor": "m1.tiny", "image": "img"}),
+            None,
+            json!({}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(made.remote_id, "ks-1");
+    assert!(reqs(&mk).iter().any(|x| x.path.starts_with("/auth/tokens")));
+    assert_eq!(
+        find(&reqs(&mk), "POST", "/servers").headers["x-auth-token"],
+        "KS-TOKEN"
     );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();

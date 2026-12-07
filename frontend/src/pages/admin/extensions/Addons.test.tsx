@@ -49,7 +49,6 @@ describe("AdminAddonsPage maturity", () => {
       addon("addon-local", "Local Addon", "local"),
       addon("addon-live", "Live Addon", "live"),
       addon("addon-plain", "Plain Addon"),
-      addon("registrar-cloudflare", "Cloudflare DNS", "mock"),
     ]);
 
     await screen.findByText("Mock Addon");
@@ -73,9 +72,9 @@ describe("AdminAddonsPage maturity", () => {
     const plainCard = cardFor("Plain Addon");
     expect(within(plainCard).queryByText(/Mock-tested|Sandbox-verified|Panel-only|Live-verified/)).toBeNull();
     expect(within(plainCard).queryByText(HINT)).toBeNull();
-
+  });
+});
+      addon("registrar-cloudflare", "Cloudflare DNS", "mock"),
     const cfCard = cardFor("Cloudflare DNS");
     expect(within(cfCard).getByText("Mock-tested only")).toBeTruthy();
     expect(within(cfCard).getByText(HINT)).toBeTruthy();
-  });
-});

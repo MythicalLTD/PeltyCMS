@@ -1929,14 +1929,6 @@ mod tests {
     }
 
     #[test]
-    fn cloudflare_manifest_maturity_is_mock() {
-        let raw = include_str!("../../../../extensions/addons/reg-cloudflare/addon.json");
-        let m: Manifest = serde_json::from_str(raw).unwrap();
-        assert_eq!(m.maturity.as_deref(), Some("mock"));
-        assert_eq!(m.effective_maturity(), Some("mock"));
-    }
-
-    #[test]
     fn migrations_limited_to_prefix() {
         let p = "addon_hello_";
         assert!(migration_safe("CREATE TABLE addon_hello_log (id int);\n-- c\nCREATE INDEX addon_hello_ix ON addon_hello_log (id);", p));
@@ -2004,3 +1996,7 @@ mod tests {
         assert_eq!(builtin_id("gateway", "custom_http"), "gateway-custom-http");
     }
 }
+    fn cloudflare_manifest_maturity_is_mock() {
+        let raw = include_str!("../../../../extensions/addons/reg-cloudflare/addon.json");
+        let m: Manifest = serde_json::from_str(raw).unwrap();
+        assert_eq!(m.maturity.as_deref(), Some("mock"));

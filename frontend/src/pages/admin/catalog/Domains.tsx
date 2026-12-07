@@ -187,6 +187,7 @@ function DomainList() {
       <MassBar sel={sel} endpoint="/admin/mass/domains" invalidate={["admin", "domains"]} actions={[
         { key: "auto_renew_on", label: t("mass.auto_renew_on") },
         { key: "auto_renew_off", label: t("mass.auto_renew_off") },
+        { key: "sync", label: t("mass.sync"), endpoint: "/admin/domains/bulk" },
       ]} />
       <ListCard<Domain> rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.empty")}
         columns={[
