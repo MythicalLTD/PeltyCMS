@@ -183,6 +183,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("customer.contact_invited", "A client invited a contact by email.", &[f("customer_id", "uuid", "Customer"), f("contact_id", "uuid", "Contact"), f("permissions", "array", "Granted permissions")]),
     domain("customer.contact_updated", "A contact's permissions changed.", &[f("customer_id", "uuid", "Customer"), f("contact_id", "uuid", "Contact"), f("permissions", "array", "Granted permissions")]),
     domain("customer.contact_removed", "A contact was removed.", &[f("customer_id", "uuid", "Customer"), f("contact_id", "uuid", "Contact")]),
+    domain("user.identity_linked", "A login provider was linked to an existing account.", &[f("user_id", "uuid", "User"), f("provider", "string", "Provider id (e.g. discord)")]),
     domain("user.logged_out", "A user signed out.", &[f("user_id", "uuid", "User")]),
     domain("user.password_reset_requested", "A password reset link was sent.", &[f("user_id", "uuid", "User")]),
     domain("user.password_reset", "A password was reset with a reset link.", &[f("user_id", "uuid", "User"), o("sessions_revoked", "int", "Other sessions signed out")]),
