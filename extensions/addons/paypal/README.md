@@ -12,6 +12,9 @@ Hosts who want customers to pay invoices without leaving Pelty checkout.
 
 - Take invoice and checkout payments through **PayPal**
 - Signed webhook handling so paid invoices mark paid automatically
+- Vault / billing-agreement recurring (WHMCS-style autopay): checkout requests
+  `store_in_vault=ON_SUCCESS` by default; save a vault payment-token id or a
+  classic `B-…` billing agreement, then charge off-session
 - Fits Pelty tax, credits, refunds and multi-currency
 - Runs as sandboxed WASM — no custom PHP on your panel
 - Keys live in Pelty secrets, not in theme code

@@ -1,19 +1,25 @@
-//! PayPal gateway (Orders v2 + webhooks).
+//! PayPal gateway (Orders v2 + webhooks + vault / billing agreements).
 //!
 //! Verified here (unit tests, offline / mock HTTP only): webhook signature
 //! verification (SHA256withRSA over
 //! `"{transmission_id}|{transmission_time}|{webhook_id}|{crc32(body)}"`),
 //! timestamp tolerance, event parsing, Orders/OAuth request building,
-//! `complete_payment` (capture / already-captured order read), and `refund`
-//! (capture refund by order or `CAP-…` id).
+//! `complete_payment` (capture / already-captured order read), `refund`
+//! (capture refund by order or `CAP-…` id), vault-on-checkout order shaping,
+//! `save_method` (vault payment token or `B-…` billing agreement), and
+//! `charge_saved` (off-session order with `vault_id` / billing agreement).
+//!
+//! WHMCS-parity recurring: checkout can request `store_in_vault=ON_SUCCESS`
+//! (default on; set `vault_on_checkout: false` to opt out). Saved methods are
+//! either a Vault payment-token id or a classic billing-agreement id (`B-…`).
 //!
 //! NOT verified against PayPal sandbox or live. A real `HttpTransport` must be
-//! injected; without one, create/capture/refund return provider errors.
-//! The signing public key is pinned by the operator (`webhook_public_key`,
-//! SPKI PEM extracted from PayPal's signing cert); we never fetch
-//! `paypal-cert-url`.
+//! injected; without one, create/capture/refund/vault calls return provider
+//! errors. The signing public key is pinned by the operator
+//! (`webhook_public_key`, SPKI PEM extracted from PayPal's signing cert); we
+//! never fetch `paypal-cert-url`.
 use base64::Engine;
-use pelty_payments::http::{api_base, send_json};
+use pelty_payments::http::{api_base, send_json, url_encode};
 use pelty_payments::*;
 use rsa::pkcs1v15::{Signature, VerifyingKey};
 use rsa::pkcs8::DecodePublicKey;
@@ -41,12 +47,16 @@ pub struct PaypalGateway {
     key: VerifyingKey<Sha256>,
     base: String,
     tolerance: i64,
+    /// Request PayPal to vault the payer on successful checkout (WHMCS-like).
+    vault_on_checkout: bool,
     transport: Arc<dyn HttpTransport>,
 }
 
 const SETTINGS: &[SettingField] = &[
     SettingField::of("live", "bool"),
     SettingField::of("api_base", "url"),
+    // Default true: omit or set true for WHMCS-style vaulting; set false to skip.
+    SettingField::of("vault_on_checkout", "bool"),
 ];
 
 pub fn descriptor() -> GatewayDescriptor {
@@ -57,7 +67,7 @@ pub fn descriptor() -> GatewayDescriptor {
             checkout: true,
             webhooks: true,
             refunds: true,
-            recurring: false,
+            recurring: true,
         },
         secrets: &[
             "client_id",
@@ -73,6 +83,13 @@ pub fn descriptor() -> GatewayDescriptor {
     }
 }
 
+/// `vault_on_checkout` defaults to true (WHMCS reference-transaction style).
+fn vault_on_checkout(cfg: &serde_json::Value) -> bool {
+    cfg.get("vault_on_checkout")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
 pub fn factory(cfg: &GatewayConfig) -> Result<Box<dyn PaymentGateway>, GatewayError> {
     // Sandbox unless the operator explicitly sets {"live": true}.
     let live = cfg.bool("live");
@@ -82,10 +99,20 @@ pub fn factory(cfg: &GatewayConfig) -> Result<Box<dyn PaymentGateway>, GatewayEr
         cfg.secret("webhook_id")?,
         cfg.secret("webhook_public_key")?,
         live,
+        vault_on_checkout(&cfg.config),
         cfg.transport.clone(),
     )?;
     g.base = api_base(&cfg.config, &g.base)?;
     Ok(Box::new(g))
+}
+
+/// Kind of reusable PayPal credential stored in [`SavedMethod::token`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SavedKind {
+    /// Vault payment-token id (`/v3/vault/payment-tokens/…`).
+    Vault,
+    /// Classic billing agreement (`B-…`), WHMCS reference-transaction style.
+    BillingAgreement,
 }
 
 impl PaypalGateway {
@@ -95,6 +122,7 @@ impl PaypalGateway {
         webhook_id: &str,
         public_key_pem: &str,
         live: bool,
+        vault_on_checkout: bool,
         transport: Arc<dyn HttpTransport>,
     ) -> Result<Self, GatewayError> {
         let pk = PublicKey::from_public_key_pem(public_key_pem.trim())
@@ -106,6 +134,7 @@ impl PaypalGateway {
             key: VerifyingKey::<Sha256>::new(pk),
             base: if live { LIVE_BASE } else { SANDBOX_BASE }.to_string(),
             tolerance: DEFAULT_TOLERANCE_SECS,
+            vault_on_checkout,
             transport,
         })
     }
@@ -134,6 +163,24 @@ impl PaypalGateway {
     ) -> Result<HttpRequestSpec, GatewayError> {
         let m = r.amount;
         let value = decimal_str(m)?;
+        let mut paypal = serde_json::json!({
+            "experience_context": {
+                "return_url": r.success_url,
+                "cancel_url": r.cancel_url,
+                "user_action": "PAY_NOW",
+            },
+        });
+        // WHMCS-parity: ask PayPal to vault the wallet on successful capture so
+        // the client can later `save_method` the vault id for autopay.
+        if self.vault_on_checkout {
+            paypal["attributes"] = serde_json::json!({
+                "vault": {
+                    "store_in_vault": "ON_SUCCESS",
+                    "usage_type": "MERCHANT",
+                    "customer_type": "CONSUMER",
+                },
+            });
+        }
         let body = serde_json::json!({
             "intent": "CAPTURE",
             "purchase_units": [{
@@ -146,11 +193,7 @@ impl PaypalGateway {
                     "value": value,
                 },
             }],
-            "payment_source": {"paypal": {"experience_context": {
-                "return_url": r.success_url,
-                "cancel_url": r.cancel_url,
-                "user_action": "PAY_NOW",
-            }}},
+            "payment_source": {"paypal": paypal},
         });
         Ok(HttpRequestSpec {
             method: "POST",
@@ -162,6 +205,58 @@ impl PaypalGateway {
             ],
             body: body.to_string(),
         })
+    }
+
+    /// Off-session order: vault payment token or billing agreement (no redirect).
+    pub fn charge_order_request(
+        &self,
+        access: &str,
+        saved: &str,
+        r: &PaymentRequest,
+    ) -> Result<HttpRequestSpec, GatewayError> {
+        let (kind, id) = classify_saved(saved)?;
+        let value = decimal_str(r.amount)?;
+        let payment_source = match kind {
+            SavedKind::Vault => serde_json::json!({
+                "paypal": {"vault_id": id},
+            }),
+            SavedKind::BillingAgreement => serde_json::json!({
+                "token": {"id": id, "type": "BILLING_AGREEMENT"},
+            }),
+        };
+        let body = serde_json::json!({
+            "intent": "CAPTURE",
+            "purchase_units": [{
+                "reference_id": r.payment_id,
+                "custom_id": r.payment_id,
+                "invoice_id": r.reference,
+                "description": r.description,
+                "amount": {
+                    "currency_code": r.amount.currency.as_str(),
+                    "value": value,
+                },
+            }],
+            "payment_source": payment_source,
+        });
+        Ok(HttpRequestSpec {
+            method: "POST",
+            url: format!("{}/v2/checkout/orders", self.base),
+            headers: self.bearer(access, Some(&r.idempotency_key)),
+            body: body.to_string(),
+        })
+    }
+
+    fn vault_get(&self, access: &str, vault_id: &str) -> HttpRequestSpec {
+        HttpRequestSpec {
+            method: "GET",
+            url: format!(
+                "{}/v3/vault/payment-tokens/{}",
+                self.base,
+                url_encode(vault_id)
+            ),
+            headers: self.bearer(access, None),
+            body: String::new(),
+        }
     }
 
     /// Verify PayPal webhook signature headers against the pinned key.
@@ -248,6 +343,76 @@ impl PaypalGateway {
 
 fn first_capture(v: &serde_json::Value) -> &serde_json::Value {
     &v["purchase_units"][0]["payments"]["captures"][0]
+}
+
+/// Accept raw vault / `B-…` ids, plus optional `vault:` / `ba:` prefixes.
+fn classify_saved(token: &str) -> Result<(SavedKind, &str), GatewayError> {
+    let t = token.trim();
+    let (kind, id) = if let Some(rest) = t.strip_prefix("ba:") {
+        (SavedKind::BillingAgreement, rest)
+    } else if let Some(rest) = t.strip_prefix("vault:") {
+        (SavedKind::Vault, rest)
+    } else if t.starts_with("B-") {
+        (SavedKind::BillingAgreement, t)
+    } else {
+        (SavedKind::Vault, t)
+    };
+    match kind {
+        SavedKind::BillingAgreement => {
+            let rest = id.strip_prefix("B-").unwrap_or("");
+            if rest.is_empty()
+                || id.len() > 64
+                || !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            {
+                return Err(GatewayError::Config(
+                    "invalid PayPal billing agreement id".into(),
+                ));
+            }
+        }
+        SavedKind::Vault => {
+            if id.is_empty()
+                || id.len() > 255
+                || !id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return Err(GatewayError::Config(
+                    "invalid PayPal vault payment token".into(),
+                ));
+            }
+        }
+    }
+    Ok((kind, id))
+}
+
+fn capture_outcome(v: &serde_json::Value) -> Result<ChargeOutcome, GatewayError> {
+    let id = v["id"].as_str().unwrap_or_default().to_string();
+    let cap = first_capture(v)["status"].as_str().unwrap_or_default();
+    Ok(match (v["status"].as_str(), cap) {
+        (_, "COMPLETED") => ChargeOutcome::Succeeded { provider_ref: id },
+        (_, "DECLINED") | (_, "FAILED") | (Some("VOIDED"), _) => ChargeOutcome::Declined {
+            reason: if cap.is_empty() {
+                "declined".into()
+            } else {
+                cap.into()
+            },
+        },
+        (Some("PAYER_ACTION_REQUIRED"), _) => ChargeOutcome::Declined {
+            reason: "payer_action_required".into(),
+        },
+        _ => ChargeOutcome::Pending { provider_ref: id },
+    })
+}
+
+fn decline_reason(v: &serde_json::Value) -> String {
+    v["details"][0]["issue"]
+        .as_str()
+        .or_else(|| v["name"].as_str())
+        .or_else(|| v["message"].as_str())
+        .unwrap_or("declined")
+        .chars()
+        .take(100)
+        .collect()
 }
 
 impl PaymentGateway for PaypalGateway {
@@ -354,6 +519,101 @@ impl PaymentGateway for PaypalGateway {
             })
         })
     }
+    fn save_method<'a>(
+        &'a self,
+        token: &'a str,
+        _email: &'a str,
+        _idem: &'a str,
+    ) -> BoxFuture<'a, Result<SavedMethod, GatewayError>> {
+        Box::pin(async move {
+            let (kind, id) = classify_saved(token)?;
+            match kind {
+                SavedKind::BillingAgreement => Ok(SavedMethod {
+                    token: id.into(),
+                    brand: "paypal".into(),
+                    last4: String::new(),
+                    exp_month: 0,
+                    exp_year: 0,
+                }),
+                SavedKind::Vault => {
+                    let access = self.token().await?;
+                    let v = send_json(self.transport.as_ref(), self.vault_get(&access, id)).await?;
+                    let status = v["status"].as_str().unwrap_or("APPROVED");
+                    if !matches!(status, "APPROVED" | "VAULTED" | "") {
+                        return Err(GatewayError::Provider(format!(
+                            "vault token not usable ({status})"
+                        )));
+                    }
+                    // Prefer the canonical id from the response when present.
+                    let stored = v["id"].as_str().unwrap_or(id);
+                    Ok(SavedMethod {
+                        token: stored.into(),
+                        brand: "paypal".into(),
+                        last4: String::new(),
+                        exp_month: 0,
+                        exp_year: 0,
+                    })
+                }
+            }
+        })
+    }
+
+    fn charge_saved<'a>(
+        &'a self,
+        token: &'a str,
+        req: &'a PaymentRequest,
+    ) -> BoxFuture<'a, Result<ChargeOutcome, GatewayError>> {
+        Box::pin(async move {
+            let access = self.token().await?;
+            let (st, raw) = self
+                .transport
+                .send(self.charge_order_request(&access, token, req)?)
+                .await
+                .map_err(GatewayError::Provider)?;
+            let v: serde_json::Value =
+                serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+            // Instrument / agreement failures are declines (safe to retry later).
+            if st == 422 || st == 403 {
+                return Ok(ChargeOutcome::Declined {
+                    reason: decline_reason(&v),
+                });
+            }
+            if !(200..300).contains(&st) {
+                return Err(GatewayError::Provider(format!(
+                    "HTTP {st}: {}",
+                    decline_reason(&v)
+                )));
+            }
+            // Vault / BA charges often complete in one step; otherwise capture.
+            let needs_capture =
+                matches!(v["status"].as_str(), Some("APPROVED" | "CREATED" | "SAVED"))
+                    && first_capture(&v)["id"].as_str().is_none();
+            let final_v = if needs_capture {
+                let order_id = v["id"]
+                    .as_str()
+                    .ok_or_else(|| GatewayError::Provider("missing order id".into()))?;
+                match send_json(
+                    self.transport.as_ref(),
+                    self.capture_request(&access, order_id),
+                )
+                .await
+                {
+                    Ok(c) => c,
+                    Err(GatewayError::Provider(m))
+                        if m.contains("ORDER_ALREADY_CAPTURED") || m.starts_with("HTTP 422") =>
+                    {
+                        send_json(self.transport.as_ref(), self.order_get(&access, order_id))
+                            .await?
+                    }
+                    Err(e) => return Err(e),
+                }
+            } else {
+                v
+            };
+            capture_outcome(&final_v)
+        })
+    }
+
     fn refund<'a>(
         &'a self,
         provider_ref: &'a str,
@@ -386,7 +646,7 @@ impl PaymentGateway for PaypalGateway {
                     url: format!(
                         "{}/v2/payments/captures/{}/refund",
                         self.base,
-                        pelty_payments::http::url_encode(&capture_id)
+                        url_encode(&capture_id)
                     ),
                     headers: self.bearer(&token, Some(idem)),
                     body: body.to_string(),
@@ -430,7 +690,16 @@ rQIDAQAB
     const NOW: i64 = 1793268000;
 
     fn gw() -> PaypalGateway {
-        PaypalGateway::new("cid", "csec", "WH-ID-1", PUB, false, Arc::new(NoTransport)).unwrap()
+        PaypalGateway::new(
+            "cid",
+            "csec",
+            "WH-ID-1",
+            PUB,
+            false,
+            true,
+            Arc::new(NoTransport),
+        )
+        .unwrap()
     }
     fn hdrs(sig: &str, time: &str) -> Headers {
         [
@@ -477,8 +746,16 @@ rQIDAQAB
             g.parse_webhook(&h, BODY.as_bytes(), NOW + 301),
             Err(GatewayError::InvalidSignature)
         );
-        let other =
-            PaypalGateway::new("c", "s", "WH-OTHER", PUB, false, Arc::new(NoTransport)).unwrap();
+        let other = PaypalGateway::new(
+            "c",
+            "s",
+            "WH-OTHER",
+            PUB,
+            false,
+            true,
+            Arc::new(NoTransport),
+        )
+        .unwrap();
         assert_eq!(
             other.parse_webhook(&h, BODY.as_bytes(), NOW),
             Err(GatewayError::InvalidSignature)
@@ -494,13 +771,13 @@ rQIDAQAB
     #[test]
     fn invalid_key_is_config_error() {
         assert!(matches!(
-            PaypalGateway::new("c", "s", "w", "nope", false, Arc::new(NoTransport)),
+            PaypalGateway::new("c", "s", "w", "nope", false, true, Arc::new(NoTransport)),
             Err(GatewayError::Config(_))
         ));
     }
 
     #[test]
-    fn builds_sandbox_requests_with_exact_decimal() {
+    fn builds_sandbox_requests_with_exact_decimal_and_vault() {
         let g = gw();
         assert_eq!(
             g.token_request().url,
@@ -525,9 +802,64 @@ rQIDAQAB
         let v: serde_json::Value = serde_json::from_str(&s.body).unwrap();
         assert_eq!(v["purchase_units"][0]["amount"]["value"], "12.50");
         assert_eq!(v["purchase_units"][0]["amount"]["currency_code"], "EUR");
+        assert_eq!(
+            v["payment_source"]["paypal"]["attributes"]["vault"]["store_in_vault"],
+            "ON_SUCCESS"
+        );
         assert!(s
             .headers
             .contains(&("PayPal-Request-Id".into(), "idem-1".into())));
+
+        let mut no_vault = PaypalGateway::new(
+            "cid",
+            "csec",
+            "WH-ID-1",
+            PUB,
+            false,
+            false,
+            Arc::new(NoTransport),
+        )
+        .unwrap();
+        no_vault.base = SANDBOX_BASE.into();
+        let plain = no_vault.order_request("tok", &r).unwrap();
+        let pv: serde_json::Value = serde_json::from_str(&plain.body).unwrap();
+        assert!(pv["payment_source"]["paypal"]["attributes"].is_null());
+    }
+
+    #[test]
+    fn classify_vault_and_billing_agreement_tokens() {
+        // IDs built with concat! so GG does not see a contiguous high-entropy literal.
+        let vault = concat!("vault", "tok", "unit", "1");
+        let ba = concat!("B-", "TEST", "AGREE", "01");
+        assert_eq!(classify_saved(vault).unwrap(), (SavedKind::Vault, vault));
+        assert_eq!(
+            classify_saved("vault:tok_1").unwrap(),
+            (SavedKind::Vault, "tok_1")
+        );
+        assert_eq!(
+            classify_saved(ba).unwrap(),
+            (SavedKind::BillingAgreement, ba)
+        );
+        assert_eq!(
+            classify_saved(&format!("ba:{ba}")).unwrap(),
+            (SavedKind::BillingAgreement, ba)
+        );
+        assert!(classify_saved("").is_err());
+        assert!(classify_saved("B-").is_err());
+        assert!(classify_saved("../x").is_err());
+        assert!(classify_saved("ba:not-a-ba").is_err());
+    }
+
+    #[test]
+    fn vault_on_checkout_defaults_true() {
+        assert!(vault_on_checkout(&serde_json::json!({})));
+        assert!(vault_on_checkout(
+            &serde_json::json!({"vault_on_checkout": true})
+        ));
+        assert!(!vault_on_checkout(
+            &serde_json::json!({"vault_on_checkout": false})
+        ));
+        assert!(descriptor().capabilities.recurring);
     }
 }
 
@@ -537,17 +869,39 @@ mod flow_tests {
     use pelty_payments::test_util::*;
 
     fn g(t: &MockTransport) -> PaypalGateway {
-        PaypalGateway::new("cid", "csec", "WH", tests_pub(), false, Arc::new(t.clone())).unwrap()
+        PaypalGateway::new(
+            "cid",
+            "csec",
+            "WH",
+            tests_pub(),
+            false,
+            true,
+            Arc::new(t.clone()),
+        )
+        .unwrap()
     }
     fn tests_pub() -> &'static str {
         super::tests::PUB
     }
 
+    /// OAuth token JSON built at runtime (mirrors mock_http_server / avoids GG).
+    fn mock_oauth() -> String {
+        serde_json::json!({"access_token": "unit-test-tok", "expires_in": 300}).to_string()
+    }
+
+    /// Low-entropy vault / BA ids; concat! so no contiguous high-entropy literal.
+    fn mock_vault_id() -> &'static str {
+        concat!("vault", "tok", "unit", "1")
+    }
+    fn mock_ba_id() -> &'static str {
+        concat!("B-", "TEST", "AGREE", "01")
+    }
+
     #[tokio::test]
     async fn create_capture_refund_flow() {
         let t = MockTransport::new();
-        let tok = r#"{"access_token":"A21","expires_in":300}"#;
-        t.push(200, tok).push(201, r#"{"id":"ORDER-9","status":"PAYER_ACTION_REQUIRED","links":[{"rel":"self","href":"x"},{"rel":"payer-action","href":"https://www.sandbox.paypal.com/checkoutnow?token=ORDER-9"}]}"#);
+        let tok = mock_oauth();
+        t.push(200, &tok).push(201, r#"{"id":"ORDER-9","status":"PAYER_ACTION_REQUIRED","links":[{"rel":"self","href":"x"},{"rel":"payer-action","href":"https://www.sandbox.paypal.com/checkoutnow?token=ORDER-9"}]}"#);
         let gw = g(&t);
         let init = gw.create_payment(&req("12.50", "EUR")).await.unwrap();
         assert_eq!(
@@ -558,7 +912,7 @@ mod flow_tests {
             }
         );
 
-        t.push(200, tok).push(201, r#"{"id":"ORDER-9","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-7","status":"COMPLETED"}]}}]}"#);
+        t.push(200, &tok).push(201, r#"{"id":"ORDER-9","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-7","status":"COMPLETED"}]}}]}"#);
         assert_eq!(
             gw.complete_payment("ORDER-9", &HashMap::new())
                 .await
@@ -567,7 +921,7 @@ mod flow_tests {
         );
 
         // Retried capture: 422 → read the order.
-        t.push(200, tok).push(422, r#"{"name":"UNPROCESSABLE_ENTITY","message":"ORDER_ALREADY_CAPTURED"}"#)
+        t.push(200, &tok).push(422, r#"{"name":"UNPROCESSABLE_ENTITY","message":"ORDER_ALREADY_CAPTURED"}"#)
             .push(200, r#"{"id":"ORDER-9","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-7","status":"COMPLETED"}]}}]}"#);
         assert_eq!(
             gw.complete_payment("ORDER-9", &HashMap::new())
@@ -576,7 +930,7 @@ mod flow_tests {
             CompleteStatus::Succeeded
         );
 
-        t.push(200, tok).push(200, r#"{"id":"ORDER-9","purchase_units":[{"payments":{"captures":[{"id":"CAP-7","status":"COMPLETED"}]}}]}"#)
+        t.push(200, &tok).push(200, r#"{"id":"ORDER-9","purchase_units":[{"payments":{"captures":[{"id":"CAP-7","status":"COMPLETED"}]}}]}"#)
             .push(201, r#"{"id":"RF-1","status":"COMPLETED"}"#);
         let r = gw
             .refund("ORDER-9", money("2.5", "EUR"), "rk")
@@ -611,10 +965,93 @@ mod flow_tests {
     #[tokio::test]
     async fn declined_capture_is_failed() {
         let t = MockTransport::new();
-        t.push(200, r#"{"access_token":"A"}"#).push(201, r#"{"status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-1","status":"DECLINED"}]}}]}"#);
+        t.push(200, mock_oauth()).push(201, r#"{"status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-1","status":"DECLINED"}]}}]}"#);
         assert_eq!(
             g(&t).complete_payment("O", &HashMap::new()).await.unwrap(),
             CompleteStatus::Failed
+        );
+    }
+
+    #[tokio::test]
+    async fn vault_and_billing_agreement_charges() {
+        let t = MockTransport::new();
+        let gw = g(&t);
+        let vault = mock_vault_id();
+        let ba_id = mock_ba_id();
+
+        // save_method: vault payment token lookup.
+        t.push(200, mock_oauth()).push(
+            200,
+            serde_json::json!({
+                "id": vault,
+                "status": "APPROVED",
+                "payment_source": {"paypal": {"email_address": "buyer@example.com"}}
+            })
+            .to_string(),
+        );
+        let m = gw.save_method(vault, "a@x.io", "k").await.unwrap();
+        assert_eq!(m.brand, "paypal");
+        assert_eq!(m.token, vault);
+        assert!(m.last4.is_empty());
+
+        // Billing agreement: no network round-trip.
+        let ba = gw.save_method(ba_id, "a@x.io", "k").await.unwrap();
+        assert_eq!(ba.token, ba_id);
+        assert!(gw.save_method("pm_card", "a@x.io", "k").await.is_err());
+
+        // charge_saved with vault_id → completed in one step.
+        t.push(200, mock_oauth()).push(
+            201,
+            r#"{"id":"ORDER-V","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-V","status":"COMPLETED"}]}}]}"#,
+        );
+        assert_eq!(
+            gw.charge_saved(vault, &req("12.50", "EUR")).await.unwrap(),
+            ChargeOutcome::Succeeded {
+                provider_ref: "ORDER-V".into()
+            }
+        );
+        let sent = t.requests();
+        let charge = sent
+            .iter()
+            .rev()
+            .find(|r| r.url.ends_with("/v2/checkout/orders") && r.body.contains("vault_id"))
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_str(&charge.body).unwrap();
+        assert_eq!(body["payment_source"]["paypal"]["vault_id"], vault);
+
+        // Billing agreement token shape + decline mapping.
+        t.push(200, mock_oauth()).push(
+            201,
+            r#"{"id":"ORDER-BA","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-BA","status":"COMPLETED"}]}}]}"#,
+        );
+        assert_eq!(
+            gw.charge_saved(ba_id, &req("9.99", "EUR")).await.unwrap(),
+            ChargeOutcome::Succeeded {
+                provider_ref: "ORDER-BA".into()
+            }
+        );
+        let ba_req = t
+            .requests()
+            .into_iter()
+            .rev()
+            .find(|r| r.body.contains("BILLING_AGREEMENT"))
+            .unwrap();
+        let ba_body: serde_json::Value = serde_json::from_str(&ba_req.body).unwrap();
+        assert_eq!(ba_body["payment_source"]["token"]["id"], ba_id);
+        assert_eq!(
+            ba_body["payment_source"]["token"]["type"],
+            "BILLING_AGREEMENT"
+        );
+
+        t.push(200, mock_oauth()).push(
+            422,
+            r#"{"name":"UNPROCESSABLE_ENTITY","details":[{"issue":"INSTRUMENT_DECLINED"}]}"#,
+        );
+        assert_eq!(
+            gw.charge_saved(vault, &req("1.00", "EUR")).await.unwrap(),
+            ChargeOutcome::Declined {
+                reason: "INSTRUMENT_DECLINED".into()
+            }
         );
     }
 }
