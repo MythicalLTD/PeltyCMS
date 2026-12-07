@@ -64,6 +64,29 @@ fn normalize_transfer_status(raw: &str) -> &'static str {
     }
 }
 
+async fn mail_transfer(s: &AppState, d: &Domain, template: &str, reason: Option<&str>) {
+    let Ok(Some((to, locale, name))) = recipient(s, d).await else {
+        return;
+    };
+    let link = format!("{}/domains/{}", s.cfg.public_url, d.id);
+    let exp = d.expires_on.map(|e| e.to_string()).unwrap_or_default();
+    let why = reason.unwrap_or_default();
+    let _ = mail::enqueue(
+        s,
+        template,
+        &locale,
+        &to,
+        mail::vars(&[
+            ("name", &name),
+            ("domain", &d.name),
+            ("expires_on", &exp),
+            ("reason", &why),
+            ("link", &link),
+        ]),
+    )
+    .await;
+}
+
 /// Apply a registrar transfer poll to the local domain row.
 pub async fn apply_transfer_status(
     s: &AppState,
@@ -71,6 +94,7 @@ pub async fn apply_transfer_status(
     ts: &TransferStatus,
     fallback_expires: time::Date,
 ) -> AppResult<TransferPoll> {
+    let prev = d.transfer_status.as_deref().unwrap_or("pending");
     let status = normalize_transfer_status(&ts.status);
     let detail = ts
         .detail
@@ -91,12 +115,28 @@ pub async fn apply_transfer_status(
             db::mark_active(&s.pool, d.id, registered, exp).await?;
             if let Some(fresh) = db::get(&s.pool, d.id).await? {
                 crate::registrant_verify::require(s, &fresh, today(), false).await?;
+                if prev != "completed" {
+                    mail_transfer(s, &fresh, "domain_transfer_completed", None).await;
+                    s.emit(pelty_extensions::events::DomainEvent::new(
+                        "domain.transfer_completed",
+                        json!({ "domain_id": d.id, "name": d.name }),
+                    ));
+                }
             }
             Ok(TransferPoll::Completed)
         }
         "failed" => {
             let msg = detail.unwrap_or("transfer failed");
             db::set_transfer_status(&s.pool, d.id, "failed", Some(msg), Some("failed")).await?;
+            if prev != "failed" {
+                if let Some(fresh) = db::get(&s.pool, d.id).await? {
+                    mail_transfer(s, &fresh, "domain_transfer_failed", Some(msg)).await;
+                    s.emit(pelty_extensions::events::DomainEvent::new(
+                        "domain.transfer_failed",
+                        json!({ "domain_id": d.id, "name": d.name, "reason": msg }),
+                    ));
+                }
+            }
             Ok(TransferPoll::Failed)
         }
         _ => {
@@ -199,6 +239,11 @@ pub async fn process(s: &AppState) -> AppResult<ProcessStats> {
             Ok(()) if d.kind == "transfer" => {
                 db::mark_transferring(&s.pool, d.id, exp).await?;
                 let fresh = db::get(&s.pool, d.id).await?.unwrap_or(d);
+                mail_transfer(s, &fresh, "domain_transfer_initiated", None).await;
+                s.emit(pelty_extensions::events::DomainEvent::new(
+                    "domain.transfer_initiated",
+                    json!({ "domain_id": d.id, "name": d.name }),
+                ));
                 match poll_transfer(s, &fresh).await? {
                     TransferPoll::Completed => st.registered += 1,
                     TransferPoll::Pending => st.transfers_pending += 1,

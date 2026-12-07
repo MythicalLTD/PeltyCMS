@@ -213,6 +213,9 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("domain.renewal_requested", "A client requested an early renewal (invoiced).", &[f("domain_id", "uuid", "Domain"), f("invoice_id", "uuid", "Renewal invoice"), f("years", "int", "Years")]),
     domain("domain.updated", "Staff edited a domain's status or expiry.", &[f("domain_id", "uuid", "Domain"), o("status", "string", "New status"), f("by", "uuid", "Staff user")]),
     domain("domain.synced", "Staff synced a domain with its registrar.", &[f("domain_id", "uuid", "Domain")]),
+    domain("domain.transfer_initiated", "An inbound domain transfer was submitted to the registrar.", &[f("domain_id", "uuid", "Domain"), f("name", "string", "Domain name")]),
+    domain("domain.transfer_completed", "An inbound domain transfer completed at the registrar.", &[f("domain_id", "uuid", "Domain"), f("name", "string", "Domain name")]),
+    domain("domain.transfer_failed", "An inbound domain transfer failed permanently.", &[f("domain_id", "uuid", "Domain"), f("name", "string", "Domain name"), f("reason", "string", "Failure reason")]),
     domain("domain.transfer_status_polled", "Inbound transfer status was polled from the registrar.", &[f("domain_id", "uuid", "Domain"), f("outcome", "string", "`pending`, `completed` or `failed`"), f("by_staff", "bool", "Polled by staff")]),
     domain("domain.dns_changed", "A domain's DNS records were replaced.", &[f("domain_id", "uuid", "Domain"), f("records", "int", "Record count"), f("by_staff", "bool", "Changed by staff")]),
     // ---- catalog, coupons ----

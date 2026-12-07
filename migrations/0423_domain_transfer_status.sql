@@ -7,6 +7,11 @@ ALTER TABLE domains
     ADD COLUMN IF NOT EXISTS transfer_status_detail TEXT,
     ADD COLUMN IF NOT EXISTS transfer_status_checked_at TIMESTAMPTZ;
 
+-- Domains already mid-transfer get a pending transfer status for display/polling.
+UPDATE domains
+SET transfer_status = 'pending'
+WHERE status = 'transferring' AND transfer_status IS NULL;
+
 CREATE INDEX IF NOT EXISTS domains_transfer_status_pending
     ON domains (transfer_status_checked_at NULLS FIRST)
     WHERE status = 'transferring';

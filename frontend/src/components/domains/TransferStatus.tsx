@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { showTransferStatus, statusVariant, type Domain, type DomainDetail } from "@/lib/store/domains";
 
@@ -45,7 +45,7 @@ export function TransferStatusAlert({
         <span className="break-words">
           {domain.transfer_status_detail || t(failed ? "domains.transfer_failed_desc" : "domains.transfer_pending_desc")}
           {domain.transfer_status_checked_at && (
-            <> · {t("domains.transfer_status_checked", { at: formatDate(domain.transfer_status_checked_at, lang) })}</>
+            <> · {t("domains.transfer_status_checked", { at: formatDateTime(domain.transfer_status_checked_at, lang) })}</>
           )}
         </span>
         <Button size="sm" variant="outline" disabled={poll.isPending} onClick={() => poll.mutate()}>
@@ -84,7 +84,7 @@ export function AdminTransferStatusCard({
         <CardDescription>
           {domain.transfer_status_detail || t("domains.transfer_status_hint")}
           {domain.transfer_status_checked_at && (
-            <> · {t("domains.transfer_status_checked", { at: formatDate(domain.transfer_status_checked_at, lang) })}</>
+            <> · {t("domains.transfer_status_checked", { at: formatDateTime(domain.transfer_status_checked_at, lang) })}</>
           )}
         </CardDescription>
       </CardHeader>
