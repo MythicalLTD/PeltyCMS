@@ -1,10 +1,10 @@
 //! Domains: client search/order/manage, admin TLD pricing and domain admin
 //! (`services.manage`). Registrar work runs in the `domains.*` jobs.
-use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
-use crate::routes::customers::customer_for;
-use crate::routes::{paged, ListQuery};
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::customers::customer_for;
+use crate::routes::{ListQuery, paged};
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -13,7 +13,7 @@ use pelty_database::audit;
 use pelty_database::domains::{self as db, Domain, NewOrder, Tld};
 use pelty_provisioning::registrar::{Contact, DnsZoneRecord, RegistrarError};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 /// Soft registrar push: `Unsupported` is ignored (local DB still updates).
@@ -93,10 +93,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
-        .route(
-            "/admin/domains/{id}/contact/sync",
-            post(admin_contact_sync),
-        )
+        .route("/admin/domains/{id}/contact/sync", post(admin_contact_sync))
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
             "/client/domains/{id}/dns",
@@ -1214,11 +1211,7 @@ async fn apply_remote_contact(
     };
     let before = d.clone();
     s.domains().set_contact(d.id, &v, d.privacy).await?;
-    let after = s
-        .domains()
-        .get(d.id)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let after = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
     crate::registrant_verify::contact_changed(
         s,
         &before,

@@ -1,8 +1,8 @@
 //! In-memory registrar for tests and demos.
+use pelty_provisioning::BoxFuture;
 use pelty_provisioning::registrar::{
     Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
 };
-use pelty_provisioning::BoxFuture;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -343,10 +343,7 @@ mod tests {
             m.info("example.com").await.unwrap().expires_on,
             "2029-01-01"
         );
-        assert_eq!(
-            m.get_contact("example.com").await.unwrap().email,
-            "a@x.io"
-        );
+        assert_eq!(m.get_contact("example.com").await.unwrap().email, "a@x.io");
         m.set_remote_contact(
             "example.com",
             Contact {
@@ -356,10 +353,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(
-            m.get_contact("example.com").await.unwrap().city,
-            "Cluj"
-        );
+        assert_eq!(m.get_contact("example.com").await.unwrap().city, "Cluj");
         assert!(matches!(
             m.transfer("other.com", "BAD", "2027-01-01").await,
             Err(RegistrarError::BadAuthCode)
