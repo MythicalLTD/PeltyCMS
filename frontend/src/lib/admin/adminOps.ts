@@ -7,6 +7,12 @@ export interface LoginEntry { id: string; user_id: string; email: string; displa
 export interface OnlineStaff { user_id: string; email: string; display_name: string; last_seen_at: string }
 export interface Backup { id: string; file_name: string; size_bytes: number | null; status: "queued" | "done" | "failed"; error: string | null; created_at: string }
 export interface EmailLogEntry { id: number; template: string; locale: string; status: string; attempts: number; last_error: string | null; created_at: string; finished_at: string | null }
+export interface CustomerEmailTemplate { name: string; vars: string[]; category: string; enabled: boolean }
+
+/** Staff Send Email picker: only templates the server marked enabled. */
+export function enabledSendable(items: CustomerEmailTemplate[]): CustomerEmailTemplate[] {
+  return items.filter((x) => x.enabled).slice().sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Move an item one step up (-1) or down (+1); out-of-range moves are no-ops. */
 export function move<T>(list: T[], i: number, dir: -1 | 1): T[] {
