@@ -327,3 +327,6 @@ fn as_bool(v: &Value) -> Result<bool, ApiError> {
         )
         .await
         .map(|_| ());
+    /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel ·
+    /// tickets: set_status | set_priority | assign | set_department · domains: auto_renew_on | auto_renew_off
+        "set_department" => json!({ "department_id": b.value }),

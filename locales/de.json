@@ -169,7 +169,7 @@
   "admin.audit.actor": "Actor",
   "admin.audit.clear": "Clear filters",
   "admin.audit.deleted_user": "Deleted user",
-  "admin.audit.description": "Jede Anmeldung, Einstellung und Staff-Aktion, nur anhängend. Nach Admin, Kunde, Aktion oder Datum filtern; CSV exportieren. Zeile für Details anklicken.",
+  "admin.audit.description": "Every sign-in, setting change and staff action, append-only. Click a row for details; click an actor, target or IP to filter by it.",
   "admin.audit.details": "Details",
   "admin.audit.export": "Export CSV",
   "admin.audit.filter_action": "Action (e.g. invoice.)",
@@ -6988,5 +6988,13 @@
   "billable.trial_days_hint": "First invoice waives the product charge and setup fee; billing starts after this many days. One trial per client per product. Leave empty to disable.",
   "admin.audit.filter_admin": "Admin",
   "admin.audit.filter_admin_any": "Beliebiger Admin",
-  "admin.audit.filter_client": "Kunde (E-Mail oder ID)"
+  "admin.audit.filter_client": "Kunde (E-Mail oder ID)",
+  "tickets.transfer": "Weiterleiten",
+  "tickets.transfer_hint": "Ticket in eine andere Abteilung verschieben. Optional eskalieren und dem Kunden eine Nachricht hinterlassen.",
+  "tickets.transfer_escalate": "Eskalieren",
+  "tickets.transfer_message": "Optionale Nachricht an den Kunden",
+  "tickets.escalated": "Eskaliert",
+  "mass.set_department": "Abteilung ändern",
+  "audit.event.ticket.transferred": "Ticket weitergeleitet",
+  "error.ticket_transfer_same": "Wählen Sie eine andere Abteilung."
 }
