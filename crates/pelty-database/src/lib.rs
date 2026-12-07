@@ -239,3 +239,4 @@ pub use helpdesk::client_announcements;
 pub use helpdesk::department_hours;
 pub use helpdesk::client_banners;
 pub use helpdesk::ticket_cc;
+pub use registry::ns_templates;

@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Bulk registrar lock",
   "domains.bulk_nameservers": "Bulk nameservers",
   "domains.bulk_renew": "Bulk renew",
-  "domains.bulk_renew_hint": "Crea una factura de renovación por cada dominio seleccionado. Los dominios premium usan su precio de renovación premium almacenado.",
+  "domains.bulk_renew_hint": "Creates a renewal invoice per selected domain that can renew.",
   "domains.bulk_renew_invoice": "At least one renewal invoice was created.",
   "domains.bulk_apply": "Apply to {n}",
   "domains.bulk_done": "{ok} updated, {failed} failed",
@@ -7478,5 +7478,13 @@
   "store.featured_badge": "Destacado",
   "store.featured_heading": "Productos destacados",
   "store.featured_section_hint": "Paquetes destacados marcados por el personal.",
-  "mass.renew": "Renovar dominios"
+  "mass.renew": "Renovar dominios",
+  "domains.ns_templates": "Plantillas de nameservers",
+  "domains.ns_templates_hint": "Conjuntos reutilizables de nameservers que se pueden aplicar a un dominio.",
+  "domains.ns_templates_apply": "Aplicar plantilla",
+  "domains.ns_templates_pick": "Elegir plantilla de nameservers",
+  "domains.ns_templates_empty": "Aún no hay plantillas de nameservers.",
+  "domains.ns_templates_name": "Nombre de la plantilla",
+  "domains.ns_templates_add": "Añadir plantilla",
+  "domains.ns_templates_delete_confirm": "¿Eliminar esta plantilla de nameservers?"
 }

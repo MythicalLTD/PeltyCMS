@@ -96,6 +96,7 @@ mod discord_roles_flow;
 mod domain_bulk_renew_flow;
 mod domain_defaults_flow;
 mod domain_fields_registrar_flow;
+mod domain_ns_templates_flow;
 mod domain_pricing_flow;
 mod domain_sync_settings_flow;
 mod domains_ext_flow;

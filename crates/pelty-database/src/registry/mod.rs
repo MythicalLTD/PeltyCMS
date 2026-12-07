@@ -9,3 +9,4 @@ pub mod domains_service;
 pub mod epp_messages;
 pub mod registrant_verify;
 pub use domains_service::DomainService;
+pub mod ns_templates;

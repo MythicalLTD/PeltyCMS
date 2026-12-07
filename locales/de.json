@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Bulk registrar lock",
   "domains.bulk_nameservers": "Bulk nameservers",
   "domains.bulk_renew": "Bulk renew",
-  "domains.bulk_renew_hint": "Erstellt eine Verlängerungsrechnung je ausgewählter Domain. Premium-Domains nutzen den gespeicherten Premium-Verlängerungspreis.",
+  "domains.bulk_renew_hint": "Creates a renewal invoice per selected domain that can renew.",
   "domains.bulk_renew_invoice": "At least one renewal invoice was created.",
   "domains.bulk_apply": "Apply to {n}",
   "domains.bulk_done": "{ok} updated, {failed} failed",
@@ -7478,5 +7478,13 @@
   "store.featured_badge": "Empfohlen",
   "store.featured_heading": "Empfohlene Produkte",
   "store.featured_section_hint": "Hervorgehobene Pakete, die als empfohlen markiert wurden.",
-  "mass.renew": "Domains verlängern"
+  "mass.renew": "Domains verlängern",
+  "domains.ns_templates": "Nameserver-Vorlagen",
+  "domains.ns_templates_hint": "Wiederverwendbare Nameserver-Sätze, die auf Domains angewendet werden können.",
+  "domains.ns_templates_apply": "Vorlage anwenden",
+  "domains.ns_templates_pick": "Nameserver-Vorlage wählen",
+  "domains.ns_templates_empty": "Noch keine Nameserver-Vorlagen.",
+  "domains.ns_templates_name": "Vorlagenname",
+  "domains.ns_templates_add": "Vorlage hinzufügen",
+  "domains.ns_templates_delete_confirm": "Diese Nameserver-Vorlage löschen?"
 }

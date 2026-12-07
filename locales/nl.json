@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Bulk registrar lock",
   "domains.bulk_nameservers": "Bulk nameservers",
   "domains.bulk_renew": "Bulk renew",
-  "domains.bulk_renew_hint": "Maakt per geselecteerd domein een verlengingsfactuur. Premiumdomeinen gebruiken hun opgeslagen premium verlengprijs.",
+  "domains.bulk_renew_hint": "Creates a renewal invoice per selected domain that can renew.",
   "domains.bulk_renew_invoice": "At least one renewal invoice was created.",
   "domains.bulk_apply": "Apply to {n}",
   "domains.bulk_done": "{ok} updated, {failed} failed",
@@ -7478,5 +7478,13 @@
   "store.featured_badge": "Uitgelicht",
   "store.featured_heading": "Uitgelichte producten",
   "store.featured_section_hint": "Pakketten die door het team zijn uitgelicht.",
-  "mass.renew": "Domeinen verlengen"
+  "mass.renew": "Domeinen verlengen",
+  "domains.ns_templates": "Nameserver-sjablonen",
+  "domains.ns_templates_hint": "Herbruikbare nameserver-sets die op een domein kunnen worden toegepast.",
+  "domains.ns_templates_apply": "Sjabloon toepassen",
+  "domains.ns_templates_pick": "Kies een nameserver-sjabloon",
+  "domains.ns_templates_empty": "Nog geen nameserver-sjablonen.",
+  "domains.ns_templates_name": "Sjabloonnaam",
+  "domains.ns_templates_add": "Sjabloon toevoegen",
+  "domains.ns_templates_delete_confirm": "Dit nameserver-sjabloon verwijderen?"
 }

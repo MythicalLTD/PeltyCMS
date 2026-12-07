@@ -604,3 +604,87 @@ function DomainRenewalRemindersCard() {
           label: t("mass.renew"),
           options: [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: t("domains.years_n", { n: y }) })),
           body: (ids, value) => ({ ids, action: "renew", years: Number(value ?? 1) }),
+import { NsTemplateApply, type NsTemplate } from "@/components/domains/NsTemplateApply";
+import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, parseNameservers, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+function NsTemplatesCard() {
+  const q = useQuery({ queryKey: ["admin", "domain-ns-templates"], queryFn: () => api<{ items: NsTemplate[] }>("/admin/domain-ns-templates") });
+  const [edit, setEdit] = useState<NsTemplate | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [active, setActive] = useState(true);
+  const reset = (row?: NsTemplate | null) => {
+    setEdit(row ?? null);
+    setName(row?.name ?? "");
+    setDescription(row?.description ?? "");
+    setNs((row?.nameservers ?? []).join("\n"));
+    setActive(row?.active ?? true);
+    setError(null);
+  };
+    mutationFn: () => {
+      const body = { name, description, nameservers: parseNameservers(ns), active, sort_order: edit?.sort_order ?? 0 };
+      return edit
+        ? api<NsTemplate>(`/admin/domain-ns-templates/${edit.id}`, { method: "PUT", body })
+        : api<NsTemplate>("/admin/domain-ns-templates", { method: "POST", body });
+    onSuccess: () => { setOpen(false); qc.invalidateQueries({ queryKey: ["admin", "domain-ns-templates"] }); qc.invalidateQueries({ queryKey: ["domain-ns-templates"] }); toast.success(t("common.saved")); },
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/admin/domain-ns-templates/${id}`, { method: "DELETE" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "domain-ns-templates"] }); qc.invalidateQueries({ queryKey: ["domain-ns-templates"] }); toast.success(t("common.saved")); },
+  const rows = q.data?.items ?? [];
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("domains.ns_templates")}</CardTitle>
+          <CardDescription>{t("domains.ns_templates_hint")}</CardDescription>
+        <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(null); }}>
+          <DialogTrigger asChild>
+            <Button onClick={() => { reset(null); setOpen(true); }}><PlusIcon aria-hidden />{t("domains.ns_templates_add")}</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{edit ? t("common.edit") : t("domains.ns_templates_add")}</DialogTitle></DialogHeader>
+            <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+              <FormError message={error} />
+              <div className="grid gap-2"><Label htmlFor="nst-name">{t("domains.ns_templates_name")}</Label>
+                <Input id="nst-name" required value={name} onChange={(e) => setName(e.target.value)} /></div>
+              <div className="grid gap-2"><Label htmlFor="nst-desc">{t("fields.description")}</Label>
+                <Input id="nst-desc" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+              <div className="grid gap-2"><Label htmlFor="nst-ns">{t("domains.nameservers")}</Label>
+                <Textarea id="nst-ns" rows={4} className="font-mono" required value={ns} onChange={(e) => setNs(e.target.value)} />
+                <p className="text-xs text-muted-foreground">{t("domains.nameservers_hint")}</p></div>
+              <div className="flex items-center gap-2"><Switch id="nst-act" checked={active} onCheckedChange={setActive} /><Label htmlFor="nst-act">{t("domains.field.active")}</Label></div>
+              <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <ResponsiveTable
+          rows={rows}
+          rowKey={(x) => x.id}
+          emptyTitle={t("domains.ns_templates_empty")}
+          columns={[
+            { header: t("domains.ns_templates_name"), primary: true, cell: (x) => (
+              <span>{x.name}{x.active ? "" : ` (${t("domains.inactive")})`}</span>
+            ) },
+            { header: t("domains.nameservers"), cell: (x) => <span className="font-mono text-xs break-all">{x.nameservers.join(", ")}</span> },
+            { header: "", cell: (x) => (
+              <div className="flex flex-wrap gap-2 justify-end">
+                <Button type="button" size="sm" variant="outline" onClick={() => { reset(x); setOpen(true); }}>{t("common.edit")}</Button>
+                <ConfirmAction description={t("domains.ns_templates_delete_confirm")} onConfirm={() => remove.mutate(x.id)}>
+                  <Button size="icon" variant="ghost" aria-label={t("common.delete")}><TrashIcon aria-hidden /></Button>
+                </ConfirmAction>
+            ) },
+          ]}
+        />
+          <TabsTrigger value="ns-templates">{t("domains.ns_templates")}</TabsTrigger>
+        <TabsContent value="ns-templates"><NsTemplatesCard /></TabsContent>
+  const [ns, setNs] = useState<string | null>(null);
+  const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); setNs(null); };
+  const saveNs = useMutation({
+    mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/nameservers`, { method: "PUT", body: { nameservers: parseNameservers(ns ?? "") } }),
+    onSuccess: done,
+  const nsEditable = d.status === "active" || d.status === "pending";
+            <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); saveNs.mutate(); }}>
+              <Textarea aria-label={t("domains.nameservers")} rows={4} className="font-mono" disabled={!nsEditable} value={ns ?? d.nameservers.join("\n")} onChange={(e) => setNs(e.target.value)} />
+              <Button type="submit" className="w-fit" disabled={!nsEditable || ns === null || saveNs.isPending}>{t("common.save")}</Button>
+            <NsTemplateApply
+              applyPath={`/admin/domains/${id}/apply-ns-template`}
+              listPath="/admin/domain-ns-templates"
+              disabled={!nsEditable}
+              onApplied={(r) => { done(r as DomainDetail); toast.success(t("common.saved")); }}
+              onError={onErr}
+            />

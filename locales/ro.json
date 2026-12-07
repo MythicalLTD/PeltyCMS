@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Blocare registrar în masă",
   "domains.bulk_nameservers": "Nameserver-e în masă",
   "domains.bulk_renew": "Reînnoire în masă",
-  "domains.bulk_renew_hint": "Creează o factură de reînnoire pentru fiecare domeniu selectat. Domeniile premium folosesc prețul premium de reînnoire salvat.",
+  "domains.bulk_renew_hint": "Creează o factură de reînnoire pentru fiecare domeniu eligibil.",
   "domains.bulk_renew_invoice": "Cel puțin o factură de reînnoire a fost creată.",
   "domains.bulk_apply": "Aplică pe {n}",
   "domains.bulk_done": "{ok} actualizate, {failed} eșuate",
@@ -7478,5 +7478,13 @@
   "store.featured_badge": "Recomandat",
   "store.featured_heading": "Produse recomandate",
   "store.featured_section_hint": "Pachete evidențiate de echipă ca recomandate.",
-  "mass.renew": "Reînnoiește domenii"
+  "mass.renew": "Reînnoiește domenii",
+  "domains.ns_templates": "Șabloane nameserver",
+  "domains.ns_templates_hint": "Seturi reutilizabile de nameserver-e care pot fi aplicate unui domeniu.",
+  "domains.ns_templates_apply": "Aplică șablonul",
+  "domains.ns_templates_pick": "Alege un șablon de nameserver",
+  "domains.ns_templates_empty": "Nu există încă șabloane de nameserver.",
+  "domains.ns_templates_name": "Numele șablonului",
+  "domains.ns_templates_add": "Adaugă șablon",
+  "domains.ns_templates_delete_confirm": "Ștergi acest șablon de nameserver?"
 }

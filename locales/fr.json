@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Bulk registrar lock",
   "domains.bulk_nameservers": "Bulk nameservers",
   "domains.bulk_renew": "Bulk renew",
-  "domains.bulk_renew_hint": "Crée une facture de renouvellement par domaine sélectionné. Les domaines premium utilisent leur prix de renouvellement premium enregistré.",
+  "domains.bulk_renew_hint": "Creates a renewal invoice per selected domain that can renew.",
   "domains.bulk_renew_invoice": "At least one renewal invoice was created.",
   "domains.bulk_apply": "Apply to {n}",
   "domains.bulk_done": "{ok} updated, {failed} failed",
@@ -7478,5 +7478,13 @@
   "store.featured_badge": "Mis en avant",
   "store.featured_heading": "Produits mis en avant",
   "store.featured_section_hint": "Offres mises en avant par l’équipe.",
-  "mass.renew": "Renouveler les domaines"
+  "mass.renew": "Renouveler les domaines",
+  "domains.ns_templates": "Modèles de serveurs de noms",
+  "domains.ns_templates_hint": "Jeux de serveurs de noms réutilisables applicables à un domaine.",
+  "domains.ns_templates_apply": "Appliquer le modèle",
+  "domains.ns_templates_pick": "Choisir un modèle de serveurs de noms",
+  "domains.ns_templates_empty": "Aucun modèle de serveurs de noms pour le moment.",
+  "domains.ns_templates_name": "Nom du modèle",
+  "domains.ns_templates_add": "Ajouter un modèle",
+  "domains.ns_templates_delete_confirm": "Supprimer ce modèle de serveurs de noms ?"
 }
