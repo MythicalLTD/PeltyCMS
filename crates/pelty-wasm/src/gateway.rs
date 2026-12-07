@@ -64,7 +64,13 @@ impl PaymentGateway for WasmGateway {
         self.desc.id
     }
     fn display_name(&self) -> &'static str {
-        self.desc.name
+        // Mollie (and similar) pin Bancontact / iDEAL via config; surface that
+        // label to hosts that read `display_name` off the built gateway.
+        match self.cfg.str("payment_method") {
+            Some("ideal") => "iDEAL",
+            Some("bancontact") => "Bancontact",
+            _ => self.desc.name,
+        }
     }
     fn capabilities(&self) -> Capabilities {
         self.desc.capabilities

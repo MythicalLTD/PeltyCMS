@@ -130,6 +130,20 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .iter()
         .any(|s| s["key"] == "customer_ip"));
 
+    let mollie = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "mollie")
+        .expect("mollie listed");
+    assert_eq!(mollie["maturity"], "sandbox");
+    assert!(mollie["capabilities"]["refunds"].as_bool().unwrap());
+    assert!(mollie["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["key"] == "payment_method" && s["kind"] == "select"));
+
     // ---- Validation.
     let ah = admin.h();
     macro_rules! put {
@@ -515,3 +529,18 @@ async fn custom_gateway_lifecycle() {
         "skrill",
         "checkout",
         "nuvei",
+        "paysafecard",
+        "bitpay",
+        "coinbase",
+        "alipay",
+        "wechatpay",
+        "amazon-pay",
+        "wise",
+        "sepa",
+    assert_eq!(stripe["maturity"], "sandbox");
+    assert!(stripe["capabilities"]["webhooks"].as_bool() == Some(true));
+    let efw = format!("evt_efw_{}", uuid::Uuid::new_v4().simple());
+    let efw_body = json!({"id": efw, "type": "radar.early_fraud_warning.created", "data": {"object": {"id": "issfr_i", "actionable": true, "charge": "ch_i", "payment_intent": "pi_x", "fraud_type": "misc"}}}).to_string();
+        &[("stripe-signature", sign("whsec_integration", now, &efw_body))],
+        efw_body,
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&efw).fetch_one(&st.pool).await.unwrap();

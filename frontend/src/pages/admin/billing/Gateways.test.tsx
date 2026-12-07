@@ -87,14 +87,17 @@ function gw(
   capabilities: Gateway["capabilities"] = { checkout: true },
 ): Gateway {
     id, kind: id, name, custom: false, enabled: true, capabilities,
-  it("shows GoCardless sandbox maturity and payment capability badges", async () => {
-      gw("gocardless", "GoCardless", "sandbox", {
+  it("shows Stripe sandbox maturity and payment capability badges", async () => {
+      gw("stripe", "Stripe", "sandbox", {
         checkout: true,
         webhooks: true,
         refunds: true,
         recurring: true,
       }),
-    const card = await screen.findByTestId("gateway-gocardless");
+    const card = await screen.findByTestId("gateway-stripe");
     for (const label of ["Checkout", "Webhooks", "Refunds", "Recurring"]) {
       expect(within(card).getByText(label)).toBeTruthy();
     }
+  it("shows GoCardless sandbox maturity and payment capability badges", async () => {
+      gw("gocardless", "GoCardless", "sandbox", {
+    const card = await screen.findByTestId("gateway-gocardless");

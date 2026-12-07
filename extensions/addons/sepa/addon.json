@@ -1,0 +1,23 @@
+{
+  "id": "gateway-sepa",
+  "name": "SEPA Direct Debit",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "sepa",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.sepa",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process"
+  ],
+  "capabilities": {
+    "http": [],
+    "secrets": [
+      "webhook_secret"
+    ]
+  },
+  "settings": [],
+  "maturity": "local"
+}
