@@ -7564,5 +7564,14 @@
   "gift.check_link": "Check balance",
   "gift.preview_hint": "You can check the balance before redeeming the full amount into credit.",
   "gift.remaining": "Remaining",
-  "gift.not_redeemable": "This gift card cannot be redeemed."
+  "gift.not_redeemable": "This gift card cannot be redeemed.",
+  "dashboard.todos": "Takenlijst",
+  "dashboard.todos_hint": "Zaken die nu je aandacht nodig hebben.",
+  "dashboard.todos_empty": "Je bent helemaal bij.",
+  "dashboard.todos_empty_hint": "Onbetaalde facturen, openstaande domeinen, e-mailverificatie en tickets die op je antwoord wachten verschijnen hier.",
+  "dashboard.todo.unpaid_invoice": "Factuur {title} betalen",
+  "dashboard.todo.pending_domain": "Domein {title} afronden",
+  "dashboard.todo.unverified_email": "Bevestig je e-mailadres",
+  "dashboard.todo.ticket_reply": "Reageer op ticket {title}",
+  "dashboard.widget.todos": "Takenlijst"
 }

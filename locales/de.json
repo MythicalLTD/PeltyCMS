@@ -7564,5 +7564,14 @@
   "gift.check_link": "Guthaben prüfen",
   "gift.preview_hint": "Du kannst das Guthaben prüfen, bevor du den vollen Betrag als Gutschrift einlöst.",
   "gift.remaining": "Verbleibend",
-  "gift.not_redeemable": "Diese Geschenkkarte kann nicht eingelöst werden."
+  "gift.not_redeemable": "Diese Geschenkkarte kann nicht eingelöst werden.",
+  "dashboard.todos": "Aufgabenliste",
+  "dashboard.todos_hint": "Dinge, die jetzt Ihre Aufmerksamkeit brauchen.",
+  "dashboard.todos_empty": "Alles erledigt.",
+  "dashboard.todos_empty_hint": "Offene Rechnungen, ausstehende Domains, E-Mail-Bestätigung und Tickets, die auf Ihre Antwort warten, erscheinen hier.",
+  "dashboard.todo.unpaid_invoice": "Rechnung {title} bezahlen",
+  "dashboard.todo.pending_domain": "Domain {title} abschließen",
+  "dashboard.todo.unverified_email": "E-Mail-Adresse bestätigen",
+  "dashboard.todo.ticket_reply": "Auf Ticket {title} antworten",
+  "dashboard.widget.todos": "Aufgabenliste"
 }

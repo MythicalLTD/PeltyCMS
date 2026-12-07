@@ -7564,5 +7564,14 @@
   "gift.check_link": "Check balance",
   "gift.preview_hint": "You can check the balance before redeeming the full amount into credit.",
   "gift.remaining": "Remaining",
-  "gift.not_redeemable": "This gift card cannot be redeemed."
+  "gift.not_redeemable": "This gift card cannot be redeemed.",
+  "dashboard.todos": "Lista de tareas",
+  "dashboard.todos_hint": "Cosas que necesitan tu atención ahora.",
+  "dashboard.todos_empty": "Estás al día.",
+  "dashboard.todos_empty_hint": "Aquí aparecerán facturas impagadas, dominios pendientes, verificación de correo y tickets que esperan tu respuesta.",
+  "dashboard.todo.unpaid_invoice": "Pagar factura {title}",
+  "dashboard.todo.pending_domain": "Completar dominio {title}",
+  "dashboard.todo.unverified_email": "Verifica tu dirección de correo",
+  "dashboard.todo.ticket_reply": "Responder al ticket {title}",
+  "dashboard.widget.todos": "Lista de tareas"
 }

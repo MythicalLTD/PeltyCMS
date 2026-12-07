@@ -1385,6 +1385,7 @@ use utoipa::OpenApi;
         pelty_database::tax::TaxRule,
         pelty_database::tax::RuleInput,
         pelty_database::dashboard::ClientDashboard,
+        pelty_database::dashboard::ClientTodo,
         pelty_database::dashboard::AdminDashboard,
         pelty_database::dashboard::CurrencyTotal,
         pelty_database::dashboard::UpcomingService,

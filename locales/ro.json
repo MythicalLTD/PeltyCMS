@@ -7564,5 +7564,14 @@
   "gift.check_link": "Verifică soldul",
   "gift.preview_hint": "Poți verifica soldul înainte de a adăuga întreaga sumă la credit.",
   "gift.remaining": "Rămas",
-  "gift.not_redeemable": "Acest card cadou nu poate fi folosit."
+  "gift.not_redeemable": "Acest card cadou nu poate fi folosit.",
+  "dashboard.todos": "Listă de sarcini",
+  "dashboard.todos_hint": "Lucruri care necesită atenția ta acum.",
+  "dashboard.todos_empty": "Ești la zi.",
+  "dashboard.todos_empty_hint": "Facturile neplătite, domeniile în așteptare, verificarea e-mailului și tichetele care așteaptă răspunsul tău apar aici.",
+  "dashboard.todo.unpaid_invoice": "Plătește factura {title}",
+  "dashboard.todo.pending_domain": "Finalizează domeniul {title}",
+  "dashboard.todo.unverified_email": "Verifică adresa de e-mail",
+  "dashboard.todo.ticket_reply": "Răspunde la tichetul {title}",
+  "dashboard.widget.todos": "Listă de sarcini"
 }

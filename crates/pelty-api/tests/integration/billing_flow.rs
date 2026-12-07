@@ -720,6 +720,11 @@ async fn dashboards_aggregate_per_customer_and_require_staff() {
         ),
         (Some(0), Some(0))
     );
+    let todos = empty.body["todos"].as_array().expect("todos");
+    assert!(
+        todos.iter().any(|t| t["kind"] == "unverified_email"),
+        "new customers start with an email-verify to-do: {todos:?}"
+    );
 
     let o1 = order(&app, &carol, &pid, &oid, &ch[0]).await; // 10 + 5 setup = 15
     order(&app, &carol, &pid, &oid, &ch[1]).await; // 17.50
@@ -749,6 +754,13 @@ async fn dashboards_aggregate_per_customer_and_require_staff() {
     assert_eq!(d["due"][0]["amount"], "32.5000");
     assert_eq!(d["upcoming"].as_array().unwrap().len(), 1);
     assert!(d["spend_series"].is_array());
+    let unpaid_todos: Vec<_> = d["todos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["kind"] == "unpaid_invoice")
+        .collect();
+    assert_eq!(unpaid_todos.len(), 2, "{:?}", d["todos"]);
 
     assert_eq!(
         call(&app, "GET", "/api/v1/admin/dashboard", None, &carol.h())
