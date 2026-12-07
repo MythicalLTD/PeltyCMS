@@ -88,6 +88,11 @@ fn sample(d: &pelty_notifications::TemplateDef, s: &AppState) -> mail::Vars {
                 "link" => format!("{}/example", s.cfg.public_url),
                 "name" => "Ana Popescu".into(),
                 "invoice_number" => "INV-000123".into(),
+                "order_number" => "1001".into(),
+                "items" => {
+                    "- VPS S (monthly): 10.00 EUR + 5.00 EUR setup\n- Backup (monthly): 2.00 EUR"
+                        .into()
+                }
                 "total" => "49.00 EUR".into(),
                 "due_date" => "2026-11-30".into(),
                 "expires_minutes" => "60".into(),

@@ -11,10 +11,11 @@ import type { Icon } from "@phosphor-icons/react";
 export type { Column };
 
 /** Paginated server-backed table. `path` may contain query params already. */
-export function DataTable<T extends { id: string | number }>({ title, path, columns, queryKey, toolbar, emptyIcon, emptyTitle, emptyDescription, description }: {
+export function DataTable<T extends { id: string | number }>({ title, path, columns, queryKey, toolbar, emptyIcon, emptyTitle, emptyDescription, description, rowClassName }: {
   description?: ReactNode;
   title: string; path: string; columns: Column<T>[]; queryKey: unknown[]; toolbar?: ReactNode;
   emptyIcon?: Icon; emptyTitle?: string; emptyDescription?: string;
+  rowClassName?: (row: T) => string | undefined;
 }) {
   const [urlSearch] = useSearchParams();
   // Customer workspace links target an exact service via the services API's q filter.
@@ -31,7 +32,7 @@ export function DataTable<T extends { id: string | number }>({ title, path, colu
     <PageHeader title={title} description={description} actions={toolbar} />
     <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-sm max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none">
       <CardContent className="min-w-0 p-0 md:px-2 md:py-1">
-        <ResponsiveTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} emptyIcon={emptyIcon} emptyTitle={emptyTitle} emptyDescription={emptyDescription} />
+        <ResponsiveTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} emptyIcon={emptyIcon} emptyTitle={emptyTitle} emptyDescription={emptyDescription} rowClassName={rowClassName} />
       </CardContent>
       {data && <Pager page={data.page} perPage={data.per_page} total={data.total} onPage={(nextPage) => setPagination({ search, page: nextPage })} />}
     </Card>
