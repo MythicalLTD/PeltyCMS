@@ -135,6 +135,9 @@ pub struct LateFee {
     pub fee_invoice_id: Uuid,
     pub customer_id: Uuid,
     pub amount: Decimal,
+    /// True when this charge is recurring percentage interest, not the first fee.
+    pub interest: bool,
+    pub days_overdue: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -458,6 +461,8 @@ async fn charge_late_fee(
         fee_invoice_id: fee,
         customer_id,
         amount,
+        interest,
+        days_overdue: threshold_days,
     }))
 }
 

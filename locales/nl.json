@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Charge late fee after (days)",
   "admin.overdue.late_fee_fixed": "Late fee, fixed amount",
   "admin.overdue.late_fee_percent": "Late fee, percent of balance",
-  "admin.overdue.late_fee_percent_hint": "Added to the fixed amount. The fee is billed on a separate invoice.",
+  "admin.overdue.late_fee_percent_hint": "Wordt bij het vaste bedrag opgeteld. De kosten worden als debetnota gekoppeld aan de achterstallige factuur.",
   "admin.overdue.ran": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended.",
   "admin.overdue.reminder_days": "Reminder days",
   "admin.overdue.reminder_days_hint": "Days after the due date, comma separated, e.g. 1, 7, 14",
@@ -4991,7 +4991,7 @@
   "addons.market.paid": "Paid",
   "addons.market.buy": "Buy on Mythical",
   "error.addon_registry_panel_required": "This addon is paid. Connect MythicCloud from Marketplace, or buy a license on Mythical marketplace.",
-  "fraud.http_hook_hint": "Optional. POST order JSON to an external scorer (MaxMind, FraudLabs, or custom).",
+  "fraud.http_hook_hint": "Optioneel. POST order-JSON naar een externe scorer (MaxMind, FraudLabs of custom). Verwacht hits[] of score.",
   "fraud.http_hook_key": "HTTP-fraudehook API-sleutel",
   "fraud.http_hook_url": "HTTP-fraudehook-URL",
   "nav.vendor_catalog": "Vendor catalog",
@@ -7770,5 +7770,6 @@
   "fraud.signal_fraudlabs_status": "FraudLabs {status}",
   "fraud.rule.http:fraudlabspro_score": "FraudLabs score",
   "fraud.rule.http:fraudlabspro_status": "FraudLabs status",
-  "fraud.rule.http:risk_score": "MaxMind risk score"
+  "fraud.rule.http:risk_score": "MaxMind risk score",
+  "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided."
 }

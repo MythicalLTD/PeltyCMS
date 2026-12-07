@@ -96,6 +96,8 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
                 "customer_id": f.customer_id,
                 "late_fee_for": f.invoice_id,
                 "amount": f.amount,
+                "late_fee_interest": f.interest,
+                "days_overdue": f.days_overdue,
             }),
         ));
     }

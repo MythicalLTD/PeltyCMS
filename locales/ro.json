@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Aplică penalitate după (zile)",
   "admin.overdue.late_fee_fixed": "Penalitate, sumă fixă",
   "admin.overdue.late_fee_percent": "Penalitate, procent din sold",
-  "admin.overdue.late_fee_percent_hint": "Se adaugă la suma fixă. Penalitatea se facturează separat.",
+  "admin.overdue.late_fee_percent_hint": "Se adaugă sumei fixe. Taxa este facturată ca notă de debit legată de factura restantă.",
   "admin.overdue.ran": "Gata: {reminders} mementouri, {late_fees} penalități, {suspended} suspendate.",
   "admin.overdue.reminder_days": "Zile pentru mementouri",
   "admin.overdue.reminder_days_hint": "Zile după scadență, separate prin virgulă, ex. 1, 7, 14",
@@ -4984,7 +4984,7 @@
   "addons.registrar.setting.account_id": "ID cont Cloudflare",
   "fraud.http_hook_url": "URL hook fraud HTTP",
   "fraud.http_hook_key": "Cheie API hook fraud HTTP",
-  "fraud.http_hook_hint": "Opțional. Trimite JSON-ul comenzii către un scorer extern (MaxMind, FraudLabs sau custom).",
+  "fraud.http_hook_hint": "Opțional. Trimite JSON-ul comenzii către un scorer extern (MaxMind, FraudLabs sau custom). Așteaptă hits[] sau score.",
   "addons.desc.gateway.authorizenet": "Authorize.net Accept Hosted: checkout, webhook-uri și refunduri.",
   "addons.desc.gateway.netopia": "Netopia Payments (mobilPay) redirect checkout for RON and EUR.",
   "addons.market.panel_public": "MythicCloud panel public key",
@@ -7770,5 +7770,6 @@
   "fraud.signal_fraudlabs_status": "FraudLabs {status}",
   "fraud.rule.http:fraudlabspro_score": "FraudLabs score",
   "fraud.rule.http:fraudlabspro_status": "FraudLabs status",
-  "fraud.rule.http:risk_score": "MaxMind risk score"
+  "fraud.rule.http:risk_score": "MaxMind risk score",
+  "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided."
 }
