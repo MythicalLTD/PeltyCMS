@@ -435,7 +435,7 @@ async fn import_is_exact_idempotent_and_dry_run_writes_nothing() {
     assert!(rep
         .warnings
         .iter()
-        .any(|w| w.contains("client-level custom field")));
+        .any(|w| w.contains("non-product/affiliate custom field")));
     let email = format!("ana-{tag}@example.com");
     let (msgs, staff): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE m.is_staff) FROM ticket_messages m \
@@ -479,7 +479,7 @@ async fn import_is_exact_idempotent_and_dry_run_writes_nothing() {
     assert!(rep
         .warnings
         .iter()
-        .any(|w| w.contains("client-level custom field")));
+        .any(|w| w.contains("non-product/affiliate custom field")));
     let (msgs, staff): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE m.is_staff) FROM ticket_messages m JOIN tickets t ON t.id=m.ticket_id \
          JOIN customers c ON c.id=t.customer_id WHERE c.email=$1",
