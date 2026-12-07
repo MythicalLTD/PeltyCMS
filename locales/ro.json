@@ -1017,7 +1017,7 @@
   "email.admin_account_locked.subject": "Cont blocat: {{email}}",
   "email.affiliate_payout_requested.body": "Afiliatul {{affiliate}} a cerut o plată de {{amount}}.\n\nO poți verifica aici: {{link}}",
   "email.affiliate_payout_requested.subject": "Cerere de plată afiliat: {{amount}}",
-  "email.cart_abandoned.body": "Salut,\n\nAi încă {{items}} produs(e) în coș. Continuă comanda de unde ai rămas:\n\n{{link}}\n\nDacă nu ai început o comandă, poți ignora acest email.",
+  "email.cart_abandoned.body": "Hi {{name}},\n\nYou left {{items}} item(s) in your cart ({{total}}):\n\n{{item_summary}}\n\nComplete your order:\n{{link}}\n\n{{unsubscribe_footer}}\n\nIf you didn't start an order, you can ignore this email.",
   "email.cart_abandoned.subject": "Ai lăsat ceva în coș la {{company}}",
   "email.domain_expiry.body": "Bună {{name}},\n\nDomeniul {{domain}} expiră pe {{expires_on}} (în {{days}} zile).\n\nReînnoiește-l aici ca să îl păstrezi: {{link}}",
   "email.domain_expiry.subject": "Domeniul {{domain}} expiră pe {{expires_on}}",
@@ -2074,7 +2074,7 @@
   "support.canned": "Răspunsuri predefinite",
   "support.canned_delete_confirm": "Ștergi acest răspuns predefinit?",
   "support.canned_edit": "Editează răspunsul predefinit",
-  "support.canned_hint": "Răspunsuri reutilizabile pe care personalul le poate insera. Folosește aceleași placeholder-e ca macrocomenzile.",
+  "support.canned_hint": "Răspunsuri reutilizabile pe care echipa le poate insera într-un răspuns.",
   "support.canned_new": "Răspuns predefinit nou",
   "support.departments": "Departamente: piping și SLA",
   "support.departments_hint": "E-mailurile trimise la adresa unui departament deschid un tichet pentru un client existent. SLA-ul este timpul țintă până la primul răspuns al echipei.",
@@ -7754,5 +7754,6 @@
   "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers.",
   "tickets.canned_search": "Search canned replies…",
   "tickets.canned_insert_confirm": "Insert into reply",
-  "error.canned_unavailable": "This canned reply is not available for this ticket."
+  "error.canned_unavailable": "This canned reply is not available for this ticket.",
+  "email.cart_abandoned.unsubscribe": "To stop cart reminder emails: {{unsubscribe_url}}"
 }

@@ -379,3 +379,26 @@ pub async fn deliver_raw(s: &AppState, p: &Value) -> Result<Value, String> {
     res?;
     Ok(json!({ "resent": true }))
 }
+use serde_json::{json, Value};
+/// Queue a templated email with optional RFC 8058 one-click unsubscribe. The
+/// payload holds merge vars (which may contain one-time links); it is redacted
+/// in the API and wiped on success.
+pub async fn enqueue_with_unsubscribe(
+    list_unsubscribe: Option<String>,
+        return enqueue_always(s, name, locale, to, v, list_unsubscribe).await;
+        #[serde(default)]
+        list_unsubscribe: Option<String>,
+            list_unsubscribe: list_unsubscribe.clone(),
+    enqueue_always(s, name, &locale, to, i.vars, i.list_unsubscribe.or(list_unsubscribe)).await
+    enqueue_with_unsubscribe(s, name, locale, to, v, None).await
+    list_unsubscribe: Option<String>,
+    let mut body = json!({ "template": name, "locale": locale, "to": to, "vars": v });
+    if let Some(u) = list_unsubscribe {
+        if let Some(o) = body.as_object_mut() {
+            o.insert("list_unsubscribe".into(), json!(u));
+    pelty_database::jobs::enqueue(&s.pool, JOB_KIND, body, None, None, 6).await?;
+    if let Some(u) = payload["list_unsubscribe"].as_str() {
+        email.list_unsubscribe = Some(u.to_string());
+                return Ok(json!({ "template": name, "cancelled": true }))
+    u.locale
+        .clone()

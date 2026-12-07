@@ -519,3 +519,11 @@ use pelty_notifications::template::{render, text_to_html};
     .await?
         == 0
             html: text_to_html(&text),
+use pelty_database::storefront as sf;
+    Ok(Json(
+        json!({ "recipients": cp::count_segment(&s.pool, &seg).await? }),
+    ))
+        .or(sf::cart_recovery_unsubscribe(&s.pool, token, false).await?);
+    let e = e.ok_or(AppError::NotFound)?;
+        .or(sf::cart_recovery_unsubscribe(&s.pool, token, true).await?);
+    let e = e.ok_or(AppError::NotFound)?;

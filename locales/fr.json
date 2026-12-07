@@ -1017,7 +1017,7 @@
   "email.admin_account_locked.subject": "Account locked: {{email}}",
   "email.affiliate_payout_requested.body": "Affiliate {{affiliate}} requested a payout of {{amount}}.\n\nReview it here: {{link}}",
   "email.affiliate_payout_requested.subject": "Affiliate payout requested: {{amount}}",
-  "email.cart_abandoned.body": "Hi,\n\nYou still have {{items}} item(s) waiting in your cart. Pick up where you left off:\n\n{{link}}\n\nIf you didn't start an order, you can ignore this email.",
+  "email.cart_abandoned.body": "Hi {{name}},\n\nYou left {{items}} item(s) in your cart ({{total}}):\n\n{{item_summary}}\n\nComplete your order:\n{{link}}\n\n{{unsubscribe_footer}}\n\nIf you didn't start an order, you can ignore this email.",
   "email.cart_abandoned.subject": "You left something in your cart at {{company}}",
   "email.domain_expiry.body": "Hi {{name}},\n\nYour domain {{domain}} expires on {{expires_on}} (in {{days}} days).\n\nRenew it here to keep it: {{link}}",
   "email.domain_expiry.subject": "Your domain {{domain}} expires on {{expires_on}}",
@@ -2074,7 +2074,7 @@
   "support.canned": "Canned replies",
   "support.canned_delete_confirm": "Delete this canned reply?",
   "support.canned_edit": "Edit canned reply",
-  "support.canned_hint": "Réponses réutilisables à insérer dans une réponse. Mêmes espaces réservés que les macros.",
+  "support.canned_hint": "Reusable answers staff can insert into a reply.",
   "support.canned_new": "New canned reply",
   "support.departments": "Departments: piping and SLA",
   "support.departments_hint": "Mail sent to a department address opens a ticket for a known customer. The SLA is the target time to the first staff reply.",
@@ -7754,5 +7754,6 @@
   "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers.",
   "tickets.canned_search": "Search canned replies…",
   "tickets.canned_insert_confirm": "Insert into reply",
-  "error.canned_unavailable": "This canned reply is not available for this ticket."
+  "error.canned_unavailable": "This canned reply is not available for this ticket.",
+  "email.cart_abandoned.unsubscribe": "To stop cart reminder emails: {{unsubscribe_url}}"
 }
