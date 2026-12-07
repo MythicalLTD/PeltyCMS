@@ -43,7 +43,8 @@ fn try_power(v: &Value) -> Value {
         "fs" => wrap(fs_roundtrip(&s(v, "path"))),
         "job" => wrap(power::job_enqueue(&s(v, "op"), "{}", 0).map(|_| true)),
         "fetch" => wrap(
-            pelty_addon_sdk::fetch("GET", &s(v, "url"), vec![], String::new()).map(|(st, _)| st),
+            pelty_addon_sdk::fetch_body("GET", &s(v, "url"), vec![], String::new())
+                .map(|(st, _)| st),
         ),
         p => json!({ "err": format!("unknown power {p}") }),
     }

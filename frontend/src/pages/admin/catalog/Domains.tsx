@@ -216,6 +216,7 @@ function DomainList() {
       <MassBar sel={sel} endpoint="/admin/mass/domains" invalidate={["admin", "domains"]} actions={[
         { key: "auto_renew_on", label: t("mass.auto_renew_on") },
         { key: "auto_renew_off", label: t("mass.auto_renew_off") },
+        { key: "sync", label: t("mass.sync"), endpoint: "/admin/domains/bulk" },
       ]} />
       <ListCard<Domain> rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.empty")}
         columns={[
@@ -330,11 +331,13 @@ export function AdminDomainPage() {
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const dnsHost = d.registrar === "cloudflare";
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
       <PageHeader title={d.name} actions={<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button>} />
       <FormError message={error} />
+      {dnsHost && <p className="text-sm text-muted-foreground">{t("domains.dns_host_hint")}</p>}
       {d.last_error && <p className="text-sm text-destructive break-words">{d.last_error}</p>}
       <AdminRegistrantCard domainId={id} v={data.registrant_verification} onDone={done} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -351,14 +354,20 @@ export function AdminDomainPage() {
               <div className="flex gap-2"><Input id="a-exp" type="date" value={exp ?? d.expires_on ?? ""} onChange={(e) => setExp(e.target.value)} />
                 <Button type="submit" disabled={!exp || update.isPending}>{t("common.save")}</Button></div>
             </form>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
-              <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
+            {!dnsHost && (
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
+                <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
+            )}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dns">{t("domains.dns_management")}</Label>
               <Switch id="a-dns" checked={!!d.dns_management} onCheckedChange={(v) => update.mutate({ dns_management: v })} /></div>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
-              <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
-              <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+            {!dnsHost && (
+              <>
+                <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
+                  <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
+                <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
+                  <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+              </>
+            )}
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
