@@ -1,7 +1,7 @@
 //! Personal API keys. Creating, listing and revoking keys requires an
 //! interactive session (keys cannot manage keys). The secret is shown once.
 use crate::error::ApiResult;
-use crate::extract::{perms, RequirePermission};
+use crate::extract::{expand_implied, perms, RequirePermission};
 use crate::extract::{CurrentUser, API_KEY_PREFIX};
 use crate::AppState;
 use axum::extract::Query;
@@ -10,13 +10,17 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use pelty_core::AppError;
-use pelty_database::{api_keys, audit};
+use pelty_database::{api_keys, audit, users};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub const MAX_KEYS: i64 = 25;
+
+/// Permissions a key can never exercise: key-management routes are session-only
+/// (`key_forbidden`), so minting `api_keys.manage` on a key is always useless.
+pub const KEY_UNUSABLE_SCOPES: &[&str] = &["api_keys.manage"];
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -36,7 +40,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct CreateKey {
     pub name: String,
-    /// Permission names; each must be one the caller holds.
+    /// Permission names; each must be one the caller holds (and usable by keys).
     pub scopes: Vec<String>,
     /// 1-3650 days; omit for no expiry.
     #[serde(default)]
@@ -54,6 +58,10 @@ pub struct UpdateKey {
     /// New expiry in days from now (1-3650), `0` to clear it; omit to keep.
     #[serde(default)]
     pub expires_in_days: Option<i64>,
+    /// Replace scopes with a non-empty subset of the key owner's permissions;
+    /// omit to keep them.
+    #[serde(default)]
+    pub scopes: Option<Vec<String>>,
 }
 
 pub const MAX_ALLOWED_IPS: usize = 20;
@@ -114,12 +122,42 @@ fn session_only(u: &CurrentUser) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Scopes a key may carry: held by `holder`, minus session-only dead weight.
+pub fn available_scopes(holder: &[String]) -> Vec<String> {
+    holder
+        .iter()
+        .filter(|p| !KEY_UNUSABLE_SCOPES.contains(&p.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Normalise and validate scopes against a holder's permissions.
+pub fn normalize_scopes(raw: &[String], holder: &[String]) -> Result<Vec<String>, AppError> {
+    let mut scopes: Vec<String> = raw
+        .iter()
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect();
+    scopes.sort();
+    scopes.dedup();
+    if scopes.is_empty()
+        || scopes
+            .iter()
+            .any(|x| KEY_UNUSABLE_SCOPES.contains(&x.as_str()))
+        || scopes.iter().any(|x| !holder.iter().any(|h| h == x))
+    {
+        return Err(AppError::Validation("error.invalid_scopes"));
+    }
+    Ok(scopes)
+}
+
 #[utoipa::path(get, path = "/api/v1/api-keys", responses((status = 200), (status = 401)))]
 pub async fn list(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     session_only(&u)?;
-    Ok(Json(
-        json!({ "items": api_keys::list(&s.pool, u.user_id).await?, "available_scopes": u.permissions }),
-    ))
+    Ok(Json(json!({
+        "items": api_keys::list(&s.pool, u.user_id).await?,
+        "available_scopes": available_scopes(&u.permissions),
+    })))
 }
 
 #[utoipa::path(post, path = "/api/v1/api-keys", request_body = CreateKey, responses((status = 200), (status = 422)))]
@@ -133,12 +171,7 @@ pub async fn create(
     if name.is_empty() || name.chars().count() > 80 {
         return Err(AppError::Validation("error.invalid_name").into());
     }
-    let mut scopes: Vec<String> = b.scopes.iter().map(|x| x.trim().to_string()).collect();
-    scopes.sort();
-    scopes.dedup();
-    if scopes.is_empty() || scopes.iter().any(|x| !u.has(x)) {
-        return Err(AppError::Validation("error.invalid_scopes").into());
-    }
+    let scopes = normalize_scopes(&b.scopes, &u.permissions)?;
     let expires_at = expiry(b.expires_in_days)?;
     let allowed_ips = normalize_ips(&b.allowed_ips)?;
     if api_keys::count_active(&s.pool, u.user_id).await? >= MAX_KEYS {
@@ -204,7 +237,7 @@ async fn apply_update(
     s: &AppState,
     u: &CurrentUser,
     id: Uuid,
-    owner: Option<Uuid>,
+    owner_filter: Option<Uuid>,
     b: UpdateKey,
 ) -> ApiResult<Json<Value>> {
     let ips = b.allowed_ips.as_deref().map(normalize_ips).transpose()?;
@@ -213,19 +246,55 @@ async fn apply_update(
         Some(0) => Some(None),
         d => Some(expiry(d)?),
     };
-    let key = api_keys::update(&s.pool, id, owner, ips.as_deref(), exp)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let action = if owner.is_some() {
+    let scopes = if let Some(raw) = b.scopes.as_ref() {
+        let owner_id = match owner_filter {
+            Some(oid) => oid,
+            None => api_keys::owner(&s.pool, id)
+                .await?
+                .ok_or(AppError::NotFound)?,
+        };
+        let mut holder = if owner_id == u.user_id {
+            u.permissions.clone()
+        } else {
+            users::permissions(&s.pool, owner_id).await?
+        };
+        expand_implied(&mut holder);
+        Some(normalize_scopes(raw, &holder)?)
+    } else {
+        None
+    };
+    let key = api_keys::update(
+        &s.pool,
+        id,
+        owner_filter,
+        ips.as_deref(),
+        exp,
+        scopes.as_deref(),
+    )
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let action = if owner_filter.is_some() {
         "api_key.updated"
     } else {
         "api_key.updated_by_admin"
     };
-    audit::record(&s.pool, Some(u.user_id), action, Some(&id.to_string()), u.ip.as_deref(), json!({ "allowed_ips": key.allowed_ips, "expires_at": key.expires_at.map(|t| t.unix_timestamp()) })).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        action,
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({
+            "allowed_ips": key.allowed_ips,
+            "expires_at": key.expires_at.map(|t| t.unix_timestamp()),
+            "scopes": key.scopes,
+        }),
+    )
+    .await?;
     Ok(Json(json!({ "key": key })))
 }
 
-/// Change one of your keys' IP allowlist or expiry (scopes stay fixed).
+/// Change one of your keys' IP allowlist, expiry or scopes.
 #[utoipa::path(patch, path = "/api/v1/api-keys/{id}", request_body = UpdateKey, responses((status = 200), (status = 404), (status = 422)))]
 pub async fn update(
     State(s): State<AppState>,
@@ -237,7 +306,7 @@ pub async fn update(
     apply_update(&s, &u, id, Some(u.user_id), b).await
 }
 
-/// Staff: change any live key's IP allowlist or expiry.
+/// Staff: change any live key's IP allowlist, expiry or scopes.
 #[utoipa::path(patch, path = "/api/v1/admin/api-keys/{id}", request_body = UpdateKey, responses((status = 200), (status = 404), (status = 422)))]
 pub async fn admin_update(
     State(s): State<AppState>,
@@ -345,5 +414,34 @@ mod tests {
         assert!(v(&["1.2.3.4/x"]).is_err());
         let many: Vec<String> = (0..21).map(|i| format!("10.0.0.{i}")).collect();
         assert!(normalize_ips(&many).is_err());
+    }
+
+    #[test]
+    fn scopes_subset_and_unusable() {
+        let holder = vec![
+            "admin.access".into(),
+            "api_keys.manage".into(),
+            "customers.manage".into(),
+            "customers.read".into(),
+        ];
+        assert_eq!(
+            available_scopes(&holder),
+            vec![
+                "admin.access".to_string(),
+                "customers.manage".to_string(),
+                "customers.read".to_string()
+            ]
+        );
+        assert_eq!(
+            normalize_scopes(
+                &["customers.manage".into(), " admin.access ".into()],
+                &holder
+            )
+            .unwrap(),
+            vec!["admin.access".to_string(), "customers.manage".to_string()]
+        );
+        assert!(normalize_scopes(&[], &holder).is_err());
+        assert!(normalize_scopes(&["api_keys.manage".into()], &holder).is_err());
+        assert!(normalize_scopes(&["audit.read".into()], &holder).is_err());
     }
 }

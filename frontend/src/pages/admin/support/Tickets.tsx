@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
@@ -25,13 +25,14 @@ import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
+import { TicketFollowUpsCard } from "@/pages/admin/clients/ClientExtras";
 import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/SupportExt";
+import { TicketFollowupsCard } from "@/pages/admin/support/TicketFollowups";
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
-import { TicketCannedPicker } from "@/pages/admin/support/TicketCannedPicker";
-import { appendCannedBody } from "@/lib/support/support";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
-import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+import { ConfirmAction } from "@/components/ConfirmAction";
+import { appendCannedBody, cannedByCategory, findMergeTarget, parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
 
 export function AdminTicketsPage() {
   const statuses = useTicketStatuses();
@@ -39,6 +40,7 @@ export function AdminTicketsPage() {
   const sel = useSelection();
   const [status, setStatus] = useState("active");
   const [q, setQ] = useState("");
+  const { data: deps } = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") });
   const qs = new URLSearchParams({
     ...(status !== "all" ? { status } : {}),
     ...(q.trim() ? { q: q.trim() } : {}),
@@ -49,6 +51,7 @@ export function AdminTicketsPage() {
       <MassBar sel={sel} endpoint="/admin/mass/tickets" invalidate={["admin", "tickets"]} actions={[
         { key: "set_status", label: t("mass.set_status"), options: statuses.items.map((s) => ({ value: s.slug, label: statuses.label(s.slug) })) },
         { key: "set_priority", label: t("mass.set_priority"), options: PRIORITIES.map((p) => ({ value: p, label: tCode(`tickets.priority.${p}`) })) },
+        { key: "set_department", label: t("mass.set_department"), options: (deps?.items ?? []).filter((d) => d.is_active).map((d) => ({ value: d.id, label: d.name })) },
         { key: "unassign", action: "assign", label: t("mass.unassign"), body: (ids) => ({ ids, action: "assign", value: null }) },
       ]} />
       <DataTable<Ticket>
@@ -95,6 +98,9 @@ export function AdminTicketPage() {
   const [internal, setInternal] = useState(false);
   const [tags, setTags] = useState<string | null>(null);
   const [mergeNo, setMergeNo] = useState("");
+  const [transferDep, setTransferDep] = useState("");
+  const [transferEscalate, setTransferEscalate] = useState(false);
+  const [transferMessage, setTransferMessage] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [splitSubject, setSplitSubject] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -102,11 +108,14 @@ export function AdminTicketPage() {
   const { data: deps } = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") });
   const { data: staff } = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: Staff[] }>("/admin/ticket-staff") });
   const dep = data?.ticket.department_id;
-  const { data: canned } = useQuery({
-    queryKey: ["admin", "ticket-canned", dep, "reply"],
-    queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}&for_reply=true`),
-    enabled: !!dep,
+  const { data: canned } = useQuery({ queryKey: ["admin", "ticket-canned", dep], queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}`), enabled: !!dep });
+  const mergePreviewQ = mergeNo.trim();
+  const { data: mergePreview } = useQuery({
+    queryKey: ["admin", "tickets", "merge-preview", mergePreviewQ],
+    queryFn: () => api<{ items: Ticket[] }>(`/admin/tickets?q=${encodeURIComponent(mergePreviewQ)}`),
+    enabled: mergePreviewQ.length >= 1 && data?.ticket.merged_into == null,
   });
+  const mergeTarget = mergePreview ? findMergeTarget(mergePreview.items, mergePreviewQ, id) : null;
   const onErr = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const done = (r?: TicketDetail) => { setError(null); if (r?.ticket) qc.setQueryData(key, r); else void qc.invalidateQueries({ queryKey: key }); };
   const reply = useMutation({
@@ -118,11 +127,18 @@ export function AdminTicketPage() {
   const merge = useMutation({
     mutationFn: async () => {
       const found = await api<{ items: Ticket[] }>(`/admin/tickets?q=${encodeURIComponent(mergeNo.trim())}`);
-      const target = found.items.find((x) => String(x.number) === mergeNo.trim());
+      const target = findMergeTarget(found.items, mergeNo, id);
       if (!target) throw new ApiError(404, "error.not_found", "");
       return api<{ ticket_id: string }>(`/admin/tickets/${id}/merge`, { method: "POST", body: { target_id: target.id } });
     },
     onSuccess: (r) => nav(`/admin/tickets/${r.ticket_id}`), onError: onErr,
+  });
+  const transfer = useMutation({
+    mutationFn: () => api<TicketDetail>(`/admin/tickets/${id}/transfer`, {
+      method: "POST",
+      body: { department_id: transferDep, escalate: transferEscalate, message: transferMessage.trim() || undefined, unassign: true },
+    }),
+    onSuccess: (r) => { setTransferDep(""); setTransferEscalate(false); setTransferMessage(""); done(r); }, onError: onErr,
   });
   const split = useMutation({
     mutationFn: () => api<{ ticket_id: string }>(`/admin/tickets/${id}/split`, { method: "POST", body: { message_ids: picked, subject: splitSubject } }),
@@ -131,6 +147,7 @@ export function AdminTicketPage() {
   if (!isUuid(id) || isError) return <p className="text-sm text-muted-foreground">{t("common.not_found")}</p>;
   if (!data) return <PageSkeleton />;
   const tk = data.ticket;
+  const transferDeps = (deps?.items ?? []).filter((d) => d.is_active && d.id !== tk.department_id);
   return (
     <div className="flex flex-col gap-4">
       <div><Button asChild variant="ghost" size="sm"><Link to="/admin/tickets"><ArrowLeftIcon aria-hidden />{t("tickets.title")}</Link></Button></div>
@@ -138,6 +155,7 @@ export function AdminTicketPage() {
         title={`#${tk.number} ${tk.subject}`}
         description={<span className="flex flex-wrap items-center gap-2">{tk.customer_name} · {tk.customer_email}<TicketStatus status={tk.status} /><TicketPriority priority={tk.priority} />
           <TicketSlaBadges ticketId={tk.id} version={`${tk.status}|${tk.priority}|${tk.department_id}|${tk.first_response_at}`} />
+          {tk.escalated_at && <Badge variant="destructive">{t("tickets.escalated")}</Badge>}
           {tk.rating != null && <Badge variant="outline">{t("tickets.rated", { rating: tk.rating })}</Badge>}</span>}
       />
       <FormError message={error} />
@@ -159,12 +177,19 @@ export function AdminTicketPage() {
               <CardHeader><CardTitle>{internal ? t("tickets.add_note") : t("tickets.reply")}</CardTitle></CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <TicketCannedPicker
-                    ticketId={id}
-                    items={canned?.items ?? []}
-                    onInsert={(text) => { setBody((b) => appendCannedBody(b, text)); setError(null); }}
-                    onError={onErr}
-                  />
+                  {(canned?.items.length ?? 0) > 0 && (
+                    <Select value="" onValueChange={(v) => { const c = canned?.items.find((x) => x.id === v); if (c) setBody((b) => appendCannedBody(b, c.body)); }}>
+                      <SelectTrigger className="w-full sm:w-64"><SelectValue placeholder={t("tickets.insert_canned")} /></SelectTrigger>
+                      <SelectContent>
+                        {cannedByCategory(canned!.items).map((g) => (
+                          <SelectGroup key={g.key || "__general"}>
+                            {g.key ? <SelectLabel>{g.key}</SelectLabel> : <SelectLabel>{t("tickets.canned_general")}</SelectLabel>}
+                            {g.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}
+                          </SelectGroup>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                   <TicketMacroButton ticketId={tk.id} departmentId={tk.department_id} onApplied={done} />
                 </div>
                 {!internal && <TicketAiSuggestion key={tk.id} ticketId={tk.id} onInsert={(draft) => setBody((current) => current ? `${current}\n\n${draft}` : draft)} />}
@@ -207,9 +232,17 @@ export function AdminTicketPage() {
                   </SelectContent>
                 </Select></div>
               <p className="text-sm text-muted-foreground">{t("tickets.first_response")}: {tk.first_response_at ? formatDateTime(tk.first_response_at, lang) : "-"}</p>
+              {tk.rating != null && (
+                <div className="grid gap-1 rounded-md border p-3">
+                  <p className="text-sm font-medium">{t("tickets.rated", { rating: tk.rating })}</p>
+                  {tk.rating_comment ? <p className="text-sm text-muted-foreground whitespace-pre-wrap">{tk.rating_comment}</p> : <p className="text-sm text-muted-foreground">{t("tickets.rate_comment_none")}</p>}
+                </div>
+              )}
             </CardContent>
           </Card>
+          {data && <TicketFollowUpsCard customerId={data.ticket.customer_id} ticketId={data.ticket.id} />}
           {data && <TicketTimeCard ticketId={data.ticket.id} />}
+          {data && <TicketFollowupsCard ticketId={data.ticket.id} />}
           {data && <TicketWatchersCard ticketId={data.ticket.id} />}
           <Card>
             <CardHeader><CardTitle>{t("tickets.tags")}</CardTitle></CardHeader>
@@ -221,13 +254,43 @@ export function AdminTicketPage() {
           </Card>
           {!tk.merged_into && (
             <Card>
+              <CardHeader><CardTitle>{t("tickets.transfer")}</CardTitle></CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <p className="text-sm text-muted-foreground">{t("tickets.transfer_hint")}</p>
+                <div className="grid gap-2"><Label>{t("tickets.department")}</Label>
+                  <Select value={transferDep} onValueChange={setTransferDep}>
+                    <SelectTrigger className="w-full"><SelectValue placeholder={t("tickets.choose_department")} /></SelectTrigger>
+                    <SelectContent>{transferDeps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <label className="flex items-center gap-2 text-sm"><Switch checked={transferEscalate} onCheckedChange={setTransferEscalate} />{t("tickets.transfer_escalate")}</label>
+                <Textarea rows={3} value={transferMessage} onChange={(e) => setTransferMessage(e.target.value)} placeholder={t("tickets.transfer_message")} aria-label={t("tickets.transfer_message")} />
+                <div><Button variant="outline" disabled={!transferDep || transfer.isPending} onClick={() => transfer.mutate()}>{t("tickets.transfer")}</Button></div>
+              </CardContent>
+            </Card>
+          )}
+          {!tk.merged_into && (
+            <Card>
               <CardHeader><CardTitle>{t("tickets.merge")}</CardTitle></CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <p className="text-sm text-muted-foreground">{t("tickets.merge_hint")}</p>
                 <div className="flex gap-2">
                   <Input inputMode="numeric" placeholder="1234" value={mergeNo} onChange={(e) => setMergeNo(e.target.value.replace(/\D/g, ""))} aria-label={t("tickets.merge_target")} />
-                  <Button variant="outline" disabled={!mergeNo || merge.isPending} onClick={() => merge.mutate()}>{t("tickets.merge")}</Button>
+                  <ConfirmAction
+                    description={t("tickets.merge_confirm", { number: mergeTarget?.number ?? mergeNo, subject: mergeTarget?.subject ?? "" })}
+                    confirmLabel={t("tickets.merge")}
+                    disabled={!mergeTarget || merge.isPending}
+                    onConfirm={() => merge.mutate()}
+                  >
+                    <Button variant="outline" disabled={!mergeTarget || merge.isPending}>{t("tickets.merge")}</Button>
+                  </ConfirmAction>
                 </div>
+                {mergePreviewQ && !mergeTarget && mergePreview && (
+                  <p className="text-sm text-destructive">{t("error.not_found")}</p>
+                )}
+                {mergeTarget && (
+                  <p className="text-sm text-muted-foreground">#{mergeTarget.number} {mergeTarget.subject}</p>
+                )}
               </CardContent>
             </Card>
           )}
@@ -236,3 +299,47 @@ export function AdminTicketPage() {
     </div>
   );
 }
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+      const target = found.items.find((x) => String(x.number) === mergeNo.trim());
+                    <Select value="" onValueChange={(v) => { const c = canned?.items.find((x) => x.id === v); if (c) setBody((b) => (b ? `${b}\n\n${c.body}` : c.body)); }}>
+                      <SelectContent>{canned?.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
+          {data && <TicketTimeCard ticketId={data.ticket.id} customerId={data.ticket.customer_id} />}
+                  <Button variant="outline" disabled={!mergeNo || merge.isPending} onClick={() => merge.mutate()}>{t("tickets.merge")}</Button>
+import { appendCannedBody, cannedByCategory, parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+  const insertCanned = useMutation({
+    mutationFn: (cannedId: string) => api<{ body: string }>(`/admin/tickets/${id}/canned/${cannedId}/insert`, { method: "POST" }),
+    onSuccess: (r) => { setBody((b) => appendCannedBody(b, r.body)); setError(null); void qc.invalidateQueries({ queryKey: ["admin", "ticket-canned"] }); },
+    onError: onErr,
+                    <Select value="" onValueChange={(v) => insertCanned.mutate(v)} disabled={insertCanned.isPending}>
+                            <SelectLabel>{g.key ? g.key : t("tickets.canned_general")}</SelectLabel>
+import { parseTags, PRIORITIES, slaRowClass, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+        rowClassName={slaRowClass}
+import { TicketCcCard } from "@/components/support/TicketCcCard";
+          {data && <TicketCcCard ticketId={data.ticket.id} area="admin" />}
+import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail, type TicketTagRow } from "@/lib/support/support";
+  const [tag, setTag] = useState("all");
+  const { data: tagCatalog } = useQuery({
+    queryKey: ["admin", "ticket-tags"],
+    queryFn: () => api<{ items: TicketTagRow[] }>("/admin/ticket-tags"),
+    staleTime: 60_000,
+    ...(tag !== "all" ? { tag } : {}),
+        title={t("tickets.title")} path={path} queryKey={["admin", "tickets", status, tag, q]}
+            <Select value={tag} onValueChange={setTag}>
+              <SelectTrigger aria-label={t("ticket_tags.filter")} className="h-11 w-48 md:h-8"><SelectValue /></SelectTrigger>
+                <SelectItem value="all" className="min-h-11 md:min-h-8">{t("ticket_tags.filter_all")}</SelectItem>
+                {(tagCatalog?.items ?? []).map((x) => (
+                  <SelectItem key={x.tag} value={x.tag} className="min-h-11 md:min-h-8">{x.name || x.tag}</SelectItem>
+                ))}
+import { TicketCannedPicker } from "@/pages/admin/support/TicketCannedPicker";
+import { appendCannedBody } from "@/lib/support/support";
+  const { data: canned } = useQuery({
+    queryKey: ["admin", "ticket-canned", dep, "reply"],
+    queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}&for_reply=true`),
+    enabled: !!dep,
+                  <TicketCannedPicker
+                    ticketId={id}
+                    items={canned?.items ?? []}
+                    onInsert={(text) => { setBody((b) => appendCannedBody(b, text)); setError(null); }}
+                    onError={onErr}
+                  />
