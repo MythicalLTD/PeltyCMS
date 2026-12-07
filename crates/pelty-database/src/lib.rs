@@ -136,6 +136,7 @@ pub use helpdesk::ticket_followups;
 pub use helpdesk::ticket_macros;
 pub use helpdesk::ticket_sla;
 pub use helpdesk::ticket_statuses;
+pub use helpdesk::ticket_tags;
 pub use helpdesk::tickets;
 pub use helpdesk::TicketService;
 pub mod config;

@@ -604,3 +604,66 @@ export function AdminSupportSettingsPage() {
           <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
             <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"].map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
         { header: t("macros.uses"), cell: (c) => <span className="tabular-nums">{c.uses ?? 0}</span> },
+import { SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
+import { minutes, parseTags, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type TicketTagRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+  const blank = { title: "", body: "", department_id: null as string | null };
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ?? blank); }}>
+    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[10rem_1fr_8rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      {error && <div className="sm:col-span-4"><FormError message={error} /></div>}
+        <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_hint")}</CardDescription></CardHeader>
+interface TagDraft { tag: string; name: string; color: BadgeVariant }
+function TagDialog({ initial, onDone, trigger }: { initial?: TicketTagRow; onDone: () => void; trigger: React.ReactNode }) {
+  const blank: TagDraft = { tag: "", name: "", color: "secondary" };
+  const [d, setD] = useState<TagDraft>(blank);
+  const slugOk = initial ? true : parseTags(d.tag).length === 1 && parseTags(d.tag)[0] === d.tag.trim().toLowerCase().replace(/ /g, "-");
+  const valid = slugOk && d.name.trim().length > 0 && d.name.trim().length <= 60;
+    mutationFn: () => api(initial ? `/admin/ticket-tags/${initial.tag}` : "/admin/ticket-tags", {
+      method: initial ? "PUT" : "POST",
+      body: initial ? { name: d.name.trim(), color: d.color } : { tag: d.tag, name: d.name.trim(), color: d.color },
+    }),
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setError(null); setD(initial ? { tag: initial.tag, name: initial.name, color: initial.color } : blank); } }}>
+        <DialogHeader><DialogTitle>{initial ? t("ticket_tags.edit") : t("ticket_tags.new")}</DialogTitle></DialogHeader>
+        <form id="tt-form" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }}>
+          <div className="grid gap-2"><Label htmlFor="tt-name">{t("ticket_tags.name")}</Label><Input id="tt-name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></div>
+          {!initial && (
+            <div className="grid gap-2">
+              <Label htmlFor="tt-slug">{t("ticket_tags.slug")}</Label>
+              <Input id="tt-slug" className="font-mono" value={d.tag} onChange={(e) => setD({ ...d, tag: e.target.value.toLowerCase() })} />
+              <p className="text-xs text-muted-foreground">{t("ticket_tags.slug_hint")}</p>
+            </div>
+          <div className="grid gap-2"><Label>{t("ticket_tags.color")}</Label>
+            <Select value={d.color} onValueChange={(v) => setD({ ...d, color: v as BadgeVariant })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{COLORS.map((c) => <SelectItem key={c} value={c}><Badge variant={c}>{d.name || t("ticket_tags.preview")}</Badge></SelectItem>)}</SelectContent>
+            </Select>
+        <DialogFooter><Button type="submit" form="tt-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
+function TagsTab() {
+  const { data, isLoading } = useQuery({ queryKey: ["admin", "ticket-tags"], queryFn: () => api<{ items: TicketTagRow[] }>("/admin/ticket-tags") });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin", "ticket-tags"] }); void qc.invalidateQueries({ queryKey: ["admin", "tickets"] }); };
+  const del = useMutation({ mutationFn: (tag: string) => api(`/admin/ticket-tags/${tag}`, { method: "DELETE" }), onSuccess: refresh, onError });
+        <CardHeader>
+          <CardTitle>{t("ticket_tags.title")}</CardTitle>
+          <CardDescription>{t("ticket_tags.hint")}</CardDescription>
+          <CardAction><TagDialog onDone={refresh} trigger={<Button size="sm"><PlusIcon aria-hidden />{t("ticket_tags.new")}</Button>} /></CardAction>
+        </CardHeader>
+      <ListCard<TicketTagRow>
+        rows={data?.items}
+        loading={isLoading}
+        rowKey={(r) => r.tag}
+        emptyTitle={t("ticket_tags.empty")}
+        columns={[
+          { header: t("ticket_tags.name"), primary: true, cell: (r) => <Badge variant={r.color}>{r.name || r.tag}</Badge> },
+          { header: t("ticket_tags.slug"), cell: (r) => <span className="font-mono text-xs">{r.tag}</span> },
+          { header: t("ticket_tags.tickets"), cell: (r) => <span className="tabular-nums">{r.tickets}</span> },
+          { header: "", cell: (r) => (
+            <div className="flex justify-end gap-1">
+              <TagDialog initial={r} onDone={refresh} trigger={<Button size="sm" variant="outline">{t("common.edit")}</Button>} />
+              <ConfirmAction description={t("ticket_tags.delete_confirm")} onConfirm={() => del.mutate(r.tag)}>
+                <Button size="sm" variant="ghost" aria-label={t("common.delete")}><TrashIcon aria-hidden /></Button>
+              </ConfirmAction>
+            </div>
+          ) },
+        ]}
+      />
+          <TabsTrigger value="tags">{t("ticket_tags.title")}</TabsTrigger>
+        <TabsContent value="tags"><Replaceable section="tab-tags"><TagsTab /></Replaceable></TabsContent>

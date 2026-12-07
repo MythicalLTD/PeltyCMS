@@ -1684,3 +1684,8 @@ mod coverage {
         super::product_downloads::client_get,
         pelty_database::product_downloads::ProductDownload,
         super::product_downloads::LinkBody,
+        super::ticket_tags::list,
+        super::ticket_tags::create,
+        super::ticket_tags::update,
+        super::ticket_tags::delete,
+        super::usage::RecordBody, super::sso::ConsumeBody, pelty_database::bundles::BundleInput, pelty_database::bundles::ItemInput, pelty_database::bundles::Recommendations, pelty_database::ticket_statuses::StatusInput, pelty_database::ticket_statuses::TicketStatus, pelty_database::ticket_tags::TagInput, pelty_database::ticket_tags::TagDef, pelty_database::usage::MetricInput,

@@ -317,3 +317,17 @@ import { parseTags, PRIORITIES, slaRowClass, type Canned, type Department, type 
         rowClassName={slaRowClass}
 import { TicketCcCard } from "@/components/support/TicketCcCard";
           {data && <TicketCcCard ticketId={data.ticket.id} area="admin" />}
+import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail, type TicketTagRow } from "@/lib/support/support";
+  const [tag, setTag] = useState("all");
+  const { data: tagCatalog } = useQuery({
+    queryKey: ["admin", "ticket-tags"],
+    queryFn: () => api<{ items: TicketTagRow[] }>("/admin/ticket-tags"),
+    staleTime: 60_000,
+    ...(tag !== "all" ? { tag } : {}),
+        title={t("tickets.title")} path={path} queryKey={["admin", "tickets", status, tag, q]}
+            <Select value={tag} onValueChange={setTag}>
+              <SelectTrigger aria-label={t("ticket_tags.filter")} className="h-11 w-48 md:h-8"><SelectValue /></SelectTrigger>
+                <SelectItem value="all" className="min-h-11 md:min-h-8">{t("ticket_tags.filter_all")}</SelectItem>
+                {(tagCatalog?.items ?? []).map((x) => (
+                  <SelectItem key={x.tag} value={x.tag} className="min-h-11 md:min-h-8">{x.name || x.tag}</SelectItem>
+                ))}

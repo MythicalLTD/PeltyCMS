@@ -478,7 +478,7 @@ pub async fn client_list(
     let (limit, offset, page, per) = q.bounds();
     let (items, total) = s
         .tickets()
-        .list(Some(cid), q.status(), None, limit, offset)
+        .list(Some(cid), q.status(), None, None, limit, offset)
         .await?;
     Ok(Json(paged(items, page, per, total)))
 }
@@ -734,9 +734,16 @@ pub async fn admin_list(
             return Err(AppError::Validation("error.invalid_status").into());
         }
     }
+    let tag = match q.tag() {
+        None => None,
+        Some(raw) => Some(
+            pelty_database::support::normalize_tag(raw)
+                .ok_or(AppError::Validation("error.invalid_tag"))?,
+        ),
+    };
     let (items, total) = s
         .tickets()
-        .list(None, q.status(), q.q(), limit, offset)
+        .list(None, q.status(), q.q(), tag.as_deref(), limit, offset)
         .await?;
     let highlight = pelty_database::ticket_sla::get_priority_sla(&s.pool)
         .await?

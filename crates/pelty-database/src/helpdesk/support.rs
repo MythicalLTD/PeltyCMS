@@ -84,7 +84,7 @@ pub async fn tags(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<String>> {
         .map_err(db_err)
 }
 
-/// Replace a ticket's tag set.
+/// Replace a ticket's tag set and upsert any new tags into the catalog.
 pub async fn set_tags(pool: &PgPool, ticket: Uuid, tags: &[String]) -> AppResult<()> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     sqlx::query("DELETE FROM ticket_tags WHERE ticket_id = $1")
@@ -98,6 +98,15 @@ pub async fn set_tags(pool: &PgPool, ticket: Uuid, tags: &[String]) -> AppResult
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+    sqlx::query(
+        "INSERT INTO ticket_tag_catalog (tag, name)
+         SELECT t, t FROM unnest($1::text[]) AS t
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(tags)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
     tx.commit().await.map_err(db_err)
 }
 
@@ -435,6 +444,15 @@ pub async fn run_escalations(pool: &PgPool) -> AppResult<i64> {
         )
         .bind(rule)
         .bind(ticket)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        sqlx::query(
+            "INSERT INTO ticket_tag_catalog (tag, name)
+             SELECT add_tag, add_tag FROM ticket_escalation_rules
+             WHERE id = $1 AND add_tag IS NOT NULL ON CONFLICT DO NOTHING",
+        )
+        .bind(rule)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;

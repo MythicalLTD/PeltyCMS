@@ -427,6 +427,12 @@ async fn escalate(pool: &PgPool, ticket: Uuid, policy: Uuid) -> AppResult<bool> 
     )
     .bind(ticket).bind(policy).execute(&mut *tx).await.map_err(db_err)?.rows_affected();
     sqlx::query("INSERT INTO ticket_tags (ticket_id, tag) VALUES ($1, 'sla-breached') ON CONFLICT DO NOTHING").bind(ticket).execute(&mut *tx).await.map_err(db_err)?;
+    sqlx::query(
+        "INSERT INTO ticket_tag_catalog (tag, name) VALUES ('sla-breached', 'sla-breached') ON CONFLICT DO NOTHING",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(n > 0)
 }
