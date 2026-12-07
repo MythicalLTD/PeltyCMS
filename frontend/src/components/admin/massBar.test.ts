@@ -12,14 +12,18 @@ describe("massBody", () => {
   });
   it("builds domain bulk sync bodies", () => {
     expect(massBody({ key: "sync", label: "" }, ["a", "b"], null)).toEqual({ ids: ["a", "b"], action: "sync" });
-    expect(massBody({ key: "sync_contacts", label: "" }, ["a"], null)).toEqual({ ids: ["a"], action: "sync_contacts" });
   });
 });
 
 describe("massEndpoint", () => {
   it("uses the action override when set", () => {
     expect(massEndpoint({ key: "sync", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");
-    expect(massEndpoint({ key: "sync_contacts", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");
     expect(massEndpoint({ key: "auto_renew_on", label: "" }, "/admin/mass/domains")).toBe("/admin/mass/domains");
   });
 });
+import { massBody } from "./MassBar";
+  it("attaches optional reason as value when set", () => {
+    expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "")).toEqual({ ids: ["a"], action: "suspend" });
+    expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "billing")).toEqual({ ids: ["a"], action: "suspend", value: "billing" });
+    expect(massBody({ key: "sync_contacts", label: "" }, ["a"], null)).toEqual({ ids: ["a"], action: "sync_contacts" });
+    expect(massEndpoint({ key: "sync_contacts", label: "", endpoint: "/admin/domains/bulk" }, "/admin/mass/domains")).toBe("/admin/domains/bulk");

@@ -64,6 +64,46 @@ async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiRes
     reg_ok(reg.replace_dns(&d.name, &zone).await).await
 }
 
+/// DNS types the registrar/DNS host can publish. Cloudflare rejects URL/FRAME.
+fn dns_types_for(registrar: &str) -> &'static [&'static str] {
+    match registrar {
+        "cloudflare" => &["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"],
+        _ => db::DNS_TYPES,
+    }
+}
+
+fn is_dns_host(registrar: &str) -> bool {
+    matches!(registrar, "cloudflare")
+}
+
+/// Pull remote zone into the local `domain_dns_records` table.
+async fn pull_dns(s: &AppState, d: &Domain) -> ApiResult<Vec<db::DnsRecord>> {
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Err(AppError::Validation("error.registrar_rejected").into());
+    };
+    let remote = match reg.get_dns(&d.name).await {
+        Ok(v) => v,
+        Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Validation("error.registrar_rejected").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    };
+    let allowed = dns_types_for(&d.registrar);
+    let mapped: Vec<db::DnsRecord> = remote
+        .into_iter()
+        .filter(|r| allowed.iter().any(|t| t.eq_ignore_ascii_case(&r.rtype)))
+        .map(|r| db::DnsRecord {
+            id: Uuid::nil(),
+            rtype: r.rtype,
+            host: r.host,
+            value: r.value,
+            ttl: r.ttl as i32,
+            priority: r.priority.map(|p| p as i32),
+        })
+        .collect();
+    Ok(s.domains().replace_dns(d.id, &mapped).await?)
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/client/domains/tlds", get(client_tlds))
@@ -99,11 +139,14 @@ pub fn router() -> Router<AppState> {
             "/client/domains/{id}/dns",
             get(client_dns).put(client_dns_put),
         )
+        .route("/client/domains/{id}/dns/sync", post(client_dns_sync))
         .route("/client/domains/{id}/addons", put(client_addons))
         .route("/client/domains/bulk", post(client_bulk))
         .route("/admin/domains/{id}/dns", get(admin_dns).put(admin_dns_put))
+        .route("/admin/domains/{id}/dns/sync", post(admin_dns_sync))
         .route("/admin/domains/bulk", post(admin_bulk))
         .route("/admin/tlds/bulk-adjust", post(admin_tld_adjust))
+        .route("/admin/tlds/bulk-edit", post(admin_tld_bulk_edit))
         .route("/admin/tlds/copy-currency", post(admin_tld_copy))
         .route("/public/domains/tlds", get(public_tlds))
         .route("/public/domains/check", get(public_check))
@@ -201,7 +244,7 @@ pub async fn client_check(
             .await
             .map_err(|_| AppError::Validation("error.registrar_unavailable"))?;
     let premium = if available {
-        premium_for(&s, reg.as_ref(), &name, &cur).await
+        premium_for(&s, reg.as_ref(), &name, &cur, t.allow_premium).await
     } else {
         Ok(None)
     };
@@ -216,17 +259,22 @@ pub async fn client_check(
     ))
 }
 
-/// Premium sell prices (register, renew) for `name`, per the premium settings.
+/// Premium sell prices (register, renew) for `name`, per the premium settings
+/// and the TLD's `allow_premium` flag.
 async fn premium_for(
     s: &AppState,
     reg: &dyn pelty_provisioning::registrar::RegistrarModule,
     name: &str,
     cur: &str,
+    allow_premium: bool,
 ) -> Result<Option<(rust_decimal::Decimal, rust_decimal::Decimal)>, AppError> {
     let q = reg
         .premium_price(name)
         .await
         .map_err(|_| AppError::Validation("error.registrar_unavailable"))?;
+    if q.is_some() && !allow_premium {
+        return Err(AppError::Validation("error.domain_premium_disabled"));
+    }
     let p = pelty_database::domain_pricing::premium_settings(&s.pool).await?;
     pelty_database::domain_pricing::premium_quote(
         &p,
@@ -327,9 +375,10 @@ pub async fn client_order(
         &pelty_database::domain_pricing::tld_fields(&s.pool, &tld).await?,
         &b.extra_fields,
     )?;
+    let allow_premium = t.allow_premium;
     let mut t = t;
     let premium_renew = if b.kind == "register" {
-        match premium_for(&s, reg.as_ref(), &name, &cur).await? {
+        match premium_for(&s, reg.as_ref(), &name, &cur, allow_premium).await? {
             Some((r, n)) => {
                 t.register_price = r;
                 t.renew_price = n;
@@ -754,7 +803,13 @@ pub async fn admin_registrars(
     let mut items = vec![];
     for r in s.registrars.list() {
         let enabled = crate::addons::registrar(&s, r.id).await?.is_some();
-        items.push(json!({ "id": r.id, "name": r.name, "enabled": enabled, "addon_id": crate::addons::builtin_id("registrar", r.id) }));
+        items.push(json!({
+            "id": r.id,
+            "name": r.name,
+            "enabled": enabled,
+            "addon_id": crate::addons::builtin_id("registrar", r.id),
+            "dns_host": is_dns_host(r.id),
+        }));
     }
     Ok(Json(json!({ "items": items })))
 }
@@ -938,9 +993,12 @@ pub async fn client_dns(
     if !d.dns_management {
         return Err(AppError::Conflict("error.dns_management_disabled").into());
     }
-    Ok(Json(
-        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
-    ))
+    Ok(Json(json!({
+        "items": s.domains().dns_records(id).await?,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
 }
 
 #[utoipa::path(put, path = "/api/v1/client/domains/{id}/dns", request_body = DnsBody, responses((status = 200), (status = 409), (status = 422)))]
@@ -982,10 +1040,13 @@ pub async fn admin_dns(
     _p: RequirePermission<perms::ServicesManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(
-        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
-    ))
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    Ok(Json(json!({
+        "items": s.domains().dns_records(id).await?,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/domains/{id}/dns", request_body = DnsBody, responses((status = 200), (status = 422)))]
@@ -1012,6 +1073,63 @@ pub async fn admin_dns_put(
         json!({ "domain_id": id, "records": items.len(), "by_staff": true }),
     ));
     Ok(Json(json!({ "items": items })))
+}
+
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/dns/sync", responses((status = 200), (status = 409), (status = 422)))]
+pub async fn client_dns_sync(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    if !d.dns_management {
+        return Err(AppError::Conflict("error.dns_management_disabled").into());
+    }
+    if !matches!(d.status.as_str(), "active" | "grace") {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    let items = pull_dns(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.dns_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "records": items.len() }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "items": items,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/dns/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_dns_sync(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    let items = pull_dns(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.dns_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "records": items.len(), "by": "admin" }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "items": items,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -1299,6 +1417,43 @@ pub async fn admin_tld_adjust(
     )
     .await?;
     Ok(Json(json!({ "updated": n })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct BulkEditBody {
+    pub keys: Vec<db::TldKey>,
+    #[serde(flatten)]
+    pub patch: db::TldBulkPatch,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/tlds/bulk-edit", request_body = BulkEditBody, responses((status = 200), (status = 422)))]
+pub async fn admin_tld_bulk_edit(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Json(b): Json<BulkEditBody>,
+) -> ApiResult<Json<Value>> {
+    let (n, rows) = s.domains().bulk_edit_tlds(&b.keys, &b.patch).await?;
+    let failed = rows.iter().filter(|r| !r.ok).count();
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "tld.bulk_edited",
+        None,
+        u.ip.as_deref(),
+        json!({ "keys": b.keys.len(), "rows": n, "patch": b.patch }),
+    )
+    .await?;
+    // MassBar shape (`ok`/`failed`/`results`) plus `updated` for direct callers.
+    Ok(Json(json!({
+        "updated": n,
+        "ok": n,
+        "failed": failed,
+        "results": rows.iter().map(|r| json!({
+            "id": format!("{}:{}", r.tld, r.currency),
+            "ok": r.ok,
+            "error": if r.ok { Value::Null } else { json!("error.not_found") },
+        })).collect::<Vec<_>>(),
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

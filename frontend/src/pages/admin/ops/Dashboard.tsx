@@ -23,6 +23,7 @@ import { formatNumber, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { CustomizeDashboard, QuickLinksCard, StaffOnlineCard, TodosCard, UpcomingCard, usePrefs } from "@/pages/admin/ops/AdminOps";
 import { HealthWidget } from "@/pages/admin/ops/AdminTools";
+import { NotificationCenterWidget } from "@/pages/admin/ops/NotificationCenter";
 import type { Widget } from "@/lib/admin/adminOps";
 
 interface AdminDashboard { revenue_month: CurrencyTotal[]; unpaid: CurrencyTotal[]; overdue: CurrencyTotal[]; active_services: number; pending_orders: number; failed_jobs: number; revenue_series: MonthRevenue[] }
@@ -105,6 +106,7 @@ export function AdminDashboardPage() {
             case "todos": return <TodosCard key={w} />;
             case "calendar": return <UpcomingCard key={w} />;
             case "health": return <HealthWidget key={w} />;
+            case "notifications": return <NotificationCenterWidget key={w} />;
             default: return null;
           }
         })}
