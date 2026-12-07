@@ -584,3 +584,194 @@ async fn quote_expiry_reminders_schedule_preview_and_once() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn quote_expiry_reminders_fires_each_threshold_on_separate_days() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cid = cust_id(&app, &sess(&app, &st, "customer").await).await;
+    let ah = admin.h();
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({
+            "enabled": true,
+            "first_notice_days": 7,
+            "second_notice_days": 3,
+            "third_notice_days": 1,
+            "days_before": [1, 3, 7]
+        })),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    let today = time::OffsetDateTime::now_utc().date();
+    let until = today + time::Duration::days(10);
+    let q = call(
+        &app,
+        "POST",
+        "/api/v1/admin/quotes",
+        Some(json!({
+            "customer_id": cid,
+            "currency": "EUR",
+            "subject": "Three-step",
+            "valid_until": until.to_string(),
+            "items": [{"description": "Line", "quantity": "1", "unit_price": "10"}]
+        })),
+        &ah,
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::OK, "{:?}", q.body);
+    let qid = q.body["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/quotes/{qid}/send"),
+            None,
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let mine = |run: time::Date| async {
+        pelty_database::quotes::run_expiry_reminders(&st.pool, run)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|x| x.quote_id.to_string() == qid)
+            .collect::<Vec<_>>()
+    };
+    let d7 = mine(today + time::Duration::days(3)).await;
+    assert_eq!(d7.len(), 1);
+    assert_eq!(d7[0].days_left, 7);
+    assert!(
+        mine(today + time::Duration::days(3)).await.is_empty(),
+        "7d claim is once"
+    );
+    let d3 = mine(today + time::Duration::days(7)).await;
+    assert_eq!(d3.len(), 1);
+    assert_eq!(d3[0].days_left, 3);
+    let d1 = mine(today + time::Duration::days(9)).await;
+    assert_eq!(d1.len(), 1);
+    assert_eq!(d1[0].days_left, 1);
+    let marks: Vec<i32> = sqlx::query_scalar(
+        "SELECT days FROM quote_expiry_reminders WHERE quote_id = $1::uuid ORDER BY days",
+    )
+    .bind(&qid)
+    .fetch_all(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(marks, vec![1, 3, 7]);
+
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({"enabled": false, "first_notice_days": 7, "second_notice_days": 3, "third_notice_days": 1, "days_before": [1, 3, 7]})),
+        &ah,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn quote_expiry_reminders_skip_draft_and_already_expired() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cid = cust_id(&app, &sess(&app, &st, "customer").await).await;
+    let ah = admin.h();
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({
+            "enabled": true,
+            "first_notice_days": 7,
+            "second_notice_days": 0,
+            "third_notice_days": 0,
+            "days_before": [7]
+        })),
+        &ah,
+    )
+    .await;
+    let today = time::OffsetDateTime::now_utc().date();
+    let draft = call(
+        &app,
+        "POST",
+        "/api/v1/admin/quotes",
+        Some(json!({
+            "customer_id": cid,
+            "currency": "EUR",
+            "subject": "Draft only",
+            "valid_until": (today + time::Duration::days(2)).to_string(),
+            "items": [{"description": "Line", "quantity": "1", "unit_price": "10"}]
+        })),
+        &ah,
+    )
+    .await;
+    let draft_id = draft.body["id"].as_str().unwrap();
+    let expired = call(
+        &app,
+        "POST",
+        "/api/v1/admin/quotes",
+        Some(json!({
+            "customer_id": cid,
+            "currency": "EUR",
+            "subject": "Expired sent",
+            "valid_until": (today - time::Duration::days(1)).to_string(),
+            "items": [{"description": "Line", "quantity": "1", "unit_price": "10"}]
+        })),
+        &ah,
+    )
+    .await;
+    let expired_id = expired.body["id"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/quotes/{expired_id}/send"),
+            None,
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let preview = call(
+        &app,
+        "GET",
+        "/api/v1/admin/quotes/expiry-reminder-preview?days=14",
+        None,
+        &ah,
+    )
+    .await;
+    let ids: Vec<_> = preview.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["quote_id"].as_str().unwrap())
+        .collect();
+    assert!(!ids.contains(&draft_id));
+    assert!(!ids.contains(&expired_id));
+    assert!(
+        pelty_database::quotes::run_expiry_reminders(&st.pool, today)
+            .await
+            .unwrap()
+            .iter()
+            .all(|r| r.quote_id.to_string() != draft_id && r.quote_id.to_string() != expired_id)
+    );
+
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/quote-expiry-reminders",
+        Some(json!({"enabled": false, "first_notice_days": 7, "second_notice_days": 0, "third_notice_days": 0, "days_before": [7]})),
+        &ah,
+    )
+    .await;
+}
