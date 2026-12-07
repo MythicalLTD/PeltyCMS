@@ -42,7 +42,14 @@ async fn handler(
     });
     for (rm, rp, st, rb) in m.routes.iter() {
         if rm == method.as_str() && path.starts_with(rp.as_str()) {
-            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            let mut res =
+                (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            // Keystone puts the token only in X-Subject-Token.
+            if path.contains("/auth/tokens") {
+                res.headers_mut()
+                    .insert("x-subject-token", "KS-TOKEN".parse().unwrap());
+            }
+            return res;
         }
     }
     (
@@ -549,6 +556,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
             200,
             json!({"error": "0", "text": "Password Changed"}),
         ),
+        (
+            "POST",
+            "/CMD_API_LOGIN_KEYS",
+            200,
+            json!({
+                "error": "0",
+                "text": "One-Time Login URL Created",
+                "details": "https://da.test:2222/CMD_LOGIN_URL?hash=mock-sso-hash"
+            }),
+        ),
         ("POST", "/CMD_API_SELECT_USERS", 200, json!({"error": "0"})),
         (
             "POST",
@@ -645,9 +662,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     )
     .await
     .unwrap();
+    let sso = da.sso_url(&c, &s, "tok").await.unwrap().unwrap();
+    assert!(sso.contains("CMD_LOGIN_URL?hash="), "{sso}");
+    let r_sso = reqs(&m);
+    let lk = find(&r_sso, "POST", "/CMD_API_LOGIN_KEYS");
     assert!(
-        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "DirectAdmin SSO needs sso_url with {{token}}"
+        lk.body.contains("type=one_time_url")
+            && lk.body.contains("action=create")
+            && lk.body.contains("user=admin%7C"),
+        "{}",
+        lk.body
     );
     assert!(da.usage(&c, &s).await.unwrap().is_none());
     let e = run(da.as_ref(), "change_package", &c, &s)
@@ -1154,6 +1178,50 @@ async fn amp_docker_openstack_ssl() {
             .await
             .unwrap()["url"],
         "https://nova/vnc"
+    );
+    // OpenStack Keystone password login → X-Subject-Token as Nova auth
+    let (mk, urlk) = start(vec![
+        (
+            "POST",
+            "/auth/tokens",
+            201,
+            json!({"token": {"expires_at": "2099-01-01T00:00:00.000000Z"}}),
+        ),
+        (
+            "POST",
+            "/servers",
+            202,
+            json!({"server": {"id": "ks-1", "adminPass": "x"}}),
+        ),
+    ])
+    .await;
+    let ck = conn(
+        &urlk,
+        "s3cret",
+        json!({
+            "auth_url": urlk,
+            "username": "admin",
+            "project_id": "proj-1",
+        }),
+    );
+    let made = run(
+        o.as_ref(),
+        "create",
+        &ck,
+        &svc(
+            json!({"flavor": "m1.tiny", "image": "img"}),
+            None,
+            json!({}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(made.remote_id, "ks-1");
+    assert!(reqs(&mk).iter().any(|x| x.path.starts_with("/auth/tokens")));
+    assert_eq!(
+        find(&reqs(&mk), "POST", "/servers").headers["x-auth-token"],
+        "KS-TOKEN"
     );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();
