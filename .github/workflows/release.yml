@@ -194,7 +194,7 @@ jobs:
       matrix:
         include:
           # Linux gnu: cargo-zigbuild against glibc 2.28 (Debian 10+, Ubuntu
-          # 20.04+, RHEL/Rocky 8+, Raspberry Pi OS) — same floor as PeltyMail.
+          # 20.04+, RHEL/Rocky 8+, Raspberry Pi OS).
           - name: linux-x64-gnu
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -283,17 +283,17 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      # The Windows/macOS and Linux x86 jobs keep the default release profile.
-      # On Linux ARM, avoid a single fat-LTO codegen unit during the final link.
-      # Keep zigbuild for the existing GNU glibc floor and musl targets.
+      # Hosted ARM runners OOM on fat LTO for pelty-server. Keep zigbuild for
+      # the glibc 2.28 / musl floor, but drop LTO and serialize codegen.
       - name: Tune Linux ARM build resources
         if: runner.os == 'Linux' && runner.arch == 'ARM64'
         shell: bash
         run: |
           {
-            echo "CARGO_BUILD_JOBS=2"
-            echo "CARGO_PROFILE_RELEASE_LTO=thin"
-            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8"
+            echo "CARGO_BUILD_JOBS=1"
+            echo "CARGO_PROFILE_RELEASE_LTO=false"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            echo "CARGO_PROFILE_RELEASE_DEBUG=0"
           } >> "$GITHUB_ENV"
           free -h
           df -h .
@@ -308,9 +308,19 @@ jobs:
             command -v cargo-zigbuild
             zig version
           fi
-          cargo xtask release "${{ needs.meta.outputs.version }}" \
+          # One retry: ARM runners occasionally die mid-link (exit 143).
+          attempt=1
+          until cargo xtask release "${{ needs.meta.outputs.version }}" \
             --skip-assets \
-            --targets "${{ matrix.target }}"
+            --targets "${{ matrix.target }}"; do
+            if [ "$attempt" -ge 2 ]; then
+              exit 1
+            fi
+            echo "release build failed (attempt ${attempt}); cleaning and retrying…"
+            cargo clean -p pelty-server || true
+            attempt=$((attempt + 1))
+            sleep 15
+          done
 
       - uses: actions/upload-artifact@v7
         with:
@@ -513,7 +523,7 @@ jobs:
           cache-from: type=gha,scope=peltycms-docker
           cache-to: type=gha,mode=max,scope=peltycms-docker
 
-  # Linux .deb / .rpm via nfpm (same pattern as PeltyMail).
+  # Linux .deb / .rpm via nfpm.
   packages:
     name: Linux packages (.deb / .rpm)
     needs: [meta, package]
