@@ -26,3 +26,9 @@ Clients manage nameservers, contacts, DNS, auto-renew, registrar transfer lock, 
 - `domains.daily` handles renewals and expiry, moving lapsed domains through grace → redemption → expired and recording `grace_period_ends` / `redemption_period_ends` on each domain.
 Open a domain to see those deadlines alongside status and expiry. Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
 Registrant verification emails (where a registry needs them) are sent by PeltyCMS; clients confirm at `/verify-registrant`. Staff can mark a contact verified on the domain page. When the registrar addon exposes contact-verification ops, sync pulls that status and mark-verified / resend also call the registrar.
+## EPP message poll
+Some registrars (including the mock registrar used in demos) expose an EPP message queue (RFC 5730 `<msgQ>`). In Admin → Domains → **EPP poll**:
+- **Poll next** fetches one message and leaves it pending for staff review.
+- **Acknowledge** confirms that message at the registrar so the next queue item becomes available.
+- **Drain queue** polls and acknowledges up to 50 messages in one pass (WHMCS-style poll scripts).
+`domains.daily` also drains supporting registrar queues automatically; messages stay in the audit table after acknowledgement.

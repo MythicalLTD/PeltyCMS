@@ -337,3 +337,8 @@ pub fn call_registrar(
             m.resend_contact_verification(d)
         "confirm_contact_verification" => block_on(Box::pin(async move {
             m.confirm_contact_verification(d)
+        "poll_message" => block_on(Box::pin(async move {
+            m.poll_message().await.map(|m| json!(m)).map_err(e)
+        "ack_message" => {
+            let msg_id = s("msg_id");
+                m.ack_message(&msg_id).await.map(|_| Value::Null).map_err(e)

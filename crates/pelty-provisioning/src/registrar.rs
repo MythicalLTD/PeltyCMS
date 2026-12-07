@@ -384,3 +384,22 @@ pub struct ContactVerification {
     fn resend_contact_verification<'a>(
     /// Staff confirmation: mark the registrant contact verified at the registrar.
     fn confirm_contact_verification<'a>(
+/// One message from a registrar EPP poll queue (RFC 5730 `<msgQ>`).
+pub struct EppMessage {
+    /// Registrar message id (`msgID`).
+    pub id: String,
+    /// Human-readable message body.
+    pub msg: String,
+    /// Remaining queue depth including this message, when the registrar reports it.
+    pub queue_count: Option<u32>,
+    /// Queue date from the registrar (ISO date or RFC3339), when present.
+    pub q_date: Option<String>,
+    /// Related domain name, when the message is about one name.
+    pub domain: Option<String>,
+    /// Registrar-specific message type / code.
+    pub code: Option<String>,
+    /// Poll the next message from the registrar EPP message queue (RFC 5730).
+    /// `Ok(None)` = empty queue. Default: unsupported.
+    fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<EppMessage>>> {
+    /// Acknowledge (dequeue) a previously polled EPP message by id.
+    fn ack_message<'a>(&'a self, _msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {

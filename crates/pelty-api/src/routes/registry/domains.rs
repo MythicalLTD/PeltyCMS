@@ -1909,3 +1909,145 @@ async fn apply_dnssec(
 /// Pull the registrar's view (expiry, status, nameservers, contact verification) into the database.
     let _ = crate::registrant_verify::pull_from_registrar(s, d).await;
             crate::registrant_verify::admin_verify(&s, id).await?;
+        .route("/admin/domains/epp-messages", get(admin_epp_messages))
+        .route("/admin/domains/epp-messages/poll", post(admin_epp_poll))
+        .route("/admin/domains/epp-messages/{id}/ack", post(admin_epp_ack))
+#[derive(Debug, Deserialize)]
+pub struct EppMsgQuery {
+    pub registrar: Option<String>,
+    pub limit: Option<i64>,
+#[utoipa::path(get, path = "/api/v1/admin/domains/epp-messages", responses((status = 200)))]
+pub async fn admin_epp_messages(
+    Query(q): Query<EppMsgQuery>,
+    let status = q
+        .status
+        .as_deref()
+        .filter(|s| *s == "pending" || *s == "acked");
+    let items = pelty_database::epp_messages::list(
+        q.registrar.as_deref().filter(|r| !r.is_empty()),
+        status,
+        q.limit.unwrap_or(50),
+pub struct EppPollBody {
+    pub registrar: String,
+    /// When true, acknowledge each stored message so the next queue item can
+    /// be fetched (WHMCS-style drain). Default: false (single review poll).
+    pub drain: bool,
+    /// Cap when `drain` is set (1..=50, default 20).
+    pub max: Option<u32>,
+#[derive(Debug, Default)]
+pub struct EppDrainStats {
+    pub polled: u32,
+    pub acked: u32,
+async fn store_polled_message(
+    registrar: &str,
+    msg: &pelty_provisioning::registrar::EppMessage,
+    by: Option<Uuid>,
+) -> ApiResult<pelty_database::epp_messages::EppStoredMessage> {
+    if msg.id.trim().is_empty() || msg.id.len() > 128 {
+    let stored = pelty_database::epp_messages::upsert_polled(
+        registrar,
+        &msg.id,
+        &msg.msg.chars().take(4000).collect::<String>(),
+        msg.domain.as_deref(),
+        msg.code.as_deref(),
+        msg.q_date.as_deref(),
+        msg.queue_count.map(|c| c as i32),
+        by,
+        "domain.epp_polled",
+        Some(&stored.id.to_string()),
+        json!({ "registrar": registrar, "remote_id": msg.id }),
+        "domain.epp_polled",
+        json!({
+            "message_id": stored.id,
+            "registrar": registrar,
+            "remote_id": msg.id,
+            "by": by
+        }),
+    Ok(stored)
+async fn ack_stored_message(
+    row: pelty_database::epp_messages::EppStoredMessage,
+    by: Option<Uuid>,
+) -> ApiResult<pelty_database::epp_messages::EppStoredMessage> {
+    if row.status == "acked" {
+        return Ok(row);
+    let reg = crate::addons::registrar(s, &row.registrar)
+    match reg.ack_message(&row.remote_id).await {
+        Ok(()) => {}
+            return Err(AppError::Conflict("error.epp_poll_unsupported").into());
+    let id = row.id;
+    let stored = pelty_database::epp_messages::mark_acked(&s.pool, id)
+        .unwrap_or(row);
+        by,
+        "domain.epp_acked",
+        json!({ "registrar": stored.registrar, "remote_id": stored.remote_id }),
+        "domain.epp_acked",
+        json!({
+            "message_id": id,
+            "registrar": stored.registrar,
+            "remote_id": stored.remote_id,
+            "by": by
+        }),
+    Ok(stored)
+/// Poll (and optionally drain/ack) a registrar EPP queue. Used by the admin
+/// UI and `domains.daily`.
+pub async fn drain_epp_for_registrar(
+    registrar: &str,
+    drain: bool,
+    max: u32,
+    by: Option<Uuid>,
+) -> ApiResult<(
+    EppDrainStats,
+    Vec<pelty_database::epp_messages::EppStoredMessage>,
+)> {
+    let registrar = registrar.trim();
+    if registrar.is_empty() || registrar.len() > 64 {
+    let reg = crate::addons::registrar(s, registrar)
+    let mut stats = EppDrainStats::default();
+    let mut messages = Vec::new();
+    let limit = if drain { max.clamp(1, 50) } else { 1 };
+    for _ in 0..limit {
+        let msg = match reg.poll_message().await {
+            Ok(m) => m,
+            Err(RegistrarError::Unsupported) => {
+                return Err(AppError::Conflict("error.epp_poll_unsupported").into());
+            Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+        let Some(msg) = msg else {
+            break;
+        let stored = store_polled_message(s, registrar, &msg, by, ip).await?;
+        stats.polled += 1;
+        if drain {
+            let acked = ack_stored_message(s, stored.clone(), by, ip).await?;
+            stats.acked += 1;
+            messages.push(acked);
+        } else {
+            messages.push(stored);
+            break;
+    Ok((stats, messages))
+/// Poll the next EPP message from a registrar and store it for staff review.
+/// Set `drain` to acknowledge each message and continue until the queue is
+/// empty (or `max` is reached).
+#[utoipa::path(post, path = "/api/v1/admin/domains/epp-messages/poll", request_body = EppPollBody, responses((status = 200), (status = 409), (status = 422)))]
+pub async fn admin_epp_poll(
+    Json(b): Json<EppPollBody>,
+    let (stats, messages) = drain_epp_for_registrar(
+        &b.registrar,
+        b.drain,
+        b.max.unwrap_or(20),
+    let empty = messages.is_empty();
+    let message = messages
+        .last()
+        .cloned()
+        .map(|m| json!(m))
+        .unwrap_or(Value::Null);
+        "empty": empty,
+        "drained": stats.acked,
+        "polled": stats.polled,
+        "message": message,
+        "messages": messages,
+/// Acknowledge a stored EPP message at the registrar and mark it acked locally.
+#[utoipa::path(post, path = "/api/v1/admin/domains/epp-messages/{id}/ack", responses((status = 200), (status = 404), (status = 409), (status = 422)))]
+pub async fn admin_epp_ack(
+    let row = pelty_database::epp_messages::get(&s.pool, id)
+        .ok_or(AppError::NotFound)?;
+    let stored = ack_stored_message(&s, row, Some(u.user_id), u.ip.as_deref()).await?;
+    Ok(Json(json!({ "message": stored })))

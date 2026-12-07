@@ -97,6 +97,7 @@ pub mod registry;
 pub use registry::domain_defaults;
 pub use registry::domain_pricing;
 pub use registry::domains;
+pub use registry::epp_messages;
 pub use registry::registrant_verify;
 pub use registry::DomainService;
 pub mod gaming;
