@@ -63,14 +63,12 @@ async fn ensure_ticket(pool: &PgPool, ticket: Option<Uuid>, customer: Uuid) -> A
     let Some(ticket) = ticket else {
         return Ok(());
     };
-    let ok: Option<bool> = sqlx::query_scalar(
-        "SELECT customer_id = $2 FROM tickets WHERE id = $1",
-    )
-    .bind(ticket)
-    .bind(customer)
-    .fetch_optional(pool)
-    .await
-    .map_err(db_err)?;
+    let ok: Option<bool> = sqlx::query_scalar("SELECT customer_id = $2 FROM tickets WHERE id = $1")
+        .bind(ticket)
+        .bind(customer)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?;
     match ok {
         Some(true) => Ok(()),
         Some(false) => Err(v()),
