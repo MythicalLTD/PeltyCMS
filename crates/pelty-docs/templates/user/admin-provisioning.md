@@ -62,7 +62,7 @@ Prefer testing create → change password → suspend → unsuspend → change p
 
 ## Softaculous (auto-installer)
 
-Softaculous Remote (WHMCS Softaculous parity lite) creates Remote users on pay, optionally auto-installs a script when the product sets `soft` (SID) plus FTP fields, and offers client **login** / SSO via Softaculous `createSession`. Suspend and unsuspend are no-ops — Softaculous Remote has no account suspend API. Terminate deletes the Remote user (and removes a known install when `insid` is stored).
+Softaculous Remote (WHMCS Softaculous parity lite) creates Remote users on pay, optionally auto-installs a script when the product enables the installer (`auto_installer` = `softaculous`, `installer_enabled` on) and sets `soft` or `installer_script` (SID) plus FTP fields. Optional `installer_apps` limits which script IDs auto-install may use. **Marketplace → vendor catalog sync** on a Softaculous server imports available scripts (`act=home` → `iscripts`). Client **login** / SSO uses Softaculous `createSession`. Suspend and unsuspend are no-ops — Softaculous Remote has no account suspend API. Terminate deletes the Remote user (and removes a known install when `insid` is stored).
 
 ## Provisioning modules
 

@@ -1256,6 +1256,7 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     );
 
     let cfg = json!({
+        "auto_installer": "softaculous",
         "soft": "26",
         "ftp_host": "ftp.alice.example",
         "ftp_user": "alice",
@@ -1364,4 +1365,62 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
         "{e}"
     );
     let _ = m2;
+}
+
+#[tokio::test]
+async fn softaculous_installer_gates_and_vendor_catalog() {
+    let (m, url) = start(vec![(
+        "GET",
+        "/index.php",
+        200,
+        json!({
+            "iscripts": {
+                "26": {"softname": "wp", "name": "WordPress", "desc": "CMS"}
+            }
+        }),
+    )])
+    .await;
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("softaculous").unwrap();
+    let c = conn(
+        &url,
+        "KEY",
+        json!({"api_pass": "PASSPASSPASSPASSPASSPASSPASSPASS"}),
+    );
+    let catalog = p.catalog(&c).await.unwrap().expect("catalog rows");
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].sku, "wp");
+    assert_eq!(catalog[0].product_config["auto_installer"], "softaculous");
+
+    let (m2, url2) = start(vec![(
+        "POST",
+        "/index.php",
+        200,
+        json!({"done": true}),
+    )])
+    .await;
+    let c2 = conn(
+        &url2,
+        "KEY",
+        json!({"api_pass": "PASSPASSPASSPASSPASSPASSPASSPASS"}),
+    );
+    let cfg = json!({
+        "auto_installer": "none",
+        "soft": "26",
+        "ftp_user": "u",
+        "ftp_pass": "p"
+    });
+    let created = run(p.as_ref(), "create", &c2, &svc(cfg, None, json!({})))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(created.module_data.get("soft").is_none());
+    let logged = reqs(&m2);
+    assert!(
+        !logged
+            .iter()
+            .any(|x| x.method == "POST" && x.path.contains("act=software")),
+        "install skipped when auto_installer is none"
+    );
+    let _ = m;
 }

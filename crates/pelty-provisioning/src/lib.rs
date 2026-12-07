@@ -7,6 +7,7 @@
 //! field schema, so the admin UI renders them natively without module code.
 pub mod client_area;
 pub mod http;
+pub mod installer;
 pub mod licensing;
 pub mod registrar;
 pub mod registrars;
