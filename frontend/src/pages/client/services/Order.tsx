@@ -28,6 +28,7 @@ export interface CatalogProduct {
   options: ConfigOption[];
   stock_enabled?: boolean; stock_qty?: number; allow_backorder?: boolean;
   image_url?: string;
+  featured?: boolean;
 }
 export type StockState = "out" | "backorder" | "low" | "in" | null;
 /** Storefront stock badge: null when the product doesn't track stock. */

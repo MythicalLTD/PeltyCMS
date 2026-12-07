@@ -4,7 +4,7 @@
 
 ## Products and pricing
 
-Products belong to a product group, which is how the store organises them (`/store/{group}` in the client area). Each product has a status, a sort order, optional stock (`stock_enabled`, `stock_qty`, `allow_backorder`) and an optional provisioning module with its module settings.
+Products belong to a product group, which is how the store organises them (`/store/{group}` in the client area). Each product has a status, a sort order, optional **Featured** flag (shown first on the storefront and order forms), optional stock (`stock_enabled`, `stock_qty`, `allow_backorder`) and an optional provisioning module with its module settings.
 
 Prices are set per currency and billing cycle. The cycles are `monthly`, `quarterly`, `semiannual`, `annual`, `biennial`, `triennial` and `one_time`. Currencies are enabled in Admin → Billing → **Currencies**; at least one must be enabled before the store can sell.
 

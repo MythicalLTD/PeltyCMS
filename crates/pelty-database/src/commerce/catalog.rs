@@ -37,6 +37,8 @@ pub struct Product {
     pub allow_backorder: bool,
     /// Optional image: a same-site path or an http(s) URL, empty when unset.
     pub image_url: String,
+    /// WHMCS-parity: pin this product at the top of the public storefront.
+    pub featured: bool,
 }
 
 impl Product {
@@ -165,7 +167,7 @@ pub struct ProductFull {
 }
 
 const PCOLS: &str =
-    "id, group_id, name, slug, description, status, module, module_config, sort_order, created_at, stock_enabled, stock_qty, allow_backorder, image_url";
+    "id, group_id, name, slug, description, status, module, module_config, sort_order, created_at, stock_enabled, stock_qty, allow_backorder, image_url, featured";
 
 pub fn valid_slug(s: &str) -> bool {
     let b = s.as_bytes();
@@ -226,6 +228,8 @@ pub struct ProductInput {
     pub sort_order: Option<i32>,
     /// Image path or URL; empty string clears it.
     pub image_url: Option<String>,
+    /// Highlight on the public storefront / order form.
+    pub featured: Option<bool>,
 }
 
 /// Same-site path or http(s) URL, at most 500 bytes, no whitespace or controls.
@@ -279,8 +283,8 @@ pub async fn create_product(pool: &PgPool, i: &ProductInput) -> AppResult<Produc
         return Err(AppError::Validation("error.validation"));
     };
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO products (id, group_id, name, slug, description, status, module, module_config, sort_order, image_url)
-         VALUES ($1,$2,$3,$4,COALESCE($5,''),COALESCE($6,'active'),NULLIF($7,''),COALESCE($8,'{{}}'::jsonb),COALESCE($9,0),COALESCE($10,''))
+        "INSERT INTO products (id, group_id, name, slug, description, status, module, module_config, sort_order, image_url, featured)
+         VALUES ($1,$2,$3,$4,COALESCE($5,''),COALESCE($6,'active'),NULLIF($7,''),COALESCE($8,'{{}}'::jsonb),COALESCE($9,0),COALESCE($10,''),COALESCE($11,false))
          RETURNING {PCOLS}"
     )))
     .bind(Uuid::new_v4())
@@ -293,6 +297,7 @@ pub async fn create_product(pool: &PgPool, i: &ProductInput) -> AppResult<Produc
     .bind(&i.module_config)
     .bind(i.sort_order)
     .bind(&i.image_url)
+    .bind(i.featured)
     .fetch_one(pool)
     .await
     .map_err(db_err)
@@ -309,7 +314,7 @@ pub async fn update_product(
             description = COALESCE($5, description), status = COALESCE($6, status),
             module = CASE WHEN $7::text IS NULL THEN module ELSE NULLIF($7, '') END,
             module_config = COALESCE($8, module_config), sort_order = COALESCE($9, sort_order),
-            image_url = COALESCE($10, image_url)
+            image_url = COALESCE($10, image_url), featured = COALESCE($11, featured)
          WHERE id = $1 RETURNING {PCOLS}"
     )))
     .bind(id)
@@ -322,6 +327,7 @@ pub async fn update_product(
     .bind(&i.module_config)
     .bind(i.sort_order)
     .bind(&i.image_url)
+    .bind(i.featured)
     .fetch_optional(pool)
     .await
     .map_err(db_err)
@@ -562,7 +568,7 @@ pub async fn products(
     let products: Vec<Product> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.{} FROM products p JOIN product_groups g ON g.id = p.group_id
          WHERE ($1 = FALSE OR (p.status = 'active' AND NOT g.hidden)) AND ($2::uuid IS NULL OR p.id = $2)
-         ORDER BY g.sort_order, p.sort_order, p.name",
+         ORDER BY p.featured DESC, g.sort_order, p.sort_order, p.name",
         PCOLS.replace(", ", ", p.")
     )))
     .bind(public)
