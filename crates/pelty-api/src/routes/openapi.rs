@@ -163,6 +163,7 @@ use utoipa::OpenApi;
         super::admin::verify_email,
         super::admin::list_audit,
         super::admin::audit_actions,
+        super::admin::audit_admins,
         super::admin::export_audit,
         super::i18n::languages,
         super::i18n::messages,

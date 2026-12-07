@@ -17,6 +17,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", get(list_users))
         .route("/admin/audit-logs", get(list_audit))
         .route("/admin/audit-logs/actions", get(audit_actions))
+        .route("/admin/audit-logs/admins", get(audit_admins))
         .route("/admin/audit-logs/export.csv", get(export_audit))
         .route("/admin/users/{id}/verify-email", post(verify_email))
 }
@@ -44,6 +45,12 @@ pub struct AuditQuery {
     pub actor: Option<String>,
     /// Actor user id (exact).
     pub actor_id: Option<uuid::Uuid>,
+    /// Staff actor id (WHMCS Admin filter). Ignored when `system=true`.
+    pub admin_id: Option<uuid::Uuid>,
+    /// Customer UUID (WHMCS client activity filter).
+    pub client_id: Option<uuid::Uuid>,
+    /// Customer UUID, email, organization or last-name prefix (resolved server-side).
+    pub client: Option<String>,
     /// Target, exact (usually an id).
     pub target: Option<String>,
     /// IP address or prefix.
@@ -69,15 +76,16 @@ pub fn parse_bound(v: &str, end: bool) -> Option<time::OffsetDateTime> {
     Some(d.midnight().assume_utc())
 }
 
-fn audit_filter(q: &AuditQuery) -> ApiResult<AuditFilter> {
-    let f = |v: &Option<String>| {
-        v.as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(|v| v.chars().take(200).collect::<String>())
-    };
+fn trim_filter(v: &Option<String>) -> Option<String> {
+    v.as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|v| v.chars().take(200).collect::<String>())
+}
+
+fn audit_filter_bounds(q: &AuditQuery) -> ApiResult<AuditFilter> {
     let bound = |v: &Option<String>, end| -> ApiResult<Option<time::OffsetDateTime>> {
-        match f(v) {
+        match trim_filter(v) {
             None => Ok(None),
             Some(v) => parse_bound(&v, end)
                 .map(Some)
@@ -90,17 +98,36 @@ fn audit_filter(q: &AuditQuery) -> ApiResult<AuditFilter> {
             return Err(AppError::Validation("error.invalid_range").into());
         }
     }
+    let system = q.system.unwrap_or(false);
     Ok(AuditFilter {
-        action: f(&q.action),
-        actor: f(&q.actor),
+        action: trim_filter(&q.action),
+        actor: trim_filter(&q.actor),
         actor_id: q.actor_id,
-        target: f(&q.target),
-        ip: f(&q.ip),
-        q: f(&q.q),
+        // System-only and a specific admin cannot both apply.
+        admin_id: if system { None } else { q.admin_id },
+        client_id: q.client_id,
+        target: trim_filter(&q.target),
+        ip: trim_filter(&q.ip),
+        q: trim_filter(&q.q),
         from,
         to,
-        system: q.system.unwrap_or(false),
+        system,
     })
+}
+
+async fn audit_filter(s: &AppState, q: &AuditQuery) -> ApiResult<AuditFilter> {
+    let mut f = audit_filter_bounds(q)?;
+    if f.client_id.is_none() {
+        if let Some(raw) = trim_filter(&q.client) {
+            // Unknown client → nil UUID so the query returns no rows (not a 422).
+            f.client_id = Some(
+                pelty_database::audit::resolve_client(&s.pool, &raw)
+                    .await?
+                    .unwrap_or(uuid::Uuid::nil()),
+            );
+        }
+    }
+    Ok(f)
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/audit-logs", params(AuditQuery), responses((status = 200), (status = 401), (status = 403), (status = 422)))]
@@ -115,7 +142,7 @@ pub async fn list_audit(
     }
     .bounds();
     let (items, total) =
-        pelty_database::audit::filter(&s.pool, &audit_filter(&q)?, limit, offset).await?;
+        pelty_database::audit::filter(&s.pool, &audit_filter(&s, &q).await?, limit, offset).await?;
     Ok(Json(
         json!({ "items": items, "page": page, "per_page": per, "total": total }),
     ))
@@ -133,6 +160,16 @@ pub async fn audit_actions(
     ))
 }
 
+/// Staff users for the WHMCS-style Admin filter (audit.read only).
+#[utoipa::path(get, path = "/api/v1/admin/audit-logs/admins", responses((status = 200), (status = 401), (status = 403)))]
+pub async fn audit_admins(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::AuditRead>,
+) -> ApiResult<Json<Value>> {
+    let items = pelty_database::audit::admins(&s.pool).await?;
+    Ok(Json(json!({ "items": items })))
+}
+
 /// Most rows one export returns (newest first).
 pub const AUDIT_EXPORT_MAX: i64 = 50_000;
 
@@ -146,7 +183,7 @@ pub async fn export_audit(
 ) -> ApiResult<Response> {
     use crate::csv::{Cell, Csv};
     use time::format_description::well_known::Rfc3339;
-    let filter = audit_filter(&q)?;
+    let filter = audit_filter(&s, &q).await?;
     let (rows, total) =
         pelty_database::audit::filter(&s.pool, &filter, AUDIT_EXPORT_MAX, 0).await?;
     let mut c = Csv::new(&[
@@ -177,27 +214,46 @@ pub async fn export_audit(
             Cell::Text(&meta),
         ]);
     }
-    pelty_database::audit::record(&s.pool, Some(u.user_id), "audit.exported", None, u.ip.as_deref(), json!({ "rows": rows.len(), "total": total, "query": {
-        "action": filter.action, "actor": filter.actor, "actor_id": filter.actor_id, "target": filter.target, "ip": filter.ip, "q": filter.q, "system": filter.system,
+    pelty_database::audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "audit.exported",
+        None,
+        u.ip.as_deref(),
+        json!({ "rows": rows.len(), "total": total, "query": {
+        "action": filter.action, "actor": filter.actor, "actor_id": filter.actor_id,
+        "admin_id": filter.admin_id, "client_id": filter.client_id,
+        "target": filter.target, "ip": filter.ip, "q": filter.q, "system": filter.system,
         "from": q.from, "to": q.to,
-    } })).await?;
-    let stamp = time::OffsetDateTime::now_utc().date();
-    Ok((
-        [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"audit-log-{stamp}.csv\""),
-            ),
-            (header::CACHE_CONTROL, "no-store".to_string()),
-            (
-                header::HeaderName::from_static("x-total-count"),
-                total.to_string(),
-            ),
-        ],
-        format!("\u{feff}{}", c.finish()),
+    } }),
     )
-        .into_response())
+    .await?;
+    let stamp = time::OffsetDateTime::now_utc().date();
+    let exported = rows.len();
+    let truncated = total > exported as i64;
+    let mut headers = vec![
+        (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"audit-log-{stamp}.csv\""),
+        ),
+        (header::CACHE_CONTROL, "no-store".to_string()),
+        (
+            header::HeaderName::from_static("x-total-count"),
+            total.to_string(),
+        ),
+        (
+            header::HeaderName::from_static("x-export-rows"),
+            exported.to_string(),
+        ),
+    ];
+    if truncated {
+        headers.push((
+            header::HeaderName::from_static("x-export-truncated"),
+            "true".to_string(),
+        ));
+    }
+    Ok((headers, format!("\u{feff}{}", c.finish())).into_response())
 }
 
 /// Mark a user's email address as confirmed (staff override). Idempotent.
