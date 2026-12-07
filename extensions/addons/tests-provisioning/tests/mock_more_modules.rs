@@ -434,6 +434,12 @@ async fn plesk_creates_client_and_subscription() {
             json!({"code": 0, "stdout": "ok", "stderr": ""}),
         ),
         ("POST", "/api/v2/cli/customer/call", 200, json!({"code": 0})),
+        (
+            "POST",
+            "/api/v2/server/session",
+            201,
+            json!({"id": "mock-plesk-sess"}),
+        ),
         ("DELETE", "/api/v2/domains/34", 200, json!({})),
         (
             "DELETE",
@@ -483,9 +489,26 @@ async fn plesk_creates_client_and_subscription() {
     )
     .await
     .unwrap();
+    let sso = p.sso_url(&c, &s, "tok").await.unwrap().unwrap();
     assert!(
-        p.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "Plesk SSO needs sso_url with {{token}}"
+        sso.contains("/enterprise/rsession_init.php?PLESKSESSID=mock-plesk-sess"),
+        "{sso}"
+    );
+    let sess: Value =
+        serde_json::from_str(&find(&reqs(&m), "POST", "/api/v2/server/session").body).unwrap();
+    assert_eq!(sess["login"], created.remote_id);
+    let staff = run_custom(p.as_ref(), "login", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(staff["url"], sso);
+    let templated = conn(
+        &url,
+        "plesk-key",
+        json!({ "sso_url": "{base_url}/consume?t={token}&u={remote_id}" }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "TOK").await.unwrap().unwrap(),
+        format!("{url}/consume?t=TOK&u={}", created.remote_id)
     );
     assert!(p.usage(&c, &s).await.unwrap().is_none());
     let r = reqs(&m);
@@ -651,6 +674,23 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     assert_eq!(b["domainName"], "alice.example");
     let s = svc(json!({}), Some(&made.remote_id), made.module_data);
     run(cp.as_ref(), "suspend", &cc, &s).await.unwrap();
+    assert_eq!(
+        cp.sso_url(&cc, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/")
+    );
+    let cp_tpl = conn(
+        &url,
+        "adminpw",
+        json!({ "sso_url": "{base_url}/bridge?t={token}&u={remote_id}" }),
+    );
+    assert_eq!(
+        cp.sso_url(&cp_tpl, &s, "TOK").await.unwrap().unwrap(),
+        format!("{url}/bridge?t=TOK&u={}", made.remote_id)
+    );
+    let staff = run_custom(cp.as_ref(), "login", &cc, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(staff["url"], format!("{url}/"));
     assert!(run(cp.as_ref(), "terminate", &cc, &s)
         .await
         .unwrap_err()
