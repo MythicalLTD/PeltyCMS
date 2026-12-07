@@ -79,7 +79,7 @@ export function suggestText(subject: string, body: string): string | null {
   return /[\p{L}\p{N}]{3,}/u.test(s) ? s.slice(0, 300) : null;
 }
 
-export interface CsatSummary { ratings: number; avg_rating: string | null; csat: string | null; rated_tickets_share: string | null; r1: number; r2: number; r3: number; r4: number; r5: number }
+export interface CsatSummary { ratings: number; avg_rating: string | null; csat: string | null; rated_tickets_share: string | null; feedback_requests: number; awaiting_rating: number; r1: number; r2: number; r3: number; r4: number; r5: number }
 export interface CsatGroup { id: string | null; name: string; ratings: number; avg_rating: string | null; csat: string | null }
 export interface CsatComment { ticket_id: string; number: number; subject: string; customer_name: string; staff_name: string | null; rating: number; comment: string; rated_at: string }
 export interface CsatReport { summary: CsatSummary; by_department: CsatGroup[]; by_staff: CsatGroup[]; comments: CsatComment[] }

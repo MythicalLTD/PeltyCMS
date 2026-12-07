@@ -721,6 +721,8 @@ pub async fn admin_update(
     if let Some(p) = b.priority.as_deref() {
         priority(Some(p))?;
     }
+    let prev = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let was_closed = prev.status == "closed";
     if let Some(Some(a)) = b.assigned_to {
         let staff = users::find(&s.pool, a).await?.is_some_and(|x| x.is_active)
             && users::permissions(&s.pool, a)
@@ -766,7 +768,7 @@ pub async fn admin_update(
         ));
     }
     let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
-    if b.status.as_deref() == Some("closed") {
+    if !was_closed && t.status == "closed" {
         request_feedback(&s, &t).await;
     }
     detail(&s, t, true).await

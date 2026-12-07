@@ -177,6 +177,7 @@ mod ticket_ai_flow;
 mod ticket_attachments_flow;
 mod ticket_auto_close_flow;
 mod ticket_edit_flow;
+mod ticket_feedback_flow;
 mod ticket_macros_flow;
 mod ticket_notify_flow;
 mod ticket_sla_flow;
