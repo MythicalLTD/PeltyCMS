@@ -7217,5 +7217,13 @@
   "audit.event.security.client_password_policy_updated": "Client password policy updated",
   "content.related_articles": "Gerelateerde artikelen",
   "content.related_hint": "Optionele handmatige koppelingen op de artikelpagina. Zonder selectie worden overeenkomende tags of dezelfde categorie gebruikt.",
-  "content.related_none": "Maak een ander artikel om het hier te koppelen."
+  "content.related_none": "Maak een ander artikel om het hier te koppelen.",
+  "general.f.ordering.require_email_verification": "E-mailverificatie verplicht vóór bestellen of tickets",
+  "auth.verify.gate": "Bevestig je e-mailadres voordat je kunt bestellen of een ticket openen. We hebben je een link gestuurd.",
+  "auth.verify.gate_short": "Bevestig e-mail om door te gaan.",
+  "auth.verify.gate_title": "E-mailbevestiging vereist",
+  "auth.verify.gate_help": "Open de link in de e-mail of stuur die hieronder opnieuw. Bestellen en nieuwe tickets blijven geblokkeerd tot je adres is bevestigd.",
+  "error.email_verification_required": "Bevestig je e-mail voordat je bestelt of een ticket opent",
+  "admin.users.unverified": "E-mail niet geverifieerd",
+  "admin.users.marked_verified": "E-mail als geverifieerd gemarkeerd"
 }

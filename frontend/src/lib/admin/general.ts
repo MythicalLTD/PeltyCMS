@@ -59,3 +59,4 @@ export function applyCustomCode(doc: Document, c: CustomCode | undefined) {
   put("pelty-custom-head-js", "script", c?.head_js ?? "", doc.head);
   put("pelty-custom-footer-js", "script", c?.footer_js ?? "", doc.body);
 }
+  ordering: { default_order_form: string; tos_required: boolean; allow_domain_only: boolean; show_cart_after_add: boolean; grace_days: number; enable_promo_field: boolean; require_email_verification?: boolean };

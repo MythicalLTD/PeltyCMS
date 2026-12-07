@@ -29,6 +29,7 @@ import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
 import { SsoButtons } from "@/components/account/SsoButtons";
+import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/account/VerifyBanner";
 import { Captcha } from "@/components/Captcha";
 import { GuestCheckoutCard, useGuestCheckout } from "@/components/store/GuestCheckout";
 import { badIdentity, PlayerDetailsCard } from "@/components/store/PlayerDetails";
@@ -451,6 +452,7 @@ export function CheckoutPage() {
   const { t, tCode } = useI18n();
   const nav = useNavigate();
   const { data: me } = useMe();
+  const emailGate = useEmailVerifyBlocksOrder();
   const { id, view, loading } = useStoreCart();
   const cart = view && !view.cart.order_id ? view.cart : null;
   const productIds = useMemo(() => [...new Set(cart?.items.map((l) => l.product_id) ?? [])], [cart]);
@@ -535,6 +537,7 @@ export function CheckoutPage() {
         ) : (
           <>
             <Card><CardHeader><CardTitle>{t("store.account_step")}</CardTitle><CardDescription>{t("store.signed_in_as", { email: me.email })}</CardDescription></CardHeader></Card>
+            <EmailVerifyOrderGate />
             <PlayerDetailsCard games={idGames} typed={typed} shown={shown} missing={missingIds}
               onChange={(g, f, v) => setTyped((x) => ({ ...x, [g]: { ...x[g], [f]: v } }))} />
           </>
@@ -599,7 +602,7 @@ export function CheckoutPage() {
           <Totals view={view!} />
         </CardContent>
         {(me || !guest) && <div className="px-6"><Captcha form="checkout" signedIn={!!me} /></div>}
-        <CardFooter><Button className="w-full" disabled={!me || !view!.preview || place.isPending} onClick={submit}><ShoppingCartIcon aria-hidden />{t("store.place_order")}</Button></CardFooter>
+        <CardFooter><Button className="w-full" disabled={!me || emailGate || !view!.preview || place.isPending} onClick={submit}><ShoppingCartIcon aria-hidden />{t("store.place_order")}</Button></CardFooter>
       </Card>
     </div>
   );

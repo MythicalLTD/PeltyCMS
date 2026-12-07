@@ -299,3 +299,7 @@ mod tests {
         assert!(validate(&s).is_ok());
     }
 }
+    /// WHMCS-style: block orders and new support tickets until the account email is verified.
+    pub require_email_verification: bool,
+            require_email_verification: false,
+        assert!(!s.ordering.require_email_verification);

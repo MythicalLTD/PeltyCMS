@@ -113,3 +113,31 @@ import { ArrowsMergeIcon, KeyIcon, LockIcon, UserSwitchIcon } from "@phosphor-ic
       <Dialog open={open} onOpenChange={setOpen}>
           <DialogHeader><DialogTitle>{t("client_actions.merge")}</DialogTitle><DialogDescription>{t("client_actions.merge_hint")}</DialogDescription></DialogHeader>
           <DialogFooter><Button variant="destructive" disabled={!into || into === customerId || busy} onClick={() => void merge()}>{t("client_actions.merge_confirm")}</Button></DialogFooter>
+import { ArrowsMergeIcon, CheckCircleIcon, LockIcon, UserSwitchIcon } from "@phosphor-icons/react";
+import { useMe } from "@/lib/auth";
+/** Admin actions on a client: sign in as client, close account, merge into another client, force-verify email. */
+export function ClientAccountActions({
+  customerId,
+  closed,
+  ownerUserId,
+  emailVerifiedAt,
+}: {
+  customerId: string;
+  closed?: boolean;
+  ownerUserId?: string | null;
+  emailVerifiedAt?: string | null;
+}) {
+  const me = useMe();
+  const [verifying, setVerifying] = useState(false);
+  const canForceVerify = !!ownerUserId && !emailVerifiedAt && (me.data?.permissions ?? []).includes("users.manage");
+  const forceVerify = async () => {
+    if (!ownerUserId) return;
+    setVerifying(true);
+      await api(`/admin/users/${ownerUserId}/verify-email`, { method: "POST" });
+      toast.success(t("admin.users.marked_verified"));
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+    } catch (e) { fail(e); } finally { setVerifying(false); }
+      {canForceVerify && (
+        <Button size="sm" variant="outline" disabled={verifying} onClick={() => void forceVerify()}>
+          <CheckCircleIcon />{t("admin.users.mark_verified")}
+        </Button>

@@ -328,6 +328,7 @@ pub async fn client_order(
 ) -> ApiResult<Json<Value>> {
     let c = customer_for(&s, &u, "domains").await?;
     pelty_database::kyc::ensure_can_order(&s.pool, c).await?;
+    pelty_database::users::ensure_verified_for_order(&s.pool, c).await?;
     if b.kind != "register" && b.kind != "transfer" {
         return Err(AppError::Validation("error.validation").into());
     }

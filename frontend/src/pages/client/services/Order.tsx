@@ -453,3 +453,7 @@ import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bu
   const cross = wantRecs ? crossSells(recs, cart, pid, recsMax).map(byId).filter((p): p is CatalogProduct => !!p) : [];
 import { RelatedProducts } from "@/components/store/RelatedProducts";
         <RelatedProducts title={t("cross_sell.title")} products={cross} currency={currency} onAdd={(p) => addProduct(p, cycle)} />
+import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/account/VerifyBanner";
+  const emailGate = useEmailVerifyBlocksOrder();
+          <EmailVerifyOrderGate />
+        <CardFooter><Button className="w-full" disabled={emailGate || items.length === 0 || place.isPending || (!!form && missingAnswers(form.fields, answers).length > 0)} onClick={() => place.mutate()}><ShoppingCartIcon aria-hidden />{t("order.place")}</Button></CardFooter>

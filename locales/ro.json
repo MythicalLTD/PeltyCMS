@@ -7217,5 +7217,13 @@
   "audit.event.security.client_password_policy_updated": "Politica parolelor clienților a fost actualizată",
   "content.related_articles": "Articole asemănătoare",
   "content.related_hint": "Legături manuale opționale pe pagina articolului. Fără selecție se folosesc etichetele comune sau aceeași categorie.",
-  "content.related_none": "Creează un alt articol pentru a-l lega aici."
+  "content.related_none": "Creează un alt articol pentru a-l lega aici.",
+  "general.f.ordering.require_email_verification": "Solicită verificarea e-mailului înainte de comandă sau tichet",
+  "auth.verify.gate": "Confirmă adresa de e-mail înainte de a plasa o comandă sau a deschide un tichet. Ți-am trimis un link.",
+  "auth.verify.gate_short": "Confirmă e-mailul pentru a continua.",
+  "auth.verify.gate_title": "Este necesară confirmarea e-mailului",
+  "auth.verify.gate_help": "Deschide linkul din e-mail sau cere unul nou mai jos. Comenzile și tichetele noi rămân blocate până confirmi adresa.",
+  "error.email_verification_required": "Confirmă e-mailul înainte de a comanda sau a deschide un tichet",
+  "admin.users.unverified": "E-mail neverificat",
+  "admin.users.marked_verified": "E-mail marcat ca verificat"
 }

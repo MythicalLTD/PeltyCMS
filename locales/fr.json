@@ -7217,5 +7217,13 @@
   "audit.event.security.client_password_policy_updated": "Client password policy updated",
   "content.related_articles": "Articles associés",
   "content.related_hint": "Liens manuels optionnels affichés sur la page de l'article. Sinon, les balises partagées ou la même catégorie sont utilisées.",
-  "content.related_none": "Créez un autre article pour le lier ici."
+  "content.related_none": "Créez un autre article pour le lier ici.",
+  "general.f.ordering.require_email_verification": "Exiger la vérification de l’e-mail avant commande ou ticket",
+  "auth.verify.gate": "Confirmez votre e-mail avant de pouvoir commander ou ouvrir un ticket. Nous vous avons envoyé un lien.",
+  "auth.verify.gate_short": "Confirmez l’e-mail pour continuer.",
+  "auth.verify.gate_title": "Confirmation d’e-mail requise",
+  "auth.verify.gate_help": "Ouvrez le lien reçu par e-mail, ou renvoyez-le ci-dessous. Les commandes et nouveaux tickets restent bloqués tant que l’adresse n’est pas confirmée.",
+  "error.email_verification_required": "Confirmez votre e-mail avant de commander ou d’ouvrir un ticket",
+  "admin.users.unverified": "E-mail non vérifié",
+  "admin.users.marked_verified": "E-mail marqué comme vérifié"
 }

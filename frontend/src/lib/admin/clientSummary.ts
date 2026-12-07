@@ -15,3 +15,5 @@ export const CLIENT_TABS = ["summary", "contacts", "services", "domains", "invoi
 export function displayName(c: { first_name: string; last_name: string; organization: string; email: string }): string {
   return `${c.first_name} ${c.last_name}`.trim() || c.organization || c.email;
 }
+  customer: { id: string; email: string; first_name: string; last_name: string; organization: string; status: string; currency: string; phone: string; address_line1: string; address_line2: string; city: string; region: string; postal_code: string; country: string; tax_id: string; created_at: string; owner_user_id?: string | null; email_verified_at?: string | null };
+  notes: { id: string; body: string; sticky: boolean; created_at: string; author: string | null }[];

@@ -298,6 +298,7 @@ pub(crate) async fn place_order(
     creator: Option<&str>,
 ) -> ApiResult<(orders::Order, invoices::Invoice)> {
     pelty_database::kyc::ensure_can_order(&s.pool, cid).await?;
+    pelty_database::users::ensure_verified_for_order(&s.pool, cid).await?;
     // Pre-event: addons may cancel, or set/clear the coupon code.
     let pre = crate::addon_ext::pre_event(
         s,

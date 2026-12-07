@@ -7224,5 +7224,13 @@
   "audit.event.security.client_password_policy_updated": "Client password policy updated",
   "content.related_articles": "Related articles",
   "content.related_hint": "Optional manual links shown on the article page. If none are set, matching tags or the same category are used.",
-  "content.related_none": "Create another article to link it here."
+  "content.related_none": "Create another article to link it here.",
+  "general.f.ordering.require_email_verification": "Require email verification before ordering or opening tickets",
+  "auth.verify.gate": "Confirm your email before you can place an order or open a ticket. We sent you a link.",
+  "auth.verify.gate_short": "Confirm your email to continue.",
+  "auth.verify.gate_title": "Email confirmation required",
+  "auth.verify.gate_help": "Open the link we emailed you, or resend it below. Ordering and new tickets stay locked until your address is confirmed.",
+  "error.email_verification_required": "Confirm your email before ordering or opening a ticket",
+  "admin.users.unverified": "Email unverified",
+  "admin.users.marked_verified": "Email marked as verified"
 }

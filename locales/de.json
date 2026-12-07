@@ -7217,5 +7217,13 @@
   "audit.event.security.client_password_policy_updated": "Client password policy updated",
   "content.related_articles": "Verwandte Artikel",
   "content.related_hint": "Optionale manuelle Verknüpfungen auf der Artikelseite. Ohne Auswahl werden passende Tags oder dieselbe Kategorie verwendet.",
-  "content.related_none": "Erstellen Sie einen weiteren Artikel, um ihn hier zu verknüpfen."
+  "content.related_none": "Erstellen Sie einen weiteren Artikel, um ihn hier zu verknüpfen.",
+  "general.f.ordering.require_email_verification": "E-Mail-Bestätigung vor Bestellung oder Ticket verlangen",
+  "auth.verify.gate": "Bestätigen Sie Ihre E-Mail, bevor Sie bestellen oder ein Ticket öffnen können. Wir haben Ihnen einen Link gesendet.",
+  "auth.verify.gate_short": "E-Mail bestätigen, um fortzufahren.",
+  "auth.verify.gate_title": "E-Mail-Bestätigung erforderlich",
+  "auth.verify.gate_help": "Öffnen Sie den Link in der E-Mail oder senden Sie ihn unten erneut. Bestellungen und neue Tickets bleiben gesperrt, bis die Adresse bestätigt ist.",
+  "error.email_verification_required": "Bestätigen Sie Ihre E-Mail vor Bestellung oder Ticket",
+  "admin.users.unverified": "E-Mail nicht bestätigt",
+  "admin.users.marked_verified": "E-Mail als bestätigt markiert"
 }

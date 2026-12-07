@@ -167,3 +167,4 @@ function LinksCard({ links }: { links: readonly { to: string; key: string }[] })
     </div>
   );
 }
+  ordering: [["default_order_form", { select: [] }], ["tos_required", "bool"], ["allow_domain_only", "bool"], ["show_cart_after_add", "bool"], ["enable_promo_field", "bool"], ["require_email_verification", "bool"], ["grace_days", "number"]],
