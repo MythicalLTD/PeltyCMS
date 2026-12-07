@@ -35,6 +35,7 @@ pelty-addon-gateway-gocardless = { path = "../../extensions/addons/gocardless", 
 pelty-addon-gateway-crypto = { path = "../../extensions/addons/crypto", default-features = false }
 pelty-addon-gateway-paddle = { path = "../../extensions/addons/paddle", default-features = false }
 pelty-addon-gateway-adyen = { path = "../../extensions/addons/adyen", default-features = false }
+pelty-addon-gateway-sepa = { path = "../../extensions/addons/sepa", default-features = false }
 pelty-addon-gateway-manual = { path = "../../extensions/addons/manual", default-features = false }
 pelty-addon-gateway-custom = { path = "../../extensions/addons/custom", default-features = false }
 tokio = { workspace = true }

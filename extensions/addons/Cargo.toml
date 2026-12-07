@@ -41,6 +41,7 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "sepa",
     "manual",
     "custom",
     "prov-pterodactyl",

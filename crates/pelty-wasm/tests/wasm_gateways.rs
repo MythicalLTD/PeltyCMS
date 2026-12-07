@@ -675,6 +675,68 @@ mod adyen {
     }
 }
 
+mod sepa {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("sepa", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_sepa::sepa::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn instructions_and_webhook() {
+        let gw = factory(&cfg(
+            "sepa",
+            serde_json::json!({
+                "creditor_name": "Acme Hosting SRL",
+                "creditor_iban": "DE89370400440532013000",
+                "creditor_bic": "COBADEFFXXX",
+                "creditor_id": "DE98ZZZ09999999999",
+            }),
+            &[("webhook_secret", "whs")],
+            &MockTransport::new(),
+        ))
+        .unwrap();
+        match gw.create_payment(&req("12.34", "EUR")).await.unwrap() {
+            PaymentInit::Instructions {
+                text,
+                reference,
+                amount,
+                currency,
+            } => {
+                assert!(text.contains("SEPA-pay_1"));
+                assert!(text.contains("DE89370400440532013000"));
+                assert_eq!(reference, "INV-7");
+                assert_eq!((amount.as_str(), currency.as_str()), ("12.34", "EUR"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            gw.complete_payment("SEPA-pay_1", &std::collections::HashMap::new())
+                .await
+                .unwrap(),
+            CompleteStatus::Pending
+        );
+        let body = r#"{"id":"evt_1","event":"sepa.settled","mandate_ref":"SEPA-pay_1","payment_id":"pay_1"}"#;
+        let sig = "4f3fa447b66bd144b23249b87fe14a2aa0f49921bd61cfe5e1db5115d7d904f2";
+        let e = gw
+            .parse_webhook(&hdrs(&[("x-sepa-signature", sig)]), body.as_bytes(), 0)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (
+                WebhookKind::PaymentSucceeded,
+                Some("SEPA-pay_1"),
+                Some("pay_1")
+            )
+        );
+        assert_eq!(classify("sepa.chargeback"), WebhookKind::Disputed);
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

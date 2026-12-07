@@ -3196,6 +3196,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-sepa"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "time",
+]
+
+[[package]]
 name = "pelty-addon-gateway-stripe"
 version = "0.1.0"
 dependencies = [
@@ -3375,6 +3392,7 @@ dependencies = [
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-sepa",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
@@ -3676,6 +3694,7 @@ dependencies = [
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-sepa",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
