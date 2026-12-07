@@ -267,6 +267,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("quote.duplicated", "Staff duplicated a quote as a new draft.", &[f("quote_id", "uuid", "New draft"), f("from", "uuid", "Source quote"), f("by", "uuid", "Staff user")]),
     domain("quote.accepted", "A quote was accepted (an invoice is issued).", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), o("invoice_id", "uuid", "Invoice issued for it"), o("by_staff", "bool", "Accepted by staff, not the customer"), o("by", "uuid", "Staff user who force-accepted")]),
     domain("quote.declined", "The customer declined a quote.", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer")]),
+    domain("quote.expiring_soon", "Daily reminder: a sent quote expires in a few days.", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), f("days_left", "int", "Days until valid_until")]),
     domain("affiliate.payout_requested", "An affiliate asked for a payout.", &[f("affiliate_id", "uuid", "Affiliate"), f("payout_id", "uuid", "Payout"), f("amount", "decimal", "Amount"), f("currency", "string", "ISO 4217 code")]),
     domain("affiliate.payout_processed", "Staff approved, paid, or rejected an affiliate payout.", &[f("payout_id", "uuid", "Payout"), f("status", "string", "approved, paid, or rejected")]),
     // ---- pre-events (addon hooks) ----

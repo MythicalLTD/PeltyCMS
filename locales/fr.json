@@ -6996,5 +6996,13 @@
   "tickets.escalated": "Escaladé",
   "mass.set_department": "Changer de département",
   "audit.event.ticket.transferred": "Ticket transféré",
-  "error.ticket_transfer_same": "Choisissez un autre département."
+  "error.ticket_transfer_same": "Choisissez un autre département.",
+  "email.name.quote_expiry_soon": "Quote expires soon",
+  "email.quote_expiry_soon.subject": "Quote {{quote_number}} expires in {{days_left}} day(s)",
+  "email.quote_expiry_soon.body": "Hi {{name}},\n\nQuote {{quote_number}} ({{subject}}) for {{total}} is valid until {{valid_until}} ({{days_left}} day(s) left).\n\nReview, accept or decline it here: {{link}}\n\n{{company}}",
+  "quote_reminders.title": "Quote expiry reminders",
+  "quote_reminders.hint": "Mail clients before a sent quote reaches its valid-until date. Each threshold is sent once per quote.",
+  "quote_reminders.enabled": "Send reminders before quote expiry",
+  "quote_reminders.days_before": "Days before expiry (1-60, up to 5)",
+  "automation.task.billing.quote_expiry_reminders": "Quote expiry reminders"
 }

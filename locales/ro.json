@@ -6996,5 +6996,13 @@
   "tickets.escalated": "Escaladat",
   "mass.set_department": "Schimbă departamentul",
   "audit.event.ticket.transferred": "Tichet transferat",
-  "error.ticket_transfer_same": "Alege un alt departament."
+  "error.ticket_transfer_same": "Alege un alt departament.",
+  "email.name.quote_expiry_soon": "Ofertă pe cale să expire",
+  "email.quote_expiry_soon.subject": "Oferta {{quote_number}} expiră în {{days_left}} zi(le)",
+  "email.quote_expiry_soon.body": "Bună {{name}},\n\nOferta {{quote_number}} ({{subject}}) de {{total}} este valabilă până la {{valid_until}} ({{days_left}} zi(le) rămase).\n\nRevizuiește, acceptă sau respinge aici: {{link}}\n\n{{company}}",
+  "quote_reminders.title": "Remindere expirare oferte",
+  "quote_reminders.hint": "Trimite email clienților înainte ca o ofertă trimisă să ajungă la data de valabilitate. Fiecare prag este trimis o singură dată per ofertă.",
+  "quote_reminders.enabled": "Trimite remindere înainte de expirarea ofertei",
+  "quote_reminders.days_before": "Zile înainte de expirare (1-60, maxim 5)",
+  "automation.task.billing.quote_expiry_reminders": "Remindere expirare oferte"
 }

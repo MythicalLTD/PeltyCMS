@@ -24,6 +24,7 @@ export interface QueueItem { id: string; number: number; customer_id: string; cu
 export interface BulkResult { id: string; ok: boolean; error?: string; result?: unknown }
 export interface BulkResponse { ok: number; failed: number; results: BulkResult[] }
 export interface DueReminders { enabled: boolean; days_before: number[] }
+export type QuoteExpiryReminders = DueReminders
 
 /** Parse "7, 3,3" into sorted unique positive days (invalid parts dropped). */
 export function parseDays(s: string): number[] {
@@ -250,6 +251,45 @@ function RemindersTab() {
   );
 }
 
+function QuoteExpiryRemindersTab() {
+  const { t, tCode } = useI18n();
+  const q = useQuery({ queryKey: ["admin", "quote-expiry-reminders"], queryFn: () => api<QuoteExpiryReminders>("/admin/settings/quote-expiry-reminders") });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? false);
+  const [days, setDays] = useState(q.data ? q.data.days_before.join(", ") : "");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setDays(q.data.days_before.join(", "));
+    }
+  }
+  const m = useMutation({
+    mutationFn: () => api<QuoteExpiryReminders>("/admin/settings/quote-expiry-reminders", { method: "PUT", body: { enabled, days_before: parseDays(days) } }),
+    onSuccess: (v) => setDays(v.days_before.join(", ")),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("quote_reminders.title")}</CardTitle>
+        <CardDescription>{t("quote_reminders.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="q-on">{t("quote_reminders.enabled")}</Label>
+          <Switch id="q-on" checked={enabled} onCheckedChange={setEnabled} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="q-days">{t("quote_reminders.days_before")}</Label>
+          <Input id="q-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7, 3, 1" />
+        </div>
+        <FormError message={errMsg(m.error, tCode)} />
+        <Button disabled={m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminBillingToolsPage() {
   const { t } = useI18n();
   return (
@@ -261,11 +301,13 @@ export function AdminBillingToolsPage() {
           <TabsTrigger value="rules">{t("approval.rules")}</TabsTrigger>
           <TabsTrigger value="invoices">{t("bulk.invoices")}</TabsTrigger>
           <TabsTrigger value="reminders">{t("reminders.title")}</TabsTrigger>
+          <TabsTrigger value="quote-reminders">{t("quote_reminders.title")}</TabsTrigger>
         </TabsList>
         <TabsContent value="queue"><QueueTab /></TabsContent>
         <TabsContent value="rules"><RulesTab /></TabsContent>
         <TabsContent value="invoices"><InvoicesTab /></TabsContent>
         <TabsContent value="reminders"><RemindersTab /></TabsContent>
+        <TabsContent value="quote-reminders"><QuoteExpiryRemindersTab /></TabsContent>
       </Tabs>
     </div>
   );
