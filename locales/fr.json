@@ -2301,7 +2301,7 @@
   "addons.desc.gateway.manual": "Manual bank transfer with instructions on the invoice.",
   "addons.desc.gateway.stripe": "Cards via Stripe Checkout, saved cards, refunds.",
   "addons.desc.gateway.paypal": "PayPal Orders v2 with capture and refunds.",
-  "addons.desc.gateway.mollie": "Mollie payments (iDEAL, cards, SEPA).",
+  "addons.desc.gateway.mollie": "Paiements Mollie (iDEAL, Bancontact, cartes, SEPA).",
   "addons.desc.gateway.razorpay": "Razorpay payment links.",
   "addons.desc.gateway.crypto": "Cryptocurrency checkout.",
   "addons.desc.gateway.paddle": "Paddle-style merchant of record checkout.",
@@ -7818,5 +7818,10 @@
   "addons.desc.gateway.wechatpay": "Accepter WeChat Pay H5 dans le checkout PeltyCMS.",
   "addons.desc.gateway.amazon-pay": "Amazon Pay Checkout v2 redirect with signed webhooks and refunds.",
   "addons.desc.gateway.wise": "Wise (TransferWise) quotes, bank-transfer pay-in and payouts.",
-  "addons.desc.gateway.sepa": "Accepter les paiements par prélèvement SEPA au paiement"
+  "addons.desc.gateway.sepa": "Accepter les paiements par prélèvement SEPA au paiement",
+  "gateways.setting.payment_method": "Moyen de paiement",
+  "gateways.setting.payment_method.auto": "Auto (toutes les méthodes Mollie)",
+  "gateways.setting.payment_method.ideal": "iDEAL",
+  "gateways.setting.payment_method.bancontact": "Bancontact",
+  "gateways.payment_method_hint": "Épinglez iDEAL ou Bancontact, ou laissez Auto pour que Mollie affiche toutes les méthodes activées sur le profil. Commencez avec une clé API test_."
 }

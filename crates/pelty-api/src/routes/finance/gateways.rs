@@ -775,3 +775,21 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         let c = d.capabilities;
         assert!(c.checkout && c.webhooks && c.refunds && c.recurring);
         assert_eq!(maturity("amazon-pay"), "mock");
+        "manual" => "local",
+/// Client-facing label when Mollie (or similar) pins Bancontact / iDEAL.
+fn method_display_name(config: &Value) -> Option<&'static str> {
+    match config.get("payment_method").and_then(|v| v.as_str()) {
+        Some("ideal") => Some("iDEAL"),
+        Some("bancontact") => Some("Bancontact"),
+            .or_else(|| method_display_name(&r.config))
+    use super::{default_maturity, method_display_name, vendored_gateway_maturity};
+    use serde_json::json;
+        assert_eq!(vendored_gateway_maturity("mollie"), Some("sandbox"));
+    fn mollie_method_labels() {
+        assert_eq!(method_display_name(&json!({"payment_method":"ideal"})), Some("iDEAL"));
+        assert_eq!(
+            method_display_name(&json!({"payment_method":"bancontact"})),
+            Some("Bancontact")
+        );
+        assert_eq!(method_display_name(&json!({"payment_method":"auto"})), None);
+        assert_eq!(method_display_name(&json!({})), None);

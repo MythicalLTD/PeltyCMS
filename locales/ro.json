@@ -2301,7 +2301,7 @@
   "addons.desc.gateway.manual": "Transfer bancar manual, cu instrucțiuni pe factură.",
   "addons.desc.gateway.stripe": "Carduri prin Stripe Checkout, carduri salvate, rambursări.",
   "addons.desc.gateway.paypal": "PayPal Orders v2 cu captură și rambursări.",
-  "addons.desc.gateway.mollie": "Plăți Mollie (iDEAL, carduri, SEPA).",
+  "addons.desc.gateway.mollie": "Plăți Mollie (iDEAL, Bancontact, carduri, SEPA).",
   "addons.desc.gateway.razorpay": "Linkuri de plată Razorpay.",
   "addons.desc.gateway.crypto": "Plată cu criptomonede.",
   "addons.desc.gateway.paddle": "Checkout tip Paddle (merchant of record).",
@@ -7818,5 +7818,10 @@
   "addons.desc.gateway.wechatpay": "Acceptă WeChat Pay H5 în checkout-ul PeltyCMS.",
   "addons.desc.gateway.amazon-pay": "Amazon Pay Checkout v2: redirect, webhook-uri semnate și rambursări.",
   "addons.desc.gateway.wise": "Wise (TransferWise) quotes, bank-transfer pay-in and payouts.",
-  "addons.desc.gateway.sepa": "Acceptă plăți prin debitare directă SEPA la checkout"
+  "addons.desc.gateway.sepa": "Acceptă plăți prin debitare directă SEPA la checkout",
+  "gateways.setting.payment_method": "Metodă de plată",
+  "gateways.setting.payment_method.auto": "Auto (toate metodele Mollie)",
+  "gateways.setting.payment_method.ideal": "iDEAL",
+  "gateways.setting.payment_method.bancontact": "Bancontact",
+  "gateways.payment_method_hint": "Fixează iDEAL sau Bancontact, sau lasă Auto ca Mollie să arate toate metodele activate pe profil. Începe cu o cheie API test_."
 }
