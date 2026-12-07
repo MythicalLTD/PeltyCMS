@@ -161,3 +161,33 @@ pub async fn remove(
     ));
     Ok(Json(json!({ "ok": true })))
 }
+//! (`status.manage`). Every status change is recorded as a timeline update.
+//! Optional `server_id` / `product_id` links highlight issues for signed-in
+//! clients whose services match (WHMCS-style "affects you").
+use axum::http::HeaderMap;
+/// Optional customer for the public page (same pattern as the storefront).
+async fn maybe_customer(s: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+    let tok = crate::extract::cookie(headers, crate::extract::SESSION_COOKIE)?;
+    let ctx = pelty_database::sessions::resolve(
+        &pelty_auth::token::hash(&tok),
+        s.auth.idle,
+        time::Duration::seconds(60),
+    .await
+    .ok()??;
+    if pelty_database::storefront::contact_for_user(&s.pool, ctx.user_id)
+        .await
+        .ok()?
+        .is_some()
+    {
+        return None;
+    }
+    s.clients().id_for_user(ctx.user_id).await.ok()
+/// When a client session is present, matching server/product links set `affects_me`.
+pub async fn public_status(
+    headers: HeaderMap,
+    let mut items = ns::list(&s.pool, true, 100).await?;
+    if let Some(cid) = maybe_customer(&s, &headers).await {
+        ns::annotate_affects_me(&s.pool, &mut items, cid).await?;
+    }
+        json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),
+        json!({ "status": b.status, "server_id": b.server_id, "product_id": b.product_id }),

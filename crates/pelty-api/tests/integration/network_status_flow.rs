@@ -117,6 +117,8 @@ async fn network_issues_public_and_admin() {
         .unwrap()
         .clone();
     assert_eq!(it["kind"], "degraded");
+    assert_eq!(it["affects_me"], false);
+    assert!(it["server_id"].is_null());
 
     // Timeline update resolving it sets ends_at.
     let r = call(
@@ -224,4 +226,158 @@ async fn network_issues_public_and_admin() {
         .status,
         StatusCode::NO_CONTENT
     );
+}
+
+#[tokio::test]
+async fn network_issue_service_linkage_affects_client() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let other = sess(&app, &st, "customer").await;
+    // Ensure customer rows exist (public status uses optional session → customer id).
+    call(&app, "GET", "/api/v1/client/services", None, &cust.h()).await;
+    call(&app, "GET", "/api/v1/client/services", None, &other.h()).await;
+    let (pid, _, _) = seed_product(&app, &admin).await;
+
+    // Seed a provisioning server row directly (module registry not required for linkage).
+    let server_id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO servers (id, name, module, base_url, api_key_sealed)
+         VALUES (gen_random_uuid(), 'EU-1', 'example', 'https://panel.test', decode('00','hex'))
+         RETURNING id",
+    )
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+
+    // Customer's service sits on that server.
+    sqlx::query(
+        "INSERT INTO services (id, customer_id, product_id, status, cycle, currency, recurring_amount, next_due_date, server_id)
+         SELECT gen_random_uuid(), c.id, $2::uuid, 'active', 'monthly', c.currency, 0, CURRENT_DATE + 30, $3
+         FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1",
+    )
+    .bind(&cust.email)
+    .bind(uuid::Uuid::parse_str(&pid).unwrap())
+    .bind(server_id)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+
+    // Unknown server_id rejected.
+    let bad = call(
+        &app,
+        "POST",
+        "/api/v1/admin/network-issues",
+        Some(json!({
+            "title": "Bad link",
+            "kind": "outage",
+            "priority": "high",
+            "status": "investigating",
+            "server_id": uuid::Uuid::new_v4()
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        bad.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        bad.body
+    );
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/network-issues",
+        Some(json!({
+            "title": "EU-1 maintenance",
+            "component": "EU-1",
+            "kind": "maintenance",
+            "priority": "medium",
+            "status": "scheduled",
+            "server_id": server_id,
+            "product_id": pid
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+
+    let anon = call(&app, "GET", "/api/v1/public/network-status", None, &[]).await;
+    let it = anon.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(it["affects_me"], false);
+    assert_eq!(it["server_id"], server_id.to_string());
+    assert_eq!(it["product_id"], pid);
+    assert_eq!(it["server_name"], "EU-1");
+
+    let mine = call(
+        &app,
+        "GET",
+        "/api/v1/public/network-status",
+        None,
+        &cust.h(),
+    )
+    .await;
+    let it = mine.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(it["affects_me"], true, "{:?}", it);
+
+    let theirs = call(
+        &app,
+        "GET",
+        "/api/v1/public/network-status",
+        None,
+        &other.h(),
+    )
+    .await;
+    let it = theirs.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(it["affects_me"], false, "{:?}", it);
+
+    // Clear linkage via update.
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/network-issues/{id}"),
+        Some(json!({
+            "title": "EU-1 maintenance",
+            "kind": "maintenance",
+            "priority": "medium",
+            "status": "scheduled",
+            "server_id": null,
+            "product_id": null
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let mine = call(
+        &app,
+        "GET",
+        "/api/v1/public/network-status",
+        None,
+        &cust.h(),
+    )
+    .await;
+    let it = mine.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(it["affects_me"], false);
+    assert!(it["server_id"].is_null());
 }

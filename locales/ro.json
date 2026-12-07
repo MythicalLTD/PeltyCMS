@@ -6843,5 +6843,13 @@
   "support_ext.invoiced": "Factură creată",
   "error.ticket_nothing_to_bill": "Nu există timp facturabil nefacturat sau tariful orar este 0.",
   "error.ticket_no_client": "Acest tichet nu are client de facturat.",
-  "audit.event.ticket.time_invoiced": "Timp pe tichet facturat"
+  "audit.event.ticket.time_invoiced": "Timp pe tichet facturat",
+  "netstatus.affects_you": "Îți afectează serviciile",
+  "netstatus.server": "Server",
+  "netstatus.product": "Produs",
+  "netstatus.link_none": "Fără legătură",
+  "netstatus.filter_all": "Toate",
+  "netstatus.filter_open": "Deschise",
+  "netstatus.filter_scheduled": "Programate",
+  "netstatus.filter_resolved": "Rezolvate"
 }
