@@ -869,7 +869,10 @@ pub async fn admin_refund_order(
     if inv.status != "paid" {
         return Err(AppError::Conflict("error.order_not_paid").into());
     }
-    let cn = s.invoices().credit_note(inv.id).await?;
+    let cn = s
+        .invoices()
+        .credit_note(inv.id, &pelty_database::invoices::CreditNoteOpts::default())
+        .await?;
     sf::mark_order_refunded(&s.pool, id).await?;
     audit::record(
         &s.pool,

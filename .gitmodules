@@ -222,3 +222,15 @@
 	path = extensions/addons/reg-cloudflare
 	url = https://github.com/PeltyCMS/addon-registrar-cloudflare.git
 	branch = main
+[submodule "extensions/addons/stripe"]
+	path = extensions/addons/stripe
+	url = https://github.com/PeltyCMS/addon-gateway-stripe.git
+	branch = main
+[submodule "extensions/addons/reg-centralnic"]
+	path = extensions/addons/reg-centralnic
+	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
+	branch = main
+[submodule "extensions/addons/reg-opensrs"]
+	path = extensions/addons/reg-opensrs
+	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
+	branch = main
