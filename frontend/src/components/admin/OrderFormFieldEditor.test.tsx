@@ -16,7 +16,7 @@ afterEach(() => cleanup());
 
 describe("OrderFormFieldEditor", () => {
   it("reorders via arrow buttons and shows preview", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<(next: { key: string; label: string; kind: "text" | "textarea" | "select" | "checkbox" | "email" | "number"; required: boolean; options: string[] }[]) => void>();
     const fields = [
       { key: "first", label: "First", kind: "text" as const, required: false, options: [] },
       { key: "second", label: "Second", kind: "text" as const, required: false, options: [] },
