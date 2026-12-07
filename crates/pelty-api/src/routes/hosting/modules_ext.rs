@@ -18,6 +18,28 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use uuid::Uuid;
 
+/// Custom actions a customer may trigger from the client area (when the
+/// module declares them). Everything else is admin-only.
+pub const CLIENT_ACTIONS: &[&str] = &[
+    "start",
+    "stop",
+    "reboot",
+    "restart",
+    "shutdown",
+    "console",
+    "change_password",
+    "reset_password",
+    "login",
+    "reissue",
+    "renew",
+    "status",
+    "download",
+    "resend_validation",
+    // Softaculous / Installatron one-click installer SSO (cPanel Extended parity).
+    "softaculous",
+    "installatron",
+];
+
 /// Keys from module data shown to the customer.
 const CLIENT_DATA: &[&str] = &[
     "hostname",
@@ -246,22 +268,47 @@ pub async fn admin_usage(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let t = pdb::target(&s.pool, id).await?.ok_or(AppError::NotFound)?;
-    let Some(m) = t.module.as_deref().and_then(|m| s.provisioning.get(m)) else {
-        return Ok(Json(
-            json!({ "module": t.module, "actions": [], "action_meta": [], "usage": null }),
-        ));
-    };
-    let actions: Vec<&str> = admin_custom_actions(m.as_ref());
-    let area = admin_area_for(m.as_ref(), &t.product_config);
-    Ok(Json(json!({
-        "module": t.module,
-        "actions": actions,
-        "action_meta": action_meta_json(&area),
-        "usage": usage_of(&s, id).await,
-    })))
+    let actions = t
+        .module
+        .as_deref()
+        .and_then(|m| s.provisioning.get(m))
+        .map(|m| m.custom_actions().to_vec())
+        .unwrap_or_default();
+    Ok(Json(
+        json!({ "module": t.module, "actions": actions, "usage": usage_of(&s, id).await }),
+    ))
 }
 
 // ---- client panel -----------------------------------------------------------
+
+/// Softaculous / Installatron product gates (`auto_installer` + `installer_enabled`).
+fn installer_action_allowed(product_cfg: &Value, action: &str) -> bool {
+    let kind = match action {
+        "softaculous" => "softaculous",
+        "installatron" => "installatron",
+        _ => return true,
+    };
+    let enabled = match product_cfg.get("installer_enabled") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            t.is_empty() || matches!(t, "1" | "true" | "yes" | "on")
+        }
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        None => true,
+        _ => true,
+    };
+    if !enabled {
+        return false;
+    }
+    let auto = product_cfg
+        .get("auto_installer")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("none");
+    matches!(auto, "both") || auto == kind
+}
 
 fn client_actions(
     module: &dyn pelty_provisioning::ProvisioningModule,
@@ -279,54 +326,10 @@ fn client_actions(
         .custom_actions()
         .iter()
         .copied()
-        .filter(|a| pelty_provisioning::CLIENT_MODULE_ACTIONS.contains(a))
+        .filter(|a| CLIENT_ACTIONS.contains(a))
         .filter(|a| allowed.as_ref().is_none_or(|l| l.iter().any(|x| x == a)))
+        .filter(|a| installer_action_allowed(product_cfg, a))
         .collect()
-}
-
-/// Module client area filtered to the caller's allow-list and enriched by
-/// optional product `client_area` overrides (tabs, labels, fields).
-fn client_area_for(
-    module: &dyn pelty_provisioning::ProvisioningModule,
-    product_cfg: &Value,
-    actions: &[&str],
-) -> pelty_provisioning::ClientArea {
-    pelty_provisioning::resolve_area(
-        module.client_area(),
-        product_cfg.get("client_area"),
-        actions,
-    )
-}
-
-fn action_meta_json(area: &pelty_provisioning::ClientArea) -> Vec<Value> {
-    area.actions
-        .iter()
-        .map(|a| {
-            json!({
-                "id": a.id,
-                "label": a.label,
-                "description": a.description,
-                "danger": a.danger,
-                "fields": a.fields.iter().map(|f| json!({
-                    "key": f.key, "label": f.label, "kind": f.kind,
-                    "required": f.required, "choices": f.choices,
-                })).collect::<Vec<_>>(),
-            })
-        })
-        .collect()
-}
-
-/// All module-declared custom actions (admin service management — no client catalog filter).
-fn admin_custom_actions(module: &dyn pelty_provisioning::ProvisioningModule) -> Vec<&'static str> {
-    module.custom_actions().iter().copied().collect()
-}
-
-fn admin_area_for(
-    module: &dyn pelty_provisioning::ProvisioningModule,
-    product_cfg: &Value,
-) -> pelty_provisioning::ClientArea {
-    let allowed = admin_custom_actions(module);
-    client_area_for(module, product_cfg, &allowed)
 }
 
 async fn owned(s: &AppState, u: &CurrentUser, id: Uuid) -> ApiResult<services::Service> {
@@ -379,8 +382,34 @@ pub async fn client_panel(
     };
     // Module-declared client area (tabs + action meta), with optional product
     // config override under `client_area` (WHMCS-style per-product panels).
-    let area = client_area_for(m.as_ref(), &t.product_config, &actions);
-    let action_meta = action_meta_json(&area);
+    let mut area = m.client_area();
+    area.actions.retain(|a| actions.iter().any(|x| x == &a.id));
+    if let Some(over) = t.product_config.get("client_area") {
+        area = pelty_provisioning::parse_override(over, area);
+        area.actions.retain(|a| actions.iter().any(|x| x == &a.id));
+    }
+    // Serialize action meta with owned strings so overrides can rename labels.
+    let action_meta: Vec<Value> = area
+        .actions
+        .iter()
+        .map(|a| {
+            let label = t
+                .product_config
+                .pointer(&format!("/client_area/action_labels/{}", a.id))
+                .and_then(|v| v.as_str())
+                .unwrap_or(a.label);
+            json!({
+                "id": a.id,
+                "label": label,
+                "description": a.description,
+                "danger": a.danger,
+                "fields": a.fields.iter().map(|f| json!({
+                    "key": f.key, "label": f.label, "kind": f.kind,
+                    "required": f.required, "choices": f.choices,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
     Ok(Json(json!({
         "module": t.module,
         "module_name": m.info().name,
@@ -416,61 +445,42 @@ pub async fn client_action(
         .as_deref()
         .and_then(|m| s.provisioning.get(m))
         .ok_or(AppError::Conflict("error.module_unavailable"))?;
-    let allowed = client_actions(m.as_ref(), &t.product_config);
-    if !allowed.contains(&action.as_str()) {
+    if !client_actions(m.as_ref(), &t.product_config).contains(&action.as_str()) {
         return Err(AppError::Validation("error.invalid_module_action").into());
     }
-    // Customers may only pass fields declared on the (possibly product-overridden)
-    // action meta. Fall back to password for change/reset when meta is empty.
-    let area = client_area_for(m.as_ref(), &t.product_config, &allowed);
-    let meta = area.actions.iter().find(|a| a.id == action);
-    let mut allowed_fields: Vec<(String, String)> = meta
-        .map(|a| {
-            a.fields
-                .iter()
-                .map(|f| (f.key.clone(), f.kind.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    if allowed_fields.is_empty() && matches!(action.as_str(), "change_password" | "reset_password")
-    {
-        allowed_fields.push(("password".into(), "password".into()));
-    }
+    // Customers may only pass fields declared on the action (password by
+    // default for change_password / reset_password; others from action_meta).
+    let allowed_keys: Vec<&str> = m
+        .client_area()
+        .actions
+        .iter()
+        .find(|a| a.id == action)
+        .map(|a| a.fields.iter().map(|f| f.key).collect())
+        .unwrap_or_else(|| {
+            if matches!(action.as_str(), "change_password" | "reset_password") {
+                vec!["password"]
+            } else {
+                vec![]
+            }
+        });
     let raw = body.map(|b| b.0).unwrap_or(json!({}));
     let mut params = serde_json::Map::new();
     if let Some(obj) = raw.as_object() {
-        for (k, kind) in &allowed_fields {
+        for k in allowed_keys {
             if let Some(v) = obj.get(k) {
                 match v {
                     // PEM CSRs routinely exceed 512 bytes; keep under the action payload cap.
-                    Value::String(s) if s.len() <= pelty_provisioning::field_max_len(kind) => {
-                        // Select: reject values outside the declared choices.
-                        if kind == "select" {
-                            let ok = meta
-                                .and_then(|a| a.fields.iter().find(|f| f.key == *k))
-                                .is_some_and(|f| f.choices.iter().any(|c| c == s));
-                            if !ok {
-                                continue;
-                            }
-                        }
-                        params.insert(k.clone(), Value::String(s.clone()));
+                    Value::String(s) if s.len() <= 16_384 => {
+                        params.insert(k.to_string(), Value::String(s.clone()));
                     }
-                    Value::Number(n) if kind == "number" => {
-                        params.insert(k.clone(), Value::Number(n.clone()));
+                    Value::Number(n) => {
+                        params.insert(k.to_string(), Value::Number(n.clone()));
                     }
                     Value::Bool(b) => {
-                        params.insert(k.clone(), Value::Bool(*b));
+                        params.insert(k.to_string(), Value::Bool(*b));
                     }
                     _ => {}
                 }
-            }
-        }
-    }
-    // Required fields must be present after filtering.
-    if let Some(a) = meta {
-        for f in &a.fields {
-            if f.required && !params.contains_key(&f.key) {
-                return Err(AppError::Validation("error.invalid_module_action").into());
             }
         }
     }
@@ -634,3 +644,63 @@ impl axum::extract::FromRequestParts<AppState> for Ip {
         Ok(Ip(crate::extract::client_ip(parts)))
     }
 }
+    "reinstall",
+    "rebuild",
+/// Module client area filtered to the caller's allow-list and enriched by
+/// optional product `client_area` overrides (tabs, labels, fields).
+fn client_area_for(
+    actions: &[&str],
+) -> pelty_provisioning::ClientArea {
+    pelty_provisioning::resolve_area(
+        module.client_area(),
+        product_cfg.get("client_area"),
+        actions,
+    let area = client_area_for(m.as_ref(), &t.product_config, &actions);
+                "label": a.label,
+    let allowed = client_actions(m.as_ref(), &t.product_config);
+    if !allowed.contains(&action.as_str()) {
+    // Customers may only pass fields declared on the (possibly product-overridden)
+    // action meta. Fall back to password for change/reset when meta is empty.
+    let area = client_area_for(m.as_ref(), &t.product_config, &allowed);
+    let meta = area.actions.iter().find(|a| a.id == action);
+    let mut allowed_fields: Vec<(String, String)> = meta
+            a.fields
+                .iter()
+                .map(|f| (f.key.clone(), f.kind.clone()))
+    if allowed_fields.is_empty() && matches!(action.as_str(), "change_password" | "reset_password")
+        allowed_fields.push(("password".into(), "password".into()));
+        for (k, kind) in &allowed_fields {
+                    Value::String(s) if s.len() <= pelty_provisioning::field_max_len(kind) => {
+                        // Select: reject values outside the declared choices.
+                        if kind == "select" {
+                            let ok = meta
+                                .and_then(|a| a.fields.iter().find(|f| f.key == *k))
+                                .is_some_and(|f| f.choices.iter().any(|c| c == s));
+                            if !ok {
+                                continue;
+                            }
+                        }
+                        params.insert(k.clone(), Value::String(s.clone()));
+                    Value::Number(n) if kind == "number" => {
+                        params.insert(k.clone(), Value::Number(n.clone()));
+                        params.insert(k.clone(), Value::Bool(*b));
+    // Required fields must be present after filtering.
+    if let Some(a) = meta {
+        for f in &a.fields {
+            if f.required && !params.contains_key(&f.key) {
+                return Err(AppError::Validation("error.invalid_module_action").into());
+            json!({ "module": t.module, "actions": [], "action_meta": [], "usage": null }),
+    let actions: Vec<&str> = admin_custom_actions(m.as_ref());
+    let area = admin_area_for(m.as_ref(), &t.product_config);
+        "action_meta": action_meta_json(&area),
+        "usage": usage_of(&s, id).await,
+        .filter(|a| pelty_provisioning::CLIENT_MODULE_ACTIONS.contains(a))
+fn action_meta_json(area: &pelty_provisioning::ClientArea) -> Vec<Value> {
+    area.actions
+/// All module-declared custom actions (admin service management — no client catalog filter).
+fn admin_custom_actions(module: &dyn pelty_provisioning::ProvisioningModule) -> Vec<&'static str> {
+    module.custom_actions().iter().copied().collect()
+fn admin_area_for(
+    let allowed = admin_custom_actions(module);
+    client_area_for(module, product_cfg, &allowed)
+    let action_meta = action_meta_json(&area);
