@@ -233,3 +233,4 @@ pub async fn raw_execute(pool: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
         .map(|r| r.rows_affected())
 }
 pub use helpdesk::client_announcements;
+pub use helpdesk::department_hours;

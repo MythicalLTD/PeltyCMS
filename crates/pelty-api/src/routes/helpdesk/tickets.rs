@@ -373,9 +373,25 @@ pub async fn client_departments(
     State(s): State<AppState>,
     _u: CurrentUser,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": s.tickets().departments(true).await? }),
-    ))
+    let deps = s.tickets().departments(true).await?;
+    let hours_map = pelty_database::department_hours::map_all(&s.pool).await?;
+    let now = time::OffsetDateTime::now_utc();
+    let items: Vec<Value> = deps
+        .into_iter()
+        .map(|d| {
+            let hours = hours_map.get(&d.id).cloned().unwrap_or_default();
+            json!({
+                "id": d.id,
+                "name": d.name,
+                "description": d.description,
+                "is_active": d.is_active,
+                "sort_order": d.sort_order,
+                "is_open": pelty_database::department_hours::is_open(&hours, now),
+                "has_hours": !hours.is_empty(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/tickets", params(ListQuery), responses((status = 200)))]

@@ -7178,5 +7178,15 @@
   "quotes.conversion.with_order": "Avec commande",
   "quotes.conversion.rate": "Taux de conversion",
   "quotes.linked_order": "Commande liée",
-  "quotes.view_order": "Voir la commande"
+  "quotes.view_order": "Voir la commande",
+  "support.hours": "Business hours",
+  "support.hours_edit": "Business hours — {name}",
+  "support.hours_hint": "Times are in UTC. Empty means 24/7. SLA timers only count minutes while the department is open.",
+  "support.hours_empty": "No windows yet: the department is treated as always open.",
+  "support.hours_add": "Add opening window",
+  "support.hours_open": "open",
+  "support.hours_closed": "closed",
+  "support.hours_badge": "Business hours",
+  "support.hours_sla_hint": "SLA due times use this department's weekday open windows.",
+  "support.departments_hours_hint": "Mail sent to a department address opens a ticket for a known customer. Set weekday business hours (UTC) so open/closed shows to clients and SLA timers only count open minutes."
 }

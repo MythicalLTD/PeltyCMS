@@ -39,6 +39,10 @@ pub fn router() -> Router<AppState> {
             "/admin/ticket-departments/{id}/sla",
             put(set_department_sla),
         )
+        .route(
+            "/admin/ticket-departments/{id}/hours",
+            get(department_hours_get).put(department_hours_put),
+        )
         .route("/admin/ticket-escalations", get(rules).post(rule_create))
         .route("/admin/ticket-escalations/run", post(rules_run))
         .route(
@@ -276,6 +280,49 @@ pub async fn set_department_sla(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct DepartmentHoursBody {
+    pub hours: Vec<pelty_database::live_chat::OpeningHours>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/ticket-departments/{id}/hours", responses((status = 200), (status = 404)))]
+pub async fn department_hours_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let hours = pelty_database::department_hours::get(&s.pool, id).await?;
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(json!({
+        "hours": hours,
+        "is_open": pelty_database::department_hours::is_open(&hours, now),
+    })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/ticket-departments/{id}/hours", request_body = DepartmentHoursBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn department_hours_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartmentHoursBody>,
+) -> ApiResult<Json<Value>> {
+    let hours = pelty_database::department_hours::set(&s.pool, id, &b.hours).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.department_hours_set",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "windows": hours.len() }),
+    )
+    .await?;
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(json!({
+        "hours": hours,
+        "is_open": pelty_database::department_hours::is_open(&hours, now),
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

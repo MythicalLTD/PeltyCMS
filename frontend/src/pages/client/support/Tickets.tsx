@@ -96,7 +96,11 @@ function OpenTicketDialog() {
             <div className="grid gap-2"><Label>{t("tickets.department")}</Label>
               <Select value={d.department_id} onValueChange={(v) => setD({ ...d, department_id: v })}>
                 <SelectTrigger className="w-full"><SelectValue placeholder={t("tickets.choose_department")} /></SelectTrigger>
-                <SelectContent>{(deps?.items ?? []).map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{(deps?.items ?? []).map((x) => (
+                  <SelectItem key={x.id} value={x.id}>
+                    {x.name}{x.has_hours ? ` (${x.is_open ? t("support.hours_open") : t("support.hours_closed")})` : ""}
+                  </SelectItem>
+                ))}</SelectContent>
               </Select></div>
             <div className="grid gap-2"><Label>{t("tickets.priority_label")}</Label>
               <Select value={d.priority} onValueChange={(v) => setD({ ...d, priority: v })}>

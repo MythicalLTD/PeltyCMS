@@ -217,3 +217,17 @@ export interface Canned {
   sort_order: number; uses: number; updated_at?: string;
 /** Same placeholders as macros — expanded when inserting a canned reply. */
 export const CANNED_PLACEHOLDERS = MACRO_PLACEHOLDERS;
+export interface Department {
+  id: string; name: string; description: string; is_active: boolean; sort_order: number;
+  /** Present on client department lists when the department publishes hours. */
+  is_open?: boolean; has_hours?: boolean;
+export interface DepartmentHoursWindow { day: number; start_minute: number; end_minute: number }
+export interface DepartmentHours { hours: DepartmentHoursWindow[]; is_open: boolean }
+export interface Canned { id: string; title: string; body: string; department_id: string | null }
+/** Ratable by the client: answered at least once, not merged, not yet rated. */
+export function canRate(t: Pick<Ticket, "first_response_at" | "merged_into" | "rating">): boolean {
+  return t.first_response_at != null && t.merged_into == null && t.rating == null;
+export interface TicketSlaInfo {
+  policy_id: string | null; first_response: SlaTarget | null; resolution: SlaTarget | null; paused: boolean;
+  /** Due times count only weekday open minutes when true. */
+  business_hours?: boolean;
