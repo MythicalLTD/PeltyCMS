@@ -748,3 +748,6 @@ pub async fn call_from(
         pelty_addon_gateway_worldpay::worldpay::factory,
         pelty_addon_gateway_twocheckout::twocheckout::descriptor(),
         pelty_addon_gateway_twocheckout::twocheckout::factory,
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+        pelty_addon_gateway_skrill::skrill::descriptor(),
+        pelty_addon_gateway_skrill::skrill::factory,

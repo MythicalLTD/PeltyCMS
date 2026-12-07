@@ -96,3 +96,4 @@ sqlx = { workspace = true }
 [[test]]
 name = "integration"
 path = "tests/integration/main.rs"
+pelty-addon-gateway-skrill = { path = "../../extensions/addons/skrill", default-features = false }

@@ -6882,5 +6882,8 @@
   "provisioning.field.destination": "Destination mail host",
   "provisioning.field.incoming": "Incoming filtering product",
   "provisioning.field.outgoing": "Outgoing filtering product",
-  "provisioning.field.panel_url": "Control panel URL"
+  "provisioning.field.panel_url": "Control panel URL",
+  "addons.desc.gateway.skrill": "Skrill (Moneybookers) Quick Checkout con callbacks de estado MD5 y reembolsos.",
+  "gateways.setting.refund_base": "URL de API de reembolso (anulación)",
+  "gateways.setting.language": "Idioma del checkout"
 }
