@@ -23,6 +23,10 @@ import { badgesKey, feedKey } from "@/components/admin/NotificationCenter";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
+function toastFail(e: unknown) {
+  toast.error(e instanceof ApiError ? e.message : String(e));
+}
+
 /** Full-page WHMCS-style notification center / activity feed. */
 export function AdminNotificationCenterPage() {
   const { t, tCode, lang } = useI18n();
@@ -38,8 +42,6 @@ export function AdminNotificationCenterPage() {
     void qc.invalidateQueries({ queryKey: feedKey });
   };
 
-  const fail = (e: unknown) => toast.error(e instanceof ApiError ? e.message : String(e));
-
   const markOne = useMutation({
     mutationFn: (item: NotifItem) =>
       api<{ badges: NotifBadges }>("/admin/notification-center/read", {
@@ -47,7 +49,7 @@ export function AdminNotificationCenterPage() {
         body: { kind: item.kind, entity_id: item.entity_id },
       }),
     onSuccess: refresh,
-    onError: fail,
+    onError: toastFail,
   });
 
   const markAll = useMutation({
@@ -57,7 +59,7 @@ export function AdminNotificationCenterPage() {
         body: kind ? { kind } : {},
       }),
     onSuccess: () => { refresh(); toast.success(t("notif_center.marked")); },
-    onError: fail,
+    onError: toastFail,
   });
 
   const badges = q.data?.badges;

@@ -55,7 +55,7 @@ export function itemHref(item: Pick<NotifItem, "kind" | "entity_id" | "href">): 
 
 /** Unread rows first, then newest. */
 export function sortFeed(items: NotifItem[]): NotifItem[] {
-  return [...items].sort((a, b) => {
+  return [...items].toSorted((a, b) => {
     if (a.unread !== b.unread) return a.unread ? -1 : 1;
     return Date.parse(b.created_at) - Date.parse(a.created_at);
   });
