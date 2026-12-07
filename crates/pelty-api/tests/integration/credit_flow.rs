@@ -272,3 +272,63 @@ async fn credit_ledger_adjust_apply_partial_and_concurrency() {
     assert_eq!(r.body["balances"], json!([]));
     assert_eq!(r.body["entries"].as_array().unwrap().len(), 6);
 }
+
+/// Explicit apply amount larger than the invoice due is clamped (WHMCS-style).
+#[tokio::test]
+async fn credit_apply_amount_over_due_clamps_to_balance() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let (alice, aid) = customer(&app, &st).await;
+    let credit = format!("/api/v1/admin/customers/{aid}/credit");
+
+    let r = call(
+        &app,
+        "POST",
+        &credit,
+        Some(json!({"currency": "EUR", "amount": "100.00", "note": "float"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    let inv = invoice(&app, &admin, &aid, "40.00").await;
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/invoices/{inv}/apply-credit"),
+        Some(json!({"amount": "75.00"})),
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        (
+            n(&r.body["amount"]),
+            n(&r.body["balance"]),
+            r.body["invoice"]["status"].as_str(),
+            n(&r.body["invoice"]["amount_paid"])
+        ),
+        ("40".into(), "60".into(), Some("paid"), "40".into())
+    );
+
+    // Admin partial leave-unpaid: apply less than remaining credit and due.
+    let inv2 = invoice(&app, &admin, &aid, "50.00").await;
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{inv2}/apply-credit"),
+        Some(json!({"amount": "12.25"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        (
+            n(&r.body["amount"]),
+            n(&r.body["balance"]),
+            r.body["invoice"]["status"].as_str(),
+            n(&r.body["invoice"]["amount_paid"])
+        ),
+        ("12.25".into(), "47.75".into(), Some("unpaid"), "12.25".into())
+    );
+}

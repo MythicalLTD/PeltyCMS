@@ -1,13 +1,13 @@
 import { invoiceLabel } from "@/lib/billing/billing";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { PageHeader } from "@/components/PageHeader";
-import { useState } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
 import { RelatedDocsCard, UblButton } from "@/components/billing/DebitNotes";
 import { docTitleKey } from "@/lib/billing/einvoice";
 import { Link, useParams } from "react-router";
 import { useCrumb } from "@/lib/crumb";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CoinsIcon, CreditCardIcon, FilePdfIcon } from "@phosphor-icons/react";
 import { RefundsCard } from "@/components/billing/RefundsCard";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
@@ -16,9 +16,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell as Td, TableHead as Th, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { FormError } from "@/components/Field";
 import { StatusBadge } from "@/components/StatusBadge";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatDate, formatMoney, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
@@ -110,21 +109,15 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
 
 export function ClientInvoicePage() {
   const { id = "" } = useParams();
-  const { t, tCode, lang } = useI18n();
-  const [error, setError] = useState<string | null>(null);
+  const { t, lang } = useI18n();
   const { data } = useQuery({ queryKey: ["client", "invoice", id], queryFn: () => api<InvoiceDetail>(`/client/invoices/${id}`) });
-  const qc = useQueryClient();
   const credit = useQuery({ queryKey: ["client", "credit"], queryFn: () => api<CreditState>("/client/credit") });
-  const applyCredit = useMutation({
-    mutationFn: () => api<unknown>(`/client/invoices/${id}/apply-credit`, { method: "POST", body: {} }),
-    onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ["client"] }); },
-    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
-  });
   useCrumb(data ? invoiceLabel(data.invoice, t) : null);
   if (!data) return <PageSkeleton />;
   const inv = data.invoice;
   const m = (v: string) => formatMoney(v, inv.currency, lang);
-  const usable = applicable(creditIn(credit.data, inv.currency), data.balance);
+  const creditBal = creditIn(credit.data, inv.currency);
+  const usable = applicable(creditBal, data.balance);
   const facts: [string, string][] = [
     [t("billing.issued"), formatDate(inv.issued_at, lang)],
     [t("billing.due"), formatDate(inv.due_at, lang)],
@@ -176,16 +169,28 @@ export function ClientInvoicePage() {
             {inv.number && <UblButton scope="client" id={inv.id} className="min-h-11 sm:min-h-9" />}
           </CardContent>
         </Card></Replaceable>
-      {inv.status === "unpaid" && (
+      {inv.status === "unpaid" && inv.kind === "invoice" && (
         <Card>
           <CardHeader><CardTitle>{t("billing.pay")}</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <FormError message={error} />
+            {creditBal !== "0" && (
+              <p className="text-sm text-muted-foreground" data-testid="credit-available">
+                {t("credit.available")}: <span className="tabular-nums text-foreground">{m(creditBal)}</span>
+              </p>
+            )}
             <div className="flex flex-col gap-2 [&_button]:min-h-11 sm:[&_button]:min-h-9">
               {usable !== "0" && (
-                <Button variant="secondary" data-testid="apply-credit" disabled={applyCredit.isPending} onClick={() => applyCredit.mutate()}>
-                  <CoinsIcon aria-hidden />{t("credit.apply", { amount: m(usable) })}
-                </Button>
+                <ApplyCreditDialog
+                  scope="client"
+                  invoiceId={inv.id}
+                  currency={inv.currency}
+                  balance={data.balance}
+                  trigger={
+                    <Button variant="secondary" data-testid="apply-credit">
+                      <CoinsIcon aria-hidden />{t("credit.apply", { amount: m(usable) })}
+                    </Button>
+                  }
+                />
               )}
               <Button asChild data-testid="pay-link"><Link to={`/invoices/${inv.id}/pay`}><CreditCardIcon aria-hidden />{t("billing.pay")}</Link></Button>
             </div>
