@@ -62,13 +62,19 @@ fn validate(m: &MetricInput) -> ApiResult<()> {
     Ok(())
 }
 
-#[utoipa::path(get, path = "/api/v1/admin/usage-metrics", responses((status = 200)))]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct MetricsQuery {
+    pub product_id: Option<Uuid>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/usage-metrics", params(MetricsQuery), responses((status = 200)))]
 pub async fn metrics(
     State(s): State<AppState>,
     _p: RequirePermission<perms::CatalogManage>,
+    Query(q): Query<MetricsQuery>,
 ) -> ApiResult<Json<Value>> {
     Ok(Json(
-        json!({ "items": usage::metrics(&s.pool, None).await? }),
+        json!({ "items": usage::metrics(&s.pool, q.product_id).await? }),
     ))
 }
 
@@ -170,17 +176,56 @@ pub async fn record(
     ))
 }
 
+fn line_json(u: &usage::MetricUsage) -> Value {
+    json!({
+        "key": u.key,
+        "name": u.name,
+        "unit": u.unit,
+        "quantity": u.quantity,
+        "included": u.included_quantity,
+        "billable": u.billable(),
+        "unit_price": u.unit_price,
+        "charge": u.charge(),
+    })
+}
+
 async fn history(s: &AppState, service: Uuid) -> ApiResult<Json<Value>> {
+    let product = match s.hosting().get(service).await? {
+        Some(svc) => Some(svc.product_id),
+        None => None,
+    };
+    let catalog = match product {
+        Some(pid) => usage::metrics(&s.pool, Some(pid)).await?,
+        None => Vec::new(),
+    };
+    let active: Vec<_> = catalog.iter().filter(|m| m.active).cloned().collect();
     let mut out = Vec::new();
     for p in usage::periods(&s.pool, service).await? {
-        let lines: Vec<Value> = usage::period_usage(&s.pool, p.id)
-            .await?
-            .into_iter()
-            .map(|u| json!({ "key": u.key, "name": u.name, "unit": u.unit, "quantity": u.quantity, "included": u.included_quantity, "billable": u.billable(), "unit_price": u.unit_price, "charge": u.charge() }))
-            .collect();
-        out.push(json!({ "period": p, "metrics": lines }));
+        let recorded = usage::period_usage(&s.pool, p.id).await?;
+        // Open/closed periods include zero lines for unused active metrics so
+        // clients see included allowances before the first sample lands.
+        let lines = if p.status == "billed" {
+            recorded
+        } else {
+            usage::with_catalog(recorded, &active)
+        };
+        out.push(json!({
+            "period": p,
+            "metrics": lines.iter().map(line_json).collect::<Vec<_>>(),
+        }));
     }
-    Ok(Json(json!({ "items": out })))
+    Ok(Json(json!({
+        "items": out,
+        "catalog": active.iter().map(|m| json!({
+            "key": m.key,
+            "name": m.name,
+            "unit": m.unit,
+            "unit_price": m.unit_price,
+            "included_quantity": m.included_quantity,
+            "aggregate": m.aggregate,
+            "source_key": m.source_key,
+        })).collect::<Vec<_>>(),
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/services/{id}/usage", responses((status = 200)))]

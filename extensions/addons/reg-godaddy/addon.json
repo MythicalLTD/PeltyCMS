@@ -1,0 +1,73 @@
+{
+  "id": "registrar-godaddy",
+  "name": "GoDaddy",
+  "version": "0.1.0",
+  "kind": "registrar",
+  "engine": "wasm",
+  "provides": "godaddy",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.registrar.godaddy",
+  "author": "MythicalSystems",
+  "maturity": "mock",
+  "permissions": [
+    "domains.manage",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.godaddy.com",
+      "api.ote-godaddy.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "api_key",
+      "api_secret"
+    ]
+  },
+  "settings": [
+    {
+      "key": "api_key",
+      "label": "addons.registrar.setting.api_key",
+      "kind": "secret",
+      "required": true
+    },
+    {
+      "key": "api_secret",
+      "label": "addons.registrar.setting.api_secret",
+      "kind": "secret",
+      "required": true
+    },
+    {
+      "key": "customer_ip",
+      "label": "addons.registrar.setting.customer_ip",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "key": "customer_id",
+      "label": "addons.registrar.setting.customer_id",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "key": "dnssec_records",
+      "label": "addons.registrar.setting.dnssec_records",
+      "kind": "textarea",
+      "required": false
+    },
+    {
+      "key": "test_mode",
+      "label": "addons.registrar.setting.test_mode",
+      "kind": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "api_base",
+      "label": "addons.registrar.setting.api_base",
+      "kind": "text",
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": "gateway-checkout",
+  "name": "Checkout.com",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "checkout",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.checkout",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.sandbox.checkout.com",
+      "api.checkout.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "secret_key",
+      "webhook_signature_key"
+    ]
+  },
+  "settings": [],
+  "maturity": "sandbox"
+}
