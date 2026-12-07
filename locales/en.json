@@ -7709,5 +7709,6 @@
   "provisioning.field.softaculous_app": "Softaculous cPanel SSO app key",
   "provisioning.field.installatron_url": "Installatron Server URL",
   "provisioning.field.installatron_key": "Installatron Server API key",
-  "provisioning.field.installatron_app": "Installatron cPanel SSO app key"
+  "provisioning.field.installatron_app": "Installatron cPanel SSO app key",
+  "profile.tax_exempt_notice": "Your account is marked tax exempt; new invoices will not include tax."
 }

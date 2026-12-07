@@ -489,3 +489,6 @@ export function GroupWelcomeCard() {
         {groups.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t("products.empty")}</p>}
       <GroupWelcomeCard />
         <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+          { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
+              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/pending`)}>{t("billing.order_set_pending")}</Button>

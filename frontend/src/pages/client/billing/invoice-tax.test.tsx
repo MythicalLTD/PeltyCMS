@@ -37,3 +37,6 @@ describe("invoice tax display", () => {
     expect(notes).toContain("J40/1/2020");
   });
 });
+  it("shows the tax-exempt notice when frozen on the customer snapshot", () => {
+    const d = { ...base, invoice: { ...base.invoice, tax_total: "0", customer_snapshot: { tax_exempt: true } } };
+    expect(screen.getByTestId("tax-notes").textContent).toMatch(/tax exempt/i);

@@ -89,10 +89,11 @@ export function InvoiceLines({
   );
   return (
     <>
-      {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
+      {(d.invoice.reverse_charge || d.invoice.tax_inclusive || d.invoice.customer_snapshot?.tax_exempt === true) && (
         <div className="flex flex-col gap-1 border-b px-4 py-3 text-sm text-muted-foreground" data-testid="tax-notes">
           {d.invoice.reverse_charge && <p>{t("billing.reverse_charge")}</p>}
           {d.invoice.tax_inclusive && <p>{t("billing.tax_inclusive")}</p>}
+          {d.invoice.customer_snapshot?.tax_exempt === true && <p>{t("profile.tax_exempt_notice")}</p>}
           {typeof d.invoice.customer_snapshot?.vat_number === "string" && d.invoice.customer_snapshot.vat_number && <p>{t("billing.vat_number")}: <span className="font-mono">{d.invoice.customer_snapshot.vat_number}</span></p>}
         </div>
       )}
