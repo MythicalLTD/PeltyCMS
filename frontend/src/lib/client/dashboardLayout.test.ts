@@ -9,7 +9,7 @@ describe("dashboard layout", () => {
     expect(normalizeLayout(null)).toEqual(defaultLayout());
   });
   it("reorders and patches", () => {
-    const l = reorder(defaultLayout(), "upcoming", "quick_actions");
+    const l = reorder(defaultLayout(), "upcoming", "todos");
     expect(l.widgets[0]?.id).toBe("upcoming");
     expect(patchWidget(l, "stats", { visible: false }).widgets.find((w) => w.id === "stats")?.visible).toBe(false);
   });
