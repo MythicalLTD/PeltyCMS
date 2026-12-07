@@ -414,3 +414,94 @@ export function AdminNetworkStatusPage() {
     </div>
   );
 }
+import { useState } from "react";
+import { useParams } from "react-router";
+export interface NetworkIssue { id: string; title: string; description: string; component: string; kind: string; priority: string; status: string; starts_at: string; ends_at: string | null; created_at: string; updated_at: string; updates: IssueUpdate[] }
+const SEVERITY: Record<string, number> = { outage: 3, degraded: 2, maintenance: 1 };
+/** Unique named components with the worst open kind (or operational). */
+export function componentHealth(items: NetworkIssue[], now = Date.now()) {
+  const g = groupIssues(items, now);
+  const open = [...g.active, ...g.scheduled];
+  const names = [...new Set(open.map((i) => i.component.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return names.map((name) => {
+    const related = open.filter((i) => i.component.trim() === name);
+    const worst = related.reduce((a, b) => ((SEVERITY[b.kind] ?? 0) > (SEVERITY[a.kind] ?? 0) ? b : a), related[0]!);
+    return { name, kind: worst.kind, status: worst.status };
+  const { tCode, lang } = useI18n();
+    <Card>
+function SubscribeCard() {
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const sub = useMutation({
+    mutationFn: () => api<{ ok: boolean }>("/public/network-status/subscribe", { method: "POST", body: { email, locale: lang, website } }),
+    onSuccess: () => { setError(null); setEmail(""); },
+    <Card>
+        <CardTitle>{t("netstatus.subscribe_title")}</CardTitle>
+        <CardDescription>{t("netstatus.subscribe_hint")}</CardDescription>
+      <CardContent>
+        {sub.isSuccess ? <p className="text-sm text-muted-foreground">{t("netstatus.subscribe_ok")}</p> : (
+          <form className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); sub.mutate(); }}>
+            <FormError message={error} />
+            <div className="grid gap-2 sm:col-span-2">
+              <Label htmlFor="ns-email">{t("netstatus.subscribe_email")}</Label>
+              <Input id="ns-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            {/* Honeypot: leave empty */}
+            <input tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={website} onChange={(e) => setWebsite(e.target.value)} />
+            <Button type="submit" disabled={sub.isPending} className="sm:col-start-2">{t("netstatus.subscribe")}</Button>
+          </form>
+        )}
+      </CardContent>
+  const { data, isLoading } = useQuery({ queryKey: ["netstatus"], queryFn: () => api<{ operational: boolean; items: NetworkIssue[] }>("/public/network-status"), refetchInterval: 60_000 });
+  const components = componentHealth(data?.items ?? []);
+      {components.length > 0 && (
+        <section className="grid gap-2">
+          <h2 className="text-lg font-semibold">{t("netstatus.components")}</h2>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {components.map((c) => (
+              <li key={c.name} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium">{c.name}</span>
+                <Badge variant="outline">{tCode(`netstatus.kind.${c.kind}`)}</Badge>
+                <Badge variant={c.status === "resolved" ? "secondary" : "outline"}>{tCode(`netstatus.status.${c.status}`)}</Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      <SubscribeCard />
+/** Public confirm page (POST on click, like campaign unsubscribe). */
+export function StatusConfirmPage() {
+  const { token = "" } = useParams();
+  const look = useQuery({ queryKey: ["netstatus", "confirm", token], queryFn: () => api<{ email: string; confirmed: boolean }>(`/public/network-status/confirm/${token}`), retry: false });
+  const go = useMutation({ mutationFn: () => api(`/public/network-status/confirm/${token}`, { method: "POST" }) });
+    <Card className="w-full max-w-md">
+        <CardTitle>{t("netstatus.confirm_title")}</CardTitle>
+        {look.data && <CardDescription>{t("netstatus.confirm_hint", { email: look.data.email })}</CardDescription>}
+      <CardContent className="grid gap-3">
+        {look.isError && <p className="text-sm text-destructive">{t("netstatus.confirm_invalid")}</p>}
+        {(go.isSuccess || look.data?.confirmed) ? <p className="text-sm">{t("netstatus.confirm_done")}</p> : look.data && !look.data.confirmed && (
+          <Button disabled={go.isPending} onClick={() => go.mutate()}>{t("netstatus.confirm")}</Button>
+        )}
+      </CardContent>
+/** Public unsubscribe page for status subscribers. */
+export function StatusUnsubscribePage() {
+  const { token = "" } = useParams();
+  const look = useQuery({ queryKey: ["netstatus", "unsub", token], queryFn: () => api<{ email: string }>(`/public/network-status/unsubscribe/${token}`), retry: false });
+  const go = useMutation({ mutationFn: () => api(`/public/network-status/unsubscribe/${token}`, { method: "POST" }) });
+    <Card className="w-full max-w-md">
+        <CardTitle>{t("netstatus.unsub_title")}</CardTitle>
+        {look.data && <CardDescription>{t("netstatus.unsub_hint", { email: look.data.email })}</CardDescription>}
+      <CardContent className="grid gap-3">
+        {look.isError && <p className="text-sm text-destructive">{t("netstatus.unsub_invalid")}</p>}
+        {go.isSuccess ? <p className="text-sm">{t("netstatus.unsub_done")}</p> : look.data && (
+          <Button disabled={go.isPending} onClick={() => go.mutate()}>{t("netstatus.unsub_confirm")}</Button>
+        )}
+      </CardContent>
+  const init = () => ({ title: issue?.title ?? "", description: issue?.description ?? "", component: issue?.component ?? "", kind: issue?.kind ?? "outage", priority: issue?.priority ?? "medium", status: issue?.status ?? "investigating", starts_at: toLocalInput(issue?.starts_at ?? null), ends_at: toLocalInput(issue?.ends_at ?? null) });
+    mutationFn: () => api(issue ? `/admin/network-issues/${issue.id}` : "/admin/network-issues", { method: issue ? "PUT" : "POST", body: { ...f, starts_at: fromLocalInput(f.starts_at), ends_at: fromLocalInput(f.ends_at) } }),
+  const { data, isLoading } = useQuery({ queryKey: ["admin", "netstatus"], queryFn: () => api<{ items: NetworkIssue[]; subscribers: number }>("/admin/network-issues") });
+      <PageHeader
+        title={t("netstatus.title")}
+        description={data ? `${t("netstatus.admin_subtitle")} · ${t("netstatus.subscribers", { count: data.subscribers })}` : t("netstatus.admin_subtitle")}
+        actions={<IssueDialog onDone={done} />}
+      />
+      {data && data.items.length === 0 && <EmptyState icon={PulseIcon} title={t("netstatus.none")} />}
+      {data?.items.map((i) => (

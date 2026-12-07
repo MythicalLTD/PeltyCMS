@@ -35,6 +35,7 @@ describe("cart totals", () => {
 });
 
 import { stockState } from "@/pages/client/services/Order";
+import { partitionFeatured } from "./Store";
 describe("stockState", () => {
   it("maps stock to badges", () => {
     expect(stockState({})).toBeNull();
@@ -42,5 +43,17 @@ describe("stockState", () => {
     expect(stockState({ stock_enabled: true, stock_qty: 0, allow_backorder: true })).toBe("backorder");
     expect(stockState({ stock_enabled: true, stock_qty: 3 })).toBe("low");
     expect(stockState({ stock_enabled: true, stock_qty: 50 })).toBe("in");
+  });
+});
+describe("partitionFeatured", () => {
+  it("keeps featured products in their own list", () => {
+    const { featured, rest } = partitionFeatured([
+      { id: "a", featured: true },
+      { id: "b" },
+      { id: "c", featured: true },
+      { id: "d", featured: false },
+    ]);
+    expect(featured.map((p) => p.id)).toEqual(["a", "c"]);
+    expect(rest.map((p) => p.id)).toEqual(["b", "d"]);
   });
 });
