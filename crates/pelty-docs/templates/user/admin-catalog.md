@@ -8,7 +8,7 @@ Products belong to a product group, which is how the store organises them (`/sto
 
 Prices are set per currency and billing cycle. The cycles are `monthly`, `quarterly`, `semiannual`, `annual`, `biennial`, `triennial` and `one_time`. Currencies are enabled in Admin → Billing → **Currencies**; at least one must be enabled before the store can sell.
 
-Bundles combine products, order forms give a product group its own order page, and usage metrics bill metered usage (the `usage.bill` task runs hourly).
+Bundles combine products, order forms give a product group its own order page, and **Usage metrics** bill metered usage. Metrics are scoped per product (key, unit price, included quantity, optional module source). The `usage.bill` task runs hourly; staff can also sample modules and bill ended periods from Admin → Products & services → **Usage metrics**. Clients only see the Usage action on metered services.
 
 ## Orders
 

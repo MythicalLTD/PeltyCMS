@@ -244,7 +244,7 @@ pub fn month_start(m: &str) -> AppResult<time::Date> {
 }
 
 /// Calendar items for a month: unpaid invoice due dates, domain expiries,
-/// service renewals and staff to-dos.
+/// service renewals, staff to-dos and support appointments.
 pub async fn calendar(pool: &PgPool, month: &str) -> AppResult<Value> {
     let from = month_start(month)?;
     sqlx::query_scalar(
@@ -255,7 +255,11 @@ pub async fn calendar(pool: &PgPool, month: &str) -> AppResult<Value> {
            UNION ALL SELECT 'domain', d.id::text, d.expires_on, d.name, d.customer_id::text FROM domains d, r WHERE d.status = 'active' AND d.expires_on >= r.a AND d.expires_on < r.b
            UNION ALL SELECT 'service', s.id::text, s.next_due_date, p.name, s.customer_id::text FROM services s JOIN products p ON p.id = s.product_id, r
              WHERE s.status IN ('active','suspended') AND s.next_due_date >= r.a AND s.next_due_date < r.b
-           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, t.customer_id::text FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
+           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, NULL FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
+           UNION ALL SELECT 'appointment', a.id::text, a.scheduled_on,
+             coalesce(nullif(trim(a.notes), ''), c.email::text), a.customer_id::text
+             FROM staff_appointments a JOIN customers c ON c.id = a.customer_id, r
+             WHERE a.scheduled_on >= r.a AND a.scheduled_on < r.b
          ) x",
     ).bind(from).fetch_one(pool).await.map_err(db_err)
 }
@@ -419,3 +423,5 @@ mod tests {
         }
     }
 }
+/// service renewals and staff to-dos.
+           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, t.customer_id::text FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
