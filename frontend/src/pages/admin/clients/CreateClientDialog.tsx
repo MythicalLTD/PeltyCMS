@@ -16,7 +16,7 @@ import { CountrySelect } from "@/components/geo/CountryRegionFields";
 import { useI18n } from "@/lib/i18n";
 
 type Login = "none" | "password" | "invite";
-const EMPTY = { email: "", first_name: "", last_name: "", organization: "", phone: "", address_line1: "", city: "", postal_code: "", country: "", notes: "", password: "" };
+const EMPTY = { email: "", first_name: "", last_name: "", organization: "", phone: "", address_line1: "", city: "", postal_code: "", country: "", tax_id: "", vat_number: "", notes: "", password: "" };
 const trimOpt = (v: string) => v.trim() || undefined;
 
 /** Admin "Add client": profile, optional login (password or emailed invite), group, language, status, notes. */
@@ -41,6 +41,7 @@ export function CreateClientDialog() {
       email: f.email.trim(), login, password: login === "password" ? f.password : undefined, send_welcome: login === "password" && welcome,
       first_name: trimOpt(f.first_name), last_name: trimOpt(f.last_name), organization: trimOpt(f.organization), phone: trimOpt(f.phone),
       address_line1: trimOpt(f.address_line1), city: trimOpt(f.city), postal_code: trimOpt(f.postal_code), country: trimOpt(f.country.toUpperCase()),
+      tax_id: trimOpt(f.tax_id), vat_number: trimOpt(f.vat_number),
       currency: currency || undefined, group_id: group === "none" ? undefined : group, locale: locale || undefined, status, notes: trimOpt(f.notes),
     } }),
     onSuccess: (c) => {
@@ -72,6 +73,8 @@ export function CreateClientDialog() {
               <Label htmlFor="cc-country">{t("billing.country")}</Label>
               <CountrySelect id="cc-country" value={f.country} onChange={(country) => setF((x) => ({ ...x, country }))} />
             </div>
+            <Field id="cc-tax" label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} value={f.tax_id} onChange={set("tax_id")} />
+            <Field id="cc-vat" label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} spellCheck={false} value={f.vat_number} onChange={set("vat_number")} />
             {currencyItems.length > 0 && <SelectField id="cc-cur" label={t("billing.currency")} value={currency || "default"} onChange={(v) => setCurrency(v === "default" ? "" : v)} options={[{ value: "default", label: t("clients.default") }, ...currencyItems.map((c) => ({ value: c.code, label: c.code }))]} />}
             {groupItems.length > 0 && <SelectField id="cc-group" label={t("clients.group")} value={group} onChange={setGroup} options={[{ value: "none", label: t("mass.no_group") }, ...groupItems.map((g) => ({ value: g.id, label: g.name }))]} />}
             {languages.length > 1 && <SelectField id="cc-lang" label={t("clients.language")} value={locale || "default"} onChange={(v) => setLocale(v === "default" ? "" : v)} options={[{ value: "default", label: t("clients.default") }, ...languages.map((l) => ({ value: l.code, label: l.name }))]} />}

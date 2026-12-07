@@ -20,7 +20,7 @@ async fn automation_dashboard_and_run_now() {
     assert!(tasks
         .iter()
         .any(|t| t["kind"] == "usage.bill" && t["interval_secs"] == 3600));
-    assert!(tasks.iter().any(|t| t["kind"] == "security.password_expiry"));
+    assert!(tasks.iter().any(|t| t["kind"] == "ssl.daily"));
 
     assert_eq!(
         call(
@@ -380,3 +380,4 @@ async fn cron_breaker_and_catch_up() {
     )
     .await;
 }
+    assert!(tasks.iter().any(|t| t["kind"] == "security.password_expiry"));

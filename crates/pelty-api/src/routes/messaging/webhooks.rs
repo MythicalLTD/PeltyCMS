@@ -129,6 +129,15 @@ fn ack(gw: &str, v: Value) -> Response {
 
 /// Apply a verified event to payments/invoices. Returns rows updated.
 pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult<u64> {
+    // Stripe (and similar) refund object webhooks carry `re_*`; settle the
+    // refunds ledger without flipping the payment on partial amounts.
+    if ev.kind == WebhookKind::Refunded {
+        if let Some(r) = ev.provider_ref.as_deref().filter(|r| r.starts_with("re_")) {
+            let settled =
+                pelty_database::refunds::complete_pending_by_provider_ref(&s.pool, gw, r).await?;
+            return Ok(u64::from(settled.is_some()));
+        }
+    }
     let status = match ev.kind {
         WebhookKind::PaymentSucceeded => Some("succeeded"),
         WebhookKind::PaymentFailed => Some("failed"),
@@ -153,7 +162,12 @@ pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult
         WebhookKind::Ignored => None,
     };
     // Prefer the provider reference; fall back to our echoed payment id.
-    let mut pref = ev.provider_ref.clone();
+    // When the event carries a PSP id that is not yet stored (Adyen Pay by
+    // Link stores the merchant payment id until AUTHORISATION), resolve via
+    // payment_id then promote `provider_ref` to the event's permanent id.
+    let event_pref = ev.provider_ref.clone();
+    let mut pref = event_pref.clone();
+    let mut promote_from: Option<String> = None;
     if let Some(pid) = ev.payment_id.as_deref() {
         let known = match pref.as_deref() {
             Some(r) => pelty_database::gateway_admin::payment_exists_by_ref(&s.pool, gw, r).await?,
@@ -163,6 +177,12 @@ pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult
             if let Some(r) =
                 pelty_database::gateway_admin::provider_ref_for(&s.pool, gw, pid).await?
             {
+                if event_pref
+                    .as_deref()
+                    .is_some_and(|p| !p.is_empty() && p != r.as_str())
+                {
+                    promote_from = Some(r.clone());
+                }
                 pref = Some(r);
             }
         }
@@ -178,15 +198,22 @@ pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult
                     if !a.duplicate {
                         s.emit(DomainEvent::new(
                             "payment.succeeded",
-                            json!({ "gateway": gw, "provider_ref": r, "invoice_id": a.invoice_id }),
+                            json!({
+                                "gateway": gw,
+                                "provider_ref": r,
+                                "invoice_id": a.invoice_id,
+                                "payment_id": a.payment_id,
+                                "paid_invoice_ids": a.paid_invoice_ids,
+                            }),
                         ));
                     }
-                    if a.invoice_paid {
+                    // Multi-pay checkouts settle several invoices; fire per target.
+                    for iid in &a.paid_invoice_ids {
                         s.emit(DomainEvent::new(
                             "invoice.paid",
-                            json!({ "invoice_id": a.invoice_id }),
+                            json!({ "invoice_id": iid, "payment_id": a.payment_id }),
                         ));
-                        crate::changes::after_payment(s, a.invoice_id).await;
+                        crate::changes::after_payment(s, *iid).await;
                     }
                 }
                 None => {
@@ -210,6 +237,12 @@ pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult
                     json!({ "gateway": gw, "provider_ref": r }),
                 ));
             }
+        }
+    }
+    if updated > 0 {
+        if let (Some(from), Some(to)) = (promote_from.as_deref(), event_pref.as_deref()) {
+            let _ =
+                pelty_database::gateway_admin::replace_provider_ref(&s.pool, gw, from, to).await?;
         }
     }
     Ok(updated)
