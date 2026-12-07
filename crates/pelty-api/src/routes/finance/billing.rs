@@ -283,11 +283,16 @@ pub(crate) async fn place_order(
         json!({ "customer_id": cid, "currency": currency, "items": items, "coupon": coupon }),
     )
     .await?;
-    let coupon_owned: Option<String> = match pre.get("coupon") {
+    let mut coupon_owned: Option<String> = match pre.get("coupon") {
         Some(Value::String(c)) if !c.trim().is_empty() && c.len() <= 64 => Some(c.clone()),
         Some(Value::Null) => None,
         _ => coupon.map(String::from),
     };
+    if coupon_owned.is_none() {
+        coupon_owned = pelty_database::coupons::best_auto_apply(&s.pool, cid, currency)
+            .await?
+            .map(|c| c.code);
+    }
     let coupon = coupon_owned.as_deref();
     let mut discounts = addon_discounts(s, cid, currency, items).await?;
     let sale_discounts =
