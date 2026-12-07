@@ -34,6 +34,9 @@ pub struct CampaignInput {
     pub name: String,
     pub subject: String,
     pub body: String,
+    /// Optional visual/HTML body from the block editor. Empty/null → text path.
+    #[serde(default)]
+    pub html: Option<String>,
     #[serde(default)]
     pub segment: Segment,
 }
@@ -44,6 +47,7 @@ pub struct Campaign {
     pub name: String,
     pub subject: String,
     pub body: String,
+    pub html: Option<String>,
     pub segment: serde_json::Value,
     pub status: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -75,11 +79,23 @@ pub struct Recipient {
 
 const STATUSES: [&str; 3] = ["active", "inactive", "closed"];
 
+pub fn html_opt(i: &CampaignInput) -> Option<&str> {
+    i.html.as_deref().map(str::trim).filter(|h| !h.is_empty())
+}
+
 pub fn check(i: &CampaignInput) -> AppResult<()> {
     let n = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
+    let has_html = html_opt(i).is_some();
+    if let Some(h) = html_opt(i) {
+        if h.chars().count() > 100_000 {
+            return Err(AppError::Validation("error.invalid_campaign"));
+        }
+    }
+    // Body may be empty when HTML is set (visual editor); otherwise required.
     if !n(&i.name, 200)
         || !n(&i.subject, 300)
-        || !n(&i.body, 50000)
+        || !(has_html || n(&i.body, 50000))
+        || (!i.body.is_empty() && i.body.chars().count() > 50000)
         || i.subject.contains(['\r', '\n'])
     {
         return Err(AppError::Validation("error.invalid_campaign"));
@@ -137,7 +153,7 @@ pub async fn count_segment(pool: &PgPool, seg: &Segment) -> AppResult<i64> {
     .map_err(db_err)
 }
 
-const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
+const COLS: &str = "m.id, m.name, m.subject, m.body, m.html, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id) AS total, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'sent') AS sent, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'failed') AS failed, \
@@ -166,11 +182,12 @@ pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<Campaign> {
 pub async fn create(pool: &PgPool, by: Uuid, i: &CampaignInput) -> AppResult<Uuid> {
     check(i)?;
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO mail_campaigns (id, name, subject, body, segment, created_by) VALUES ($1,$2,$3,$4,$5,$6)")
+    sqlx::query("INSERT INTO mail_campaigns (id, name, subject, body, html, segment, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)")
         .bind(id)
         .bind(i.name.trim())
         .bind(i.subject.trim())
         .bind(&i.body)
+        .bind(html_opt(i))
         .bind(serde_json::to_value(&i.segment).map_err(AppError::internal)?)
         .bind(by)
         .execute(pool)
@@ -182,11 +199,12 @@ pub async fn create(pool: &PgPool, by: Uuid, i: &CampaignInput) -> AppResult<Uui
 /// Only drafts can be edited or deleted.
 pub async fn update(pool: &PgPool, id: Uuid, i: &CampaignInput) -> AppResult<()> {
     check(i)?;
-    let r = sqlx::query("UPDATE mail_campaigns SET name = $2, subject = $3, body = $4, segment = $5 WHERE id = $1 AND status = 'draft'")
+    let r = sqlx::query("UPDATE mail_campaigns SET name = $2, subject = $3, body = $4, html = $5, segment = $6 WHERE id = $1 AND status = 'draft'")
         .bind(id)
         .bind(i.name.trim())
         .bind(i.subject.trim())
         .bind(&i.body)
+        .bind(html_opt(i))
         .bind(serde_json::to_value(&i.segment).map_err(AppError::internal)?)
         .execute(pool)
         .await
