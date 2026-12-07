@@ -1500,7 +1500,7 @@
   "groups.new": "Grup nou",
   "groups.no_members": "Niciun client în acest grup",
   "groups.remove": "Scoate din grup",
-  "groups.subtitle": "Segmentează clienții cu o culoare, o reducere procentuală la coș și facturi și scutiri de automatizare.",
+  "groups.subtitle": "Segmentează clienții cu o culoare, o reducere și excepții de la automatizări.",
   "groups.title": "Grupuri de clienți",
   "home.active_services": "Servicii active",
   "home.kb_suggestions": "Articole sugerate",
@@ -7310,5 +7310,10 @@
   "client_announcements.filter_all": "Toate",
   "client_announcements.col_tone": "Ton",
   "client_announcements.empty_filter": "Niciun anunț nu se potrivește acestui filtru",
-  "client_announcements.preview": "Previzualizare"
+  "client_announcements.preview": "Previzualizare",
+  "field.password_min_len": "Cel puțin {n} caractere",
+  "field.password_need_upper": "o majusculă",
+  "field.password_need_lower": "o minusculă",
+  "field.password_need_digit": "o cifră",
+  "field.password_need_symbol": "un simbol"
 }

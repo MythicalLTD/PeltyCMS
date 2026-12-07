@@ -1500,7 +1500,7 @@
   "groups.new": "New group",
   "groups.no_members": "No customers in this group",
   "groups.remove": "Remove from group",
-  "groups.subtitle": "Segment customers with a colour, a percentage discount on cart and invoices, and automation exemptions.",
+  "groups.subtitle": "Segment customers with a colour, a discount and automation exemptions.",
   "groups.title": "Client groups",
   "home.active_services": "Active services",
   "home.kb_suggestions": "Suggested articles",
@@ -7317,5 +7317,10 @@
   "client_announcements.filter_all": "All",
   "client_announcements.col_tone": "Tone",
   "client_announcements.empty_filter": "No announcements match this filter",
-  "client_announcements.preview": "Preview"
+  "client_announcements.preview": "Preview",
+  "field.password_min_len": "At least {n} characters",
+  "field.password_need_upper": "one uppercase letter",
+  "field.password_need_lower": "one lowercase letter",
+  "field.password_need_digit": "one number",
+  "field.password_need_symbol": "one symbol"
 }

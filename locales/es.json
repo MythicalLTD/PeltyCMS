@@ -1500,7 +1500,7 @@
   "groups.new": "New group",
   "groups.no_members": "No customers in this group",
   "groups.remove": "Remove from group",
-  "groups.subtitle": "Segment customers with a colour, a percentage discount on cart and invoices, and automation exemptions.",
+  "groups.subtitle": "Segment customers with a colour, a discount and automation exemptions.",
   "groups.title": "Client groups",
   "home.active_services": "Active services",
   "home.kb_suggestions": "Suggested articles",
@@ -2039,7 +2039,7 @@
   "store.field_pattern": "This value has the wrong format.",
   "store.field_required": "This field is required.",
   "store.fields_hint": "We need a few details for this product.",
-  "store.group_discount": "Descuento de grupo de clientes",
+  "store.group_discount": "Client group discount",
   "store.groups": "Product groups",
   "store.have_account": "I have an account",
   "store.login_and_continue": "Sign in and continue",
@@ -7310,5 +7310,10 @@
   "client_announcements.filter_all": "Todas",
   "client_announcements.col_tone": "Tono",
   "client_announcements.empty_filter": "Ningún anuncio coincide con este filtro",
-  "client_announcements.preview": "Vista previa"
+  "client_announcements.preview": "Vista previa",
+  "field.password_min_len": "Al menos {n} caracteres",
+  "field.password_need_upper": "una mayúscula",
+  "field.password_need_lower": "una minúscula",
+  "field.password_need_digit": "un número",
+  "field.password_need_symbol": "un símbolo"
 }
