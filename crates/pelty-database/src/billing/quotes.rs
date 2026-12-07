@@ -23,9 +23,6 @@ pub struct Quote {
     #[schema(value_type = String)]
     pub valid_until: Date,
     pub invoice_id: Option<Uuid>,
-    /// Order created when this quote was accepted (orders.quote_id).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String)]
     pub created_at: OffsetDateTime,
@@ -76,8 +73,7 @@ pub struct QuoteInput {
 }
 
 const COLS: &str = "q.id, q.number, q.customer_id, c.email::text AS customer_email, q.currency::text AS currency, q.subject, q.notes,
-    q.status, q.valid_until, q.invoice_id,
-    (SELECT o.id FROM orders o WHERE o.quote_id = q.id) AS order_id, q.created_at";
+    q.status, q.valid_until, q.invoice_id, q.created_at";
 
 async fn exponent(pool: &PgPool, currency: &str) -> AppResult<u32> {
     let e: Option<i16> =
@@ -289,21 +285,30 @@ pub async fn delete(pool: &PgPool, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Result of accepting a quote: finalized invoice + conversion order.
-#[derive(Debug, Clone, Copy)]
-pub struct Acceptance {
-    pub invoice_id: Uuid,
-    pub order_id: Uuid,
+/// Duplicate any quote into a new editable draft (lines and terms copied).
+pub async fn duplicate(pool: &PgPool, id: Uuid) -> AppResult<Uuid> {
+    let q = get(pool, id, None).await?.ok_or(AppError::NotFound)?;
+    let input = QuoteInput {
+        customer_id: q.customer_id,
+        currency: q.currency,
+        subject: q.subject,
+        notes: q.notes,
+        valid_until: q.valid_until,
+        items: q.items,
+    };
+    save(pool, None, &input).await
 }
 
-/// Customer decision. Accept creates a conversion order + finalized invoice
-/// inside the same transaction; the quote row lock makes double-accept impossible.
+/// Customer decision. Accept creates a finalized invoice inside the same
+/// transaction; the quote row lock makes double-accept impossible.
+/// Staff may pass `staff_force` to accept past `valid_until`.
 pub async fn decide(
     pool: &PgPool,
     id: Uuid,
     customer: Uuid,
     accept: bool,
-) -> AppResult<Option<Acceptance>> {
+    staff_force: bool,
+) -> AppResult<Option<Uuid>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     let row: Option<(String, String, Date)> = sqlx::query_as(
         "SELECT status, currency::text, valid_until FROM quotes WHERE id = $1 AND customer_id = $2 FOR UPDATE",
@@ -330,7 +335,7 @@ pub async fn decide(
         tx.commit().await.map_err(db_err)?;
         return Ok(None);
     }
-    if valid_until < OffsetDateTime::now_utc().date() {
+    if !staff_force && valid_until < OffsetDateTime::now_utc().date() {
         return Err(AppError::Conflict("error.quote.expired"));
     }
     let items: Vec<QuoteItem> = sqlx::query_as(
@@ -340,21 +345,7 @@ pub async fn decide(
     .fetch_all(&mut *tx)
     .await
     .map_err(db_err)?;
-    // Quote lines are free-form (not catalog products), so the conversion
-    // order has no order_items / services — only the linked invoice.
-    let order_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO orders (id, customer_id, currency, total, status, quote_id, approved_at)
-         VALUES ($1, $2, $3, 0, 'active', $4, now())",
-    )
-    .bind(order_id)
-    .bind(customer)
-    .bind(&currency)
-    .bind(id)
-    .execute(&mut *tx)
-    .await
-    .map_err(db_err)?;
-    let inv = invoices::create_draft(&mut tx, customer, &currency, Some(order_id)).await?;
+    let inv = invoices::create_draft(&mut tx, customer, &currency, None).await?;
     let lines: Vec<NewItem> = items
         .into_iter()
         .map(|i| NewItem {
@@ -368,14 +359,7 @@ pub async fn decide(
         })
         .collect();
     invoices::add_items(&mut tx, inv, &currency, &lines).await?;
-    let invoice = invoices::finalize(&mut tx, inv, 7).await?;
-    sqlx::query("UPDATE orders SET total = $2, invoice_id = $3 WHERE id = $1")
-        .bind(order_id)
-        .bind(invoice.total)
-        .bind(inv)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+    invoices::finalize(&mut tx, inv, 7).await?;
     sqlx::query(
         "UPDATE quotes SET status = 'accepted', decided_at = now(), invoice_id = $2 WHERE id = $1",
     )
@@ -385,12 +369,179 @@ pub async fn decide(
     .await
     .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
+    Ok(Some(inv))
+}
+
+pub const EXPIRY_KEY: &str = "billing.quote_expiry_reminders";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ExpiryReminderSettings {
+    pub enabled: bool,
+    /// Days before `valid_until` on which a reminder is mailed (1..=60).
+    pub days_before: Vec<i32>,
+}
+
+impl Default for ExpiryReminderSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            days_before: vec![3],
+        }
+    }
+}
+
+impl ExpiryReminderSettings {
+    pub fn normalized(mut self) -> AppResult<Self> {
+        self.days_before.sort_unstable();
+        self.days_before.dedup();
+        if self.days_before.len() > 5
+            || self.days_before.iter().any(|d| !(1..=60).contains(d))
+            || (self.enabled && self.days_before.is_empty())
+        {
+            return Err(AppError::Validation("error.invalid_reminder_days"));
+        }
+        Ok(self)
+    }
+}
+
+pub async fn expiry_settings(pool: &PgPool) -> AppResult<ExpiryReminderSettings> {
+    Ok(crate::settings::get(pool, EXPIRY_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_expiry_settings(
+    pool: &PgPool,
+    s: ExpiryReminderSettings,
+) -> AppResult<ExpiryReminderSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        EXPIRY_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct ExpiringSoon {
+    pub quote_id: Uuid,
+    pub customer_id: Uuid,
+    pub number: String,
+    pub subject: String,
+    pub currency: String,
+    pub valid_until: Date,
+    pub days_left: i32,
+}
+
+/// Sent quotes whose `valid_until` falls within a configured threshold and
+/// whose reminder for that threshold was not sent yet. Marks them (once per
+/// quote per run, at each newly crossed threshold) and returns what to mail.
+pub async fn run_expiry_reminders(pool: &PgPool, today: Date) -> AppResult<Vec<ExpiringSoon>> {
+    let cfg = expiry_settings(pool).await?;
+    if !cfg.enabled || cfg.days_before.is_empty() {
+        return Ok(vec![]);
+    }
+    let max = *cfg.days_before.iter().max().unwrap_or(&0);
+    let rows: Vec<ExpiringSoon> = sqlx::query_as(
+        "SELECT q.id AS quote_id, q.customer_id, q.number, q.subject, q.currency::text AS currency, \
+         q.valid_until, (q.valid_until - $1)::int AS days_left \
+         FROM quotes q WHERE q.status = 'sent' \
+         AND q.valid_until BETWEEN $1 + 1 AND $1 + $2 ORDER BY q.valid_until LIMIT 2000",
+    )
+    .bind(today)
+    .bind(max)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let mut out = vec![];
+    for r in rows {
+        let mut newly = false;
+        for d in cfg.days_before.iter().filter(|d| r.days_left <= **d) {
+            let n = sqlx::query(
+                "INSERT INTO quote_expiry_reminders (quote_id, days) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+            )
+            .bind(r.quote_id)
+            .bind(d)
+            .execute(pool)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+            newly |= n > 0;
+        }
+        if newly {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiry_settings_normalize() {
+        let s = ExpiryReminderSettings {
+            enabled: true,
+            days_before: vec![7, 3, 7],
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(s.days_before, vec![3, 7]);
+        assert!(ExpiryReminderSettings {
+            enabled: true,
+            days_before: vec![]
+        }
+        .normalized()
+        .is_err());
+        assert!(ExpiryReminderSettings {
+            enabled: false,
+            days_before: vec![0]
+        }
+        .normalized()
+        .is_err());
+        assert!(ExpiryReminderSettings {
+            enabled: false,
+            days_before: vec![]
+        }
+        .normalized()
+        .is_ok());
+    }
+}
+    /// Order created when this quote was accepted (orders.quote_id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_id: Option<Uuid>,
+    q.status, q.valid_until, q.invoice_id,
+    (SELECT o.id FROM orders o WHERE o.quote_id = q.id) AS order_id, q.created_at";
+/// Result of accepting a quote: finalized invoice + conversion order.
+#[derive(Debug, Clone, Copy)]
+pub struct Acceptance {
+    pub invoice_id: Uuid,
+    pub order_id: Uuid,
+/// Customer decision. Accept creates a conversion order + finalized invoice
+/// inside the same transaction; the quote row lock makes double-accept impossible.
+) -> AppResult<Option<Acceptance>> {
+    if valid_until < OffsetDateTime::now_utc().date() {
+    // Quote lines are free-form (not catalog products), so the conversion
+    // order has no order_items / services — only the linked invoice.
+    let order_id = Uuid::new_v4();
+        "INSERT INTO orders (id, customer_id, currency, total, status, quote_id, approved_at)
+         VALUES ($1, $2, $3, 0, 'active', $4, now())",
+    .bind(order_id)
+    .bind(&currency)
+    let inv = invoices::create_draft(&mut tx, customer, &currency, Some(order_id)).await?;
+    let invoice = invoices::finalize(&mut tx, inv, 7).await?;
+    sqlx::query("UPDATE orders SET total = $2, invoice_id = $3 WHERE id = $1")
+        .bind(order_id)
+        .bind(invoice.total)
+        .bind(inv)
     Ok(Some(Acceptance {
         invoice_id: inv,
         order_id,
     }))
-}
-
 /// Admin funnel: counts by status, expired-still-sent, orders linked, rate.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct ConversionStats {
@@ -403,10 +554,7 @@ pub struct ConversionStats {
     /// Accepted quotes that have an order (`orders.quote_id`).
     pub with_order: i64,
     /// Accepted / (accepted + declined), percent with two decimals; 0 if none decided.
-    #[schema(value_type = String)]
     pub conversion_rate: Decimal,
-}
-
 /// Quote → order conversion snapshot for the admin quotes page.
 pub async fn conversion_stats(pool: &PgPool) -> AppResult<ConversionStats> {
     #[derive(FromRow)]
@@ -417,7 +565,6 @@ pub async fn conversion_stats(pool: &PgPool) -> AppResult<ConversionStats> {
         declined: i64,
         expired: i64,
         with_order: i64,
-    }
     let row: Row = sqlx::query_as(
         "SELECT
             count(*) FILTER (WHERE status = 'draft') AS draft,
@@ -427,16 +574,11 @@ pub async fn conversion_stats(pool: &PgPool) -> AppResult<ConversionStats> {
             count(*) FILTER (WHERE status = 'sent' AND valid_until < CURRENT_DATE) AS expired,
             (SELECT count(*) FROM orders WHERE quote_id IS NOT NULL) AS with_order
          FROM quotes",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(db_err)?;
     let decided = row.accepted + row.declined;
     let conversion_rate = if decided <= 0 {
         Decimal::ZERO
     } else {
         (Decimal::from(row.accepted) * Decimal::ONE_HUNDRED / Decimal::from(decided)).round_dp(2)
-    };
     Ok(ConversionStats {
         draft: row.draft,
         sent: row.sent,
@@ -446,18 +588,9 @@ pub async fn conversion_stats(pool: &PgPool) -> AppResult<ConversionStats> {
         with_order: row.with_order,
         conversion_rate,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
     fn conversion_rate_math() {
         let decided = 4i64;
         let accepted = 1i64;
         let rate =
             (Decimal::from(accepted) * Decimal::ONE_HUNDRED / Decimal::from(decided)).round_dp(2);
         assert_eq!(rate, "25".parse::<Decimal>().unwrap());
-    }
-}

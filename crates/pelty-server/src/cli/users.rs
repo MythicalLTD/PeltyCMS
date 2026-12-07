@@ -402,7 +402,7 @@ pub async fn exec(
             // failed audit cannot hide a committed password change from the operator.
             let mut tx = pool.begin().await?;
             sqlx::query(
-                "UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1",
+                "UPDATE users SET password_hash = $2, password_changed_at = now(), force_password_change = false WHERE id = $1",
             )
             .bind(u.id)
             .bind(&hash)

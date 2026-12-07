@@ -106,12 +106,13 @@ pub struct HostRegTransport;
 impl RegTransport for HostRegTransport {
     fn send(&self, req: RegRequest) -> BoxFuture<'_, Result<(u16, String), String>> {
         Box::pin(async move {
-            crate::http::host_send(crate::http::RawRequest {
+            let (status, body, _) = crate::http::host_send(crate::http::RawRequest {
                 method: req.method.to_string(),
                 url: req.url,
                 headers: req.headers,
                 body: req.body,
-            })
+            })?;
+            Ok((status, body))
         })
     }
 }
