@@ -80,7 +80,7 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         "crypto",
         "paddle",
         "adyen",
-        "paystack",
+        "klarna",
         "gocardless",
     ] {
         assert!(ids(&r.body).contains(&id.to_string()), "{id} listed");
@@ -478,3 +478,4 @@ async fn custom_gateway_lifecycle() {
         StatusCode::NOT_FOUND
     );
 }
+        "paystack",

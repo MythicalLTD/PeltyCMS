@@ -80,6 +80,7 @@ pub use commerce::orders;
 pub use commerce::storefront;
 pub use commerce::OrderService;
 pub mod hosting;
+pub use hosting::cancellation_reasons;
 pub use hosting::module_ext;
 pub use hosting::provisioning;
 pub use hosting::server_import;
@@ -111,6 +112,7 @@ pub use gaming::store_rules;
 pub use gaming::storefront as game_storefront;
 pub use gaming::tiers;
 pub mod helpdesk;
+pub use helpdesk::appointments;
 pub use helpdesk::downloads;
 pub use helpdesk::live_chat;
 #[allow(unused_imports)]
@@ -225,3 +227,4 @@ pub async fn raw_execute(pool: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
         .await
         .map(|r| r.rows_affected())
 }
+pub use helpdesk::client_announcements;

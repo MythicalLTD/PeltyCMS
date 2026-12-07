@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
-use pelty_database::service_changes as db;
+use pelty_database::{cancellation_reasons as cancel_reasons, service_changes as db};
 use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -92,11 +92,13 @@ async fn lifecycle(s: &AppState, id: Uuid) -> ApiResult<Value> {
         }
         None => vec![],
     };
+    let cancellation_reasons = cancel_reasons::list_enabled(&s.pool).await?;
     Ok(json!({
         "options": options,
         "changes": changes,
         "option_changes": option_changes,
         "cancellation": cancellation,
+        "cancellation_reasons": cancellation_reasons,
         "config": config,
         "product_options": product_options,
     }))
@@ -138,6 +140,8 @@ pub struct ChangeBody {
 pub struct CancelBody {
     /// `immediate` or `end_of_period`.
     pub kind: String,
+    #[serde(default)]
+    pub reason_id: Option<Uuid>,
     #[serde(default)]
     pub reason: String,
 }
@@ -234,17 +238,22 @@ pub async fn client_request_cancel(
     let pre = crate::addon_ext::pre_event(
         &s,
         "service.before_cancellation_request",
-        json!({ "service_id": id, "kind": b.kind, "reason": b.reason, "user_id": u.user_id }),
+        json!({ "service_id": id, "kind": b.kind, "reason_id": b.reason_id, "reason": b.reason, "user_id": u.user_id }),
     )
     .await?;
     let kind = crate::addon_ext::pre_choice(&pre, "kind", &["immediate", "end_of_period"], &b.kind);
+    let reason_id = pre
+        .get("reason_id")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse().ok())
+        .or(b.reason_id);
     let reason = pre
         .get("reason")
         .and_then(Value::as_str)
         .filter(|r| r.len() <= 2000)
         .map(str::to_string)
-        .unwrap_or(b.reason);
-    let r = db::request_cancel(&s.pool, id, &kind, &reason, Some(u.user_id)).await?;
+        .unwrap_or_else(|| b.reason.clone());
+    let r = db::request_cancel(&s.pool, id, &kind, reason_id, &reason, Some(u.user_id)).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -256,7 +265,7 @@ pub async fn client_request_cancel(
     .await?;
     s.emit(DomainEvent::new(
         "service.cancellation_requested",
-        json!({ "service_id": id, "request_id": r.id, "kind": r.kind, "reason": reason }),
+        json!({ "service_id": id, "request_id": r.id, "kind": r.kind, "reason_id": r.reason_id, "reason": r.reason }),
     ));
     Ok(Json(json!({ "cancellation": r })))
 }

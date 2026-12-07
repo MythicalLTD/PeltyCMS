@@ -249,7 +249,7 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
     m.finalize().into_bytes().to_vec()
 }
 
-/// HMAC-SHA512 (Paystack `x-paystack-signature`, Authorize.net `X-ANET-Signature`).
+/// HMAC-SHA512 (Authorize.net `X-ANET-Signature: sha512=…`).
 pub fn hmac_sha512(key: &[u8], msg: &[u8]) -> Vec<u8> {
     use hmac::{digest::KeyInit, Hmac, Mac};
     let mut m = match Hmac::<sha2::Sha512>::new_from_slice(key) {
@@ -284,15 +284,6 @@ mod tests {
         assert!(api_base(&serde_json::json!({"api_base":"http://evil.example"}), d).is_err());
     }
     #[test]
-    fn hmac_rfc4231_case2() {
-        // RFC 4231 test case 2.
-        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        assert_eq!(
-            hex::encode(mac),
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-        );
-    }
-    #[test]
     fn hmac_sha512_known_vector() {
         // echo -n abc | openssl dgst -sha512 -hmac key
         let mac = hmac_sha512(b"key", b"abc");
@@ -310,4 +301,23 @@ mod tests {
             "84fa5aa0279bbc473267d05a53ea03310a987cecc4c1535ff29b6d76b8f1444a728df3aadb89d4a9a6709e1998f373566e8f824a8ca93b1821f0b69bc2a2f65e"
         );
     }
+    #[test]
+    fn hmac_rfc4231_case2() {
+        // RFC 4231 test case 2.
+        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
+        assert_eq!(
+            hex::encode(mac),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+    #[test]
+    fn hmac_sha512_rfc4231_case2() {
+        // RFC 4231 test case 2 (SHA-512).
+        let mac = hmac_sha512(b"Jefe", b"what do ya want for nothing?");
+        assert_eq!(
+            hex::encode(mac),
+            "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
+        );
+    }
 }
+/// HMAC-SHA512 (Paystack `x-paystack-signature`, Authorize.net `X-ANET-Signature`).

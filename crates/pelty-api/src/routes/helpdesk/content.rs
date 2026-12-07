@@ -1,6 +1,7 @@
 //! Knowledge base and announcements: public reads (published only) and the
 //! staff editor (`content.manage`). Bodies are plain text / Markdown; the
-//! frontend renders them as text, never as raw HTML.
+//! frontend renders them through an allowlisted Markdown viewer, never as
+//! raw HTML.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::routes::{paged, Page};
