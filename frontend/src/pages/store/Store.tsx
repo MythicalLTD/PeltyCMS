@@ -44,7 +44,13 @@ import { CountrySelect } from "@/components/geo/CountryRegionFields";
 import { defaultConfig, OptionField, stockState, type CatalogProduct, type ConfigSel } from "@/pages/client/services/Order";
 import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
 
-const GW = { stripe: "billing.pay_card", paypal: "billing.pay_paypal", manual: "billing.pay_manual" } as const;
+const GW = {
+  stripe: "billing.pay_card",
+  paypal: "billing.pay_paypal",
+  manual: "billing.pay_manual",
+  square: "billing.pay_square",
+  braintree: "billing.pay_braintree",
+} as const;
 const gwKey = (g: string) => (g in GW ? GW[g as keyof typeof GW] : null);
 
 interface Group { id: string; name: string; slug: string }

@@ -1181,3 +1181,8 @@ pub async fn credit_note(pool: &PgPool, invoice_id: Uuid) -> AppResult<Invoice> 
     sqlx::query("UPDATE invoices c SET tax_inclusive = o.tax_inclusive, reverse_charge = o.reverse_charge, tax_breakdown = o.tax_breakdown,
             customer_snapshot = o.customer_snapshot FROM invoices o WHERE c.id = $1 AND o.id = $2")
     sqlx::query("UPDATE invoices SET status = 'refunded' WHERE id = $1")
+    /// Staff line note (admin + staff PDF; client when branding allows).
+    /// True if this call moved the invoice to `paid`.
+    let mut any_newly_paid = false;
+            any_newly_paid = true;
+        invoice_paid: any_newly_paid,

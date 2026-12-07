@@ -1,0 +1,30 @@
+{
+  "id": "gateway-wise",
+  "name": "Wise",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "wise",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.wise",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.wise-sandbox.com",
+      "api.wise.com",
+      "api.sandbox.transferwise.tech",
+      "api.transferwise.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "api_token"
+    ]
+  },
+  "settings": [],
+  "maturity": "mock"
+}

@@ -1,0 +1,29 @@
+{
+  "id": "gateway-bitpay",
+  "name": "BitPay",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "bitpay",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.bitpay",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "test.bitpay.com",
+      "bitpay.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "api_token",
+      "webhook_secret"
+    ]
+  },
+  "settings": [],
+  "maturity": "mock"
+}
