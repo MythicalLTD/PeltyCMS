@@ -553,7 +553,19 @@ async fn admin_manual_order_detail_notes_and_refund() {
         StatusCode::CONFLICT
     );
 
-    // Notes.
+    // Staff notes timeline (admin only; never on the client order page).
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/orders/{order}/notes"),
+            Some(json!({"body": "Called the customer"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(
             &app,
@@ -590,6 +602,45 @@ async fn admin_manual_order_detail_notes_and_refund() {
         .status,
         StatusCode::OK
     );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/orders/{order}/notes"),
+            Some(json!({"body": "Followed up by email"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let listed = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/orders/{order}/notes"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(listed.status, StatusCode::OK, "{:?}", listed.body);
+    let items = listed.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["body"], json!("Called the customer"));
+    assert_eq!(items[1]["body"], json!("Followed up by email"));
+    assert!(items[0]["author"].as_str().is_some());
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/orders/{order}/notes"),
+            None,
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
 
     let d = call(
         &app,
@@ -603,6 +654,7 @@ async fn admin_manual_order_detail_notes_and_refund() {
     assert_eq!(d.body["customer"]["id"], json!(cust));
     assert_eq!(d.body["invoice"]["id"], json!(inv));
     assert_eq!(d.body["notes"][0]["body"], json!("Called the customer"));
+    assert_eq!(d.body["notes"][1]["body"], json!("Followed up by email"));
     assert_eq!(d.body["items"].as_array().unwrap().len(), 1);
     let hist: Vec<&str> = d.body["status_history"]
         .as_array()
@@ -611,6 +663,30 @@ async fn admin_manual_order_detail_notes_and_refund() {
         .map(|e| e["to_status"].as_str().unwrap())
         .collect();
     assert!(hist.contains(&"pending"), "{hist:?}");
+
+    let client_view = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/orders/{order}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(client_view.status, StatusCode::OK, "{:?}", client_view.body);
+    assert!(
+        client_view.body.get("notes").is_none(),
+        "staff notes must not leak to the client: {:?}",
+        client_view.body
+    );
+
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'order.note_added' AND target = $1",
+    )
+    .bind(&order)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 2);
 
     // The detail route also resolves the human order number shown in lists.
     let num = d.body["order"]["number"].as_i64().unwrap();

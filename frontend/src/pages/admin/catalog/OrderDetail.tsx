@@ -225,3 +225,24 @@ export function ManualOrderDialog() {
     </Dialog>
   );
 }
+import { ArrowCounterClockwiseIcon, CheckIcon, LockSimpleIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ORDER_NOTE_MAX, orderNoteMeta, validOrderNote } from "@/pages/admin/catalog/orderStaffNotes";
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <NoteIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("admin_orders.notes")}
+              <Badge variant="outline"><LockSimpleIcon aria-hidden />{t("admin_orders.notes_internal")}</Badge>
+            </CardTitle>
+          </CardHeader>
+            {data.notes.length > 0 && (
+              <ul className="flex flex-col divide-y rounded-md border text-sm" aria-label={t("admin_orders.notes")}>
+                {data.notes.map((n) => (
+                  <li key={n.id} className="grid gap-1 p-3">
+                    <p className="whitespace-pre-line">{n.body}</p>
+                    <p className="text-xs text-muted-foreground">{orderNoteMeta(n.author, n.created_at, (iso) => formatDate(iso, lang))}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (validOrderNote(note)) act.mutate({ path: "notes", body: { body: note.trim() } }); }}>
+              <Textarea id="order-note" value={note} maxLength={ORDER_NOTE_MAX} onChange={(e) => setNote(e.target.value)} placeholder={t("admin_orders.note_placeholder")} />
+              <Button type="submit" size="sm" variant="outline" className="justify-self-end" disabled={!validOrderNote(note) || act.isPending}><PlusIcon aria-hidden />{t("admin_orders.add_note")}</Button>

@@ -60,7 +60,7 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/admin/orders/{id}/notes",
-            post(crate::routes::store::admin_add_note),
+            get(crate::routes::store::admin_list_notes).post(crate::routes::store::admin_add_note),
         )
         .route(
             "/admin/invoices",
