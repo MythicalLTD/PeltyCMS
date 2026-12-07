@@ -6576,5 +6576,6 @@
   "admin_orders.system": "System",
   "coupons.auto_apply": "Auto-apply",
   "coupons.auto_apply_hint": "Applies at checkout during the schedule window—customers do not enter a code.",
-  "order.promo_auto": "Auto: {code}"
+  "order.promo_auto": "Auto: {code}",
+  "affiliate.landing_checkout": "Continue to checkout"
 }

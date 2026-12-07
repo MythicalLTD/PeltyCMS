@@ -354,3 +354,85 @@ export function ClientOrderPage() {
   );
 }
 
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowCircleUpIcon, CheckCircleIcon, PackageIcon, PercentIcon, PlusIcon, ShoppingCartIcon, TagIcon, UserCircleIcon, XIcon } from "@phosphor-icons/react";
+import { useModules } from "@/lib/modules";
+import { normalizeCreatorCode } from "@/lib/creatorCodes";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
+  const { data: catalog } = useQuery({ queryKey: ["catalog"], queryFn: () => api<{ products: CatalogProduct[] }>("/catalog") });
+  const { data: currencies } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
+  const [picked, setPicked] = useState<string | null>(null);
+  const currency = picked ?? profile?.currency ?? "EUR";
+  const { enabled } = useModules();
+  const creatorFromUrl = params.get("creator_code") ?? params.get("ref") ?? "";
+  const [creatorCode, setCreatorCode] = useState(() => normalizeCreatorCode(creatorFromUrl) ?? "");
+  const [creatorApplied, setCreatorApplied] = useState<string | null>(() => normalizeCreatorCode(creatorFromUrl));
+  const [creatorError, setCreatorError] = useState<string | null>(null);
+  const checkCreator = useMutation({
+    mutationFn: (raw: string) => api<{ code: string }>(`/public/creator-codes/${encodeURIComponent(raw)}`),
+    onSuccess: (r) => { setCreatorApplied(r.code); setCreatorError(null); },
+    onError: () => { setCreatorApplied(null); setCreatorError("error.creator_code_invalid"); },
+  useEffect(() => {
+    if (!enabled.has("creator_codes")) return;
+    const n = normalizeCreatorCode(creatorFromUrl);
+    if (n) void checkCreator.mutate(n);
+  }, [creatorFromUrl, enabled, checkCreator]);
+  const current = product && cycle ? estimate(product, cycle, currency, config, coupon) : null;
+  const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, coupon) : null }; });
+    mutationFn: () => api<{ invoice: { id: string }; redirect_url?: string | null }>("/client/orders", {
+      method: "POST",
+      body: {
+        currency,
+        coupon: coupon?.code ?? null,
+        creator_code: creatorApplied,
+        items,
+        ...(activeBundle ? { bundle_id: activeBundle.id } : {}),
+        ...(form ? { order_form_id: form.id, form_answers: answers } : {}),
+      },
+    }),
+                <Select value={currency} onValueChange={(c) => { setPicked(c); setPid(null); setCoupon(null); setCart([]); setBundleId(null); }}>
+          {form && form.fields.length > 0 && <FormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
+            {coupon && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon.code} · {coupon.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
+          {enabled.has("creator_codes") && (
+            <form className="grid gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              const n = normalizeCreatorCode(creatorCode);
+              if (n) void checkCreator.mutate(n);
+            }}>
+              <Label htmlFor="order-creator-code">{t("creator_code.checkout_label")}</Label>
+              <div className="flex gap-2">
+                <Input id="order-creator-code" className="font-mono" maxLength={24} value={creatorCode} onChange={(e) => { setCreatorCode(e.target.value); setCreatorApplied(null); setCreatorError(null); }} />
+                <Button type="submit" variant="outline" disabled={checkCreator.isPending || !normalizeCreatorCode(creatorCode)}>{t("order.apply")}</Button>
+              </div>
+              {creatorApplied && !creatorError && (
+                <Badge variant="secondary" className="w-fit">
+                  <UserCircleIcon aria-hidden />{creatorApplied}
+                  <button type="button" className="ml-1 underline" onClick={() => { setCreatorApplied(null); setCreatorCode(""); setCreatorError(null); }}>{t("cart.remove")}</button>
+                </Badge>
+              )}
+              {creatorError && <p className="text-sm text-destructive">{tCode(creatorError)}</p>}
+              <p className="text-xs text-muted-foreground">{t("creator_code.checkout_hint")}</p>
+            </form>
+          )}
+function FormFields({ fields, answers, onChange }: { fields: FormField[]; answers: Record<string, unknown>; onChange: (a: Record<string, unknown>) => void }) {
+  const set = (k: string, v: unknown) => onChange({ ...answers, [k]: v });
+  const str = (k: string) => (typeof answers[k] === "string" ? (answers[k] as string) : "");
+    <div className="grid gap-3">
+      {fields.map((f) => {
+        const id = `ff-${f.key}`;
+        const label = <Label htmlFor={id}>{f.label}{f.required && " *"}</Label>;
+        if (f.kind === "checkbox") return <label key={f.key} className="flex items-center gap-2 text-sm"><Checkbox id={id} checked={answers[f.key] === true} onCheckedChange={(v) => set(f.key, v === true)} />{f.label}{f.required && " *"}</label>;
+        if (f.kind === "textarea") return <div key={f.key} className="grid gap-2">{label}<Textarea id={id} value={str(f.key)} onChange={(e) => set(f.key, e.target.value)} /></div>;
+        if (f.kind === "select") return (
+          <div key={f.key} className="grid gap-2">{label}
+            <Select value={str(f.key)} onValueChange={(v) => set(f.key, v)}>
+              <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{f.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        );
+        return <div key={f.key} className="grid gap-2">{label}<Input id={id} type={f.kind === "number" ? "number" : f.kind === "email" ? "email" : "text"} value={str(f.key)} onChange={(e) => set(f.key, f.kind === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} /></div>;
+      })}
