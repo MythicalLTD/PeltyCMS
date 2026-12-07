@@ -1,19 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BookOpenTextIcon, MagnifyingGlassIcon, ThumbsDownIcon, ThumbsUpIcon, ArrowLeftIcon, MegaphoneIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
+import { MarkdownSafe } from "@/components/MarkdownSafe";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { usePublicSite } from "@/lib/admin/site";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { applyKbSeo, type Announcement, type KbArticle, type KbCategory, type KbListItem } from "@/lib/support/content";
+import type { Announcement, KbArticle, KbCategory, KbListItem } from "@/lib/support/content";
 
 export function KnowledgebasePage() {
   const { t, lang } = useI18n();
@@ -67,17 +67,8 @@ export function KnowledgebasePage() {
 export function KbArticlePage() {
   const { slug = "" } = useParams();
   const { t, lang } = useI18n();
-  const site = usePublicSite();
   const { data, isLoading, isError } = useQuery({ queryKey: ["kb", "article", slug], queryFn: () => api<{ article: KbArticle }>(`/public/kb/articles/${encodeURIComponent(slug)}`), retry: false });
   const vote = useMutation({ mutationFn: (helpful: boolean) => api(`/public/kb/articles/${encodeURIComponent(slug)}/vote`, { method: "POST", body: { helpful } }) });
-  useEffect(() => {
-    if (!data?.article) return;
-    applyKbSeo({
-      title: data.article.title,
-      description: data.article.meta_description || "",
-      siteName: site.data?.config.site_name,
-    });
-  }, [data?.article, site.data?.config.site_name]);
   return (
     <div className="flex flex-col gap-6">
       <div><Button variant="ghost" size="sm" asChild><Link to="/kb"><ArrowLeftIcon aria-hidden />{t("content.kb")}</Link></Button></div>
@@ -90,13 +81,13 @@ export function KbArticlePage() {
             <CardDescription>{t("content.updated_on", { date: formatDate(data.article.updated_at, lang) })}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-6">
-            <div className="text-sm leading-7 whitespace-pre-wrap break-words">{data.article.body}</div>
-            <div className="flex flex-wrap items-center gap-2 border-t pt-4" data-testid="kb-feedback">
+            <MarkdownSafe source={data.article.body} className="space-y-3 text-sm leading-7 text-foreground break-words [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base" />
+            <div className="flex flex-wrap items-center gap-2 border-t pt-4">
               {vote.isSuccess ? <span className="text-sm text-muted-foreground">{t("content.thanks_feedback")}</span> : (
                 <>
                   <span className="text-sm text-muted-foreground">{t("content.was_helpful")}</span>
-                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(true)} data-testid="kb-vote-yes"><ThumbsUpIcon aria-hidden />{t("content.yes")}</Button>
-                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(false)} data-testid="kb-vote-no"><ThumbsDownIcon aria-hidden />{t("content.no")}</Button>
+                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(true)}><ThumbsUpIcon aria-hidden />{t("content.yes")}</Button>
+                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(false)}><ThumbsDownIcon aria-hidden />{t("content.no")}</Button>
                 </>
               )}
             </div>
@@ -123,7 +114,7 @@ export function AnnouncementsPage() {
                 <CardDescription>{formatDate(a.published_at, lang)}</CardDescription>
                 <CardTitle className="text-lg">{a.title}</CardTitle>
               </CardHeader>
-              <CardContent className="text-sm leading-7 whitespace-pre-wrap break-words">{a.body}</CardContent>
+              <CardContent><MarkdownSafe source={a.body} className="space-y-3 text-sm leading-7 text-foreground break-words" /></CardContent>
             </Card>
           ))}
         </div>
@@ -131,3 +122,20 @@ export function AnnouncementsPage() {
     </div>
   );
 }
+import { useEffect, useState } from "react";
+import { usePublicSite } from "@/lib/admin/site";
+import { applyKbSeo, type Announcement, type KbArticle, type KbCategory, type KbListItem } from "@/lib/support/content";
+  const site = usePublicSite();
+  useEffect(() => {
+    if (!data?.article) return;
+    applyKbSeo({
+      title: data.article.title,
+      description: data.article.meta_description || "",
+      siteName: site.data?.config.site_name,
+    });
+  }, [data?.article, site.data?.config.site_name]);
+            <div className="text-sm leading-7 whitespace-pre-wrap break-words">{data.article.body}</div>
+            <div className="flex flex-wrap items-center gap-2 border-t pt-4" data-testid="kb-feedback">
+                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(true)} data-testid="kb-vote-yes"><ThumbsUpIcon aria-hidden />{t("content.yes")}</Button>
+                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(false)} data-testid="kb-vote-no"><ThumbsDownIcon aria-hidden />{t("content.no")}</Button>
+              <CardContent className="text-sm leading-7 whitespace-pre-wrap break-words">{a.body}</CardContent>
