@@ -392,6 +392,32 @@ pub fn resolve_area(
     area
 }
 
+/// Validate optional product `client_actions` against the module declare list and
+/// [`crate::CLIENT_MODULE_ACTIONS`].
+pub fn validate_client_actions(
+    config: &Value,
+    module_actions: &[&str],
+) -> Result<(), &'static str> {
+    let Some(arr) = config.get("client_actions").and_then(|a| a.as_array()) else {
+        return Ok(());
+    };
+    if arr.len() > 32 {
+        return Err("error.invalid_module_action");
+    }
+    for x in arr {
+        let Some(a) = x.as_str() else {
+            return Err("error.invalid_module_action");
+        };
+        if a.is_empty() || a.len() > 64 {
+            return Err("error.invalid_module_action");
+        }
+        if !crate::CLIENT_MODULE_ACTIONS.contains(&a) || !module_actions.contains(&a) {
+            return Err("error.invalid_module_action");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,5 +538,14 @@ mod tests {
         // Invalid field ignored → prior fields (none) kept via empty parsed + non-empty source?
         // fields array non-empty but all invalid → keep prior (empty).
         assert!(a.actions[0].fields.is_empty());
+    }
+
+    #[test]
+    fn validate_client_actions_allowlist() {
+        let cfg = json!({"client_actions": ["reissue", "start"]});
+        assert!(validate_client_actions(&cfg, &["reissue", "start", "terminate"]).is_ok());
+        assert!(validate_client_actions(&json!({"client_actions": ["terminate"]}), &["terminate"]).is_err());
+        assert!(validate_client_actions(&json!({"client_actions": ["reissue"]}), &["start"]).is_err());
+        assert!(validate_client_actions(&json!({}), &["reissue"]).is_ok());
     }
 }

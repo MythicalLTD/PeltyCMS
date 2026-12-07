@@ -16,6 +16,7 @@ Each module's server and product fields are listed on its page in the developer 
 - **Module log** records every call to a panel (success and failure). If a log row cannot be written, the server logs an error so failures are not silent.
 - On a service, staff can run module actions (create, suspend, unsuspend, terminate, change package, plus module-specific custom actions such as **change password**) and see the status.
 - Clients see the same custom actions the module declares (filtered by product `client_actions`), rendered as buttons or short forms from `client_area` action metadata (labels, danger confirm, select/text fields). Product config can override tabs and button chrome under `client_area` without inventing new action ids.
+- On the product provisioning dialog, pick which client-area module buttons are enabled per plan; staff service management shows the full module action set with the same metadata (danger confirms and field forms).
 - Transient panel errors retry; configuration and most 4xx-style panel rejections are permanent and move the service to failed after the last attempt. Staff with `services.manage` get a mail when an action dies.
 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:

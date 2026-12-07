@@ -1,11 +1,24 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { ArrowsClockwiseIcon, PulseIcon, WarningIcon, ListBulletsIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardAction, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmAction } from "@/components/ConfirmAction";
+import {
+  actionLabel,
+  partitionActions,
+  requiredFieldsReady,
+  resolveActionMeta,
+  type ActionField,
+  type ActionMeta,
+  type ModulePanel,
+} from "@/pages/client/services/serviceModule";
 import { ListCard } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
 import { PageHeader } from "@/components/PageHeader";
@@ -118,30 +131,121 @@ export function ModuleLogCard({ serviceId }: { serviceId?: string }) {
   );
 }
 
+interface ModuleUsage extends Pick<ModulePanel, "action_meta" | "actions"> {
+  module: string | null;
+  usage: Record<string, unknown> | null;
+}
+
+function AdminActionField({ actionId, field, value, onChange }: {
+  actionId: string; field: ActionField; value: string; onChange: (v: string) => void;
+}) {
+  const id = `${actionId}-${field.key}`;
+  if (field.kind === "textarea") {
+    return <Textarea id={id} value={value} required={field.required} onChange={(e) => onChange(e.target.value)} />;
+  }
+  if (field.kind === "select") {
+    return (
+      <Select value={value || undefined} onValueChange={onChange}>
+        <SelectTrigger id={id} aria-required={field.required || undefined}><SelectValue placeholder={field.label} /></SelectTrigger>
+        <SelectContent>
+          {field.choices.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    );
+  }
+  return (
+    <Input
+      id={id}
+      type={field.kind === "password" ? "password" : field.kind === "number" ? "number" : "text"}
+      autoComplete={field.kind === "password" ? "new-password" : "off"}
+      required={field.required}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+function AdminModuleActionRun({ a, label, run, t }: {
+  a: ActionMeta; label: string;
+  run: { mutate: (id: string) => void; isPending: boolean };
+  t: (k: "modx.confirm_action") => string;
+}) {
+  return (
+    <ConfirmAction disabled={!a.danger} description={t("modx.confirm_action")} confirmLabel={label} onConfirm={() => run.mutate(a.id)}>
+      <Button size="sm" variant={a.danger ? "destructive" : "outline"} disabled={run.isPending} onClick={a.danger ? undefined : () => run.mutate(a.id)}>{label}</Button>
+    </ConfirmAction>
+  );
+}
+
 /** Admin custom module buttons (module-declared actions) + live usage. */
 export function ServiceCustomActions({ serviceId }: { serviceId: string }) {
   const { t, tCode } = useI18n();
   const errOf = useErr();
+  const qc = useQueryClient();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pw, setPw] = useState("");
-  const { data } = useQuery({ queryKey: ["admin", "services", serviceId, "module-usage"], queryFn: () => api<{ module: string | null; actions: string[]; usage: Record<string, unknown> | null }>(`/admin/services/${serviceId}/module/usage`) });
+  const [forms, setForms] = useState<Record<string, Record<string, string>>>({});
+  const key = ["admin", "services", serviceId, "module-usage"];
+  const { data } = useQuery({
+    queryKey: key,
+    queryFn: () => api<ModuleUsage>(`/admin/services/${serviceId}/module/usage`),
+  });
+  const meta = useMemo(
+    () => (data ? resolveActionMeta({ actions: data.actions, action_meta: data.action_meta }, t("modx.new_password_optional")) : []),
+    [data, t],
+  );
+  const { buttons, forms: withFields } = useMemo(() => partitionActions(meta), [meta]);
+  const labelOf = (a: ActionMeta) => actionLabel(a, (id) => tCode(`modx.action.${id}`));
+  const setField = (action: string, field: string, value: string) =>
+    setForms((prev) => ({ ...prev, [action]: { ...prev[action], [field]: value } }));
   const run = useMutation({
-    mutationFn: (action: string) => api<{ result: Record<string, unknown> }>(`/admin/services/${serviceId}/module/custom`, { method: "POST", body: { action, params: action === "change_password" && pw ? { password: pw } : {} } }),
-    onSuccess: (r) => {
+    mutationFn: (action: string) =>
+      api<{ result: Record<string, unknown> }>(`/admin/services/${serviceId}/module/custom`, {
+        method: "POST",
+        body: { action, params: forms[action] ?? {} },
+      }),
+    onSuccess: (r, action) => {
       const url = typeof r.result?.url === "string" ? r.result.url : null;
       setMsg({ ok: true, text: url ?? t("modx.action_done") });
+      setForms((f) => {
+        const next = { ...f };
+        delete next[action];
+        return next;
+      });
+      void qc.invalidateQueries({ queryKey: key });
     },
     onError: (e) => setMsg({ ok: false, text: errOf(e) }),
   });
   if (!data || data.actions.length === 0) return null;
   return (
-    <CardContent className="grid gap-2 px-0">
+    <CardContent className="grid gap-3 px-0">
       <p className="text-sm font-medium">{t("modx.custom_actions")}</p>
       {msg && (msg.ok ? <output className="block break-all text-sm text-muted-foreground">{msg.text}</output> : <FormError message={msg.text} />)}
-      {data.actions.includes("change_password") && <Input type="password" autoComplete="new-password" placeholder={t("modx.new_password_optional")} value={pw} onChange={(e) => setPw(e.target.value)} />}
-      <div className="flex flex-wrap gap-1">
-        {data.actions.map((a) => <Button key={a} size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate(a)}>{tCode(`modx.action.${a}`)}</Button>)}
-      </div>
+      {buttons.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {buttons.map((a) => <AdminModuleActionRun key={a.id} a={a} label={labelOf(a)} run={run} t={t} />)}
+        </div>
+      )}
+      {withFields.map((a) => {
+        const label = labelOf(a);
+        const ready = requiredFieldsReady(a, forms[a.id]);
+        return (
+          <div key={a.id} className="grid gap-2 rounded-md border p-3">
+            <div>
+              <p className="text-sm font-medium">{label}</p>
+              {a.description ? <p className="text-xs text-muted-foreground">{a.description}</p> : null}
+            </div>
+            {a.fields.map((f) => (
+              <div key={f.key} className="grid gap-1">
+                <Label htmlFor={`${a.id}-${f.key}`}>{f.label}{f.required ? " *" : ""}</Label>
+                <AdminActionField actionId={a.id} field={f} value={forms[a.id]?.[f.key] ?? ""} onChange={(v) => setField(a.id, f.key, v)} />
+              </div>
+            ))}
+            <ConfirmAction disabled={!a.danger} description={t("modx.confirm_action")} confirmLabel={label} onConfirm={() => run.mutate(a.id)}>
+              <Button size="sm" variant={a.danger ? "destructive" : "outline"} disabled={run.isPending || !ready} onClick={a.danger ? undefined : () => run.mutate(a.id)}>{label}</Button>
+            </ConfirmAction>
+          </div>
+        );
+      })}
       {data.usage && <UsageList usage={data.usage} />}
     </CardContent>
   );

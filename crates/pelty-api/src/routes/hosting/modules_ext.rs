@@ -18,27 +18,6 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use uuid::Uuid;
 
-/// Custom actions a customer may trigger from the client area (when the
-/// module declares them). Everything else is admin-only.
-pub const CLIENT_ACTIONS: &[&str] = &[
-    "start",
-    "stop",
-    "reboot",
-    "restart",
-    "shutdown",
-    "console",
-    "change_password",
-    "reset_password",
-    "login",
-    "reissue",
-    "renew",
-    "status",
-    "download",
-    "resend_validation",
-    "reinstall",
-    "rebuild",
-];
-
 /// Keys from module data shown to the customer.
 const CLIENT_DATA: &[&str] = &[
     "hostname",
@@ -267,15 +246,19 @@ pub async fn admin_usage(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let t = pdb::target(&s.pool, id).await?.ok_or(AppError::NotFound)?;
-    let actions = t
-        .module
-        .as_deref()
-        .and_then(|m| s.provisioning.get(m))
-        .map(|m| m.custom_actions().to_vec())
-        .unwrap_or_default();
-    Ok(Json(
-        json!({ "module": t.module, "actions": actions, "usage": usage_of(&s, id).await }),
-    ))
+    let Some(m) = t.module.as_deref().and_then(|m| s.provisioning.get(m)) else {
+        return Ok(Json(
+            json!({ "module": t.module, "actions": [], "action_meta": [], "usage": null }),
+        ));
+    };
+    let actions: Vec<&str> = admin_custom_actions(m.as_ref());
+    let area = admin_area_for(m.as_ref(), &t.product_config);
+    Ok(Json(json!({
+        "module": t.module,
+        "actions": actions,
+        "action_meta": action_meta_json(&area),
+        "usage": usage_of(&s, id).await,
+    })))
 }
 
 // ---- client panel -----------------------------------------------------------
@@ -296,7 +279,7 @@ fn client_actions(
         .custom_actions()
         .iter()
         .copied()
-        .filter(|a| CLIENT_ACTIONS.contains(a))
+        .filter(|a| pelty_provisioning::CLIENT_MODULE_ACTIONS.contains(a))
         .filter(|a| allowed.as_ref().is_none_or(|l| l.iter().any(|x| x == a)))
         .collect()
 }
@@ -313,6 +296,37 @@ fn client_area_for(
         product_cfg.get("client_area"),
         actions,
     )
+}
+
+fn action_meta_json(area: &pelty_provisioning::ClientArea) -> Vec<Value> {
+    area.actions
+        .iter()
+        .map(|a| {
+            json!({
+                "id": a.id,
+                "label": a.label,
+                "description": a.description,
+                "danger": a.danger,
+                "fields": a.fields.iter().map(|f| json!({
+                    "key": f.key, "label": f.label, "kind": f.kind,
+                    "required": f.required, "choices": f.choices,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+/// All module-declared custom actions (admin service management — no client catalog filter).
+fn admin_custom_actions(module: &dyn pelty_provisioning::ProvisioningModule) -> Vec<&'static str> {
+    module.custom_actions().iter().copied().collect()
+}
+
+fn admin_area_for(
+    module: &dyn pelty_provisioning::ProvisioningModule,
+    product_cfg: &Value,
+) -> pelty_provisioning::ClientArea {
+    let allowed = admin_custom_actions(module);
+    client_area_for(module, product_cfg, &allowed)
 }
 
 async fn owned(s: &AppState, u: &CurrentUser, id: Uuid) -> ApiResult<services::Service> {
@@ -366,22 +380,7 @@ pub async fn client_panel(
     // Module-declared client area (tabs + action meta), with optional product
     // config override under `client_area` (WHMCS-style per-product panels).
     let area = client_area_for(m.as_ref(), &t.product_config, &actions);
-    let action_meta: Vec<Value> = area
-        .actions
-        .iter()
-        .map(|a| {
-            json!({
-                "id": a.id,
-                "label": a.label,
-                "description": a.description,
-                "danger": a.danger,
-                "fields": a.fields.iter().map(|f| json!({
-                    "key": f.key, "label": f.label, "kind": f.kind,
-                    "required": f.required, "choices": f.choices,
-                })).collect::<Vec<_>>(),
-            })
-        })
-        .collect();
+    let action_meta = action_meta_json(&area);
     Ok(Json(json!({
         "module": t.module,
         "module_name": m.info().name,

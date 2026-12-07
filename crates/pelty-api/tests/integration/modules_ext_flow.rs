@@ -301,6 +301,11 @@ async fn groups_licensing_custom_actions_and_log() {
     )
     .await;
     assert_eq!(us.body["actions"], json!(["reissue"]));
+    let meta = us.body["action_meta"].as_array().unwrap();
+    assert!(
+        meta.iter().any(|a| a["id"] == "reissue" && a["danger"] == true),
+        "{meta:?}"
+    );
     let log = call(
         &app,
         "GET",
@@ -564,5 +569,93 @@ async fn client_panel_exposes_tabs_and_action_meta() {
             .any(|t| t["kind"] == "actions"),
         "{:?}",
         locked.body["tabs"]
+    );
+}
+
+#[tokio::test]
+async fn product_client_actions_rejects_unknown_and_customers_cannot_run_admin_custom() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let mk = |name: &str| {
+        json!({
+            "name": name,
+            "module": "licensing",
+            "base_url": "https://lic.example.com",
+            "api_key": SECRET,
+            "max_services": 5
+        })
+    };
+    let a = call(
+        &app,
+        "POST",
+        "/api/v1/admin/servers",
+        Some(mk("LicValidate")),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
+    let sid_server = a.body["id"].as_str().unwrap();
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    let bad = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/products/{pid}/module"),
+        Some(json!({
+            "module": "licensing",
+            "server_id": sid_server,
+            "config": {"key_prefix": "PC", "client_actions": ["terminate"]}
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let ok = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/products/{pid}/module"),
+        Some(json!({
+            "module": "licensing",
+            "server_id": sid_server,
+            "config": {"key_prefix": "PC", "client_actions": ["reissue"]}
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.body);
+
+    let o = call(
+        &app,
+        "POST",
+        "/api/v1/client/orders",
+        Some(json!({"currency":"EUR","items":[{"product_id":pid,"cycle":"monthly","config":{oid: ch[0]}}]})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(o.status, StatusCode::OK, "{:?}", o.body);
+    let order_id = o.body["order"]["id"].as_str().unwrap();
+    let ap = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/orders/{order_id}/approve"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(ap.status, StatusCode::OK, "{:?}", ap.body);
+    let svc = ap.body["services"][0].as_str().unwrap();
+    let _ = drain(&st, svc.parse().unwrap()).await;
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/services/{svc}/module/custom"),
+            Some(json!({"action": "reissue"})),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
     );
 }
