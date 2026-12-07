@@ -44,6 +44,21 @@ pub async fn ticket(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, Str
         .map_err(db_err)
 }
 
+/// (customer, quote number, currency, optional invoice id). Totals live on
+/// line items / the issued invoice, not on the quote row.
+pub async fn quote(
+    pool: &PgPool,
+    id: Uuid,
+) -> AppResult<Option<(Uuid, String, String, Option<Uuid>)>> {
+    sqlx::query_as(
+        "SELECT customer_id, number, currency::text, invoice_id FROM quotes WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
 /// (customer, product name, remote id, cancel/next due date)
 pub async fn service(
     pool: &PgPool,

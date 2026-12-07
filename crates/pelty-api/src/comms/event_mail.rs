@@ -6,6 +6,15 @@ use pelty_extensions::events::DomainEvent;
 use serde_json::Value;
 use uuid::Uuid;
 
+/// Absolute client checkout URL for an unpaid invoice (WHMCS viewinvoice/pay).
+pub fn invoice_payment_url(public_url: &str, invoice_id: Uuid) -> String {
+    format!(
+        "{}/invoices/{}/pay",
+        public_url.trim_end_matches('/'),
+        invoice_id
+    )
+}
+
 /// Template sent for an event name, if any.
 pub fn template_for(event: &str) -> Option<&'static str> {
     Some(match event {
@@ -14,6 +23,7 @@ pub fn template_for(event: &str) -> Option<&'static str> {
         "invoice.created" => "invoice_created",
         "invoice.paid" => "invoice_payment_confirmation",
         "invoice.refunded" => "invoice_refund_confirmation",
+        "quote.accepted" => "quote_accepted",
         "service.provisioned" => "new_service_info",
         "service.unsuspended" => "service_unsuspended",
         "service.terminated" => "service_terminated",
@@ -76,6 +86,28 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
                 ];
                 c
             })
+        }
+        "quote_accepted" => {
+            let Some(qid) = id(p, "quote_id") else {
+                return Ok(());
+            };
+            let Some((c, number, _currency, inv)) = q::quote(pool, qid).await? else {
+                return Ok(());
+            };
+            let iid = id(p, "invoice_id").or(inv);
+            let Some(iid) = iid else {
+                return Ok(());
+            };
+            let total = match q::invoice(pool, iid).await? {
+                Some((_, _, t, _, _)) => money(&t),
+                None => String::new(),
+            };
+            extra = vec![
+                ("quote_number".into(), number),
+                ("total".into(), total),
+                ("link".into(), invoice_payment_url(base, iid)),
+            ];
+            Some(c)
         }
         "invoice_created" | "invoice_payment_confirmation" | "invoice_refund_confirmation" => {
             let Some(iid) = id(p, "invoice_id") else {
@@ -166,11 +198,18 @@ mod tests {
             template_for("invoice.paid"),
             Some("invoice_payment_confirmation")
         );
+        assert_eq!(template_for("quote.accepted"), Some("quote_accepted"));
         assert_eq!(template_for("invoice.overdue"), None);
         assert_eq!(money("49.5000 EUR"), "49.50 EUR");
+        let iid = Uuid::parse_str("00000000-0000-0000-0000-0000000000ab").unwrap();
+        assert_eq!(
+            invoice_payment_url("https://billing.example/", iid),
+            "https://billing.example/invoices/00000000-0000-0000-0000-0000000000ab/pay"
+        );
         for e in [
             "user.registered",
             "order.created",
+            "quote.accepted",
             "service.cancelled",
             "ticket.created",
         ] {
