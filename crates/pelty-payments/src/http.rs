@@ -249,6 +249,17 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
     m.finalize().into_bytes().to_vec()
 }
 
+/// HMAC-SHA512 (Paystack `x-paystack-signature`, Authorize.net `X-ANET-Signature`).
+pub fn hmac_sha512(key: &[u8], msg: &[u8]) -> Vec<u8> {
+    use hmac::{digest::KeyInit, Hmac, Mac};
+    let mut m = match Hmac::<sha2::Sha512>::new_from_slice(key) {
+        Ok(m) => m,
+        Err(_) => return Vec::new(),
+    };
+    m.update(msg);
+    m.finalize().into_bytes().to_vec()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +290,24 @@ mod tests {
         assert_eq!(
             hex::encode(mac),
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+    #[test]
+    fn hmac_sha512_known_vector() {
+        // echo -n abc | openssl dgst -sha512 -hmac key
+        let mac = hmac_sha512(b"key", b"abc");
+        assert_eq!(
+            hex::encode(&mac),
+            "3926a207c8c42b0c41792cbd3e1a1aaaf5f7a25704f62dfc939c4987dd7ce060009c5bb1c2447355b3216f10b537e9afa7b64a4e5391b0d631172d07939e087a"
+        );
+    }
+    #[test]
+    fn hmac_sha512_empty_message() {
+        let mac = hmac_sha512(b"key", b"");
+        assert_eq!(mac.len(), 64);
+        assert_eq!(
+            hex::encode(&mac),
+            "84fa5aa0279bbc473267d05a53ea03310a987cecc4c1535ff29b6d76b8f1444a728df3aadb89d4a9a6709e1998f373566e8f824a8ca93b1821f0b69bc2a2f65e"
         );
     }
 }

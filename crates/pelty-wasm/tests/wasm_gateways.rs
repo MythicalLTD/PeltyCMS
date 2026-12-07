@@ -675,6 +675,63 @@ mod adyen {
     }
 }
 
+mod paystack {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("paystack", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_paystack::paystack::*;
+    use pelty_payments::http::hmac_sha512;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn initialize_webhook_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "paystack",
+            serde_json::json!({}),
+            &[("secret_key", "sk_test_x")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"status":true,"data":{"authorization_url":"https://checkout.paystack.com/abc","access_code":"abc","reference":"pay_1"}}"#,
+        );
+        let mut request = req("500", "NGN");
+        request.customer_email = Some("buyer@example.com".into());
+        assert_eq!(
+            gw.create_payment(&request).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://checkout.paystack.com/abc".into(),
+                provider_ref: "pay_1".into()
+            }
+        );
+        let body = r#"{"event":"charge.success","data":{"id":99,"reference":"pay_1","status":"success","metadata":{"pelty_payment_id":"pay_1"}}}"#;
+        let sig = hex::encode(hmac_sha512(b"sk_test_x", body.as_bytes()));
+        let h = hdrs(&[("x-paystack-signature", &sig)]);
+        let e = gw.parse_webhook(&h, body.as_bytes(), 0).unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_1"), Some("pay_1"))
+        );
+        t.push(
+            200,
+            r#"{"status":true,"data":{"id":7,"status":"processed","transaction_reference":"pay_1"}}"#,
+        );
+        assert_eq!(
+            gw.refund("pay_1", money("100", "NGN"), "rk")
+                .await
+                .unwrap()
+                .status,
+            "succeeded"
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,

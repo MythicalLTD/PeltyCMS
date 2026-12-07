@@ -41,6 +41,7 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "paystack",
     "manual",
     "custom",
     "prov-pterodactyl",
