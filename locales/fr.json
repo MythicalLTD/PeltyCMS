@@ -4108,7 +4108,7 @@
   "emaillog.title": "Email history",
   "emaillog.title_admin": "Email message log",
   "emaillog.hint": "Copies of the emails we sent to you.",
-  "emaillog.hint_admin": "Every transactional email the system delivered or failed to deliver.",
+  "emaillog.hint_admin": "Chaque e-mail transactionnel envoyé ou en échec, filtrable par destinataire, objet, statut et date.",
   "emaillog.empty": "No emails yet",
   "emaillog.subject": "Subject",
   "emaillog.recipient": "Recipient",
@@ -7486,5 +7486,13 @@
   "domains.ns_templates_empty": "Aucun modèle de serveurs de noms pour le moment.",
   "domains.ns_templates_name": "Nom du modèle",
   "domains.ns_templates_add": "Ajouter un modèle",
-  "domains.ns_templates_delete_confirm": "Supprimer ce modèle de serveurs de noms ?"
+  "domains.ns_templates_delete_confirm": "Supprimer ce modèle de serveurs de noms ?",
+  "emaillog.filter_to": "À (destinataire)",
+  "emaillog.filter_subject": "Objet",
+  "emaillog.filter_status": "Statut",
+  "emaillog.filter_from": "Du",
+  "emaillog.filter_until": "Au",
+  "emaillog.status_all": "Tous les statuts",
+  "emaillog.clear": "Effacer les filtres",
+  "emaillog.total": "{n} e-mails"
 }

@@ -2,7 +2,7 @@
 
 ## SMTP
 
-Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients, with its content, and can resend it.
+Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients (filter by recipient, subject, status and date), with its content, and can resend it.
 
 ## Email templates
 

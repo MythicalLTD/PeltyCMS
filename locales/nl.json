@@ -4108,7 +4108,7 @@
   "emaillog.title": "Email history",
   "emaillog.title_admin": "Email message log",
   "emaillog.hint": "Copies of the emails we sent to you.",
-  "emaillog.hint_admin": "Every transactional email the system delivered or failed to deliver.",
+  "emaillog.hint_admin": "Elke transactionele e-mail die is bezorgd of mislukt, filterbaar op ontvanger, onderwerp, status en datum.",
   "emaillog.empty": "No emails yet",
   "emaillog.subject": "Subject",
   "emaillog.recipient": "Recipient",
@@ -7486,5 +7486,13 @@
   "domains.ns_templates_empty": "Nog geen nameserver-sjablonen.",
   "domains.ns_templates_name": "Sjabloonnaam",
   "domains.ns_templates_add": "Sjabloon toevoegen",
-  "domains.ns_templates_delete_confirm": "Dit nameserver-sjabloon verwijderen?"
+  "domains.ns_templates_delete_confirm": "Dit nameserver-sjabloon verwijderen?",
+  "emaillog.filter_to": "Aan (ontvanger)",
+  "emaillog.filter_subject": "Onderwerp",
+  "emaillog.filter_status": "Status",
+  "emaillog.filter_from": "Van",
+  "emaillog.filter_until": "Tot",
+  "emaillog.status_all": "Alle statussen",
+  "emaillog.clear": "Filters wissen",
+  "emaillog.total": "{n} e-mails"
 }

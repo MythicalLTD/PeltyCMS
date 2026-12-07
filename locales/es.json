@@ -4108,7 +4108,7 @@
   "emaillog.title": "Email history",
   "emaillog.title_admin": "Email message log",
   "emaillog.hint": "Copies of the emails we sent to you.",
-  "emaillog.hint_admin": "Every transactional email the system delivered or failed to deliver.",
+  "emaillog.hint_admin": "Cada correo transaccional enviado o fallido, con filtros por destinatario, asunto, estado y fecha.",
   "emaillog.empty": "No emails yet",
   "emaillog.subject": "Subject",
   "emaillog.recipient": "Recipient",
@@ -7486,5 +7486,13 @@
   "domains.ns_templates_empty": "Aún no hay plantillas de nameservers.",
   "domains.ns_templates_name": "Nombre de la plantilla",
   "domains.ns_templates_add": "Añadir plantilla",
-  "domains.ns_templates_delete_confirm": "¿Eliminar esta plantilla de nameservers?"
+  "domains.ns_templates_delete_confirm": "¿Eliminar esta plantilla de nameservers?",
+  "emaillog.filter_to": "Para (destinatario)",
+  "emaillog.filter_subject": "Asunto",
+  "emaillog.filter_status": "Estado",
+  "emaillog.filter_from": "Desde",
+  "emaillog.filter_until": "Hasta",
+  "emaillog.status_all": "Todos los estados",
+  "emaillog.clear": "Borrar filtros",
+  "emaillog.total": "{n} correos"
 }

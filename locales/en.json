@@ -4108,7 +4108,7 @@
   "emaillog.title": "Email history",
   "emaillog.title_admin": "Email message log",
   "emaillog.hint": "Copies of the emails we sent to you.",
-  "emaillog.hint_admin": "Every transactional email the system delivered or failed to deliver.",
+  "emaillog.hint_admin": "Every transactional email delivered or failed, with filters for recipient, subject, status and date.",
   "emaillog.empty": "No emails yet",
   "emaillog.subject": "Subject",
   "emaillog.recipient": "Recipient",
@@ -7493,5 +7493,13 @@
   "domains.ns_templates_empty": "No nameserver templates yet.",
   "domains.ns_templates_name": "Template name",
   "domains.ns_templates_add": "Add template",
-  "domains.ns_templates_delete_confirm": "Delete this nameserver template?"
+  "domains.ns_templates_delete_confirm": "Delete this nameserver template?",
+  "emaillog.filter_to": "To (recipient)",
+  "emaillog.filter_subject": "Subject",
+  "emaillog.filter_status": "Status",
+  "emaillog.filter_from": "From",
+  "emaillog.filter_until": "To date",
+  "emaillog.status_all": "All statuses",
+  "emaillog.clear": "Clear filters",
+  "emaillog.total": "{n} emails"
 }
