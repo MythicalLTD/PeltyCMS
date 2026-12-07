@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use pelty_database::audit;
 use pelty_database::projects::{self as pj, ProjectInput, TaskInput, TimeInput};
 use pelty_extensions::events::DomainEvent;
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -197,7 +198,12 @@ pub async fn add_time(
         "project.time_added",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "entry": entry }),
+        json!({
+            "entry": entry,
+            "minutes": b.minutes,
+            "billable": b.billable,
+            "hourly_rate": b.hourly_rate.to_string()
+        }),
     )
     .await?;
     Ok(Json(json!({ "id": entry })))
@@ -269,14 +275,29 @@ pub async fn unlink(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct InvoiceTimeBody {
+    /// Fallback hourly rate when an entry and the project both have rate 0.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub hourly_rate: Option<Decimal>,
+}
+
 /// Bill all unbilled billable time on one invoice.
-#[utoipa::path(post, path = "/api/v1/admin/projects/{id}/invoice-time", responses((status = 200), (status = 404), (status = 409)))]
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/projects/{id}/invoice-time",
+    request_body = InvoiceTimeBody,
+    responses((status = 200), (status = 404), (status = 409), (status = 422))
+)]
 pub async fn invoice_time(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
     Path(id): Path<Uuid>,
+    Json(b): Json<InvoiceTimeBody>,
 ) -> ApiResult<Json<Value>> {
-    let inv = pj::invoice_time(&s.pool, id, DUE_DAYS).await?;
+    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let inv = pj::invoice_time(&s.pool, id, rate, DUE_DAYS).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
