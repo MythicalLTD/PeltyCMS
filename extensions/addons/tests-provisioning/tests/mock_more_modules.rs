@@ -512,7 +512,7 @@ async fn cpanel_softaculous_installatron_parity() {
     );
     let catalog = p.catalog(&catalog_conn).await.unwrap().unwrap();
     assert!(catalog.iter().any(|r| r.sku == "wp"));
-    assert!(catalog.iter().any(|r| r.sku == "drupal"));
+    assert!(catalog.iter().any(|r| r.sku == "itra.drupal"));
     assert!(reqs(&soft_m).iter().any(|r| r.path.contains("api_key=k")));
     assert!(reqs(&inst_m)
         .iter()
