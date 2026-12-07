@@ -151,6 +151,7 @@ pub struct PlaceOrder {
 pub async fn client_place_order(
     State(s): State<AppState>,
     u: CurrentUser,
+    headers: axum::http::HeaderMap,
     Json(b): Json<PlaceOrder>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_for(&s, &u, "orders").await?;
@@ -185,6 +186,8 @@ pub async fn client_place_order(
         }
         None => None,
     };
+    // Cookie still present at conversion: attribute (or re-attribute) now.
+    crate::routes::affiliates::attribute_signup(&s, &headers, u.user_id).await;
     let (order, invoice) = place_order(
         &s,
         &u,

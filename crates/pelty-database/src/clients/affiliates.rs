@@ -1,12 +1,72 @@
-//! Affiliates: referral codes, signup attribution, commissions (accrued by a
-//! DB trigger when a referred customer's invoice is paid) and payouts.
-use crate::db_err;
+//! Affiliates: referral codes, signup/checkout attribution, commissions
+//! (accrued by a DB trigger when a referred customer's invoice is paid) and
+//! payouts. Cookie lifetime and first/last-click mode live in settings.
+use crate::{db_err, settings};
 use pelty_core::{AppError, AppResult};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+pub const SETTINGS_KEY: &str = "affiliates.attribution";
+
+/// How a second affiliate click is resolved before (and at) conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AttributionMode {
+    /// Keep the first tracking cookie / referral (do not overwrite).
+    FirstClick,
+    /// WHMCS default: each new click overwrites the cookie and referral.
+    #[default]
+    LastClick,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AffiliateSettings {
+    /// Tracking cookie lifetime in days (WHMCS default is 90).
+    pub cookie_days: i32,
+    pub mode: AttributionMode,
+}
+
+impl Default for AffiliateSettings {
+    fn default() -> Self {
+        Self {
+            cookie_days: 90,
+            mode: AttributionMode::LastClick,
+        }
+    }
+}
+
+impl AffiliateSettings {
+    pub fn normalized(self) -> Result<Self, &'static str> {
+        if !(1..=3650).contains(&self.cookie_days) {
+            return Err("error.invalid_cookie_days");
+        }
+        Ok(self)
+    }
+
+    pub fn cookie_max_age_secs(&self) -> i64 {
+        i64::from(self.cookie_days) * 86_400
+    }
+}
+
+pub async fn get_settings(pool: &PgPool) -> AppResult<AffiliateSettings> {
+    Ok(settings::get(pool, SETTINGS_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn put_settings(pool: &PgPool, s: &AffiliateSettings) -> AppResult<()> {
+    settings::set(
+        pool,
+        SETTINGS_KEY,
+        serde_json::to_value(s).map_err(|e| AppError::Internal(e.to_string()))?,
+    )
+    .await
+}
 
 #[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
 pub struct Affiliate {
@@ -110,23 +170,48 @@ pub fn valid_code(code: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
-/// Attribute a new user to the affiliate owning `code`. First touch wins;
-/// self-referrals and unknown codes are ignored.
-pub async fn attribute(pool: &PgPool, user_id: Uuid, code: &str) -> AppResult<bool> {
+/// Attribute a user to the affiliate owning `code`. Self-referrals and unknown
+/// codes are ignored. `FirstClick` keeps an existing referral; `LastClick`
+/// overwrites it (WHMCS-style).
+pub async fn attribute(
+    pool: &PgPool,
+    user_id: Uuid,
+    code: &str,
+    mode: AttributionMode,
+) -> AppResult<bool> {
     if !valid_code(code) {
         return Ok(false);
     }
-    let r = sqlx::query(
-        "INSERT INTO affiliate_referrals (user_id, affiliate_id)
-         SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
-         ON CONFLICT (user_id) DO NOTHING",
-    )
-    .bind(user_id)
-    .bind(code)
-    .execute(pool)
-    .await
-    .map_err(db_err)?;
+    let sql = match mode {
+        AttributionMode::FirstClick => {
+            "INSERT INTO affiliate_referrals (user_id, affiliate_id)
+             SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
+             ON CONFLICT (user_id) DO NOTHING"
+        }
+        AttributionMode::LastClick => {
+            "INSERT INTO affiliate_referrals (user_id, affiliate_id)
+             SELECT $1, id FROM affiliates WHERE code = $2 AND status = 'active' AND user_id <> $1
+             ON CONFLICT (user_id) DO UPDATE
+               SET affiliate_id = EXCLUDED.affiliate_id
+             WHERE affiliate_referrals.affiliate_id IS DISTINCT FROM EXCLUDED.affiliate_id"
+        }
+    };
+    let r = sqlx::query(sql)
+        .bind(user_id)
+        .bind(code)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
     Ok(r.rows_affected() == 1)
+}
+
+/// Current affiliate id for a referred user, if any.
+pub async fn referral_affiliate(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Uuid>> {
+    sqlx::query_scalar("SELECT affiliate_id FROM affiliate_referrals WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)
 }
 
 pub async fn balances(pool: &PgPool, affiliate_id: Uuid) -> AppResult<Vec<Balance>> {
@@ -317,11 +402,43 @@ pub async fn update(pool: &PgPool, id: Uuid, b: &AffiliateUpdate) -> AppResult<(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn codes() {
-        assert!(super::valid_code("abc123def0"));
-        assert!(!super::valid_code("ABC123"));
-        assert!(!super::valid_code("abc"));
-        assert!(!super::valid_code("abc-123-x"));
+        assert!(valid_code("abc123def0"));
+        assert!(!valid_code("ABC123"));
+        assert!(!valid_code("abc"));
+        assert!(!valid_code("abc-123-x"));
+    }
+
+    #[test]
+    fn settings_default_matches_whmcs() {
+        let s = AffiliateSettings::default();
+        assert_eq!(s.cookie_days, 90);
+        assert_eq!(s.mode, AttributionMode::LastClick);
+        assert_eq!(s.cookie_max_age_secs(), 90 * 86_400);
+    }
+
+    #[test]
+    fn settings_reject_out_of_range_days() {
+        assert!(AffiliateSettings {
+            cookie_days: 0,
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(AffiliateSettings {
+            cookie_days: 3651,
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(AffiliateSettings {
+            cookie_days: 30,
+            mode: AttributionMode::FirstClick,
+        }
+        .normalized()
+        .is_ok());
     }
 }

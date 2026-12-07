@@ -1,21 +1,84 @@
 import { useState } from "react";
 import { HandshakeIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { DataTable } from "@/components/DataTable";
 import { ListCard } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
+import type { AffiliateAttributionSettings, AttributionMode } from "@/lib/admin/affiliateAttribution";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
 import type { Affiliate, Payout } from "@/lib/p2";
 import { useI18n } from "@/lib/i18n";
 import { AffiliateExtrasAdmin } from "@/pages/admin/clients/AffiliateExtras";
+
+/** Cookie lifetime and first/last-click attribution (WHMCS Affiliates parity). */
+function AttributionSettingsCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const key = ["admin", "settings", "affiliates"];
+  const q = useQuery({ queryKey: key, queryFn: () => api<AffiliateAttributionSettings>("/admin/settings/affiliates") });
+  const [seen, setSeen] = useState(q.data);
+  const [days, setDays] = useState(String(q.data?.cookie_days ?? 90));
+  const [mode, setMode] = useState<AttributionMode>(q.data?.mode ?? "last_click");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data) {
+      setDays(String(q.data.cookie_days));
+      setMode(q.data.mode);
+    }
+  }
+  const save = useMutation({
+    mutationFn: () => api<AffiliateAttributionSettings>("/admin/settings/affiliates", {
+      method: "PUT",
+      body: { cookie_days: Number(days) || 0, mode },
+    }),
+    onSuccess: (v) => {
+      setDays(String(v.cookie_days));
+      setMode(v.mode);
+      qc.setQueryData(key, v);
+      toast.success(t("common.saved"));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("affiliate.settings_title")}</CardTitle>
+        <CardDescription>{t("affiliate.settings_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="grid max-w-xl gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <div className="grid gap-2">
+            <Label htmlFor="aff-cookie-days">{t("affiliate.cookie_days")}</Label>
+            <Input id="aff-cookie-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            <p className="text-sm text-muted-foreground">{t("affiliate.cookie_days_hint")}</p>
+          </div>
+          <div className="grid gap-2">
+            <Label>{t("affiliate.attribution_mode")}</Label>
+            <Select value={mode} onValueChange={(v) => setMode(v as AttributionMode)}>
+              <SelectTrigger className="w-full" aria-label={t("affiliate.attribution_mode")}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="last_click">{t("affiliate.mode.last_click")}</SelectItem>
+                <SelectItem value="first_click">{t("affiliate.mode.first_click")}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">{t("affiliate.attribution_mode_hint")}</p>
+          </div>
+          <div><Button type="submit" disabled={save.isPending || !q.data}>{t("common.save")}</Button></div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
 
 function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
   const { t, tCode } = useI18n();
@@ -59,6 +122,7 @@ export function AdminAffiliatesPage() {
   });
   return (
     <div className="flex flex-col gap-4">
+      <AttributionSettingsCard />
       <DataTable<Affiliate> title={t("affiliate.admin_title")} path="/admin/affiliates" queryKey={["admin", "affiliates", "list"]} emptyIcon={HandshakeIcon} emptyTitle={t("affiliate.admin_empty")}
         columns={[
           { header: t("affiliate.email"), primary: true, cell: (a) => a.email },

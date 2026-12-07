@@ -40,6 +40,7 @@ mod admin_create_client_flow;
 mod admin_ops_flow;
 mod admin_security_flow;
 mod admin_tools_flow;
+mod affiliate_attribution_flow;
 mod affiliate_extras_flow;
 mod affiliates_flow;
 mod api_gaps_flow;

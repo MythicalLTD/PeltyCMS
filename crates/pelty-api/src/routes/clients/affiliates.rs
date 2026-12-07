@@ -1,5 +1,6 @@
 //! Affiliate program: public referral link (sets a tracking cookie), client
-//! dashboard + payout requests, admin management (`affiliates.manage`).
+//! dashboard + payout requests, admin management (`affiliates.manage`), and
+//! WHMCS-parity cookie duration / first vs last-click attribution settings.
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::ListQuery;
@@ -10,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
-use pelty_database::affiliates::{self, AffiliateUpdate};
+use pelty_database::affiliates::{self, AffiliateSettings, AffiliateUpdate, AttributionMode};
 use pelty_database::audit;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -18,7 +19,6 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub const REF_COOKIE: &str = "pelty_ref";
-const REF_MAX_AGE: i64 = 60 * 60 * 24 * 30;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -26,30 +26,71 @@ pub fn router() -> Router<AppState> {
         .route("/affiliates/track", post(track_json))
         .route("/client/affiliate", get(client_get).post(client_enroll))
         .route("/client/affiliate/payouts", post(client_payout))
+        .route(
+            "/admin/settings/affiliates",
+            get(get_settings).put(put_settings),
+        )
         .route("/admin/affiliates", get(admin_list))
         .route("/admin/affiliates/{id}", put(admin_update))
         .route("/admin/affiliates/payouts", get(admin_payouts))
         .route("/admin/affiliates/payouts/{id}", post(admin_process))
 }
 
-/// Called from registration: attribute the new user if a tracking cookie is set.
+/// Signup or checkout: attribute the user when a tracking cookie is present.
 pub(crate) async fn attribute_signup(s: &AppState, headers: &HeaderMap, user_id: Uuid) {
-    if let Some(code) = crate::extract::cookie(headers, REF_COOKIE) {
-        if let Err(e) = affiliates::attribute(&s.pool, user_id, &code).await {
-            tracing::warn!(error = %e, "affiliate attribution failed");
-        }
+    let Some(code) = crate::extract::cookie(headers, REF_COOKIE) else {
+        return;
+    };
+    let mode = affiliates::get_settings(&s.pool)
+        .await
+        .map(|c| c.mode)
+        .unwrap_or_default();
+    if let Err(e) = affiliates::attribute(&s.pool, user_id, &code, mode).await {
+        tracing::warn!(error = %e, "affiliate attribution failed");
     }
 }
 
-/// Referral link: remembers the code for 30 days, then sends the visitor to signup.
+/// Whether first-click mode should keep an existing valid referral cookie.
+async fn keep_existing_cookie(s: &AppState, headers: &HeaderMap, cfg: &AffiliateSettings) -> bool {
+    if cfg.mode != AttributionMode::FirstClick {
+        return false;
+    }
+    let Some(existing) = crate::extract::cookie(headers, REF_COOKIE) else {
+        return false;
+    };
+    affiliates::code_exists(&s.pool, &existing)
+        .await
+        .unwrap_or(false)
+}
+
+async fn set_ref_cookie(
+    s: &AppState,
+    headers: &HeaderMap,
+    code: &str,
+    res: &mut Response,
+) -> ApiResult<()> {
+    let cfg = affiliates::get_settings(&s.pool).await?;
+    if keep_existing_cookie(s, headers, &cfg).await {
+        return Ok(());
+    }
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        crate::routes::auth::cookie_header(s, REF_COOKIE, code, cfg.cookie_max_age_secs(), true),
+    );
+    Ok(())
+}
+
+/// Referral link: remembers the code for the configured lifetime, then sends
+/// the visitor to signup.
 #[utoipa::path(get, path = "/api/v1/affiliates/r/{code}", responses((status = 303)))]
-pub async fn track(State(s): State<AppState>, Path(code): Path<String>) -> ApiResult<Response> {
+pub async fn track(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+) -> ApiResult<Response> {
     let mut res = (StatusCode::SEE_OTHER, [(header::LOCATION, "/register")]).into_response();
     if affiliates::code_exists(&s.pool, &code).await? {
-        res.headers_mut().append(
-            header::SET_COOKIE,
-            crate::routes::auth::cookie_header(&s, REF_COOKIE, &code, REF_MAX_AGE, true),
-        );
+        set_ref_cookie(&s, &headers, &code, &mut res).await?;
     }
     Ok(res)
 }
@@ -64,17 +105,43 @@ pub struct TrackBody {
 #[utoipa::path(post, path = "/api/v1/affiliates/track", request_body = TrackBody, responses((status = 200)))]
 pub async fn track_json(
     State(s): State<AppState>,
+    headers: HeaderMap,
     Json(b): Json<TrackBody>,
 ) -> ApiResult<Response> {
     let valid = affiliates::code_exists(&s.pool, &b.code).await?;
     let mut res = Json(json!({ "valid": valid })).into_response();
     if valid {
-        res.headers_mut().append(
-            header::SET_COOKIE,
-            crate::routes::auth::cookie_header(&s, REF_COOKIE, &b.code, REF_MAX_AGE, true),
-        );
+        set_ref_cookie(&s, &headers, &b.code, &mut res).await?;
     }
     Ok(res)
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/affiliates", responses((status = 200, body = AffiliateSettings), (status = 403)))]
+pub async fn get_settings(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::AffiliatesManage>,
+) -> ApiResult<Json<AffiliateSettings>> {
+    Ok(Json(affiliates::get_settings(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/affiliates", request_body = AffiliateSettings, responses((status = 200, body = AffiliateSettings), (status = 422)))]
+pub async fn put_settings(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::AffiliatesManage>,
+    Json(b): Json<AffiliateSettings>,
+) -> ApiResult<Json<AffiliateSettings>> {
+    let b = b.normalized().map_err(AppError::Validation)?;
+    affiliates::put_settings(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.affiliates",
+        None,
+        u.ip.as_deref(),
+        json!(b),
+    )
+    .await?;
+    Ok(Json(b))
 }
 
 /// Mail every active user holding `affiliates.manage` about a payout request.
