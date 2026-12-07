@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowCircleUpIcon, CheckCircleIcon, PackageIcon, PercentIcon, PlusIcon, ShoppingCartIcon, TagIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowCircleUpIcon, CheckCircleIcon, PackageIcon, PercentIcon, PlusIcon, ShoppingCartIcon, TagIcon, UserCircleIcon, XIcon } from "@phosphor-icons/react";
+import { useModules } from "@/lib/modules";
+import { normalizeCreatorCode } from "@/lib/creatorCodes";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -134,6 +136,8 @@ export function ClientOrderPage() {
   const [pid, setPid] = useState<string | null>(null);
   const [params] = useSearchParams();
   const slug = params.get("form");
+  const { enabled } = useModules();
+  const creatorFromUrl = params.get("creator_code") ?? params.get("ref") ?? "";
   const { data: formData } = useQuery({ queryKey: ["store", "order-form", slug], queryFn: () => api<{ form: OrderForm }>(`/store/order-forms/${encodeURIComponent(slug ?? "")}`), enabled: !!slug, retry: false });
   const form = formData?.form ?? null;
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
@@ -142,6 +146,9 @@ export function ClientOrderPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [bundleId, setBundleId] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [creatorCode, setCreatorCode] = useState(() => normalizeCreatorCode(creatorFromUrl) ?? "");
+  const [creatorApplied, setCreatorApplied] = useState<string | null>(() => normalizeCreatorCode(creatorFromUrl));
+  const [creatorError, setCreatorError] = useState<string | null>(null);
   const [coupon, setCoupon] = useState<CouponInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const errText = (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
@@ -178,6 +185,16 @@ export function ClientOrderPage() {
     onSuccess: (c) => { setCoupon(c); setError(null); },
     onError: (e) => { setCoupon(null); setError(errText(e)); },
   });
+  const checkCreator = useMutation({
+    mutationFn: (raw: string) => api<{ code: string }>(`/public/creator-codes/${encodeURIComponent(raw)}`),
+    onSuccess: (r) => { setCreatorApplied(r.code); setCreatorError(null); },
+    onError: () => { setCreatorApplied(null); setCreatorError("error.creator_code_invalid"); },
+  });
+  useEffect(() => {
+    if (!enabled.has("creator_codes")) return;
+    const n = normalizeCreatorCode(creatorFromUrl);
+    if (n) void checkCreator.mutate(n);
+  }, [creatorFromUrl, enabled]);
   const current = product && cycle ? estimate(product, cycle, currency, config, coupon) : null;
   const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, coupon) : null }; });
   const items = cart.length > 0 ? cart : product && cycle ? [{ product_id: product.id, cycle, config }] : [];
@@ -185,7 +202,17 @@ export function ClientOrderPage() {
   const bundleOff = activeBundle ? bundleDiscount(activeBundle, cart, lines.map((x) => (x.est ? x.est.recurring - x.est.discount : 0))) : 0;
   const total = (cart.length > 0 ? lines.reduce((a, x) => a + (x.est?.total ?? 0), 0) : current?.total ?? 0) - bundleOff;
   const place = useMutation({
-    mutationFn: () => api<{ invoice: { id: string }; redirect_url?: string | null }>("/client/orders", { method: "POST", body: { currency, coupon: coupon?.code ?? null, items, ...(activeBundle ? { bundle_id: activeBundle.id } : {}), ...(form ? { order_form_id: form.id, form_answers: answers } : {}) } }),
+    mutationFn: () => api<{ invoice: { id: string }; redirect_url?: string | null }>("/client/orders", {
+      method: "POST",
+      body: {
+        currency,
+        coupon: coupon?.code ?? null,
+        creator_code: creatorApplied,
+        items,
+        ...(activeBundle ? { bundle_id: activeBundle.id } : {}),
+        ...(form ? { order_form_id: form.id, form_answers: answers } : {}),
+      },
+    }),
     onSuccess: (r) => {
       const to = r.redirect_url;
       if (to && to.startsWith("/") && !to.startsWith("//")) nav(to);
@@ -305,6 +332,27 @@ export function ClientOrderPage() {
             </div>
             {coupon && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon.code} · {coupon.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
           </form>
+          {enabled.has("creator_codes") && (
+            <form className="grid gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              const n = normalizeCreatorCode(creatorCode);
+              if (n) void checkCreator.mutate(n);
+            }}>
+              <Label htmlFor="order-creator-code">{t("creator_code.checkout_label")}</Label>
+              <div className="flex gap-2">
+                <Input id="order-creator-code" className="font-mono" maxLength={24} value={creatorCode} onChange={(e) => { setCreatorCode(e.target.value); setCreatorApplied(null); setCreatorError(null); }} />
+                <Button type="submit" variant="outline" disabled={checkCreator.isPending || !normalizeCreatorCode(creatorCode)}>{t("order.apply")}</Button>
+              </div>
+              {creatorApplied && !creatorError && (
+                <Badge variant="secondary" className="w-fit">
+                  <UserCircleIcon aria-hidden />{creatorApplied}
+                  <button type="button" className="ml-1 underline" onClick={() => { setCreatorApplied(null); setCreatorCode(""); setCreatorError(null); }}>{t("cart.remove")}</button>
+                </Badge>
+              )}
+              {creatorError && <p className="text-sm text-destructive">{tCode(creatorError)}</p>}
+              <p className="text-xs text-muted-foreground">{t("creator_code.checkout_hint")}</p>
+            </form>
+          )}
           <Separator />
           {cart.length > 0 ? (
             <dl className="grid grid-cols-[1fr_auto_auto] items-center gap-x-2 gap-y-1 text-sm">
