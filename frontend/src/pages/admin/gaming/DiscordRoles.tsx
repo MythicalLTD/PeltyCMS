@@ -108,7 +108,7 @@ export function AdminDiscordRolesPage() {
               <Label htmlFor="dr-group">{t("discord_roles.product_group")}</Label>
               <NativeSelect id="dr-group" value={group} onChange={(e) => setGroup(e.target.value)}>
                 <option value="">—</option>
-                {(catalog.data?.groups ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                {(catalog.data?.groups ?? []).map((grp) => <option key={grp.id} value={grp.id}>{grp.name}</option>)}
               </NativeSelect>
             </div>
             <div className="grid gap-2">
