@@ -214,3 +214,4 @@ mod vendor_marketplace_flow;
 mod webhook_endpoints_flow;
 mod client_banners_flow;
 mod client_announcements_flow;
+mod client_merge_flow;

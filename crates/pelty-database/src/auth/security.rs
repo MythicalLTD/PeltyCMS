@@ -725,3 +725,75 @@ mod merge_preview_tests {
         assert_eq!(merge_preview_key("audit_noise"), "other");
     }
 }
+use rust_decimal::Decimal;
+/// Credit moved from the duplicate onto the survivor (append-only ledger).
+pub struct MergeCreditMoved {
+    pub currency: String,
+    pub amount: Decimal,
+/// Result of merging `from` into `into`.
+pub struct MergeResult {
+    pub moved_rows: i64,
+    pub credit_moved: Vec<MergeCreditMoved>,
+fn is_credit_ledger(table: &str) -> bool {
+    table.trim_start_matches("public.") == "credit_ledger"
+/// Move net credit balances via append-only adjustments. Historical ledger
+/// rows stay on the closed account; the survivor receives matching credits.
+async fn transfer_credit(
+) -> AppResult<(i64, Vec<MergeCreditMoved>)> {
+    let bals: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT currency::text, sum(amount)
+           FROM credit_ledger WHERE customer_id = $1
+          GROUP BY currency HAVING sum(amount) <> 0
+          ORDER BY currency",
+    let mut rows = 0i64;
+    let mut moved = Vec::with_capacity(bals.len());
+    for (currency, amount) in bals {
+        let note_from = format!("Merged into {into}");
+        let note_into = format!("Merged from {from}");
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'adjustment',$5)",
+        .bind(&currency)
+        .bind(-amount)
+        .bind(&note_from)
+        .execute(&mut **tx)
+            "INSERT INTO credit_ledger (id, customer_id, currency, amount, kind, note)
+             VALUES ($1,$2,$3,$4,'adjustment',$5)",
+        .bind(&currency)
+        .bind(amount)
+        .bind(&note_into)
+        .execute(&mut **tx)
+        rows += 2;
+        moved.push(MergeCreditMoved { currency, amount });
+    Ok((rows, moved))
+/// Re-point every row that references customer `from` to `into`, transfer
+/// credit balances, then close `from` with `merged_into` set and revoke the
+/// duplicate owner's sessions. Runs in one transaction.
+///
+/// Tables with a UNIQUE customer reference keep the target's row (the source
+/// row is left on the closed account). `credit_ledger` is append-only, so net
+/// balances are moved with adjustment rows instead of UPDATEs.
+pub async fn merge_customers(pool: &PgPool, from: Uuid, into: Uuid) -> AppResult<MergeResult> {
+    let ok: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM customers WHERE id IN ($1,$2) AND merged_into IS NULL FOR UPDATE",
+    .fetch_all(&mut *tx)
+    let (credit_rows, credit_moved) = transfer_credit(&mut tx, from, into).await?;
+    // Allow invoices_guard to re-point finalized invoices during this merge only.
+    sqlx::query("SELECT set_config('pelty.allow_invoice_customer_reassign', '1', true)")
+    let refs: Vec<(String, String)> = sqlx::query_as(
+    .fetch_all(&mut *tx)
+    let mut moved = credit_rows;
+        if is_credit_ledger(&table) {
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE customers SET status = 'closed', closed_at = now(), merged_into = $2
+          WHERE id = $1 RETURNING owner_user_id",
+    if let Some(u) = owner {
+    Ok(MergeResult {
+        moved_rows: moved,
+        credit_moved,
+mod merge_transfer_tests {
+    use super::is_credit_ledger;
+    fn credit_ledger_table_names() {
+        assert!(is_credit_ledger("credit_ledger"));
+        assert!(is_credit_ledger("public.credit_ledger"));
+        assert!(!is_credit_ledger("services"));
+        assert!(!is_credit_ledger("credit_ledger_archive"));

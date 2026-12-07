@@ -7131,7 +7131,7 @@
   "client_actions.merge_moves#one": "1 related record will move:",
   "client_actions.merge_empty": "No related records to move — this client will still be closed.",
   "client_actions.merge_unique_note": "If both clients already have a unique record of the same kind, the surviving client's copy is kept.",
-  "client_actions.merge_confirm_detail": "Merge this client into {target}? This cannot be undone.",
+  "client_actions.merge_confirm_detail": "Merge this client into the selected survivor? This cannot be undone from the admin UI.",
   "client_actions.merge_move.services": "{count} services",
   "client_actions.merge_move.services#one": "1 service",
   "client_actions.merge_move.domains": "{count} domains",
@@ -7335,5 +7335,6 @@
   "affiliate.attribution_mode_hint": "Last click overwrites the cookie and referral; first click keeps the original affiliate until the cookie expires.",
   "affiliate.mode.last_click": "Last click",
   "affiliate.mode.first_click": "First click",
-  "error.invalid_cookie_days": "Cookie duration must be between 1 and 3650 days"
+  "error.invalid_cookie_days": "Cookie duration must be between 1 and 3650 days",
+  "client_actions.merge_detail": "Services, invoices, tickets, domains, and credit move to the surviving client. This account is closed and its sessions end."
 }
