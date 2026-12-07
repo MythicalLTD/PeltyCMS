@@ -35,7 +35,7 @@ fn sections(a: Access) -> Vec<Section> {
         Section { name: "transactions", kind: "payment", allowed: a.finance, sql: "SELECT p.id,p.gateway,p.provider_ref,p.amount::text,p.currency,p.status,p.created_at FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE i.customer_id=$1", title: "'Payment'", status: "status" },
         Section { name: "credit_ledger", kind: "credit", allowed: a.finance, sql: "SELECT id,amount::text,currency,kind,note,created_at FROM credit_ledger WHERE customer_id=$1", title: "'Credit entry'", status: "kind" },
         Section { name: "tickets", kind: "ticket", allowed: a.support, sql: "SELECT id,number,subject,status,priority,last_reply_at,created_at FROM tickets WHERE customer_id=$1", title: "subject", status: "status" },
-        Section { name: "notes", kind: "note", allowed: true, sql: "SELECT n.id,n.body,n.sticky,n.created_at,u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id WHERE n.customer_id=$1", title: "'Customer note'", status: "NULL::text" },
+        Section { name: "notes", kind: "note", allowed: true, sql: "SELECT n.id,n.body,n.sticky,n.pinned_at,n.created_at,u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id WHERE n.customer_id=$1", title: "'Customer note'", status: "NULL::text" },
         Section { name: "refunds", kind: "refund", allowed: a.finance, sql: "SELECT r.id,r.payment_id,r.invoice_id,r.amount::text,r.currency,r.status,r.to_credit,r.created_at FROM refunds r JOIN invoices i ON i.id=r.invoice_id WHERE r.customer_id=$1 AND i.customer_id=$1", title: "'Refund'", status: "status" },
         Section { name: "chats", kind: "chat", allowed: a.support, sql: "SELECT id,status,created_at,last_message_at,closed_at FROM chat_sessions WHERE customer_id=$1", title: "'Customer chat'", status: "status" },
         // email_log has no job foreign key. Do not infer a job or expose mail bodies/errors.
@@ -49,7 +49,7 @@ fn sections(a: Access) -> Vec<Section> {
 }
 
 async fn customer(conn: &mut PgConnection, id: Uuid) -> AppResult<Value> {
-    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'created_at',created_at) FROM customers WHERE id=$1")
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'vat_number',vat_number,'tax_exempt',tax_exempt,'created_at',created_at) FROM customers WHERE id=$1")
         .bind(id).fetch_optional(conn).await.map_err(db_err)?.ok_or(AppError::NotFound)
 }
 
@@ -73,8 +73,8 @@ pub async fn workspace(pool: &PgPool, id: Uuid, access: Access) -> AppResult<Val
         // so older sticky notes are not displaced by newer unpinned notes.
         let (order, aggregate_order) = if section.name == "notes" {
             (
-                "sticky DESC,created_at DESC,id DESC",
-                "r.sticky DESC,r.created_at DESC,r.id DESC",
+                "sticky DESC,pinned_at DESC NULLS LAST,created_at DESC,id DESC",
+                "r.sticky DESC,r.pinned_at DESC NULLS LAST,r.created_at DESC,r.id DESC",
             )
         } else {
             ("created_at DESC,id DESC", "r.created_at DESC,r.id DESC")
@@ -243,3 +243,27 @@ pub async fn activity(
     tx.commit().await.map_err(db_err)?;
     Ok(json!({"items":items,"next_cursor":next}))
 }
+        Section { name: "notes", kind: "note", allowed: true, sql: "SELECT n.id,n.body,n.sticky,n.created_at,u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id WHERE n.customer_id=$1", title: "'Customer note'", status: "NULL::text" },
+    // owner_user_id + email_verified_at let staff force-verify from the workspace.
+    sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object(
+            'id',c.id,'email',c.email,'first_name',c.first_name,'last_name',c.last_name,
+            'organization',c.organization,'status',c.status,'currency',c.currency,'phone',c.phone,
+            'address_line1',c.address_line1,'address_line2',c.address_line2,'city',c.city,
+            'region',c.region,'postal_code',c.postal_code,'country',c.country,'tax_id',c.tax_id,
+            'created_at',c.created_at,'owner_user_id',c.owner_user_id,
+            'email_verified_at',u.email_verified_at
+         ) FROM customers c
+         LEFT JOIN users u ON u.id = c.owner_user_id
+         WHERE c.id=$1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db_err)?
+    .ok_or(AppError::NotFound)
+                "sticky DESC,created_at DESC,id DESC",
+                "r.sticky DESC,r.created_at DESC,r.id DESC",
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'marketing_opt_out',marketing_opt_out,'created_at',created_at) FROM customers WHERE id=$1")
+            'created_at',c.created_at,'owner_user_id',c.owner_user_id,'locale',u.locale
+         ) FROM customers c LEFT JOIN users u ON u.id = c.owner_user_id WHERE c.id=$1",

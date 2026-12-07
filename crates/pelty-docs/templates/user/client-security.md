@@ -19,8 +19,12 @@ A passkey signs you in with your device (fingerprint, face or PIN) instead of a 
 
 The same page lists where you are signed in, with device and IP address. Sign out any session you do not recognise, then change your password.
 
+## Login history
+
+Successful sign-ins appear on **Sessions** and **Account**, with the time, IP address and browser. Staff can also review them on the client's profile.
+
 ## Security question
 
 Your provider may ask you to set a security question, used to confirm who you are when you contact support.
 
-{{routes:/auth/mfa,/auth/mfa/passkey,/auth/passkeys,/auth/sessions,/auth/password}}
+{{routes:/auth/mfa,/auth/mfa/passkey,/auth/passkeys,/auth/sessions,/auth/password,/client/login-history}}

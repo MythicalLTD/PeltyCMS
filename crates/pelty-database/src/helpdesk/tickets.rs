@@ -44,6 +44,9 @@ pub struct Ticket {
     pub rating: Option<i16>,
     pub rating_comment: String,
     pub merged_into: Option<Uuid>,
+    /// Set when staff transfer with escalate, or by escalation/SLA jobs.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub escalated_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -64,7 +67,7 @@ pub struct Message {
 
 const COLS: &str = "t.id, t.number, t.customer_id, \
     COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.organization, c.email::text, t.guest_email) AS customer_name, COALESCE(c.email::text, t.guest_email) AS customer_email, \
-    t.department_id, d.name AS department_name, t.service_id, t.assigned_to, t.subject, t.status, t.priority, t.created_at, t.last_reply_at, t.closed_at, t.first_response_at, t.rating, t.rating_comment, t.merged_into";
+    t.department_id, d.name AS department_name, t.service_id, t.assigned_to, t.subject, t.status, t.priority, t.created_at, t.last_reply_at, t.closed_at, t.first_response_at, t.rating, t.rating_comment, t.merged_into, t.escalated_at";
 const FROM: &str = "FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id JOIN ticket_departments d ON d.id = t.department_id";
 
 pub async fn departments(pool: &PgPool, only_active: bool) -> AppResult<Vec<Department>> {
@@ -254,6 +257,18 @@ pub async fn update(
     department: Option<Uuid>,
     assigned_to: Option<Option<Uuid>>,
 ) -> AppResult<()> {
+    if let Some(dep) = department {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM ticket_departments WHERE id = $1 AND is_active)",
+        )
+        .bind(dep)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
+        if !ok {
+            return Err(AppError::Validation("error.invalid_department"));
+        }
+    }
     let r = sqlx::query(
         "UPDATE tickets SET status = COALESCE($2, status), priority = COALESCE($3, priority), department_id = COALESCE($4, department_id),
             assigned_to = CASE WHEN $5 THEN $6 ELSE assigned_to END,
