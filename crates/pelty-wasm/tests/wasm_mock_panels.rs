@@ -405,6 +405,70 @@ async fn featherpanel_creates_missing_user() {
     assert_eq!(s["owner_id"], 99);
 }
 
+#[tokio::test]
+async fn featherpanel_sso_login_and_template() {
+    let user_uuid = "11111111-2222-3333-4444-555555555555";
+    let (m, url) = start(vec![
+        (
+            "POST",
+            &format!("/api/admin/users/{user_uuid}/sso-token"),
+            200,
+            json!({"success": true, "data": {"token": "fp-sso-tok", "expires_in": 5}}),
+        ),
+        (
+            "GET",
+            "/api/admin/users/serverRequest/5",
+            200,
+            json!({"success": true, "data": {"user": {"id": 5, "uuid": user_uuid}}}),
+        ),
+    ])
+    .await;
+    let reg = common::wasm_registry();
+    let p = reg.get("featherpanel").unwrap();
+    let base = ServerConn {
+        base_url: url.clone(),
+        api_key: "fp_key".into(),
+        config: json!({}),
+    };
+    let mut svc_ctx = svc(json!({}), Some("31"));
+    svc_ctx.module_data = json!({ "owner_id": 5, "owner_uuid": user_uuid });
+    let login = p
+        .sso_url(&base, &svc_ctx, "pelty-tok")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        login,
+        format!("{url}/auth/login?sso_login_token=fp-sso-tok&redirect=%2Fserver%2F31")
+    );
+    let templated = ServerConn {
+        base_url: url,
+        api_key: "k".into(),
+        config: json!({ "sso_url": "{base_url}/ext?rid={remote_id}&t={token}" }),
+    };
+    assert_eq!(
+        p.sso_url(&templated, &svc_ctx, "PEL")
+            .await
+            .unwrap()
+            .unwrap(),
+        format!(
+            "{}/ext?rid=31&t=PEL",
+            templated.base_url.trim_end_matches('/')
+        )
+    );
+    let hit = m
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(me, path, _, _)| {
+            me == "POST" && path.starts_with(&format!("/api/admin/users/{user_uuid}/sso-token"))
+        })
+        .cloned()
+        .expect("mint SSO token POST");
+    assert_eq!(hit.3, "Bearer fp_key");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn pterodactyl_reinstall_status_and_usage() {
     let (m, url) = start(vec![

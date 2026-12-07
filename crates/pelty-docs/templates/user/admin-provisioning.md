@@ -20,6 +20,7 @@ Each module's server and product fields are listed on its page in the developer 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:
 
 - **cPanel / WHM** creates a real session token via the API.
+- **FeatherPanel** mints a panel SSO token via the admin API and opens `/auth/login?sso_login_token=…` (redirecting to the server when `remote_id` is set), or use a configured `sso_url` template.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
 
 ## Custom-field kit
