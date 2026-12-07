@@ -14,6 +14,7 @@ use pelty_database::domains::{self as db, Domain, NewOrder, Tld};
 use pelty_provisioning::registrar::{Contact, DnsZoneRecord, RegistrarError};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Soft registrar push: `Unsupported` is ignored (local DB still updates).
@@ -155,6 +156,32 @@ async fn detail(s: &AppState, d: Domain) -> ApiResult<Json<Value>> {
     Ok(Json(
         json!({ "domain": d, "renewals": renewals, "registrant_verification": rv }),
     ))
+}
+
+async fn paged_domains_with_verify(
+    s: &AppState,
+    items: Vec<Domain>,
+    page: i64,
+    per: i64,
+    total: i64,
+) -> ApiResult<Json<Value>> {
+    let ids: Vec<Uuid> = items.iter().map(|d| d.id).collect();
+    let sums = pelty_database::registrant_verify::list_summaries(&s.pool, &ids).await?;
+    let by_id: HashMap<Uuid, _> = sums.into_iter().map(|r| (r.domain_id, r)).collect();
+    let rows: Vec<Value> = items
+        .into_iter()
+        .map(|d| {
+            let mut row = serde_json::to_value(&d).map_err(AppError::internal)?;
+            if let Some(sum) = by_id.get(&d.id) {
+                row["registrant_verification"] = json!({
+                    "status": sum.status,
+                    "pending_suspension": sum.pending_suspension,
+                });
+            }
+            Ok(row)
+        })
+        .collect::<Result<_, AppError>>()?;
+    Ok(Json(paged(rows, page, per, total)))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/domains/tlds", responses((status = 200)))]
@@ -389,7 +416,7 @@ pub async fn client_list(
         .domains()
         .list(Some(c), q.status(), q.q(), limit, offset)
         .await?;
-    Ok(Json(paged(items, page, per, total)))
+    paged_domains_with_verify(&s, items, page, per, total).await
 }
 
 #[utoipa::path(get, path = "/api/v1/client/domains/{id}", responses((status = 200), (status = 404)))]
@@ -739,7 +766,7 @@ pub async fn admin_list(
         .domains()
         .list(None, q.status(), q.q(), limit, offset)
         .await?;
-    Ok(Json(paged(items, page, per, total)))
+    paged_domains_with_verify(&s, items, page, per, total).await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/domains/{id}", responses((status = 200), (status = 404)))]

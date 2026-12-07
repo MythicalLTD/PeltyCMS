@@ -42,11 +42,17 @@ export function RegistrantAlert({ domainId, v }: { domainId: string; v?: Registr
   );
 }
 
-export function RegistrantBadge({ v }: { v?: RegistrantVerification | null }) {
+export function RegistrantBadge({ v }: { v?: Pick<RegistrantVerification, "status" | "pending_suspension"> | null }) {
   const { t } = useI18n();
   if (!v) return null;
   if (v.status === "verified") return <Badge variant="secondary"><SealCheckIcon aria-hidden />{t("registrant.verified")}</Badge>;
-  return <Badge variant={v.status === "overdue" ? "destructive" : "outline"}>{t(v.status === "overdue" ? "registrant.overdue" : "registrant.pending")}</Badge>;
+  const risk = v.status === "overdue" || v.pending_suspension;
+  return (
+    <Badge variant={risk ? "destructive" : "outline"}>
+      {t(v.status === "overdue" ? "registrant.overdue" : "registrant.pending")}
+      {v.pending_suspension && v.status === "pending" ? ` · ${t("registrant.suspension_risk_badge")}` : null}
+    </Badge>
+  );
 }
 
 /** Admin: status + staff actions on the domain page. */

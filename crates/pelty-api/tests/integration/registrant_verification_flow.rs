@@ -84,6 +84,22 @@ async fn registrant_verification_end_to_end() {
     assert_eq!(rv["status"], "pending", "{:?}", r.body);
     assert_eq!(rv["pending_suspension"], true, "{:?}", r.body);
     assert!(rv.get("token_hash").is_none(), "hash must not leak: {rv:?}");
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/client/domains?per_page=100",
+        None,
+        &cust.h(),
+    )
+    .await;
+    let listed = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == did)
+        .expect("domain in list");
+    assert_eq!(listed["registrant_verification"]["status"], "pending");
+    assert_eq!(listed["registrant_verification"]["pending_suspension"], true);
     let today = time::OffsetDateTime::now_utc().date();
     assert_eq!(
         rv["deadline"],
