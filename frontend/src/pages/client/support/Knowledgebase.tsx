@@ -122,3 +122,20 @@ export function AnnouncementsPage() {
     </div>
   );
 }
+import { useEffect, useState } from "react";
+import { usePublicSite } from "@/lib/admin/site";
+import { applyKbSeo, type Announcement, type KbArticle, type KbCategory, type KbListItem } from "@/lib/support/content";
+  const site = usePublicSite();
+  useEffect(() => {
+    if (!data?.article) return;
+    applyKbSeo({
+      title: data.article.title,
+      description: data.article.meta_description || "",
+      siteName: site.data?.config.site_name,
+    });
+  }, [data?.article, site.data?.config.site_name]);
+            <div className="text-sm leading-7 whitespace-pre-wrap break-words">{data.article.body}</div>
+            <div className="flex flex-wrap items-center gap-2 border-t pt-4" data-testid="kb-feedback">
+                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(true)} data-testid="kb-vote-yes"><ThumbsUpIcon aria-hidden />{t("content.yes")}</Button>
+                  <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(false)} data-testid="kb-vote-no"><ThumbsDownIcon aria-hidden />{t("content.no")}</Button>
+              <CardContent className="text-sm leading-7 whitespace-pre-wrap break-words">{a.body}</CardContent>

@@ -306,9 +306,9 @@
   "admin_orders.fraud_hint": "Comanda este anulată și marcată ca fraudă.",
   "admin_orders.new": "Comandă nouă",
   "admin_orders.no_fraud": "Nicio verificare de fraudă înregistrată.",
-  "admin_orders.no_notes": "Nicio notă internă încă.",
+  "admin_orders.no_notes": "Nicio notă încă.",
   "admin_orders.note_placeholder": "Notă internă, nevizibilă clientului",
-  "admin_orders.notes": "Note interne",
+  "admin_orders.notes": "Note",
   "admin_orders.refund": "Rambursează",
   "admin_orders.refund_hint": "Se emite o notă de credit pentru factura plătită și comanda este anulată.",
   "admin_orders.score": "Scor {n}/100",
@@ -6751,5 +6751,14 @@
   "lifecycle.plan_blocked": "Finalizează sau anulează schimbarea de opțiuni înainte de a schimba planul.",
   "lifecycle.kind.change": "schimbare",
   "lifecycle.admin_options_confirm": "Schimbi opțiunile configurabile ale acestui serviciu? Upgrade-urile facturează diferența prorată; downgrade-urile se aplică la următoarea reînnoire.",
-  "admin_orders.notes_internal": "Intern"
+  "admin_orders.notes_internal": "Intern",
+  "content.meta_description": "Meta descriere",
+  "content.meta_description_hint": "Rezumat scurt pentru motoarele de căutare (max. 300 caractere). Lăsați gol pentru a omite.",
+  "content.feedback_stats": "Feedback",
+  "content.feedback_rate": "{rate}% util",
+  "content.feedback_none": "Niciun vot încă",
+  "content.total_views": "Vizualizări totale",
+  "content.total_yes": "Util da",
+  "content.total_no": "Util nu",
+  "error.invalid_meta_description": "Meta descrierea trebuie să aibă cel mult 300 de caractere."
 }

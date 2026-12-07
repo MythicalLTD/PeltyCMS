@@ -244,3 +244,41 @@ export function AdminContentPage() {
     </div>
   );
 }
+import { Textarea } from "@/components/ui/textarea";
+import { articlePayload, feedbackSummary, helpfulRate, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
+type Draft = Record<string, string | boolean>;
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="ann-body">{t("content.body")}</Label>
+                <Textarea id="ann-body" rows={10} value={String(edit.d.body)} onChange={(e) => set("body", e.target.value)} required />
+function FeedbackCell({ yes, no }: { yes: number; no: number }) {
+  const rate = helpfulRate(yes, no);
+    <span className="tabular-nums" data-testid="kb-feedback-cell">
+      {yes} / {no}
+      {rate == null ? (
+        <span className="ml-1 text-muted-foreground">· {t("content.feedback_none")}</span>
+      ) : (
+        <span className="ml-1 text-muted-foreground">· {t("content.feedback_rate", { rate })}</span>
+      )}
+  const stats = feedbackSummary(arts.data?.items ?? []);
+  const overall = helpfulRate(stats.yes, stats.no);
+  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", meta_description: a?.meta_description ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
+  const openCat = (c?: KbCategory) => { saveCat.reset(); setCat({ id: c?.id, d: { slug: c?.slug ?? "", name: c?.name ?? "", description: c?.description ?? "" } }); };
+  const setC = (k: string, v: string) => setCat((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
+      <Card data-testid="kb-feedback-stats">
+          <CardTitle>{t("content.feedback_stats")}</CardTitle>
+          <span className="text-sm text-muted-foreground">{overall == null ? t("content.feedback_none") : t("content.feedback_rate", { rate: overall })}</span>
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-3">
+          <div><div className="text-muted-foreground">{t("content.total_views")}</div><div className="text-lg font-medium tabular-nums">{stats.views}</div></div>
+          <div><div className="text-muted-foreground">{t("content.total_yes")}</div><div className="text-lg font-medium tabular-nums">{stats.yes}</div></div>
+          <div><div className="text-muted-foreground">{t("content.total_no")}</div><div className="text-lg font-medium tabular-nums">{stats.no}</div></div>
+        </CardContent>
+            { header: t("content.helpful"), cell: (a) => <FeedbackCell yes={a.helpful_yes} no={a.helpful_no} /> },
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveCat.run(cat.id ? `/admin/kb/categories/${cat.id}` : "/admin/kb/categories", cat.id ? "PUT" : "POST", cat.d); }}>
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", articlePayload({ category_id: String(art.d.category_id), slug: String(art.d.slug), title: String(art.d.title), body: String(art.d.body), meta_description: String(art.d.meta_description ?? ""), locale: String(art.d.locale ?? ""), is_published: Boolean(art.d.is_published) })); }}>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="art-body">{t("content.body")}</Label>
+                <Textarea id="art-body" rows={12} value={String(art.d.body)} onChange={(e) => setA("body", e.target.value)} required />
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="art-meta">{t("content.meta_description")}</Label>
+                <Textarea id="art-meta" rows={3} maxLength={300} value={String(art.d.meta_description ?? "")} onChange={(e) => setA("meta_description", e.target.value)} data-testid="art-meta-description" />
+                <p className="text-xs text-muted-foreground">{t("content.meta_description_hint")}</p>
