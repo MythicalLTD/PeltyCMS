@@ -60,6 +60,7 @@ pub use identity::security_questions;
 pub use identity::sso;
 pub use identity::staff;
 pub mod helpdesk;
+pub use helpdesk::appointments;
 pub use helpdesk::content;
 pub use helpdesk::downloads;
 pub use helpdesk::live_chat;
@@ -217,6 +218,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(content::router())
         .merge(network_status::router())
         .merge(admin_tools::router())
+        .merge(appointments::router())
         .merge(security_questions::router())
         .merge(link_tracking::router())
         .merge(data_feeds::router())
