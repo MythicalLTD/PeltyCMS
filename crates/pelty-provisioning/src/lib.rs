@@ -6,6 +6,7 @@
 //! Every module describes its server and product settings with a declarative
 //! field schema, so the admin UI renders them natively without module code.
 pub mod client_area;
+pub mod installer;
 pub mod http;
 pub mod licensing;
 pub mod registrar;
