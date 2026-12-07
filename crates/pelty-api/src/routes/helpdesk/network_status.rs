@@ -1,19 +1,32 @@
 //! Network / service status issues: public status page and staff editor
 //! (`status.manage`). Every status change is recorded as a timeline update.
+//! Public visitors can double-opt-in to email updates for new incidents.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use pelty_core::AppError;
 use pelty_database::audit;
 use pelty_database::network_status::{self as ns, IssueBody, UpdateBody};
+use pelty_database::network_status_subs as subs;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/public/network-status", get(public_status))
+        .route("/public/network-status/subscribe", post(subscribe))
+        .route(
+            "/public/network-status/confirm/{token}",
+            get(confirm_lookup).post(confirm_apply),
+        )
+        .route(
+            "/public/network-status/unsubscribe/{token}",
+            get(unsub_lookup).post(unsub_apply),
+        )
         .route("/admin/network-issues", get(admin_list).post(create))
         .route("/admin/network-issues/{id}", put(update).delete(remove))
         .route("/admin/network-issues/{id}/updates", post(add_update))
@@ -34,14 +47,117 @@ pub async fn public_status(State(s): State<AppState>) -> ApiResult<Json<Value>> 
     Ok(Json(json!({ "operational": open == 0, "items": items })))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct SubscribeBody {
+    pub email: String,
+    #[serde(default)]
+    pub locale: Option<String>,
+    /// Honeypot: real browsers leave this empty.
+    #[serde(default)]
+    pub website: String,
+}
+
+/// Request a status-page subscription. Always returns ok (anti-enumeration);
+/// confirmation mail is only sent for real addresses that need confirming.
+#[utoipa::path(
+    post,
+    path = "/api/v1/public/network-status/subscribe",
+    request_body = SubscribeBody,
+    responses((status = 200), (status = 422), (status = 429))
+)]
+pub async fn subscribe(
+    State(s): State<AppState>,
+    ext: axum::http::Extensions,
+    Json(b): Json<SubscribeBody>,
+) -> ApiResult<Json<Value>> {
+    let ip = ip_of(&ext);
+    if !s.auth_limiter.check(&format!("status-sub:{ip}")) {
+        return Err(AppError::RateLimited.into());
+    }
+    if !b.website.trim().is_empty() {
+        return Ok(Json(json!({ "ok": true })));
+    }
+    let locale = b
+        .locale
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && s.i18n.has(l))
+        .unwrap_or(s.cfg.default_locale.as_str());
+    let row = match subs::request(&s.pool, &b.email, locale).await {
+        Ok(r) => r,
+        Err(AppError::Validation(_)) => {
+            return Err(AppError::Validation("error.invalid_email").into())
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if row.confirmed_at.is_none() {
+        let link = format!(
+            "{}/status/confirm/{}",
+            s.cfg.public_url.trim_end_matches('/'),
+            row.confirm_token
+        );
+        let mut v = crate::mail::vars(&[("email", &row.email), ("link", &link)]);
+        v.insert(
+            "company".into(),
+            s.i18n.t(&row.locale, "app.name").to_string(),
+        );
+        crate::mail::enqueue(&s, "status_subscribe_confirm", &row.locale, &row.email, v).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(get, path = "/api/v1/public/network-status/confirm/{token}", responses((status = 200), (status = 404)))]
+pub async fn confirm_lookup(
+    State(s): State<AppState>,
+    Path(token): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let row = subs::by_confirm_token(&s.pool, token)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Json(
+        json!({ "email": row.email, "confirmed": row.confirmed_at.is_some() }),
+    ))
+}
+
+#[utoipa::path(post, path = "/api/v1/public/network-status/confirm/{token}", responses((status = 200), (status = 404)))]
+pub async fn confirm_apply(
+    State(s): State<AppState>,
+    Path(token): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let row = subs::confirm(&s.pool, token).await?;
+    Ok(Json(json!({ "email": row.email, "confirmed": true })))
+}
+
+#[utoipa::path(get, path = "/api/v1/public/network-status/unsubscribe/{token}", responses((status = 200), (status = 404)))]
+pub async fn unsub_lookup(
+    State(s): State<AppState>,
+    Path(token): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let email = subs::lookup_unsub(&s.pool, token)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Json(json!({ "email": email })))
+}
+
+#[utoipa::path(post, path = "/api/v1/public/network-status/unsubscribe/{token}", responses((status = 200), (status = 404)))]
+pub async fn unsub_apply(
+    State(s): State<AppState>,
+    Path(token): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let email = subs::unsubscribe(&s.pool, token).await?;
+    Ok(Json(json!({ "email": email, "unsubscribed": true })))
+}
+
 #[utoipa::path(get, path = "/api/v1/admin/network-issues", responses((status = 200), (status = 403)))]
 pub async fn admin_list(
     State(s): State<AppState>,
     RequirePermission(_u, _): RequirePermission<perms::StatusManage>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": ns::list(&s.pool, false, 200).await? }),
-    ))
+    let subscribers = subs::confirmed_count(&s.pool).await?;
+    Ok(Json(json!({
+        "items": ns::list(&s.pool, false, 200).await?,
+        "subscribers": subscribers,
+    })))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/network-issues", request_body = IssueBody, responses((status = 200), (status = 422)))]
@@ -60,6 +176,15 @@ pub async fn create(
         json!({ "status": b.status }),
     )
     .await?;
+    notify_subscribers(
+        &s,
+        &b.title,
+        &b.component,
+        &b.kind,
+        &b.status,
+        b.description.trim(),
+    )
+    .await;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -100,6 +225,9 @@ pub async fn add_update(
         json!({ "status": b.status }),
     )
     .await?;
+    if let Some((title, component, kind)) = issue_meta(&s, id).await {
+        notify_subscribers(&s, &title, &component, &kind, &b.status, b.message.trim()).await;
+    }
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -120,4 +248,57 @@ pub async fn remove(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+fn ip_of(ext: &axum::http::Extensions) -> String {
+    ext.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+async fn issue_meta(s: &AppState, id: Uuid) -> Option<(String, String, String)> {
+    sqlx::query_as::<_, (String, String, String)>(
+        "SELECT title, component, kind FROM network_issues WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&s.pool)
+    .await
+    .ok()?
+}
+
+async fn notify_subscribers(
+    s: &AppState,
+    title: &str,
+    component: &str,
+    kind: &str,
+    status: &str,
+    message: &str,
+) {
+    let Ok(list) = subs::confirmed(&s.pool).await else {
+        return;
+    };
+    let base = s.cfg.public_url.trim_end_matches('/');
+    let page = format!("{base}/status");
+    for sub in list {
+        let unsub = format!("{base}/status/unsubscribe/{}", sub.unsub_token);
+        let api_unsub = format!(
+            "{base}/api/v1/public/network-status/unsubscribe/{}",
+            sub.unsub_token
+        );
+        let mut v = crate::mail::vars(&[
+            ("title", title),
+            ("component", component),
+            ("kind", kind),
+            ("status", status),
+            ("message", message),
+            ("link", &page),
+            ("unsubscribe_url", &unsub),
+            ("list_unsubscribe", &api_unsub),
+        ]);
+        v.insert(
+            "company".into(),
+            s.i18n.t(&sub.locale, "app.name").to_string(),
+        );
+        let _ = crate::mail::enqueue(s, "status_issue_update", &sub.locale, &sub.email, v).await;
+    }
 }

@@ -10,7 +10,7 @@
 
 - **Knowledge base** (`/kb`): guides and answers.
 - **Announcements** (`/announcements`): news from your provider.
-- **Network status** (`/network-status`, public at `/status`): outages and planned maintenance.
+- **Network status** (`/network-status`, public at `/status`): outages and planned maintenance, with optional email subscription for updates.
 - **Contact** (`/contact`): a contact form for questions before you have an account.
 
 ## Identity verification

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupIssues, type NetworkIssue } from "./NetworkStatus";
+import { componentHealth, groupIssues, type NetworkIssue } from "./NetworkStatus";
 
 const base: NetworkIssue = { id: "1", title: "x", description: "", component: "", kind: "outage", priority: "low", status: "investigating", starts_at: "2026-01-01T00:00:00Z", ends_at: null, created_at: "", updated_at: "", updates: [] };
 
@@ -15,5 +15,20 @@ describe("network status grouping", () => {
     expect(g.active.map((i) => i.id)).toEqual(["1", "3"]);
     expect(g.scheduled.map((i) => i.id)).toEqual(["2"]);
     expect(g.resolved.map((i) => i.id)).toEqual(["4"]);
+  });
+
+  it("summarises worst open kind per named component", () => {
+    const now = Date.parse("2026-06-01T00:00:00Z");
+    const health = componentHealth([
+      { ...base, id: "1", component: "EU-1", kind: "degraded" },
+      { ...base, id: "2", component: "EU-1", kind: "outage" },
+      { ...base, id: "3", component: "API", kind: "maintenance", status: "scheduled", starts_at: "2026-07-01T00:00:00Z" },
+      { ...base, id: "4", component: "EU-1", status: "resolved" },
+      { ...base, id: "5", component: "  ", kind: "outage" },
+    ], now);
+    expect(health).toEqual([
+      { name: "API", kind: "maintenance", status: "scheduled" },
+      { name: "EU-1", kind: "outage", status: "investigating" },
+    ]);
   });
 });

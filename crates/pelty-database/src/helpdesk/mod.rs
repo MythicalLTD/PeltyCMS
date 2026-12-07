@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod live_chat;
 pub(crate) mod live_chat_ext;
 pub mod network_status;
+pub mod network_status_subs;
 pub mod noticeboard;
 pub mod projects;
 pub mod satisfaction;
