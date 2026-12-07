@@ -636,6 +636,11 @@ const CONTACT_EMAIL_PER_MIN: u32 = 3;
 const CONTACT_IP_PER_HOUR: i64 = 10;
 const CONTACT_EMAIL_PER_HOUR: i64 = 5;
 
+async fn contact_rate_limited(pool: &sqlx::PgPool) -> ApiResult<Json<Value>> {
+    let _ = db::bump_contact_rate_limited(pool).await;
+    Err(AppError::RateLimited.into())
+}
+
 #[utoipa::path(post, path = "/api/v1/public/contact", responses((status = 200), (status = 422), (status = 429)))]
 pub async fn contact_submit(
     State(s): State<AppState>,
@@ -648,7 +653,7 @@ pub async fn contact_submit(
         .auth_limiter
         .check_n(&format!("contact:{ip}"), CONTACT_IP_PER_MIN)
     {
-        return Err(AppError::RateLimited.into());
+        return contact_rate_limited(&s.pool).await;
     }
     crate::captcha::require(&s, &headers, "contact", Some(&ip)).await?;
     let (name, email, msg) = (
@@ -669,16 +674,17 @@ pub async fn contact_submit(
         .auth_limiter
         .check_n(&format!("contact:email:{email}"), CONTACT_EMAIL_PER_MIN)
     {
-        return Err(AppError::RateLimited.into());
+        return contact_rate_limited(&s.pool).await;
     }
     // Honeypot: bots fill the hidden field — reject without storing (still 200
     // so scrapers cannot tell they were caught). Spam-rule hits are kept as spam.
     if !b.website.trim().is_empty() {
+        let _ = db::bump_contact_honeypot(&s.pool).await;
         return Ok(Json(json!({ "ok": true })));
     }
     let (ip_hits, email_hits) = db::contact_recent(&s.pool, &ip, &email).await?;
     if ip_hits >= CONTACT_IP_PER_HOUR || email_hits >= CONTACT_EMAIL_PER_HOUR {
-        return Err(AppError::RateLimited.into());
+        return contact_rate_limited(&s.pool).await;
     }
     let rules = db::spam_rules(&s.pool).await?;
     let spam = db::spam_match(&rules, &email, &b.subject, msg).is_some();
@@ -702,9 +708,10 @@ pub async fn contact_list(
     _p: RequirePermission<perms::TicketsManage>,
     Query(q): Query<ContactQuery>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "messages": db::contacts(&s.pool, q.status.as_deref()).await? }),
-    ))
+    Ok(Json(json!({
+        "messages": db::contacts(&s.pool, q.status.as_deref()).await?,
+        "metrics": db::contact_metrics(&s.pool).await?,
+    })))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

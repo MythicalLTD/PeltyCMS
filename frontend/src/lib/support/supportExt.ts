@@ -60,3 +60,11 @@ export function validEmail(e: string): boolean {
   const at = v.indexOf("@");
   return v.length <= 254 && at > 0 && !v.includes(" ") && v.slice(at + 1).includes(".") && !v.slice(at + 1).startsWith(".");
 }
+  has_password: boolean; pipe_last_run: string | null; pipe_last_error: string;
+export interface TimeEntry { id: string; staff_name: string | null; minutes: number; note: string; billable: boolean; created_at: string }
+export interface ContactFormMetrics {
+  honeypot_discards: number;
+  rate_limited: number;
+  new: number;
+  spam: number;
+  read: number;
