@@ -203,7 +203,7 @@ export function AdminTicketPage() {
               <p className="text-sm text-muted-foreground">{t("tickets.first_response")}: {tk.first_response_at ? formatDateTime(tk.first_response_at, lang) : "-"}</p>
             </CardContent>
           </Card>
-          {data && <TicketTimeCard ticketId={data.ticket.id} />}
+          {data && <TicketTimeCard ticketId={data.ticket.id} customerId={data.ticket.customer_id} />}
           {data && <TicketWatchersCard ticketId={data.ticket.id} />}
           <Card>
             <CardHeader><CardTitle>{t("tickets.tags")}</CardTitle></CardHeader>

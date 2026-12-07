@@ -9,8 +9,23 @@ export interface DeptSettings {
 export type SpamKind = "sender" | "domain" | "subject" | "phrase";
 export const SPAM_KINDS: SpamKind[] = ["sender", "domain", "subject", "phrase"];
 export interface SpamRule { id: string; kind: SpamKind; value: string; hits: number }
-export interface TimeEntry { id: string; staff_name: string | null; minutes: number; note: string; billable: boolean; created_at: string }
+export interface TimeEntry {
+  id: string;
+  staff_name: string | null;
+  minutes: number;
+  note: string;
+  billable: boolean;
+  hourly_rate: string;
+  invoice_id: string | null;
+  created_at: string;
+}
 export interface ContactMessage { id: string; name: string; email: string; subject: string; body: string; ip: string | null; status: "new" | "read" | "spam" | "converted"; ticket_id: string | null; created_at: string }
+export interface TicketTimeSummary {
+  entries: TimeEntry[];
+  total_minutes: number;
+  billable_minutes: number;
+  unbilled_minutes: number;
+}
 
 /** Default port for a protocol given TLS. */
 export function defaultPort(p: PipeProtocol, tls: boolean): number {
@@ -23,6 +38,11 @@ export function formatMinutes(m: number): string {
   const h = Math.floor(m / 60);
   const r = m % 60;
   return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`;
+}
+
+/** Unbilled billable minutes on a ticket time list. */
+export function unbilledTicketMinutes(entries: TimeEntry[]): number {
+  return entries.filter((e) => e.billable && !e.invoice_id).reduce((a, e) => a + e.minutes, 0);
 }
 
 export function validEmail(e: string): boolean {
