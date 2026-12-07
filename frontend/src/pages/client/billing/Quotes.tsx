@@ -120,6 +120,7 @@ export function ClientQuotePage() {
       </Card>
       <Button asChild variant="outline" className="self-start"><a href={`/api/v1/client/quotes/${q.id}/pdf`}><DownloadSimpleIcon aria-hidden />{t("quotes.download_pdf")}</a></Button>
       {q.invoice_id && <Button asChild variant="outline" className="self-start"><Link to={`/invoices/${q.invoice_id}`}>{t("quotes.view_invoice")}</Link></Button>}
+      {q.order_id && <Button asChild variant="outline" className="self-start"><Link to={`/orders/${q.order_id}`}>{t("quotes.view_order")}</Link></Button>}
     </div>
   );
 }

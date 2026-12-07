@@ -2,6 +2,7 @@
 //!
 //! Re-exported at the crate root. Covered by the admin/reports/jobs integration tests.
 
+pub mod admin_notifications;
 pub mod admin_ops;
 pub mod admin_tools;
 pub mod audit;

@@ -1,16 +1,21 @@
 import { StepUpCodeField } from "@/components/account/StepUpCodeField";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 /** Change the own password (current password + 2FA code when enabled). */
 export function PasswordChangeCard() {
   const { t, tCode } = useI18n();
+  const me = useMe();
+  const qc = useQueryClient();
+  const required = !!me.data?.must_change_password;
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [code, setCode] = useState("");
@@ -23,6 +28,7 @@ export function PasswordChangeCard() {
       setCur("");
       setNext("");
       setCode("");
+      await qc.invalidateQueries({ queryKey: ["me"] });
       toast.success(t("pwchange.done"));
     } catch (err) {
       toast.error(err instanceof ApiError ? tCode(err.code) : t("error.internal"));
@@ -32,7 +38,10 @@ export function PasswordChangeCard() {
   };
   return (
     <Card>
-      <CardHeader><CardTitle>{t("pwchange.title")}</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle>{required ? t("pwchange.required_title") : t("pwchange.title")}</CardTitle>
+        {required && <CardDescription>{t("pwchange.required_hint")}</CardDescription>}
+      </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="grid gap-4 sm:max-w-md">
           <div className="grid gap-2"><Label htmlFor="pw-cur">{t("pwchange.current")}</Label><Input id="pw-cur" type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></div>
