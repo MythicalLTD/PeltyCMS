@@ -34,3 +34,8 @@ import { bundleDiscount, crossSells, matchBundle, mergeCrossSells, moveRec, type
       ["a"],
       3,
     )).toEqual(["b", "c", "d"]);
+    expect(crossSells({ upsell: [], cross_sell: ["a", "b", "c"] }, [line("a", "monthly")], "b", 1)).toEqual(["c"]);
+  it("builds recommendation sources", () => {
+    expect(recommendationSources([line("a", "monthly"), line("b", "monthly"), line("a", "annual")], "c")).toEqual(["c", "a", "b"]);
+    expect(recommendationSources([line("a", "monthly")], null)).toEqual(["a"]);
+    expect(recommendationSources([], null)).toEqual([]);

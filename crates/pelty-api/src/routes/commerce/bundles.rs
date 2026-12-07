@@ -108,12 +108,72 @@ pub async fn public_ownership(
     ))
 }
 
+/// Apply ordering toggles and (optionally) drop products the viewer already owns.
+async fn public_recs_for(
+    s: &AppState,
+    headers: &axum::http::HeaderMap,
+    products: &[Uuid],
+) -> ApiResult<Recommendations> {
+    let ordering = pelty_database::general_settings::load(&s.pool)
+        .await?
+        .ordering;
+    if !ordering.product_cross_selling {
+        return Ok(Recommendations::default());
+    }
+    let mut recs = bundles::recommendations_for(&s.pool, products, true).await?;
+    if ordering.hide_owned_recommendations {
+        if let Some(cid) = crate::routes::store::maybe_customer(s, headers).await {
+            let targets: Vec<Uuid> = recs
+                .upsell
+                .iter()
+                .chain(recs.cross_sell.iter())
+                .copied()
+                .collect();
+            let owned = bundles::owned_products(&s.pool, cid, &targets).await?;
+            recs = bundles::exclude_owned(recs, &owned);
+        }
+    }
+    Ok(bundles::truncate_recs(
+        recs,
+        ordering.cross_sell_max as usize,
+    ))
+}
+
 #[utoipa::path(get, path = "/api/v1/catalog/products/{id}/recommendations", responses((status = 200)))]
 pub async fn public_recs(
     State(s): State<AppState>,
+    headers: axum::http::HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Recommendations>> {
-    Ok(Json(bundles::recommendations(&s.pool, id, true).await?))
+    Ok(Json(public_recs_for(&s, &headers, &[id]).await?))
+}
+
+/// Cart / order-form / checkout recommendations: `products` is a comma-separated
+/// list of product ids (first id is the configured product for upsells). Empty
+/// when product cross-selling is disabled in general ordering settings.
+#[utoipa::path(
+    get,
+    path = "/api/v1/catalog/recommendations",
+    params(("products" = Option<String>, Query, description = "Comma-separated product UUIDs")),
+    responses((status = 200))
+)]
+pub async fn public_cart_recs(
+    State(s): State<AppState>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<Json<Recommendations>> {
+    let mut ids: Vec<Uuid> = q
+        .get("products")
+        .map(|s| s.as_str())
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|p| Uuid::parse_str(p.trim()).ok())
+        .collect();
+    ids.dedup();
+    if ids.len() > 20 {
+        ids.truncate(20);
+    }
+    Ok(Json(public_recs_for(&s, &headers, &ids).await?))
 }
 
 /// Cart / order-form recommendations: `products` is a comma-separated list of

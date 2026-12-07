@@ -49,3 +49,4 @@ export function RelatedProducts({
     </Card>
   );
 }
+/** Storefront / cart / checkout cross-sell cards with art, price, and an action. */

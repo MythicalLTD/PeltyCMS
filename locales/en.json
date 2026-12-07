@@ -7580,5 +7580,6 @@
   "dashboard.todo.pending_domain": "Complete domain {title}",
   "dashboard.todo.unverified_email": "Verify your email address",
   "dashboard.todo.ticket_reply": "Reply to ticket {title}",
-  "dashboard.widget.todos": "To-do list"
+  "dashboard.widget.todos": "To-do list",
+  "general.f.ordering.hide_owned_recommendations": "Hide products the client already owns"
 }

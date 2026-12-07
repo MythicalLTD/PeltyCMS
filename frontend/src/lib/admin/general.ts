@@ -68,3 +68,4 @@ export function applyCustomCode(doc: Document, c: CustomCode | undefined) {
     attachment_scan_enabled?: boolean;
     attachment_scan_webhook?: string;
     attachment_scan_command?: string;
+    product_cross_selling?: boolean; cross_sell_max?: number; cross_sell_in_cart?: boolean; hide_owned_recommendations?: boolean;

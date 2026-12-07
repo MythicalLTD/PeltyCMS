@@ -177,3 +177,4 @@ function LinksCard({ links }: { links: readonly { to: string; key: string }[] })
     ["attachment_scan_webhook", "text"],
     ["attachment_scan_command", "text"],
   ],
+  ordering: [["default_order_form", { select: [] }], ["tos_required", "bool"], ["allow_domain_only", "bool"], ["show_cart_after_add", "bool"], ["enable_promo_field", "bool"], ["product_cross_selling", "bool"], ["cross_sell_in_cart", "bool"], ["hide_owned_recommendations", "bool"], ["cross_sell_max", "number"], ["grace_days", "number"]],

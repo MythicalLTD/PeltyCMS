@@ -6779,9 +6779,9 @@
   "admin.overdue.third_notice_short": "3rd notice",
   "admin.overdue.schedule_day": "{days}d after due",
   "reminders.schedule_day": "{days}d before due",
-  "general.f.ordering.product_cross_selling": "Enable product cross-selling",
-  "general.f.ordering.cross_sell_max": "Number of cross-sells",
-  "general.f.ordering.cross_sell_in_cart": "Show cross-sells in the cart",
+  "general.f.ordering.product_cross_selling": "Activar venta cruzada de productos",
+  "general.f.ordering.cross_sell_max": "Número de ventas cruzadas",
+  "general.f.ordering.cross_sell_in_cart": "Mostrar ventas cruzadas en el carrito",
   "nav.notification_center": "Notification center",
   "navdesc.admin_notification_center": "Unread orders, tickets and cancellations",
   "notif_center.title": "Notification center",
@@ -7573,5 +7573,6 @@
   "dashboard.todo.pending_domain": "Completar dominio {title}",
   "dashboard.todo.unverified_email": "Verifica tu dirección de correo",
   "dashboard.todo.ticket_reply": "Responder al ticket {title}",
-  "dashboard.widget.todos": "Lista de tareas"
+  "dashboard.widget.todos": "Lista de tareas",
+  "general.f.ordering.hide_owned_recommendations": "Ocultar productos que el cliente ya tiene"
 }

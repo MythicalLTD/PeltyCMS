@@ -337,3 +337,8 @@ fn scan_command_ok(c: &str) -> bool {
         assert!(s.support.attachment_scan_webhook.is_empty());
         s.support.attachment_scan_webhook = "http://scanner.test/scan".into();
         s.support.attachment_scan_command = "clamscan; rm -rf /".into();
+    /// Max cross-sell offers on the order form / cart / checkout (1..=10).
+    /// Drop products the signed-in client already owns from cross-sells.
+    pub hide_owned_recommendations: bool,
+            hide_owned_recommendations: true,
+        assert!(s.ordering.hide_owned_recommendations);

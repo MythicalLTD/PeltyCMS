@@ -645,3 +645,45 @@ mod ownership_tests {
         assert_eq!((s.mode.as_str(), s.min_percent), ("share", d("25")));
     }
 }
+/// Remove products the client already owns from cross-sell offers. Upsells
+/// stay (they are upgrade paths, not "also buy").
+pub fn exclude_owned(
+    mut recs: Recommendations,
+) -> Recommendations {
+    if owned.is_empty() {
+        return recs;
+    recs.cross_sell.retain(|id| !owned.contains(id));
+    recs
+/// Cap upsell / cross-sell lists for public order-form / cart display.
+pub fn truncate_recs(mut recs: Recommendations, max_cross: usize) -> Recommendations {
+    let max_up = max_cross.min(2);
+    if recs.cross_sell.len() > max_cross {
+        recs.cross_sell.truncate(max_cross);
+    if recs.upsell.len() > max_up {
+        recs.upsell.truncate(max_up);
+    recs
+    fn drops_owned_from_cross_sell_keeps_upsell() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let recs = Recommendations {
+            upsell: vec![a],
+            cross_sell: vec![b, c],
+        let owned: HashSet<Uuid> = [a, b].into_iter().collect();
+        let out = exclude_owned(recs, &owned);
+        assert_eq!(out.upsell, vec![a]);
+        assert_eq!(out.cross_sell, vec![c]);
+            exclude_owned(
+                Recommendations {
+                    upsell: vec![a],
+                    cross_sell: vec![b]
+                &HashSet::new()
+            )
+            .cross_sell,
+            vec![b]
+    fn truncates_public_recommendation_caps() {
+        let ids: Vec<Uuid> = (0..5).map(|_| Uuid::new_v4()).collect();
+        let recs = Recommendations {
+            upsell: ids[..3].to_vec(),
+            cross_sell: ids.clone(),
+        let out = truncate_recs(recs, 2);
+        assert_eq!(out.upsell.len(), 2);
+        assert_eq!(out.cross_sell.len(), 2);
