@@ -36,6 +36,52 @@ pub async fn on_event(s: &AppState, e: &DomainEvent) {
     }
 }
 
+/// Queue the customer order confirmation (WHMCS "Order Confirmation"), including
+/// a plain-text items summary. Used by `order.created` and admin resend.
+pub async fn send_order_confirmation(s: &AppState, order_id: Uuid) -> pelty_core::AppResult<()> {
+    send(
+        s,
+        "order_confirmation",
+        &serde_json::json!({ "order_id": order_id }),
+    )
+    .await
+}
+
+/// Plain-text order lines for `{{items}}` (one product per line).
+pub fn format_order_items(items: &[(String, String, String, String)]) -> String {
+    // (product_name, cycle, amount+currency, setup_fee+currency or "")
+    items
+        .iter()
+        .map(|(name, cycle, amount, setup)| {
+            if setup.is_empty() {
+                format!("- {name} ({cycle}): {amount}")
+            } else {
+                format!("- {name} ({cycle}): {amount} + {setup} setup")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+async fn order_items_summary(s: &AppState, order_id: Uuid, currency: &str) -> String {
+    let Ok(rows) = pelty_database::orders::items(&s.pool, order_id).await else {
+        return String::new();
+    };
+    let lines: Vec<(String, String, String, String)> = rows
+        .into_iter()
+        .map(|it| {
+            let amount = money(&format!("{} {currency}", it.amount));
+            let setup = if it.setup_fee > rust_decimal::Decimal::ZERO {
+                money(&format!("{} {currency}", it.setup_fee))
+            } else {
+                String::new()
+            };
+            (it.product_name, it.cycle, amount, setup)
+        })
+        .collect();
+    format_order_items(&lines)
+}
+
 async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
     let base = &s.cfg.public_url;
     let pool = &s.pool;
@@ -68,14 +114,20 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
                 return Ok(());
             };
             let r = q::order(pool, oid).await?;
-            r.map(|(c, n, t)| {
-                extra = vec![
-                    ("order_number".into(), n.to_string()),
-                    ("total".into(), money(&t)),
-                    ("link".into(), format!("{base}/client/orders")),
-                ];
-                c
-            })
+            match r {
+                Some((c, n, t)) => {
+                    let currency = t.split_once(' ').map(|(_, c)| c).unwrap_or("");
+                    let items = order_items_summary(s, oid, currency).await;
+                    extra = vec![
+                        ("order_number".into(), n.to_string()),
+                        ("items".into(), items),
+                        ("total".into(), money(&t)),
+                        ("link".into(), format!("{base}/client/orders")),
+                    ];
+                    Some(c)
+                }
+                None => None,
+            }
         }
         "invoice_created" | "invoice_payment_confirmation" | "invoice_refund_confirmation" => {
             let Some(iid) = id(p, "invoice_id") else {
@@ -176,5 +228,32 @@ mod tests {
         ] {
             assert!(pelty_notifications::template::def(template_for(e).unwrap()).is_some());
         }
+        let d = pelty_notifications::template::def("order_confirmation").unwrap();
+        assert!(d.vars.contains(&"items"));
+        assert_eq!(
+            pelty_notifications::template::category("order_confirmation"),
+            "product"
+        );
+    }
+
+    #[test]
+    fn items_summary_lines() {
+        let s = format_order_items(&[
+            (
+                "VPS S".into(),
+                "monthly".into(),
+                "10.00 EUR".into(),
+                "5.00 EUR".into(),
+            ),
+            (
+                "Backup".into(),
+                "monthly".into(),
+                "2.00 EUR".into(),
+                "".into(),
+            ),
+        ]);
+        assert!(s.contains("VPS S (monthly): 10.00 EUR + 5.00 EUR setup"));
+        assert!(s.contains("- Backup (monthly): 2.00 EUR"));
+        assert_eq!(s.lines().count(), 2);
     }
 }

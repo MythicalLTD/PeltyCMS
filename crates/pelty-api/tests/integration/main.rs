@@ -130,6 +130,7 @@ mod notify_channels_flow;
 mod notify_flow;
 mod oidc_provider_flow;
 mod on_demand_renewal_flow;
+mod order_confirmation_flow;
 mod overage_import_flow;
 mod overdue_flow;
 mod overdue_terminate_flow;
