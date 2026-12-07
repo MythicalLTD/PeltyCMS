@@ -37,6 +37,10 @@ export function ClientUnpaidInvoices() {
   }, [unpaid.data?.items, sel]);
   const oneCurrency = currencies.length === 1 ? currencies[0] : null;
   const creditAvail = oneCurrency ? creditIn(credit.data, oneCurrency) : "0";
+  const selectedTotal = useMemo(() => {
+    const n = selected.reduce((sum, i) => sum + Number(i.total) - Number(i.amount_paid), 0);
+    return n.toFixed(4);
+  }, [selected]);
 
   const massPay = useMutation({
     mutationFn: () => api<{ paid: number; results: BulkResult[] }>("/client/invoices/mass-pay", { method: "POST", body: { ids: sel } }),
@@ -88,6 +92,8 @@ export function ClientUnpaidInvoices() {
           {sel.length > 0 && oneCurrency && (
             <span className="text-muted-foreground">
               {t("client_pay.selected_n", { n: String(sel.length), currency: oneCurrency })}
+              {" · "}
+              {t("client_pay.total", { amount: formatMoney(selectedTotal, oneCurrency, lang) })}
               {Number(creditAvail) > 0 ? ` · ${t("client_pay.credit_avail", { amount: formatMoney(creditAvail, oneCurrency, lang) })}` : ""}
             </span>
           )}

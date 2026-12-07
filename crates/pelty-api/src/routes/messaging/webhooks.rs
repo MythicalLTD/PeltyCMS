@@ -178,15 +178,22 @@ pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult
                     if !a.duplicate {
                         s.emit(DomainEvent::new(
                             "payment.succeeded",
-                            json!({ "gateway": gw, "provider_ref": r, "invoice_id": a.invoice_id }),
+                            json!({
+                                "gateway": gw,
+                                "provider_ref": r,
+                                "invoice_id": a.invoice_id,
+                                "payment_id": a.payment_id,
+                                "paid_invoice_ids": a.paid_invoice_ids,
+                            }),
                         ));
                     }
-                    if a.invoice_paid {
+                    // Multi-pay checkouts settle several invoices; fire per target.
+                    for iid in &a.paid_invoice_ids {
                         s.emit(DomainEvent::new(
                             "invoice.paid",
-                            json!({ "invoice_id": a.invoice_id }),
+                            json!({ "invoice_id": iid, "payment_id": a.payment_id }),
                         ));
-                        crate::changes::after_payment(s, a.invoice_id).await;
+                        crate::changes::after_payment(s, *iid).await;
                     }
                 }
                 None => {

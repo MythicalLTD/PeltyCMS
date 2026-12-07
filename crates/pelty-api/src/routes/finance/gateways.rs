@@ -534,14 +534,20 @@ pub async fn client_complete(
     let p = gateway_admin::owned_payment(&s.pool, id, cid)
         .await?
         .ok_or(AppError::NotFound)?;
+    let targets = s.invoices().payment_target_ids(id).await?;
+    let invoice_ids = if targets.is_empty() {
+        p.invoice_id.into_iter().collect::<Vec<_>>()
+    } else {
+        targets
+    };
     if p.status != "pending" {
         return Ok(Json(
-            json!({ "status": p.status, "invoice_id": p.invoice_id }),
+            json!({ "status": p.status, "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
         ));
     }
     let Some(pref) = p.provider_ref.clone() else {
         return Ok(Json(
-            json!({ "status": "pending", "invoice_id": p.invoice_id }),
+            json!({ "status": "pending", "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
         ));
     };
     let row = pelty_database::extensions::gateway(&s.pool, &p.gateway)
@@ -565,7 +571,7 @@ pub async fn client_complete(
         CompleteStatus::Failed => WebhookKind::PaymentFailed,
         CompleteStatus::Pending => {
             return Ok(Json(
-                json!({ "status": "pending", "invoice_id": p.invoice_id }),
+                json!({ "status": "pending", "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
             ))
         }
     };
@@ -575,7 +581,9 @@ pub async fn client_complete(
         .await?
         .map(|x| x.status)
         .unwrap_or_default();
-    Ok(Json(json!({ "status": now, "invoice_id": p.invoice_id })))
+    Ok(Json(
+        json!({ "status": now, "invoice_id": p.invoice_id, "invoice_ids": invoice_ids }),
+    ))
 }
 
 /// Gateway chosen in the setup wizard (`pelty-server setup`).

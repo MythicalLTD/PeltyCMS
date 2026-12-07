@@ -136,6 +136,7 @@ mod overdue_terminate_flow;
 mod passkey_2fa_flow;
 mod passkeys_discoverable_flow;
 mod passkeys_flow;
+mod pay_many_flow;
 mod pdf_flow;
 mod permission_levels_flow;
 mod plugin_webhooks_flow;
