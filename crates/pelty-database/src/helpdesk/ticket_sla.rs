@@ -1,13 +1,24 @@
 //! Ticket SLA policies (per department and priority), live SLA state, and
 //! the warning / breach scan with escalation.
+//!
+//! Global priority targets (WHMCS-style response/resolve hours) live under
+//! [`PRIORITY_SLA_KEY`] and sync into department-NULL policies so the same
+//! engine evaluates them.
 use crate::db_err;
 use pelty_core::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
+use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub const PRIORITIES: [&str; 4] = ["low", "medium", "high", "urgent"];
+
+/// WHMCS-style priority SLA hours + overdue list highlighting.
+pub const PRIORITY_SLA_KEY: &str = "support.priority_sla";
+
+/// Max hours for a priority target (1 year); matches `MAX_MINUTES / 60`.
+pub const MAX_HOURS: i32 = 8_760;
 
 #[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
 pub struct Policy {
@@ -46,6 +57,134 @@ fn default_warn() -> i16 {
 }
 
 const MAX_MINUTES: i32 = 525_600;
+
+/// One priority's response / resolve targets in hours (null = unset).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityTarget {
+    pub priority: String,
+    pub response_hours: Option<i32>,
+    pub resolve_hours: Option<i32>,
+}
+
+/// Admin settings: hours per priority and whether to highlight overdue rows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PrioritySlaSettings {
+    pub highlight_overdue: bool,
+    pub targets: Vec<PriorityTarget>,
+}
+
+impl Default for PrioritySlaSettings {
+    fn default() -> Self {
+        Self {
+            highlight_overdue: false,
+            targets: PRIORITIES
+                .iter()
+                .map(|p| PriorityTarget {
+                    priority: (*p).into(),
+                    response_hours: None,
+                    resolve_hours: None,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl PrioritySlaSettings {
+    /// Normalise to one row per known priority (unknown priorities rejected).
+    pub fn validate(&self) -> Result<Self, &'static str> {
+        let mut out = PrioritySlaSettings::default();
+        out.highlight_overdue = self.highlight_overdue;
+        if self.targets.len() > PRIORITIES.len() {
+            return Err("error.validation");
+        }
+        for t in &self.targets {
+            if !PRIORITIES.contains(&t.priority.as_str()) {
+                return Err("error.validation");
+            }
+            let bad = |h: Option<i32>| h.is_some_and(|h| !(1..=MAX_HOURS).contains(&h));
+            if bad(t.response_hours) || bad(t.resolve_hours) {
+                return Err("error.invalid_sla");
+            }
+            if let (Some(r), Some(s)) = (t.response_hours, t.resolve_hours) {
+                if s < r {
+                    return Err("error.invalid_sla");
+                }
+            }
+            if let Some(slot) = out
+                .targets
+                .iter_mut()
+                .find(|x| x.priority == t.priority)
+            {
+                slot.response_hours = t.response_hours;
+                slot.resolve_hours = t.resolve_hours;
+            }
+        }
+        Ok(out)
+    }
+}
+
+pub async fn get_priority_sla(pool: &PgPool) -> AppResult<PrioritySlaSettings> {
+    Ok(crate::settings::get(pool, PRIORITY_SLA_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value::<PrioritySlaSettings>(v).ok())
+        .unwrap_or_default()
+        .validate()
+        .unwrap_or_default())
+}
+
+/// Persist priority hours and sync them into global (department-NULL) policies.
+pub async fn put_priority_sla(pool: &PgPool, raw: &PrioritySlaSettings) -> AppResult<PrioritySlaSettings> {
+    let s = raw.validate().map_err(AppError::Validation)?;
+    crate::settings::set(
+        pool,
+        PRIORITY_SLA_KEY,
+        serde_json::to_value(&s).map_err(|e| AppError::Internal(e.to_string()))?,
+    )
+    .await?;
+    for t in &s.targets {
+        let fr = t.response_hours.map(|h| h.saturating_mul(60));
+        let res = t.resolve_hours.map(|h| h.saturating_mul(60));
+        match (fr, res) {
+            (None, None) => {
+                sqlx::query(
+                    "DELETE FROM ticket_sla_policies WHERE department_id IS NULL AND priority = $1",
+                )
+                .bind(&t.priority)
+                .execute(pool)
+                .await
+                .map_err(db_err)?;
+            }
+            _ => {
+                let n = sqlx::query(
+                    "UPDATE ticket_sla_policies SET first_response_minutes = $2, resolution_minutes = $3, updated_at = now()
+                     WHERE department_id IS NULL AND priority = $1",
+                )
+                .bind(&t.priority)
+                .bind(fr)
+                .bind(res)
+                .execute(pool)
+                .await
+                .map_err(db_err)?
+                .rows_affected();
+                if n == 0 {
+                    sqlx::query(
+                        "INSERT INTO ticket_sla_policies (department_id, priority, first_response_minutes, resolution_minutes)
+                         VALUES (NULL, $1, $2, $3)",
+                    )
+                    .bind(&t.priority)
+                    .bind(fr)
+                    .bind(res)
+                    .execute(pool)
+                    .await
+                    .map_err(db_err)?;
+                }
+            }
+        }
+    }
+    Ok(s)
+}
 
 impl PolicyInput {
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -277,6 +416,27 @@ pub async fn at_risk(
     .bind(department).bind(limit).fetch_all(pool).await.map_err(db_err)
 }
 
+/// Open-ticket SLA state (`breached` / `warning`) for list highlighting.
+pub async fn states_for_tickets(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> AppResult<HashMap<Uuid, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{OPEN}{MATCH}{OPEN_WHERE}
+         SELECT ticket_id,
+                CASE WHEN LEAST(fr_due, res_due) <= now() THEN 'breached' ELSE 'warning' END
+         FROM c WHERE ticket_id = ANY($1) AND LEAST(fr_warn, res_warn) <= now()"
+    )))
+    .bind(ids)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(rows.into_iter().collect())
+}
+
 /// A warning or breach that fired in a scan.
 #[derive(Debug, Clone, Serialize)]
 pub struct Fired {
@@ -438,5 +598,30 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn priority_sla_hours_validation() {
+        let mut s = PrioritySlaSettings::default();
+        assert!(s.validate().is_ok());
+        s.targets[0].response_hours = Some(24);
+        s.targets[0].resolve_hours = Some(72);
+        assert_eq!(s.validate().unwrap().targets[0].response_hours, Some(24));
+        s.targets[0].resolve_hours = Some(12);
+        assert!(s.validate().is_err());
+        s.targets[0].resolve_hours = Some(72);
+        s.targets[0].response_hours = Some(0);
+        assert!(s.validate().is_err());
+        s.targets[0].response_hours = Some(MAX_HOURS + 1);
+        assert!(s.validate().is_err());
+        let bad = PrioritySlaSettings {
+            targets: vec![PriorityTarget {
+                priority: "nope".into(),
+                response_hours: Some(1),
+                resolve_hours: None,
+            }],
+            ..Default::default()
+        };
+        assert!(bad.validate().is_err());
     }
 }

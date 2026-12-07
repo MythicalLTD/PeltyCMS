@@ -23,7 +23,7 @@ import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { ContactTab, MailboxesTab, SpamTab } from "@/pages/admin/support/SupportExt";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
-import { SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
+import { PrioritySlaCard, SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
 import { MacrosTab } from "@/pages/admin/support/TicketMacros";
 import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
 
@@ -228,6 +228,7 @@ function SlaTab() {
   const refresh = () => void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[1]).startsWith("ticket-") });
   return (
     <div className="flex flex-col gap-4">
+      <PrioritySlaCard />
       <SlaAtRiskCard />
       <SlaPoliciesCard />
       <div className="flex flex-col gap-3">

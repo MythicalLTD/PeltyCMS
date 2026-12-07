@@ -1,9 +1,13 @@
 /** Support desk types and pure helpers (tested in support.test.ts). */
+export type SlaState = "ok" | "warning" | "breached" | "met" | "missed";
+
 export interface Ticket {
   id: string; number: number; customer_id: string; customer_name: string; customer_email: string;
   department_id: string; department_name: string; service_id: string | null; assigned_to: string | null;
   subject: string; status: string; priority: string; created_at: string; last_reply_at: string; closed_at: string | null;
   first_response_at: string | null; rating: number | null; rating_comment: string; merged_into: string | null;
+  /** Present on admin lists when overdue highlighting is enabled. */
+  sla_state?: SlaState | null;
 }
 export interface Attachment { id: string; filename: string; size_bytes: number }
 export interface Message {
@@ -96,7 +100,6 @@ export interface SlaPolicy {
   warn_percent: number; escalate_priority: string | null; escalate_to: string | null; escalate_department: string | null; updated_at: string;
 }
 export type SlaPolicyDraft = Omit<SlaPolicy, "id" | "updated_at">;
-export type SlaState = "ok" | "warning" | "breached" | "met" | "missed";
 export interface SlaTarget { due_at: string; state: SlaState }
 export interface TicketSlaInfo { policy_id: string | null; first_response: SlaTarget | null; resolution: SlaTarget | null; paused: boolean }
 export interface SlaAtRisk {
@@ -140,6 +143,53 @@ export function slaStateVariant(s: SlaState): "destructive" | "default" | "secon
 /** Signed minutes until `due` (negative when overdue). */
 export function minutesUntil(due: string, now: number = Date.now()): number {
   return Math.round((new Date(due).getTime() - now) / 60_000);
+}
+
+/** WHMCS-style priority SLA hours (null = unset). */
+export interface PrioritySlaTarget {
+  priority: (typeof PRIORITIES)[number] | string;
+  response_hours: number | null;
+  resolve_hours: number | null;
+}
+export interface PrioritySlaSettings {
+  highlight_overdue: boolean;
+  targets: PrioritySlaTarget[];
+}
+
+export const MAX_SLA_HOURS = 8_760;
+
+const okHours = (h: number | null) => h == null || (Number.isInteger(h) && h >= 1 && h <= MAX_SLA_HOURS);
+
+/** Mirrors the server: hours 1..8760, resolve ≥ response when both set. */
+export function prioritySlaValid(s: PrioritySlaSettings): boolean {
+  if (!Array.isArray(s.targets) || s.targets.length > PRIORITIES.length) return false;
+  const seen = new Set<string>();
+  for (const t of s.targets) {
+    if (!(PRIORITIES as readonly string[]).includes(t.priority) || seen.has(t.priority)) return false;
+    seen.add(t.priority);
+    if (!okHours(t.response_hours) || !okHours(t.resolve_hours)) return false;
+    if (t.response_hours != null && t.resolve_hours != null && t.resolve_hours < t.response_hours) return false;
+  }
+  return true;
+}
+
+/** "" → null, otherwise the integer (NaN stays NaN so validation fails). */
+export function hoursInput(v: string): number | null {
+  return v.trim() === "" ? null : Number(v);
+}
+
+/** Row highlight class when overdue highlighting is on. */
+export function slaRowClass(t: Pick<Ticket, "sla_state">): string | undefined {
+  if (t.sla_state === "breached") return "bg-destructive/10";
+  if (t.sla_state === "warning") return "bg-amber-500/10";
+  return undefined;
+}
+
+export function blankPrioritySla(): PrioritySlaSettings {
+  return {
+    highlight_overdue: false,
+    targets: PRIORITIES.map((priority) => ({ priority, response_hours: null, resolve_hours: null })),
+  };
 }
 
 export type AssignMode = "keep" | "self" | "user" | "unassign";

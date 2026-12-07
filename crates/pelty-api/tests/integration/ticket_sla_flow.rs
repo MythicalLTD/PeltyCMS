@@ -298,3 +298,144 @@ async fn sla_policies_state_scan_and_escalation() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn priority_sla_hours_sync_and_list_highlight() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let settings = "/api/v1/admin/settings/ticket-priority-sla";
+    let policies = "/api/v1/admin/ticket-sla/policies";
+
+    assert_eq!(
+        call(&app, "GET", settings, None, &cust.h()).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // Reset to defaults (shared test DB may retain prior suite state).
+    let reset = call(
+        &app,
+        "PUT",
+        settings,
+        Some(json!({"highlight_overdue": false, "targets": []})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(reset.status, StatusCode::OK, "{:?}", reset.body);
+    let g = call(&app, "GET", settings, None, &admin.h()).await;
+    assert_eq!(g.status, StatusCode::OK, "{:?}", g.body);
+    assert_eq!(g.body["highlight_overdue"], false);
+    assert_eq!(g.body["targets"].as_array().unwrap().len(), 4);
+
+    for bad in [
+        json!({"highlight_overdue": false, "targets": [{"priority": "nope", "response_hours": 1}]}),
+        json!({"highlight_overdue": false, "targets": [{"priority": "high", "response_hours": 0}]}),
+        json!({"highlight_overdue": false, "targets": [{"priority": "high", "response_hours": 10, "resolve_hours": 5}]}),
+    ] {
+        let r = call(&app, "PUT", settings, Some(bad.clone()), &admin.h()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad} {:?}",
+            r.body
+        );
+    }
+
+    let r = call(
+        &app,
+        "PUT",
+        settings,
+        Some(json!({
+            "highlight_overdue": true,
+            "targets": [
+                {"priority": "low", "response_hours": null, "resolve_hours": null},
+                {"priority": "medium", "response_hours": 24, "resolve_hours": 72},
+                {"priority": "high", "response_hours": 4, "resolve_hours": 24},
+                {"priority": "urgent", "response_hours": 1, "resolve_hours": 4}
+            ]
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["highlight_overdue"], true);
+    assert_eq!(r.body["targets"][2]["response_hours"], 4);
+
+    let l = call(&app, "GET", policies, None, &admin.h()).await;
+    let items = l.body["items"].as_array().unwrap();
+    let high = items
+        .iter()
+        .find(|p| p["department_id"].is_null() && p["priority"] == "high")
+        .expect("high priority policy");
+    assert_eq!(high["first_response_minutes"], 240);
+    assert_eq!(high["resolution_minutes"], 1440);
+
+    let dep = call(
+        &app,
+        "POST",
+        "/api/v1/admin/ticket-departments",
+        Some(json!({"name": format!("PriSLA {}", uuid::Uuid::new_v4().simple())})),
+        &admin.h(),
+    )
+    .await
+    .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let open = call(
+        &app,
+        "POST",
+        "/api/v1/client/tickets",
+        Some(json!({"department_id": dep, "subject": "priority sla late", "body": "x", "priority": "high"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(open.status, StatusCode::OK, "{:?}", open.body);
+    let tid = open.body["ticket"]["id"].as_str().unwrap().to_string();
+    sqlx::query("UPDATE tickets SET created_at = now() - interval '5 hours', last_reply_at = now() - interval '5 hours' WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&tid).unwrap())
+        .execute(&st.pool)
+        .await
+        .unwrap();
+
+    let list = call(&app, "GET", "/api/v1/admin/tickets?status=active", None, &admin.h()).await;
+    assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
+    let row = list.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == tid)
+        .expect("ticket in list");
+    assert_eq!(row["sla_state"], "breached");
+
+    let r = call(
+        &app,
+        "PUT",
+        settings,
+        Some(json!({
+            "highlight_overdue": false,
+            "targets": [
+                {"priority": "low", "response_hours": null, "resolve_hours": null},
+                {"priority": "medium", "response_hours": null, "resolve_hours": null},
+                {"priority": "high", "response_hours": null, "resolve_hours": null},
+                {"priority": "urgent", "response_hours": null, "resolve_hours": null}
+            ]
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let l = call(&app, "GET", policies, None, &admin.h()).await;
+    assert!(l.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| !(p["department_id"].is_null() && p["priority"] == "high")));
+    let list = call(&app, "GET", "/api/v1/admin/tickets?status=active", None, &admin.h()).await;
+    let row = list.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == tid)
+        .expect("ticket in list");
+    assert!(row.get("sla_state").is_none());
+}

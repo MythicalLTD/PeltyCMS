@@ -631,6 +631,26 @@ pub async fn admin_list(
         .tickets()
         .list(None, q.status(), q.q(), limit, offset)
         .await?;
+    let highlight = pelty_database::ticket_sla::get_priority_sla(&s.pool)
+        .await?
+        .highlight_overdue;
+    if !highlight {
+        return Ok(Json(paged(items, page, per, total)));
+    }
+    let ids: Vec<_> = items.iter().map(|t| t.id).collect();
+    let states = pelty_database::ticket_sla::states_for_tickets(&s.pool, &ids).await?;
+    let items: Vec<Value> = items
+        .into_iter()
+        .map(|t| {
+            let mut v = serde_json::to_value(&t).unwrap_or_else(|_| json!({}));
+            if let Some(st) = states.get(&t.id) {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("sla_state".into(), json!(st));
+                }
+            }
+            v
+        })
+        .collect();
     Ok(Json(paged(items, page, per, total)))
 }
 

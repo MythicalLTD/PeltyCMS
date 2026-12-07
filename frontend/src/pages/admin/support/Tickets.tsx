@@ -29,7 +29,7 @@ import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/Suppor
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
-import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+import { parseTags, PRIORITIES, slaRowClass, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
 
 export function AdminTicketsPage() {
   const statuses = useTicketStatuses();
@@ -52,6 +52,7 @@ export function AdminTicketsPage() {
       <DataTable<Ticket>
         title={t("tickets.title")} path={path} queryKey={["admin", "tickets", status, q]}
         emptyIcon={LifebuoyIcon} emptyTitle={t("tickets.empty")}
+        rowClassName={slaRowClass}
         toolbar={
           <>
             <Input className="h-8 w-56" placeholder={t("common.search")} aria-label={t("common.search")} value={q} onChange={(e) => setQ(e.target.value)} />
