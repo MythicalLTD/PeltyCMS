@@ -72,4 +72,11 @@ describe("AdminGatewaysPage maturity", () => {
     expect(within(plainCard).queryByText(/Mock-tested|Sandbox-verified|Panel-only|Live-verified/)).toBeNull();
     expect(within(plainCard).queryByText(HINT)).toBeNull();
   });
+
+  it("shows Coinbase Commerce crypto as mock-tested (no refunds via API)", async () => {
+    mount([gw("crypto", "Crypto (Coinbase Commerce-style)", "mock")]);
+    const card = await screen.findByTestId("gateway-crypto");
+    expect(within(card).getByText("Mock-tested only")).toBeTruthy();
+    expect(within(card).getByText(HINT)).toBeTruthy();
+  });
 });

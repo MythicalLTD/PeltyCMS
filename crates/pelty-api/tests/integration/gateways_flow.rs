@@ -97,6 +97,14 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .unwrap()
         .iter()
         .any(|s| s["key"] == "min_amount"));
+    let crypto = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "crypto")
+        .expect("crypto listed");
+    assert_eq!(crypto["maturity"], "mock");
+    assert!(!crypto["capabilities"]["refunds"].as_bool().unwrap());
 
     // ---- Validation.
     let ah = admin.h();
