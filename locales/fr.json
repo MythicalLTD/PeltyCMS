@@ -4312,7 +4312,7 @@
   "error.time_entry_locked": "Invoiced time entries cannot be deleted.",
   "error.project_link_invalid": "That ticket or invoice does not belong to this project's client.",
   "error.project_no_client": "Assign a client to the project first.",
-  "error.project_nothing_to_bill": "There is no unbilled billable time, or the hourly rate is 0.",
+  "error.project_nothing_to_bill": "Aucun temps facturable non facturé, ou aucun taux horaire.",
   "nav.getting_started": "Getting started",
   "navdesc.admin_getting_started": "First-run setup checklist",
   "setup.banner_title": "Finish setting up your store",
@@ -6885,5 +6885,9 @@
   "provisioning.field.panel_url": "Control panel URL",
   "addons.desc.gateway.skrill": "Skrill (Moneybookers) Quick Checkout avec callbacks de statut MD5 et remboursements.",
   "gateways.setting.refund_base": "URL de l’API de remboursement (remplacement)",
-  "gateways.setting.language": "Langue du paiement"
+  "gateways.setting.language": "Langue du paiement",
+  "project.entry_rate": "Taux saisie",
+  "project.rate_label": "@ {rate}/h",
+  "project.unbilled_amount": "Non facturé : {time} · {amount}",
+  "audit.event.project.time_invoiced": "Temps de projet facturé"
 }

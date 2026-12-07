@@ -4312,7 +4312,7 @@
   "error.time_entry_locked": "Pontajele facturate nu pot fi șterse.",
   "error.project_link_invalid": "Tichetul sau factura nu aparține clientului proiectului.",
   "error.project_no_client": "Asociază mai întâi un client proiectului.",
-  "error.project_nothing_to_bill": "Nu există timp facturabil nefacturat sau tariful orar este 0.",
+  "error.project_nothing_to_bill": "Nu există timp facturabil nefacturat sau nu este setat un tarif orar.",
   "nav.getting_started": "Primii pași",
   "navdesc.admin_getting_started": "Lista de configurare inițială",
   "setup.banner_title": "Finalizează configurarea magazinului",
@@ -6885,5 +6885,9 @@
   "provisioning.field.panel_url": "Control panel URL",
   "addons.desc.gateway.skrill": "Skrill (Moneybookers) Quick Checkout cu callback-uri de status MD5 și rambursări.",
   "gateways.setting.refund_base": "URL API rambursare (suprascriere)",
-  "gateways.setting.language": "Limba checkout"
+  "gateways.setting.language": "Limba checkout",
+  "project.entry_rate": "Tarif pe înregistrare",
+  "project.rate_label": "@ {rate}/h",
+  "project.unbilled_amount": "Nefacturat: {time} · {amount}",
+  "audit.event.project.time_invoiced": "Timp proiect facturat"
 }

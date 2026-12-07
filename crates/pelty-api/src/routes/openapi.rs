@@ -1268,6 +1268,7 @@ use utoipa::OpenApi;
         pelty_database::projects::TimeInput,
         super::projects::TaskState,
         super::projects::LinkBody,
+        super::projects::InvoiceTimeBody,
         pelty_database::inactive_clients::Settings,
         pelty_database::inactive_clients::Candidate,
         pelty_database::services::EarlyRenewal,
