@@ -295,6 +295,173 @@ async fn admin_can_list_and_revoke_other_users_keys() {
 }
 
 #[tokio::test]
+async fn scopes_subset_enforced_on_admin_api_and_editable() {
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let staff = sess(&app, &state, "staff").await;
+    let ah = admin.h();
+
+    let listed = call(&app, "GET", "/api/v1/api-keys", None, &ah).await;
+    assert_eq!(listed.status, StatusCode::OK, "{:?}", listed.body);
+    let avail = listed.body["available_scopes"].as_array().unwrap();
+    assert!(
+        !avail.iter().any(|x| x == "api_keys.manage"),
+        "keys can never use api_keys.manage: {avail:?}"
+    );
+    assert!(avail.iter().any(|x| x == "customers.manage"));
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/api-keys",
+        Some(json!({"name": "dead", "scopes": ["api_keys.manage"]})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.body["error"]["code"], "error.invalid_scopes");
+
+    // Narrow admin key: customers.read only (plus admin.access).
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/api-keys",
+        Some(json!({
+            "name": "reader bot",
+            "scopes": ["admin.access", "customers.read", "invoices.manage"]
+        })),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let kid = r.body["key"]["id"].as_str().unwrap().to_string();
+    let bearer = format!("Bearer {}", r.body["secret"].as_str().unwrap());
+    let h = [("authorization", bearer.as_str())];
+
+    assert_eq!(
+        call(&app, "GET", "/api/v1/admin/customers", None, &h)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/customers",
+            Some(json!({
+                "email": email(),
+                "first_name": "No",
+                "last_name": "Write",
+                "currency": "EUR"
+            })),
+            &h
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/admin/invoices", None, &h)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/admin/tickets", None, &h)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // Owner narrows scopes: invoices gone, customers.manage granted.
+    let r = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/api-keys/{kid}"),
+        Some(json!({"scopes": ["admin.access", "customers.manage"]})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        r.body["key"]["scopes"],
+        json!(["admin.access", "customers.manage"])
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/admin/invoices", None, &h)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let created = call(
+        &app,
+        "POST",
+        "/api/v1/admin/customers",
+        Some(json!({
+            "email": email(),
+            "first_name": "Key",
+            "last_name": "Write",
+            "currency": "EUR"
+        })),
+        &h,
+    )
+    .await;
+    assert!(created.status.is_success(), "{:?}", created.body);
+
+    // Empty / foreign scopes rejected; staff without api_keys.manage cannot patch.
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/api-keys/{kid}"),
+            Some(json!({"scopes": []})),
+            &ah
+        )
+        .await
+        .body["error"]["code"],
+        "error.invalid_scopes"
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/api-keys/{kid}"),
+            Some(json!({"scopes": ["admin.access", "customers.read"]})),
+            &staff.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let r = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/api-keys/{kid}"),
+        Some(json!({"scopes": ["admin.access", "customers.read"]})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/customers",
+            Some(json!({
+                "email": email(),
+                "first_name": "Ro",
+                "last_name": "Again",
+                "currency": "EUR"
+            })),
+            &h
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
 async fn ip_allowlist_enforced_and_editable() {
     let (app, state) = app().await;
     let admin = sess(&app, &state, "admin").await;

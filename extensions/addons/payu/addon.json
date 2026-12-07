@@ -1,0 +1,35 @@
+{
+  "id": "gateway-payu",
+  "name": "PayU",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "payu",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.payu",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "secure.snd.payu.com",
+      "secure.payu.com",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "client_id",
+      "client_secret",
+      "second_key"
+    ]
+  },
+  "settings": [
+    { "key": "live", "label": "gateways.setting.live", "kind": "bool", "required": false, "default": false },
+    { "key": "api_base", "label": "gateways.setting.api_base", "kind": "text", "required": false },
+    { "key": "pos_id", "label": "gateways.setting.pos_id", "kind": "text", "required": false },
+    { "key": "customer_ip", "label": "gateways.setting.customer_ip", "kind": "text", "required": false }
+  ],
+  "maturity": "sandbox"
+}
