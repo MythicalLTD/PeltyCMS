@@ -62,10 +62,11 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
         let link = format!("{}/invoices/{}", s.cfg.public_url, m.invoice_id);
         let total = format!("{} {}", m.balance.normalize(), m.currency);
         let (due, days) = (m.due_date.to_string(), m.days_overdue.to_string());
+        let template = overdue::OverdueSettings::notice_template(m.notice);
         mail(
             s,
             m.customer_id,
-            "invoice_reminder",
+            template,
             &[
                 ("invoice_number", &m.number),
                 ("total", &total),
@@ -75,7 +76,16 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
             ],
         )
         .await?;
-        s.emit(DomainEvent::new("invoice.overdue", json!({ "invoice_id": m.invoice_id, "customer_id": m.customer_id, "days_overdue": m.days_overdue })));
+        s.emit(DomainEvent::new(
+            "invoice.overdue",
+            json!({
+                "invoice_id": m.invoice_id,
+                "customer_id": m.customer_id,
+                "days_overdue": m.days_overdue,
+                "notice": m.notice,
+                "threshold_days": m.threshold_days,
+            }),
+        ));
     }
     for f in &r.late_fees {
         s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": f.fee_invoice_id, "customer_id": f.customer_id, "late_fee_for": f.invoice_id })));

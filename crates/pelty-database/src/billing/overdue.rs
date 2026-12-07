@@ -19,12 +19,26 @@ pub const KEY: &str = "billing.overdue";
 /// Services suspended by this automation carry this reason.
 pub const REASON: &str = "overdue";
 
+/// Serde placeholder when a notice field was absent from stored/legacy JSON.
+fn missing_notice() -> i32 {
+    -1
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct OverdueSettings {
     pub enabled: bool,
-    /// Days after the due date on which a reminder is sent.
+    /// Derived list of overdue notice days (from first/second/third, or legacy PUT).
     pub reminder_days: Vec<i32>,
+    /// WHMCS "First Overdue Reminder": days after due (0 = off).
+    #[serde(default = "missing_notice")]
+    pub first_overdue_days: i32,
+    /// WHMCS "Second Overdue Reminder": days after due (0 = off).
+    #[serde(default = "missing_notice")]
+    pub second_overdue_days: i32,
+    /// WHMCS "Third Overdue Reminder": days after due (0 = off).
+    #[serde(default = "missing_notice")]
+    pub third_overdue_days: i32,
     /// Days overdue before the late fee is charged (0 = never).
     pub late_fee_days: i32,
     #[schema(value_type = String)]
@@ -47,6 +61,9 @@ impl Default for OverdueSettings {
         Self {
             enabled: false,
             reminder_days: vec![1, 7, 14],
+            first_overdue_days: 1,
+            second_overdue_days: 7,
+            third_overdue_days: 14,
             late_fee_days: 0,
             late_fee_fixed: Decimal::ZERO,
             late_fee_percent: Decimal::ZERO,
@@ -58,11 +75,78 @@ impl Default for OverdueSettings {
 }
 
 impl OverdueSettings {
+    /// Fill first/second/third from a legacy `reminder_days` list (or rebuild the list).
+    pub fn hydrate(mut self) -> Self {
+        let missing = |d: i32| d < 0;
+        if missing(self.first_overdue_days)
+            && missing(self.second_overdue_days)
+            && missing(self.third_overdue_days)
+        {
+            let mut days = self.reminder_days.clone();
+            days.sort_unstable();
+            days.dedup();
+            self.first_overdue_days = days.first().copied().unwrap_or(0);
+            self.second_overdue_days = days.get(1).copied().unwrap_or(0);
+            self.third_overdue_days = days.get(2).copied().unwrap_or(0);
+        } else {
+            self.first_overdue_days = self.first_overdue_days.max(0);
+            self.second_overdue_days = self.second_overdue_days.max(0);
+            self.third_overdue_days = self.third_overdue_days.max(0);
+        }
+        self.reminder_days = [
+            self.first_overdue_days,
+            self.second_overdue_days,
+            self.third_overdue_days,
+        ]
+        .into_iter()
+        .filter(|&d| d > 0)
+        .collect();
+        self
+    }
+
+    /// WHMCS notice levels that are enabled: `(notice 1..=3, days after due)`.
+    pub fn notices(&self) -> Vec<(u8, i32)> {
+        [
+            (1, self.first_overdue_days),
+            (2, self.second_overdue_days),
+            (3, self.third_overdue_days),
+        ]
+        .into_iter()
+        .filter(|(_, d)| *d > 0)
+        .collect()
+    }
+
+    /// Mail template for a WHMCS overdue notice level.
+    pub fn notice_template(notice: u8) -> &'static str {
+        match notice {
+            2 => "invoice_second_overdue",
+            3 => "invoice_third_overdue",
+            _ => "invoice_reminder",
+        }
+    }
+
     pub fn normalized(mut self) -> Result<Self, &'static str> {
-        self.reminder_days.sort_unstable();
-        self.reminder_days.dedup();
-        let day = |d: i32| (1..=365).contains(&d);
-        if self.reminder_days.len() > 10 || !self.reminder_days.iter().all(|d| day(*d)) {
+        self = self.hydrate();
+        let day = |d: i32| (0..=365).contains(&d);
+        if ![
+            self.first_overdue_days,
+            self.second_overdue_days,
+            self.third_overdue_days,
+        ]
+        .iter()
+        .all(|d| day(*d))
+        {
+            return Err("error.invalid_days");
+        }
+        let active: Vec<i32> = self.notices().into_iter().map(|(_, d)| d).collect();
+        let mut uniq = active.clone();
+        uniq.sort_unstable();
+        uniq.dedup();
+        if uniq.len() != active.len() {
+            return Err("error.invalid_days");
+        }
+        if self.reminder_days.len() > 3 || !self.reminder_days.iter().all(|d| (1..=365).contains(d))
+        {
             return Err("error.invalid_days");
         }
         if [
@@ -93,8 +177,9 @@ impl OverdueSettings {
 pub async fn get_settings(pool: &PgPool) -> AppResult<OverdueSettings> {
     Ok(settings::get(pool, KEY)
         .await?
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default())
+        .and_then(|v| serde_json::from_value::<OverdueSettings>(v).ok())
+        .unwrap_or_default()
+        .hydrate())
 }
 
 pub async fn put_settings(pool: &PgPool, s: &OverdueSettings) -> AppResult<()> {
@@ -115,6 +200,10 @@ pub struct Reminder {
     pub currency: String,
     pub due_date: Date,
     pub days_overdue: i64,
+    /// WHMCS notice level (1 / 2 / 3).
+    pub notice: u8,
+    /// Configured days-after-due for this notice.
+    pub threshold_days: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -175,21 +264,24 @@ pub async fn run_overdue(pool: &PgPool, today: Date) -> AppResult<Report> {
         let days = (today - due).whole_days();
         let balance = total - paid;
 
-        // Reminders: record every crossed threshold, mail once per run.
-        let mut newly = false;
-        for d in cfg.reminder_days.iter().filter(|d| i64::from(**d) <= days) {
-            newly |= mark(pool, id, &format!("reminder:{d}"), None).await?;
-        }
-        if newly {
-            report.reminders.push(Reminder {
-                invoice_id: id,
-                customer_id,
-                number: number.clone(),
-                balance,
-                currency: currency.clone(),
-                due_date: due,
-                days_overdue: days,
-            });
+        // Reminders: one mail per newly crossed WHMCS notice (1st / 2nd / 3rd).
+        for (notice, threshold) in cfg.notices() {
+            if i64::from(threshold) > days {
+                continue;
+            }
+            if mark(pool, id, &format!("reminder:{threshold}"), None).await? {
+                report.reminders.push(Reminder {
+                    invoice_id: id,
+                    customer_id,
+                    number: number.clone(),
+                    balance,
+                    currency: currency.clone(),
+                    due_date: due,
+                    days_overdue: days,
+                    notice,
+                    threshold_days: threshold,
+                });
+            }
         }
 
         if cfg.late_fee_days > 0
@@ -415,20 +507,95 @@ mod tests {
     }
 
     #[test]
+    fn legacy_json_hydrates_notice_days() {
+        let s = serde_json::from_value::<OverdueSettings>(serde_json::json!({
+            "enabled": true,
+            "reminder_days": [7, 1],
+            "late_fee_days": 0,
+            "late_fee_fixed": "0",
+            "late_fee_percent": "0",
+            "suspend_days": 14,
+            "terminate_days": 0,
+            "cancel_unpaid_days": 0
+        }))
+        .unwrap()
+        .hydrate();
+        assert_eq!(
+            (
+                s.first_overdue_days,
+                s.second_overdue_days,
+                s.third_overdue_days,
+                s.reminder_days
+            ),
+            (1, 7, 0, vec![1, 7])
+        );
+    }
+
+    #[test]
     fn settings_validation() {
         let ok = OverdueSettings {
+            first_overdue_days: -1,
+            second_overdue_days: -1,
+            third_overdue_days: -1,
             reminder_days: vec![7, 1, 7],
             ..Default::default()
         }
         .normalized()
         .unwrap();
         assert_eq!(ok.reminder_days, vec![1, 7]);
+        assert_eq!(
+            (
+                ok.first_overdue_days,
+                ok.second_overdue_days,
+                ok.third_overdue_days
+            ),
+            (1, 7, 0)
+        );
+        let discrete = OverdueSettings {
+            first_overdue_days: 1,
+            second_overdue_days: 5,
+            third_overdue_days: 14,
+            reminder_days: vec![],
+            ..Default::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(discrete.reminder_days, vec![1, 5, 14]);
+        assert_eq!(discrete.notices(), vec![(1, 1), (2, 5), (3, 14)]);
+        assert_eq!(OverdueSettings::notice_template(1), "invoice_reminder");
+        assert_eq!(
+            OverdueSettings::notice_template(2),
+            "invoice_second_overdue"
+        );
+        assert_eq!(OverdueSettings::notice_template(3), "invoice_third_overdue");
         assert!(OverdueSettings {
-            reminder_days: vec![0],
+            first_overdue_days: 400,
+            second_overdue_days: 0,
+            third_overdue_days: 0,
+            reminder_days: vec![],
             ..Default::default()
         }
         .normalized()
         .is_err());
+        assert!(OverdueSettings {
+            first_overdue_days: 3,
+            second_overdue_days: 3,
+            third_overdue_days: 0,
+            reminder_days: vec![],
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        // All notices off is valid (WHMCS 0 = disable).
+        assert!(OverdueSettings {
+            first_overdue_days: 0,
+            second_overdue_days: 0,
+            third_overdue_days: 0,
+            reminder_days: vec![],
+            ..Default::default()
+        }
+        .normalized()
+        .is_ok());
         assert!(OverdueSettings {
             late_fee_percent: Decimal::from(101),
             ..Default::default()
