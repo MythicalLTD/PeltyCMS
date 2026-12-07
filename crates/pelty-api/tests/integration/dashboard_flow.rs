@@ -336,3 +336,24 @@ async fn client_dashboard_todos_compose_invoices_domains_email_and_tickets() {
     assert!(kinds(&d2.body).contains(&"unpaid_invoice".to_string()));
     assert!(kinds(&d2.body).contains(&"pending_domain".to_string()));
     assert!(kinds(&d2.body).contains(&"ticket_reply".to_string()));
+    let catalog = prefs.body["widgets"].as_array().unwrap();
+            catalog.iter().any(|x| x == w),
+            "widget catalog missing {w}: {catalog:?}"
+            prefs.body["prefs"]["widgets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|x| x == w),
+            "default prefs missing {w}"
+    let legacy = call(
+        "PUT",
+        "/api/v1/admin/prefs",
+        Some(serde_json::json!({
+            "widgets": ["stats", "revenue", "activity"],
+            "quick_links": []
+        })),
+    assert_eq!(legacy.status, StatusCode::OK, "{}", legacy.body);
+    let merged = call(&app, "GET", "/api/v1/admin/prefs", None, &admin.h()).await;
+    assert_eq!(merged.status, StatusCode::OK, "{}", merged.body);
+    let saved = merged.body["prefs"]["widgets"].as_array().unwrap();
+        assert!(saved.iter().any(|x| x == w), "normalize missing {w}: {saved:?}");

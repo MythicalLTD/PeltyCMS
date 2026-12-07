@@ -1,5 +1,24 @@
 export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health", "notifications"] as const;
 export type Widget = (typeof WIDGETS)[number];
+
+/** Default enabled widgets (mirrors server `Prefs::default`). */
+export const DEFAULT_WIDGETS: Widget[] = [
+  "stats", "revenue", "activity", "orders_today", "overdue_invoices", "open_tickets", "expiring_domains", "staff_online", "quick_links",
+];
+
+/** Customize dialog groupings. */
+export const WIDGET_GROUPS: { key: string; widgets: readonly Widget[] }[] = [
+  { key: "kpi", widgets: ["stats"] },
+  { key: "charts", widgets: ["revenue", "activity"] },
+  { key: "lists", widgets: ["orders_today", "overdue_invoices", "open_tickets", "expiring_domains"] },
+  { key: "tools", widgets: ["staff_online", "quick_links", "todos", "calendar", "health"] },
+];
+
+const FULL_WIDTH = new Set<Widget>(["stats", "revenue", "activity"]);
+export function widgetGridClass(w: Widget): string {
+  return FULL_WIDTH.has(w) ? "col-span-full" : "";
+}
+
 export interface QuickLink { label: string; url: string }
 export interface Prefs { widgets: Widget[]; quick_links: QuickLink[] }
 export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo" | "appointment"; id: string; date: string; title: string; customer_id: string | null }

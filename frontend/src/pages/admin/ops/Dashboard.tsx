@@ -183,3 +183,82 @@ export function AdminDashboardPage() {
     </div>
   );
 }
+import { widgetGridClass, type Widget } from "@/lib/admin/adminOps";
+import { CustomizeDashboard, QuickLinksCard, StaffOnlineCard, TodosCard, UpcomingCard, usePrefs } from "@/pages/admin/ops/AdminOps";
+function HomeListCard({ title, hint, to, empty, children }: { title: string; hint?: string; to: string; empty: boolean; children: ReactNode }) {
+        {hint ? <CardDescription>{hint}</CardDescription> : null}
+  const kpi = (count: number | undefined) => (count === undefined ? undefined : t("admin.dashboard.widget_total", { count }));
+  const renderWidget = (w: Widget) => {
+    const wrap = (node: ReactNode) => <div key={w} className={widgetGridClass(w)}>{node}</div>;
+    switch (w) {
+      case "stats":
+        return wrap(
+          <Replaceable section="stats"><div className="grid gap-3 *:min-w-0 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+            <Stat icon={MoneyIcon} label={t("admin.dashboard.revenue_month")} value={money(data?.revenue_month)} tone="success" sub={data && t("admin.dashboard.payments", { count: currencyTotalCount(data.revenue_month) })} />
+            <Stat icon={FileTextIcon} label={t("admin.dashboard.unpaid")} value={n(data && currencyTotalCount(data.unpaid))} sub={data?.unpaid.length ? money(data.unpaid) : undefined} to="/admin/invoices" tone={data && currencyTotalCount(data.unpaid) ? "warning" : "primary"} />
+            <Stat icon={WarningIcon} label={t("admin.dashboard.overdue")} value={n(data && currencyTotalCount(data.overdue))} sub={data?.overdue.length ? money(data.overdue) : undefined} to="/admin/invoices" tone={data && currencyTotalCount(data.overdue) ? "danger" : "primary"} />
+            <Stat icon={HardDrivesIcon} label={t("admin.dashboard.active_services")} value={n(data?.active_services)} to="/admin/services" />
+            <Stat icon={ShoppingCartIcon} label={t("admin.dashboard.pending_orders")} value={n(data?.pending_orders)} to="/admin/orders" tone={data?.pending_orders ? "warning" : "primary"} />
+            <Stat icon={ShoppingCartIcon} label={t("admin.dashboard.orders_today")} value={n(data?.orders_today)} to="/admin/orders" tone={data?.orders_today ? "warning" : "primary"} />
+            <Stat icon={LifebuoyIcon} label={t("admin.dashboard.open_tickets")} value={n(data?.open_tickets)} to="/admin/tickets" tone={data?.open_tickets ? "warning" : "primary"} />
+            <Stat icon={GlobeIcon} label={t("admin.dashboard.expiring_domains")} value={n(data?.expiring_domains)} to="/admin/domains" tone={data?.expiring_domains ? "warning" : "primary"} />
+            <Stat icon={ListChecksIcon} label={t("admin.dashboard.failed_jobs")} value={n(data?.failed_jobs)} to="/admin/jobs" tone={data?.failed_jobs ? "danger" : "primary"} />
+          </div></Replaceable>,
+        );
+      case "revenue":
+        return wrap(<Replaceable section="revenue"><RevenueChart series={data?.revenue_series ?? []} /></Replaceable>);
+      case "activity":
+        return wrap(<Replaceable section="activity"><RecentActivity /></Replaceable>);
+      case "orders_today":
+        return wrap(
+          <HomeListCard title={t("ops.widget.orders_today")} hint={kpi(data?.orders_today)} to="/admin/orders" empty={!data || data.orders_today_items.length === 0}>
+            {(data?.orders_today_items ?? []).map((o) => (
+              <li key={o.id}><Link to={`/admin/orders/${o.id}`} className={`${row} hover:bg-accent/50`}>
+                <span className="min-w-0 truncate">#{o.number}</span>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">{formatMoney(o.total, o.currency, lang)}<StatusBadge status={o.status} /></span>
+              </Link></li>
+          </HomeListCard>,
+        );
+      case "overdue_invoices":
+        return wrap(
+          <HomeListCard title={t("ops.widget.overdue_invoices")} hint={kpi(data && currencyTotalCount(data.overdue))} to="/admin/invoices" empty={!data || data.overdue_invoice_items.length === 0}>
+            {(data?.overdue_invoice_items ?? []).map((i) => (
+              <li key={i.id}><Link to={`/admin/invoices/${i.id}`} className={`${row} hover:bg-accent/50`}>
+                <span className="min-w-0 truncate">{i.number ?? t("billing.draft_invoice")}</span>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"><span className="tabular-nums">{formatMoney((Number(i.total) - Number(i.amount_paid)).toFixed(2), i.currency, lang)}</span><span>{formatDate(i.due_at, lang)}</span></span>
+              </Link></li>
+          </HomeListCard>,
+        );
+      case "open_tickets":
+        return wrap(
+          <HomeListCard title={t("ops.widget.open_tickets")} hint={kpi(data?.open_tickets)} to="/admin/tickets" empty={!data || data.open_ticket_items.length === 0}>
+            {(data?.open_ticket_items ?? []).map((k) => (
+              <li key={k.id}><Link to={`/admin/tickets/${k.id}`} className={`${row} hover:bg-accent/50`}>
+                <span className="min-w-0 truncate">#{k.number} {k.subject}</span><StatusBadge status={k.status} />
+              </Link></li>
+          </HomeListCard>,
+        );
+      case "expiring_domains":
+        return wrap(
+          <HomeListCard title={t("ops.widget.expiring_domains")} hint={kpi(data?.expiring_domains)} to="/admin/domains" empty={!data || data.expiring_domain_items.length === 0}>
+            {(data?.expiring_domain_items ?? []).map((d) => (
+              <li key={d.id}><Link to={`/admin/domains/${d.id}`} className={`${row} hover:bg-accent/50`}>
+                <span className="min-w-0 truncate">{d.name}</span><span className="shrink-0 text-xs text-muted-foreground">{formatDate(d.expires_on, lang)}</span>
+              </Link></li>
+          </HomeListCard>,
+        );
+      case "staff_online":
+        return wrap(<StaffOnlineCard />);
+      case "quick_links":
+        return wrap(<QuickLinksCard links={prefs.data?.quick_links ?? []} />);
+      case "todos":
+        return wrap(<TodosCard />);
+      case "calendar":
+        return wrap(<UpcomingCard />);
+      case "health":
+        return wrap(<HealthWidget />);
+      default:
+        return null;
+    }
+  };
+        {(prefs.data?.widgets ?? []).map(renderWidget)}

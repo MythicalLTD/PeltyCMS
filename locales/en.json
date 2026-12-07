@@ -7751,5 +7751,11 @@
   "client_documents.scan.unscanned": "Pending review",
   "client_documents.admin_only_toggle": "Staff-only visibility for {name}",
   "client_documents.client_visible": "Client visible",
-  "client_documents.download_named": "Download {name}"
+  "client_documents.download_named": "Download {name}",
+  "ops.widget_group.kpi": "Key metrics",
+  "ops.widget_group.charts": "Charts & activity",
+  "ops.widget_group.lists": "Work queues",
+  "ops.widget_group.tools": "Shortcuts & tools",
+  "ops.reset_dashboard": "Reset to defaults",
+  "admin.dashboard.widget_total": "{count} total"
 }

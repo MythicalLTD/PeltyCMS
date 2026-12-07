@@ -36,3 +36,10 @@ describe("admin ops helpers", () => {
     expect(enabledSendable(rows).map((x) => x.name)).toEqual(["alpha", "zebra"]);
   });
 });
+import { DEFAULT_WIDGETS, formatBytes, linkOk, monthGrid, move, shiftMonth, toggle, widgetGridClass, WIDGET_GROUPS, WIDGETS } from "./adminOps";
+  it("covers default widgets and layout groups", () => {
+    const listed = new Set(WIDGET_GROUPS.flatMap((g) => g.widgets));
+    for (const w of WIDGETS) expect(listed.has(w)).toBe(true);
+    expect(DEFAULT_WIDGETS.length).toBeGreaterThan(5);
+    expect(widgetGridClass("stats")).toBe("col-span-full");
+    expect(widgetGridClass("orders_today")).toBe("");

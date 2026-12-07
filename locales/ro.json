@@ -7744,5 +7744,11 @@
   "client_documents.scan.unscanned": "Pending review",
   "client_documents.admin_only_toggle": "Staff-only visibility for {name}",
   "client_documents.client_visible": "Client visible",
-  "client_documents.download_named": "Download {name}"
+  "client_documents.download_named": "Download {name}",
+  "ops.widget_group.kpi": "Indicatori cheie",
+  "ops.widget_group.charts": "Grafice și activitate",
+  "ops.widget_group.lists": "Liste de lucru",
+  "ops.widget_group.tools": "Scurtături și instrumente",
+  "ops.reset_dashboard": "Resetează la implicit",
+  "admin.dashboard.widget_total": "{count} în total"
 }
