@@ -480,8 +480,7 @@ async fn pterodactyl_sso_login_and_plugin() {
         expected_tmpl
     );
     assert!(matches!(
-        p.sso_url(&plugin, &svc(json!({}), Some("77")), "x")
-            .await,
+        p.sso_url(&plugin, &svc(json!({}), Some("77")), "x").await,
         Err(ProvisionError::Config(_))
     ));
 }
