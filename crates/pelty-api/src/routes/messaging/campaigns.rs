@@ -27,6 +27,7 @@ pub fn router() -> Router<AppState> {
             get(detail).put(update).delete(remove),
         )
         .route("/admin/campaigns/{id}/send", post(send))
+        .route("/admin/campaigns/{id}/dry-run", post(dry_run))
         .route("/admin/campaigns/{id}/cancel", post(cancel))
         .route(
             "/admin/campaigns/{id}/schedule",
@@ -34,6 +35,67 @@ pub fn router() -> Router<AppState> {
         )
         .route("/client/marketing", get(my_pref).put(set_pref))
         .route("/unsubscribe/{token}", get(unsub_lookup).post(unsub_apply))
+}
+
+const SAMPLE_N: i64 = 5;
+
+fn sample_json(rows: &[pelty_database::campaigns::SegmentSample]) -> Vec<Value> {
+    rows.iter()
+        .map(|r| {
+            json!({
+                "customer_id": r.customer_id,
+                "email": r.email,
+                "name": format!("{} {}", r.first_name, r.last_name).trim(),
+            })
+        })
+        .collect()
+}
+
+/// Render subject/body with the first sample's merge fields (no send, no footer URL).
+fn render_sample(
+    s: &AppState,
+    subject: &str,
+    body: &str,
+    row: Option<&pelty_database::campaigns::SegmentSample>,
+) -> (String, String) {
+    let (fn_, ln, email, company, city, country) = match row {
+        Some(r) => (
+            r.first_name.as_str(),
+            r.last_name.as_str(),
+            r.email.as_str(),
+            r.company_name.as_str(),
+            r.city.as_str(),
+            r.country.as_str(),
+        ),
+        None => (
+            "Ada",
+            "Lovelace",
+            "ada@example.com",
+            "Analytical Engines",
+            "London",
+            "GB",
+        ),
+    };
+    let name = format!("{fn_} {ln}").trim().to_string();
+    let company_i18n = s.i18n.t(&s.cfg.default_locale, "app.name");
+    let v = crate::mail::vars(&[
+        ("first_name", fn_),
+        ("last_name", ln),
+        ("name", name.as_str()),
+        ("email", email),
+        ("company_name", company),
+        ("city", city),
+        ("country", country),
+        ("company", company_i18n),
+        (
+            "unsubscribe_url",
+            "https://example.invalid/unsubscribe/preview",
+        ),
+    ]);
+    (
+        render(subject, &v, false).replace(['\r', '\n'], " "),
+        render(body, &v, false),
+    )
 }
 
 type Cm = RequirePermission<perms::CampaignsManage>;
@@ -49,9 +111,12 @@ pub async fn preview(
     _p: Cm,
     Json(seg): Json<Segment>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "recipients": cp::count_segment(&s.pool, &seg).await? }),
-    ))
+    let recipients = cp::count_segment(&s.pool, &seg).await?;
+    let samples = cp::sample_segment(&s.pool, &seg, SAMPLE_N).await?;
+    Ok(Json(json!({
+        "recipients": recipients,
+        "samples": sample_json(&samples),
+    })))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/campaigns", request_body = CampaignInput, responses((status = 200), (status = 422)))]
@@ -141,6 +206,30 @@ pub async fn send(
     Ok(Json(json!({ "recipients": n })))
 }
 
+/// Count recipients and render a sample message without queueing or sending.
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/{id}/dry-run", responses((status = 200), (status = 404), (status = 409)))]
+pub async fn dry_run(
+    State(s): State<AppState>,
+    _p: Cm,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = cp::get(&s.pool, id).await?;
+    if c.status != "draft" && c.status != "scheduled" {
+        return Err(AppError::Conflict("error.campaign_not_draft").into());
+    }
+    let seg = cp::segment_of(&c);
+    let recipients = cp::count_segment(&s.pool, &seg).await?;
+    let samples = cp::sample_segment(&s.pool, &seg, SAMPLE_N).await?;
+    let (subject, text) = render_sample(&s, &c.subject, &c.body, samples.first());
+    Ok(Json(json!({
+        "dry_run": true,
+        "recipients": recipients,
+        "samples": sample_json(&samples),
+        "subject": subject,
+        "text": text,
+    })))
+}
+
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ScheduleBody {
     /// RFC 3339 time in the future.
@@ -158,13 +247,7 @@ pub async fn schedule(
     let at =
         time::OffsetDateTime::parse(&b.send_at, &time::format_description::well_known::Rfc3339)
             .map_err(|_| AppError::Validation("error.schedule_in_past"))?;
-    if cp::count_segment(
-        &s.pool,
-        &serde_json::from_value(cp::get(&s.pool, id).await?.segment).unwrap_or_default(),
-    )
-    .await?
-        == 0
-    {
+    if cp::count_segment(&s.pool, &cp::segment_of(&cp::get(&s.pool, id).await?)).await? == 0 {
         return Err(AppError::Conflict("error.campaign_empty").into());
     }
     cp::schedule(&s.pool, id, at).await?;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSegment, emptySegment, localToIso, MERGE_KEY, progress, takeMergeIds } from "./Campaigns";
+import { cleanSegment, emptyAudience, emptySegment, localToIso, MERGE_KEY, progress, takeMergeIds } from "./Campaigns";
 
 describe("campaign helpers", () => {
   it("cleans segments", () => {
@@ -8,6 +8,11 @@ describe("campaign helpers", () => {
   it("computes progress", () => {
     expect(progress({ total: 0, sent: 0, failed: 0, skipped: 0 })).toBe(0);
     expect(progress({ total: 4, sent: 2, failed: 0, skipped: 1 })).toBe(75);
+  });
+  it("detects an empty dry-run audience", () => {
+    expect(emptyAudience(undefined)).toBe(true);
+    expect(emptyAudience({ recipients: 0 })).toBe(true);
+    expect(emptyAudience({ recipients: 3 })).toBe(false);
   });
   it("takes the mail-merge selection once", () => {
     const m = new Map<string, string>([[MERGE_KEY, JSON.stringify(["a", 3, "b"])]]);

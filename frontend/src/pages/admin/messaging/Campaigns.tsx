@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarBlankIcon, EnvelopeSimpleIcon, NotePencilIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, XCircleIcon } from "@phosphor-icons/react";
+import { CalendarBlankIcon, EnvelopeSimpleIcon, FlaskIcon, NotePencilIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, XCircleIcon } from "@phosphor-icons/react";
 import { FormError } from "@/components/Field";
 import { ListPage } from "@/components/ListPage";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +20,14 @@ import { useI18n } from "@/lib/i18n";
 
 export interface Segment { statuses: string[]; client_group_id: string | null; product_ids: string[]; country: string | null; currency: string | null; with_active_service: boolean; customer_ids?: string[] }
 export interface Campaign { id: string; name: string; subject: string; body: string; segment: Partial<Segment>; status: "draft" | "scheduled" | "sending" | "sent" | "cancelled"; created_at: string; scheduled_at?: string | null; queued_at: string | null; finished_at: string | null; total: number; sent: number; failed: number; skipped: number }
+export interface RecipientSample { customer_id: string; email: string; name: string }
+export interface SegmentPreview { recipients: number; samples: RecipientSample[] }
+export interface CampaignDryRun { dry_run: true; recipients: number; samples: RecipientSample[]; subject: string; text: string }
+
+/** True when a dry-run (or segment preview) has nobody to mail. */
+export function emptyAudience(r: Pick<SegmentPreview, "recipients"> | null | undefined) {
+  return (r?.recipients ?? 0) === 0;
+}
 
 export const emptySegment = (): Segment => ({ statuses: ["active"], client_group_id: null, product_ids: [], country: null, currency: null, with_active_service: false });
 
@@ -82,6 +90,67 @@ function ScheduleDialog({ c }: { c: Campaign }) {
   );
 }
 
+function AudiencePreview({ preview, subject, text }: { preview: Pick<SegmentPreview, "recipients" | "samples">; subject?: string; text?: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="grid gap-2 text-sm">
+      <p className={emptyAudience(preview) ? "text-destructive" : "text-muted-foreground"}>
+        {emptyAudience(preview) ? t("campaign.no_recipients") : t("campaign.would_send", { n: String(preview.recipients) })}
+      </p>
+      {preview.samples.length > 0 && (
+        <div className="grid gap-1">
+          <p className="font-medium">{t("campaign.sample_recipients")}</p>
+          <ul className="grid gap-0.5 text-muted-foreground">
+            {preview.samples.map((s) => (
+              <li key={s.customer_id} className="flex flex-wrap justify-between gap-2"><span>{s.name || "—"}</span><span className="break-all">{s.email}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(subject != null || text != null) && (
+        <div className="grid gap-1 rounded-md border p-3">
+          <p className="font-medium">{t("campaign.sample_message")}</p>
+          {subject != null && <p className="font-medium">{subject}</p>}
+          {text != null && <pre className="whitespace-pre-wrap break-words font-sans text-muted-foreground">{text}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SendDialog({ c }: { c: Campaign }) {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const dry = useMutation({ mutationFn: () => api<CampaignDryRun>(`/admin/campaigns/${c.id}/dry-run`, { method: "POST" }) });
+  const { mutate: runDry } = dry;
+  useEffect(() => { if (open) runDry(); }, [open, runDry]);
+  const send = useMutation({
+    mutationFn: () => api(`/admin/campaigns/${c.id}/send`, { method: "POST" }),
+    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { dry.reset(); send.reset(); } }}>
+      <DialogTrigger asChild><Button size="sm"><PaperPlaneTiltIcon aria-hidden />{t("campaign.send")}</Button></DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("campaign.send")}</DialogTitle>
+          <DialogDescription>{t("campaign.dry_run_help")}</DialogDescription>
+        </DialogHeader>
+        {dry.data ? <AudiencePreview preview={dry.data} subject={dry.data.subject} text={dry.data.text} /> : <p className="text-sm text-muted-foreground">…</p>}
+        <FormError message={errMsg(dry.error ?? send.error, tCode)} />
+        <DialogFooter className="gap-2 sm:justify-between">
+          <Button type="button" variant="outline" disabled={dry.isPending} onClick={() => dry.mutate()}><FlaskIcon aria-hidden />{t("campaign.dry_run")}</Button>
+          <Button disabled={!dry.data || emptyAudience(dry.data) || send.isPending} onClick={() => send.mutate()}>
+            <PaperPlaneTiltIcon aria-hidden />
+            {dry.data ? t("campaign.confirm_send_n", { n: String(dry.data.recipients) }) : t("campaign.confirm_send")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: string[]; onDone?: () => void }) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
@@ -91,7 +160,7 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
   const [body, setBody] = useState("");
   const [seg, setSeg] = useState<Segment>(mergeIds?.length ? { ...emptySegment(), statuses: [], customer_ids: mergeIds } : emptySegment());
   const groups = useQuery({ queryKey: ["admin", "client-groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/client-groups"), enabled: open });
-  const count = useMutation({ mutationFn: (s: Segment) => api<{ recipients: number }>("/admin/campaigns/preview", { method: "POST", body: cleanSegment(s) }) });
+  const count = useMutation({ mutationFn: (s: Segment) => api<SegmentPreview>("/admin/campaigns/preview", { method: "POST", body: cleanSegment(s) }) });
   const { mutate: recount } = count;
   useEffect(() => { if (open) recount(seg); }, [open, seg, recount]);
   const save = useMutation({
@@ -132,7 +201,7 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
               <div className="grid gap-1.5"><Label htmlFor="cmp-cur">{t("campaign.currency")}</Label><Input id="cmp-cur" maxLength={3} placeholder="EUR" value={seg.currency ?? ""} onChange={(e) => setSeg({ ...seg, currency: e.target.value })} /></div>
             </div>
             <Label className="flex items-center gap-2 font-normal"><Switch checked={seg.with_active_service} onCheckedChange={(v) => setSeg({ ...seg, with_active_service: v })} />{t("campaign.with_active_service")}</Label>
-            <p className="text-sm text-muted-foreground">{count.data ? t("campaign.recipients_count", { n: String(count.data.recipients) }) : "…"}</p>
+            {count.data ? <AudiencePreview preview={count.data} /> : <p className="text-sm text-muted-foreground">…</p>}
           </fieldset>
         </div>
         <FormError message={errMsg(save.error ?? count.error, tCode)} />
@@ -151,7 +220,7 @@ export function AdminCampaignsPage() {
   });
   const [mergeIds, setMergeIds] = useState<string[]>(() => takeMergeIds());
   const unschedule = useMutation({ mutationFn: (id: string) => api(`/admin/campaigns/${id}/schedule`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }) });
-  const act = useMutation({ mutationFn: ({ id, op }: { id: string; op: "send" | "cancel" | "delete" }) => api(op === "delete" ? `/admin/campaigns/${id}` : `/admin/campaigns/${id}/${op}`, { method: op === "delete" ? "DELETE" : "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }) });
+  const act = useMutation({ mutationFn: ({ id, op }: { id: string; op: "cancel" | "delete" }) => api(op === "delete" ? `/admin/campaigns/${id}` : `/admin/campaigns/${id}/${op}`, { method: op === "delete" ? "DELETE" : "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }) });
   return (
     <ListPage<Campaign>
       title={t("campaign.title")} description={t("campaign.subtitle")} actions={<CampaignDialog />}
@@ -163,7 +232,7 @@ export function AdminCampaignsPage() {
         { header: t("campaign.created"), cell: (c) => <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(c.created_at, lang)}</span> },
         { header: "", cell: (c) => (
           <div className="flex justify-end gap-1">
-            {c.status === "draft" && <><CampaignDialog c={c} /><Button size="sm" disabled={act.isPending} onClick={() => { if (window.confirm(t("campaign.confirm_send"))) act.mutate({ id: c.id, op: "send" }); }}><PaperPlaneTiltIcon aria-hidden />{t("campaign.send")}</Button><ScheduleDialog c={c} /></>}
+            {c.status === "draft" && <><CampaignDialog c={c} /><SendDialog c={c} /><ScheduleDialog c={c} /></>}
             {c.status === "scheduled" && <Button size="sm" variant="outline" disabled={unschedule.isPending} onClick={() => unschedule.mutate(c.id)}>{t("campaign.unschedule")}</Button>}
             {(c.status === "draft" || c.status === "scheduled" || c.status === "sending") && <Button size="icon" variant="ghost" aria-label={t("campaign.cancel")} disabled={act.isPending} onClick={() => act.mutate({ id: c.id, op: "cancel" })}><XCircleIcon aria-hidden /></Button>}
             {c.status !== "sending" && c.status !== "scheduled" && <Button size="icon" variant="ghost" aria-label={t("common.delete")} disabled={act.isPending} onClick={() => act.mutate({ id: c.id, op: "delete" })}><TrashIcon aria-hidden /></Button>}

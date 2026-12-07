@@ -76,18 +76,16 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         .status,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(
-        call(
-            &app,
-            "POST",
-            "/api/v1/admin/campaigns/preview",
-            Some(seg.clone()),
-            &ah
-        )
-        .await
-        .body["recipients"],
-        2
-    );
+    let prev = call(
+        &app,
+        "POST",
+        "/api/v1/admin/campaigns/preview",
+        Some(seg.clone()),
+        &ah,
+    )
+    .await;
+    assert_eq!(prev.body["recipients"], 2);
+    assert_eq!(prev.body["samples"].as_array().unwrap().len(), 2);
     assert_eq!(
         call(
             &app,
@@ -103,6 +101,48 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
     let r = call(&app, "POST", "/api/v1/admin/campaigns", Some(json!({"name": "News", "subject": "Hello {{first_name}}", "body": "Big news for {{email}}", "segment": seg})), &ah).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let id = r.body["id"].as_str().unwrap().to_string();
+
+    // Dry-run: count + sample render, campaign stays draft and mailbox stays empty.
+    let before_mail = mailbox().sent.lock().unwrap().len();
+    let dry = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/campaigns/{id}/dry-run"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(dry.status, StatusCode::OK, "{:?}", dry.body);
+    assert_eq!(dry.body["dry_run"], true);
+    assert_eq!(dry.body["recipients"], 2);
+    assert_eq!(dry.body["samples"].as_array().unwrap().len(), 2);
+    assert!(dry.body["subject"].as_str().unwrap().starts_with("Hello "));
+    assert!(dry.body["text"].as_str().unwrap().contains("Big news for "));
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/campaigns/{id}"),
+            None,
+            &ah
+        )
+        .await
+        .body["campaign"]["status"],
+        "draft"
+    );
+    assert_eq!(mailbox().sent.lock().unwrap().len(), before_mail);
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/campaigns/{id}/dry-run"),
+            None,
+            &staff.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
 
     // Queue: snapshot 2 recipients; b opts out before the worker runs → skipped at send time.
     let q = call(
@@ -170,6 +210,18 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(status, "sent");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/campaigns/{id}/dry-run"),
+            None,
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
     let got: Vec<_> = mailbox()
         .sent
         .lock()

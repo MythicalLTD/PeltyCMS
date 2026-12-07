@@ -137,6 +137,48 @@ pub async fn count_segment(pool: &PgPool, seg: &Segment) -> AppResult<i64> {
     .map_err(db_err)
 }
 
+/// A few matching customers for dry-run / segment preview (admins already see emails).
+#[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
+pub struct SegmentSample {
+    pub customer_id: Uuid,
+    pub email: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub company_name: String,
+    pub city: String,
+    pub country: String,
+}
+
+/// Up to `limit` recipients matching `seg` (same filters as `count_segment` / queue).
+pub async fn sample_segment(
+    pool: &PgPool,
+    seg: &Segment,
+    limit: i64,
+) -> AppResult<Vec<SegmentSample>> {
+    let limit = limit.clamp(0, 20);
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT c.id AS customer_id, c.email::text AS email, c.first_name, c.last_name, \
+         c.organization AS company_name, c.city, c.country \
+         FROM customers c WHERE {SEG_WHERE} ORDER BY c.email LIMIT $8"
+    )))
+    .bind(statuses(seg))
+    .bind(seg.client_group_id)
+    .bind(&seg.product_ids)
+    .bind(&seg.country)
+    .bind(seg.currency.as_deref().map(str::to_ascii_uppercase))
+    .bind(seg.with_active_service)
+    .bind(&seg.customer_ids)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Parse the saved segment JSON on a campaign (empty object → default filters).
+pub fn segment_of(c: &Campaign) -> Segment {
+    serde_json::from_value(c.segment.clone()).unwrap_or_default()
+}
+
 const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id) AS total, \
     (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'sent') AS sent, \
@@ -433,5 +475,32 @@ mod tests {
     fn masks() {
         assert_eq!(mask("john@example.com"), "j***@example.com");
         assert_eq!(mask("bad"), "***");
+    }
+    #[test]
+    fn segment_roundtrip_defaults() {
+        let c = Campaign {
+            id: Uuid::nil(),
+            name: "n".into(),
+            subject: "s".into(),
+            body: "b".into(),
+            segment: serde_json::json!({}),
+            status: "draft".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            queued_at: None,
+            finished_at: None,
+            scheduled_at: None,
+            total: 0,
+            sent: 0,
+            failed: 0,
+            skipped: 0,
+        };
+        assert_eq!(segment_of(&c), Segment::default());
+        let mut seg = Segment::default();
+        seg.with_active_service = true;
+        let c = Campaign {
+            segment: serde_json::to_value(&seg).unwrap(),
+            ..c
+        };
+        assert!(segment_of(&c).with_active_service);
     }
 }
