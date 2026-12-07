@@ -1,6 +1,7 @@
 //! Knowledge base and announcements: public reads (published only) and the
 //! staff editor (`content.manage`). Bodies are plain text / Markdown; the
-//! frontend renders them as text, never as raw HTML.
+//! frontend renders them through an allowlisted Markdown viewer, never as
+//! raw HTML.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::routes::{paged, Page};
@@ -83,6 +84,9 @@ pub struct ArticleBody {
     pub slug: String,
     pub title: String,
     pub body: String,
+    /// SEO meta description (empty clears / leaves unset). Max 300 chars.
+    #[serde(default)]
+    pub meta_description: String,
     #[serde(default)]
     pub locale: Option<String>,
     #[serde(default)]
@@ -368,13 +372,21 @@ pub async fn admin_article(
     ))
 }
 
-fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
+fn check_article(
+    s: &AppState,
+    b: &ArticleBody,
+) -> Result<(String, String, Option<String>), AppError> {
     if !valid_slug(&b.slug, 120) {
         return Err(AppError::Validation("error.invalid_slug"));
     }
     body(&b.body, 100_000)?;
+    let meta = b.meta_description.trim();
+    if meta.chars().count() > 300 {
+        return Err(AppError::Validation("error.invalid_meta_description"));
+    }
     Ok((
         text(&b.title, 200, "error.invalid_title")?,
+        meta.to_string(),
         content_locale(s, &b.locale)?,
     ))
 }
@@ -385,7 +397,7 @@ pub async fn create_article(
     RequirePermission(u, _): RequirePermission<perms::ContentManage>,
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
-    let (title, locale) = check_article(&s, &b)?;
+    let (title, meta_description, locale) = check_article(&s, &b)?;
     let a = content::create_article(
         &s.pool,
         &ArticleInput {
@@ -393,6 +405,7 @@ pub async fn create_article(
             slug: &b.slug,
             title: &title,
             body: &b.body,
+            meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
         },
@@ -417,7 +430,7 @@ pub async fn update_article(
     Path(id): Path<Uuid>,
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
-    let (title, locale) = check_article(&s, &b)?;
+    let (title, meta_description, locale) = check_article(&s, &b)?;
     let a = content::update_article(
         &s.pool,
         id,
@@ -426,6 +439,7 @@ pub async fn update_article(
             slug: &b.slug,
             title: &title,
             body: &b.body,
+            meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
         },
