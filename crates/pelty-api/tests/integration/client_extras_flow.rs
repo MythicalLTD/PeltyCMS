@@ -339,7 +339,9 @@ async fn notes_fields_and_todos() {
             &app,
             "POST",
             "/api/v1/admin/todos",
-            Some(json!({"title": "Wrong client", "customer_id": other_cid, "ticket_id": ticket_id})),
+            Some(
+                json!({"title": "Wrong client", "customer_id": other_cid, "ticket_id": ticket_id})
+            ),
             &admin.h()
         )
         .await

@@ -365,12 +365,11 @@ async fn resolve_links(
     ticket_id: Option<Uuid>,
 ) -> AppResult<(Option<Uuid>, Option<Uuid>)> {
     if let Some(tid) = ticket_id {
-        let row: Option<(Uuid,)> =
-            sqlx::query_as("SELECT customer_id FROM tickets WHERE id = $1")
-                .bind(tid)
-                .fetch_optional(pool)
-                .await
-                .map_err(db_err)?;
+        let row: Option<(Uuid,)> = sqlx::query_as("SELECT customer_id FROM tickets WHERE id = $1")
+            .bind(tid)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_err)?;
         let Some((ticket_customer,)) = row else {
             return Err(v());
         };
