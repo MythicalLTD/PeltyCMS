@@ -61,7 +61,7 @@ The `support.pipe` task (every 5 minutes) imports mail from each department mail
 
 ## Knowledge base, announcements and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area. Creating, editing, posting a timeline update or deleting an issue fires `network_issue.created` / `.updated` / `.update_posted` / `.deleted` domain events, so outgoing webhooks (Admin → Webhooks, filter `network_issue.*`) and plugins can mirror the public status page.
 
 ## Live chat
 

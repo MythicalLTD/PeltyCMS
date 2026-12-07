@@ -727,6 +727,7 @@ use utoipa::OpenApi;
         super::webhook_endpoints::remove,
         super::webhook_endpoints::rotate_secret,
         super::webhook_endpoints::test,
+        super::webhook_endpoints::redeliver_failed,
         super::webhook_endpoints::deliveries,
         super::webhook_endpoints::delivery,
         super::webhook_endpoints::redeliver,

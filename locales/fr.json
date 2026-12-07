@@ -1647,7 +1647,7 @@
   "nav.toggle_sidebar": "Toggle sidebar",
   "nav.usage": "Usage metrics",
   "nav.users": "Users",
-  "netstatus.admin_subtitle": "Publish outages and maintenance windows on the public status page.",
+  "netstatus.admin_subtitle": "Publish outages and maintenance on the public status page. Changes also fire network_issue.* events for outgoing webhooks.",
   "netstatus.all_ok": "All systems operational",
   "netstatus.auto_refresh": "This page refreshes every minute.",
   "netstatus.component": "Affected component",
@@ -6723,5 +6723,13 @@
   "addons.desc.gateway.klarna": "Klarna pay-later and pay-now Hosted Payment Page checkout.",
   "addons.desc.gateway.paystack": "Accept Paystack card and local-method payments in checkout",
   "addons.desc.gateway.worldpay": "Accept Access Worldpay hosted payment pages in checkout.",
-  "addons.desc.gateway.twocheckout": "Accept 2Checkout (Verifone) REST checkout and IPN settlement."
+  "addons.desc.gateway.twocheckout": "Accept 2Checkout (Verifone) REST checkout and IPN settlement.",
+  "webhooks.last_delivery": "Last delivery {when}",
+  "webhooks.event_filter": "Filter by event",
+  "webhooks.redeliver_confirm": "Queue this event and payload again as a new delivery?",
+  "webhooks.redeliver_failed": "Redeliver failed",
+  "webhooks.redeliver_failed_confirm": "Re-queue up to 25 recent failed deliveries for this endpoint? Enable the endpoint first if it was auto-disabled.",
+  "webhooks.next_retry": "Next retry",
+  "webhooks.delivered_at": "Delivered",
+  "webhooks.redeliver_disabled_hint": "This endpoint is disabled. Enable it before redelivering, or the new attempt will fail immediately."
 }

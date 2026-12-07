@@ -1647,7 +1647,7 @@
   "nav.toggle_sidebar": "Comută bara laterală",
   "nav.usage": "Metrici de consum",
   "nav.users": "Utilizatori",
-  "netstatus.admin_subtitle": "Publică întreruperi și ferestre de mentenanță pe pagina publică de stare.",
+  "netstatus.admin_subtitle": "Publică întreruperi și mentenanță pe pagina publică de status. Modificările emit și evenimente network_issue.* pentru webhook-urile de ieșire.",
   "netstatus.all_ok": "Toate sistemele funcționează",
   "netstatus.auto_refresh": "Pagina se actualizează în fiecare minut.",
   "netstatus.component": "Componentă afectată",
@@ -6723,5 +6723,13 @@
   "addons.desc.gateway.klarna": "Checkout Klarna (plătește mai târziu / acum) prin Hosted Payment Page.",
   "addons.desc.gateway.paystack": "Accept Paystack card and local-method payments in checkout",
   "addons.desc.gateway.worldpay": "Accept Access Worldpay hosted payment pages in checkout.",
-  "addons.desc.gateway.twocheckout": "Accept 2Checkout (Verifone) REST checkout and IPN settlement."
+  "addons.desc.gateway.twocheckout": "Accept 2Checkout (Verifone) REST checkout and IPN settlement.",
+  "webhooks.last_delivery": "Ultima livrare {when}",
+  "webhooks.event_filter": "Filtrează după eveniment",
+  "webhooks.redeliver_confirm": "Pune din nou în coadă acest eveniment și payload ca o livrare nouă?",
+  "webhooks.redeliver_failed": "Relivrează eșuatele",
+  "webhooks.redeliver_failed_confirm": "Pune din nou în coadă până la 25 de livrări eșuate recente pentru acest endpoint? Reactivează endpoint-ul dacă a fost dezactivat automat.",
+  "webhooks.next_retry": "Următoarea reîncercare",
+  "webhooks.delivered_at": "Livrat",
+  "webhooks.redeliver_disabled_hint": "Acest endpoint este dezactivat. Activează-l înainte de relivrare, altfel noua încercare eșuează imediat."
 }
