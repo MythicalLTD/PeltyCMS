@@ -566,3 +566,15 @@ async fn client_panel_exposes_tabs_and_action_meta() {
         locked.body["tabs"]
     );
 }
+    assert_eq!(p.body["actions"], json!(["reissue"]));
+    assert_eq!(us.body["actions"], json!(["reissue"]));
+    let meta = us.body["action_meta"].as_array().unwrap();
+        meta.iter().any(|a| a["id"] == "reissue" && a["danger"] == true),
+        "{meta:?}"
+async fn product_client_actions_rejects_unknown_and_customers_cannot_run_admin_custom() {
+        Some(mk("LicValidate")),
+            "config": {"key_prefix": "PC", "client_actions": ["terminate"]}
+            "config": {"key_prefix": "PC", "client_actions": ["reissue"]}
+    let svc = ap.body["services"][0].as_str().unwrap();
+            &format!("/api/v1/admin/services/{svc}/module/custom"),
+            Some(json!({"action": "reissue"})),

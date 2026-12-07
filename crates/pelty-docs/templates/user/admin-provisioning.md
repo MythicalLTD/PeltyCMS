@@ -79,3 +79,5 @@ Prefer testing create → change password → suspend → unsuspend → change p
 {{addons:provisioning}}
 
 Panel addresses that resolve to link-local addresses are refused unless `PELTY_PROVISION_ALLOW_LINK_LOCAL` is set; keep it unset in production.
+- Clients see the same custom actions the module declares (filtered by product `client_actions`), rendered as buttons or short forms from `client_area` action metadata (labels, danger confirm, select/text fields). Product config can override tabs and button chrome under `client_area` without inventing new action ids.
+- On the product provisioning dialog, pick which client-area module buttons are enabled per plan; staff service management shows the full module action set with the same metadata (danger confirms and field forms).

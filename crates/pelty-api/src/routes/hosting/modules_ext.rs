@@ -689,3 +689,18 @@ fn client_area_for(
         for f in &a.fields {
             if f.required && !params.contains_key(&f.key) {
                 return Err(AppError::Validation("error.invalid_module_action").into());
+            json!({ "module": t.module, "actions": [], "action_meta": [], "usage": null }),
+    let actions: Vec<&str> = admin_custom_actions(m.as_ref());
+    let area = admin_area_for(m.as_ref(), &t.product_config);
+        "action_meta": action_meta_json(&area),
+        "usage": usage_of(&s, id).await,
+        .filter(|a| pelty_provisioning::CLIENT_MODULE_ACTIONS.contains(a))
+fn action_meta_json(area: &pelty_provisioning::ClientArea) -> Vec<Value> {
+    area.actions
+/// All module-declared custom actions (admin service management — no client catalog filter).
+fn admin_custom_actions(module: &dyn pelty_provisioning::ProvisioningModule) -> Vec<&'static str> {
+    module.custom_actions().iter().copied().collect()
+fn admin_area_for(
+    let allowed = admin_custom_actions(module);
+    client_area_for(module, product_cfg, &allowed)
+    let action_meta = action_meta_json(&area);
