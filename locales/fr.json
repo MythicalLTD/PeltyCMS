@@ -7159,5 +7159,15 @@
   "credit.apply_use_full": "Utiliser tout le disponible ({amount})",
   "error.password_change_required": "You must change your password before continuing.",
   "campaign.preview_breakdown": "Actifs {active} · Inactifs {inactive} · Fermés {closed} · Désinscrits {opted_out}",
-  "campaign.confirm_send_count": "Envoyer maintenant à {n} destinataires correspondants ? ({opted_out} désinscrits sont ignorés.)"
+  "campaign.confirm_send_count": "Envoyer maintenant à {n} destinataires correspondants ? ({opted_out} désinscrits sont ignorés.)",
+  "automation.task.catalog.stock_alerts": "Product stock alerts",
+  "email.name.admin_low_stock": "Low stock (admin)",
+  "email.admin_low_stock.subject": "Low stock: {{product}} ({{qty}} left)",
+  "email.admin_low_stock.body": "Product {{product}} ({{slug}}) has {{qty}} unit(s) left (alert threshold: {{threshold}}).\n\nReview stock: {{link}}",
+  "stock_alerts.title": "Low stock alerts",
+  "stock_alerts.hint": "Email staff with catalog access when a tracked product falls at or below the threshold. Each product is alerted once until stock rises above the threshold again.",
+  "stock_alerts.enabled": "Send low stock alerts",
+  "stock_alerts.threshold": "Alert threshold (units)",
+  "stock_alerts.threshold_hint": "0–1000000. Matches the storefront “low” badge default of 5.",
+  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000"
 }

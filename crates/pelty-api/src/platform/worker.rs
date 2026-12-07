@@ -462,3 +462,39 @@ pub fn spawn(s: AppState) -> tokio::task::JoinHandle<()> {
         }
     })
 }
+/// Invoice renewals this many days before they are due.
+pub const RENEW_AHEAD_DAYS: i64 = 7;
+            let horizon = today + time::Duration::days(RENEW_AHEAD_DAYS);
+            loop {
+                let items = pelty_database::billable::bill_recurring(
+                    &s.pool,
+                    horizon,
+                    RENEW_AHEAD_DAYS,
+                    200,
+                )
+                for (inv, cust) in &items {
+                        "invoice.created",
+                        json!({ "invoice_id": inv, "customer_id": cust, "billable": true }),
+                total += items.len();
+                if items.is_empty() {
+                    break;
+            loop {
+                let batch = pelty_database::services::bill_due_ahead(
+                    &s.pool,
+                    today,
+                    RENEW_AHEAD_DAYS,
+                    200,
+                    RENEW_AHEAD_DAYS,
+                )
+                for r in &batch {
+                    s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": r.invoice_id, "customer_id": r.customer_id, "service_id": r.service_id, "renewal": true })));
+                total += batch.len();
+                if batch.is_empty() {
+                    break;
+            Ok(json!({ "invoices_created": total }))
+        crate::stock_alerts::JOB => Ok(crate::stock_alerts::run(s)
+            .map_err(|e| e.to_string())?),
+                .unwrap_or(crate::routes::store::IDLE_MINUTES)
+            Ok(json!({ "reminded": n }))
+    if let Err(e) = crate::stock_alerts::schedule(s).await {
+        tracing::error!(error = %e, "schedule stock alerts failed");

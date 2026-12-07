@@ -343,6 +343,10 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["order_number", "customer", "total", "link", "company"],
     },
     TemplateDef {
+        name: "admin_low_stock",
+        vars: &["product", "slug", "qty", "threshold", "link", "company"],
+    },
+    TemplateDef {
         name: "admin_password_reset",
         vars: &["name", "link", "company"],
     },
@@ -376,6 +380,7 @@ pub fn category(name: &str) -> &'static str {
         | "admin_login_alert"
         | "ticket_staff_notify"
         | "admin_new_order"
+        | "admin_low_stock"
         | "admin_password_reset"
         | "automation_task_tripped" => "admin",
         n if n.starts_with("affiliate_") => "affiliate",

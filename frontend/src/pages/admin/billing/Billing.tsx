@@ -25,10 +25,13 @@ import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DataTable } from "@/components/DataTable";
 import { StatusBadge } from "@/components/StatusBadge";
-import { FormError } from "@/components/Field";
+import { FormError, Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, isInvoiceOverdue, type Customer, type Invoice, type InvoiceDetail, type Job, type Order, type Product, type Service } from "@/lib/billing/billing";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -130,11 +133,64 @@ export function AdminCustomersPage() {
   );
 }
 
+export interface StockAlertSettings {
+  enabled: boolean;
+  threshold: number;
+}
+
+/** Low-stock admin email threshold for products with stock tracking. */
+export function StockAlertsCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin", "settings", "stock-alerts"], queryFn: () => api<StockAlertSettings>("/admin/settings/stock-alerts") });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? false);
+  const [threshold, setThreshold] = useState(String(q.data?.threshold ?? 5));
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setThreshold(String(q.data.threshold));
+    }
+  }
+  const save = useMutation({
+    mutationFn: () => api<StockAlertSettings>("/admin/settings/stock-alerts", { method: "PUT", body: { enabled, threshold: Number(threshold) || 0 } }),
+    onSuccess: (v) => {
+      setThreshold(String(v.threshold));
+      setEnabled(v.enabled);
+      qc.setQueryData(["admin", "settings", "stock-alerts"], v);
+      toast.success(t("common.saved"));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("stock_alerts.title")}</CardTitle>
+        <CardDescription>{t("stock_alerts.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        {!q.data ? <Skeleton className="h-24 w-full" /> : (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="sa-on">{t("stock_alerts.enabled")}</Label>
+              <Switch id="sa-on" checked={enabled} onCheckedChange={setEnabled} />
+            </div>
+            <Field id="sa-threshold" label={t("stock_alerts.threshold")} hint={t("stock_alerts.threshold_hint")} type="number" min={0} max={1000000} value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+            <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminProductsPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["admin", "products"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products") });
   return (
+    <div className="flex flex-col gap-6">
       <ListPage<Product>
         title={t("billing.products")} actions={<ProductDialog />} emptyIcon={PackageIcon} emptyTitle={t("products.empty")} emptyDescription={t("products.empty_help")}
         rows={data?.items} rowKey={(p) => p.id} loading={isLoading}
@@ -146,6 +202,8 @@ export function AdminProductsPage() {
           { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
         ]}
       />
+      <StockAlertsCard />
+    </div>
   );
 }
 

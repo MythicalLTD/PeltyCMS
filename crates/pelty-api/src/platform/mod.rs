@@ -13,6 +13,7 @@ pub mod extract;
 pub mod premium;
 pub mod quote_reminders;
 pub mod static_files;
+pub mod stock_alerts;
 pub mod translations;
 pub mod updates;
 pub mod whmcs_api;

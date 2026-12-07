@@ -1573,3 +1573,6 @@ mod coverage {
         pelty_database::affiliate_fields::AffiliateField,
         super::affiliates::EnrollBody,
         super::affiliates::AffValuesBody,
+        super::catalog::stock_alerts_get,
+        super::catalog::stock_alerts_put,
+        pelty_database::catalog::StockAlertSettings,
