@@ -71,7 +71,7 @@ async fn credit_auto_apply_global_pref_and_pay() {
             &app,
             "POST",
             &format!("/api/v1/admin/customers/{cid}/credit"),
-            Some(json!({"currency": "EUR", "amount": "30"})),
+            Some(json!({"currency": "EUR", "amount": "30", "note": "seed"})),
             &admin.h()
         )
         .await

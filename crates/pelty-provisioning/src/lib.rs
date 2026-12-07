@@ -16,7 +16,8 @@ pub mod util;
 pub mod wire;
 
 pub use client_area::{
-    default_area, parse_override, ClientActionField, ClientActionMeta, ClientArea, ClientAreaTab,
+    action_field_keys, csr_field, default_area, field_max_len, filter_actions, parse_override,
+    password_field, resolve_area, ClientActionField, ClientActionMeta, ClientArea, ClientAreaTab,
 };
 
 use serde::Serialize;
