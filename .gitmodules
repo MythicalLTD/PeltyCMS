@@ -18,10 +18,6 @@
 	path = extensions/addons/captcha-turnstile
 	url = https://github.com/PeltyCMS/addon-captcha-turnstile.git
 	branch = main
-[submodule "extensions/addons/crypto"]
-	path = extensions/addons/crypto
-	url = https://github.com/PeltyCMS/addon-gateway-crypto.git
-	branch = main
 [submodule "extensions/addons/custom"]
 	path = extensions/addons/custom
 	url = https://github.com/PeltyCMS/addon-gateway-custom-http.git

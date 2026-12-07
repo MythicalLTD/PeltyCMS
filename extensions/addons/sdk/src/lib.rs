@@ -442,13 +442,12 @@ pub mod gateway {
     use serde_json::Value;
     use std::sync::Arc;
 
-    /// [`HttpTransport`] backed by the host's `http-fetch`.
+    /// [`HttpTransport`] backed by the host's `http-fetch` (status + body only).
     pub struct HostTransport;
     impl HttpTransport for HostTransport {
         fn send(&self, req: HttpRequestSpec) -> BoxFuture<'_, Result<(u16, String), String>> {
             Box::pin(async move {
-                let (status, body, _) = crate::fetch(req.method, &req.url, req.headers, req.body)?;
-                Ok((status, body))
+                crate::fetch_body(req.method, &req.url, req.headers, req.body)
             })
         }
     }
