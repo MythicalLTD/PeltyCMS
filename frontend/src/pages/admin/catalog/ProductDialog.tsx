@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/billing/billing";
@@ -35,6 +36,7 @@ export function ProductDialog({ product }: { product?: Product }) {
   const [group, setGroup] = useState("");
   const [newGroup, setNewGroup] = useState("");
   const [status, setStatus] = useState("active");
+  const [featured, setFeatured] = useState(false);
   const [desc, setDesc] = useState("");
   const [image, setImage] = useState("");
   const [prices, setPrices] = useState<PriceRow[]>([]);
@@ -47,7 +49,8 @@ export function ProductDialog({ product }: { product?: Product }) {
 
   const reset = () => {
     setName(product?.name ?? ""); setSlug(product?.slug ?? ""); setSlugTouched(!!product);
-    setGroup(product?.group_id ?? ""); setNewGroup(""); setStatus(product?.status ?? "active"); setDesc(product?.description ?? ""); setImage(product?.image_url ?? "");
+    setGroup(product?.group_id ?? ""); setNewGroup(""); setStatus(product?.status ?? "active"); setFeatured(!!product?.featured);
+    setDesc(product?.description ?? ""); setImage(product?.image_url ?? "");
     setPrices(product?.prices.map((p) => ({ currency: p.currency, cycle: p.cycle, amount: p.amount, setup_fee: p.setup_fee })) ?? []);
     setError(null);
   };
@@ -58,7 +61,7 @@ export function ProductDialog({ product }: { product?: Product }) {
         const g = await api<Group>("/admin/catalog/groups", { method: "POST", body: { name: newGroup.trim(), slug: slugify(newGroup) } });
         group_id = g.id;
       }
-      const body = { group_id, name: name.trim(), slug, status, description: desc, image_url: image.trim() };
+      const body = { group_id, name: name.trim(), slug, status, featured, description: desc, image_url: image.trim() };
       const p = product
         ? await api<Product>(`/admin/catalog/products/${product.id}`, { method: "PATCH", body })
         : await api<Product>("/admin/catalog/products", { method: "POST", body });
@@ -96,6 +99,13 @@ export function ProductDialog({ product }: { product?: Product }) {
               ? <Field id="pd-newgroup" required label={t("products.new_group_name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
               : <span className="hidden sm:block" />}
             <SelectField id="pd-status" label={t("billing.status")} value={status} onChange={setStatus} options={["active", "hidden", "retired"].map((s) => ({ value: s, label: tCode(`status.${s}`) }))} />
+            <div className="flex min-h-9 items-center gap-2 sm:col-span-2">
+              <Switch id="pd-featured" checked={featured} onCheckedChange={setFeatured} />
+              <div className="grid gap-0.5">
+                <Label htmlFor="pd-featured">{t("products.featured")}</Label>
+                <p className="text-xs text-muted-foreground">{t("products.featured_hint")}</p>
+              </div>
+            </div>
             <div className="grid gap-2 sm:col-span-2"><Label htmlFor="pd-desc">{t("products.description")}</Label><Textarea id="pd-desc" rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
             <ImageUrlField id="pd-image" className="sm:col-span-2" label={t("products.image")} value={image} onChange={setImage} preferPath hint={t("products.image_hint")} />
           </div>

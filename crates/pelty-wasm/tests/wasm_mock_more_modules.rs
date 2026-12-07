@@ -133,6 +133,8 @@ fn registry_lists_all_new_modules_with_actions() {
         "docker",
         "openstack",
         "ssl_reseller",
+        "mailchannels",
+        "spamexperts",
         "licensing",
         "pterodactyl",
         "pelican",
@@ -158,6 +160,8 @@ fn registry_lists_all_new_modules_with_actions() {
         "docker",
         "openstack",
         "ssl_reseller",
+        "mailchannels",
+        "spamexperts",
         "licensing",
         "pterodactyl",
         "pelican",
@@ -264,6 +268,22 @@ async fn proxmox_lxc_lifecycle_and_console() {
     assert!(
         out["url"].as_str().unwrap().contains("console=lxc")
             && out["url"].as_str().unwrap().contains("vmid=105")
+    );
+    assert_eq!(
+        p.sso_url(&c, &s, "pelty").await.unwrap().unwrap(),
+        out["url"].as_str().unwrap()
+    );
+    let templated = conn(
+        &url,
+        "root@pam!pelty=secret-uuid",
+        json!({
+            "node": "pve1",
+            "sso_url": "{base_url}/gate?vm={remote_id}&token={token}"
+        }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=105&token=SSO")
     );
     let usage = p.usage(&c, &s).await.unwrap().unwrap();
     assert_eq!(usage["status"], "running");
@@ -891,6 +911,12 @@ async fn virtualizor_and_solusvm() {
         ),
         (
             "POST",
+            "/index.php?act=sso",
+            200,
+            json!({"token_key": "tokABC", "sid": "sidXYZ"}),
+        ),
+        (
+            "POST",
             "/api/admin/command.php",
             200,
             json!({"status": "success", "vserverid": "17", "mainipaddress": "9.9.9.9"}),
@@ -924,6 +950,35 @@ async fn virtualizor_and_solusvm() {
         "https://vnc"
     );
     assert!(reqs(&m).iter().any(|x| x.path.contains("suspend=88")));
+    let sso = v.sso_url(&c, &s, "pelty").await.unwrap().unwrap();
+    assert_eq!(sso, format!("{url}/tokABC/?as=sidXYZ&svs=88"));
+    let after_sso = reqs(&m);
+    let sso_req = find(&after_sso, "POST", "/index.php?act=sso");
+    assert!(sso_req.path.contains("svs=88"));
+    assert_eq!(
+        run_custom(v.as_ref(), "login", &c, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/tokABC/?as=sidXYZ&svs=88")
+    );
+    let enduser = conn(
+        &url,
+        "akey:apass",
+        json!({ "enduser_url": "https://vz.panel:4083/" }),
+    );
+    assert_eq!(
+        v.sso_url(&enduser, &s, "x").await.unwrap().unwrap(),
+        "https://vz.panel:4083/tokABC/?as=sidXYZ&svs=88"
+    );
+    let templated = conn(
+        &url,
+        "akey:apass",
+        json!({ "sso_url": "{base_url}/gate?vm={remote_id}&t={token}" }),
+    );
+    assert_eq!(
+        v.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=88&t=SSO")
+    );
     // SolusVM
     let sv = reg.get("solusvm").unwrap();
     let sc = conn(&url, "apiid:apikey", json!({}));
@@ -1019,12 +1074,26 @@ async fn amp_docker_openstack_ssl() {
             202,
             json!({"server": {"id": "1b2c-3d", "adminPass": "ap"}}),
         ),
+        // Specific /orders/{id}/… routes before POST /orders (prefix match).
         ("POST", "/api/v1/orders/77/resend", 200, json!({})),
+        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
+        (
+            "POST",
+            "/api/v1/orders/77/renew",
+            200,
+            json!({"status": "active", "valid_until": "2028-01-01"}),
+        ),
+        (
+            "POST",
+            "/api/v1/orders/77/reissue",
+            200,
+            json!({"ok": true}),
+        ),
         (
             "GET",
             "/api/v1/orders/77",
             200,
-            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}, "valid_until": "2027-01-01"}),
         ),
         (
             "POST",
@@ -1032,7 +1101,6 @@ async fn amp_docker_openstack_ssl() {
             201,
             json!({"id": 77, "status": "pending_validation"}),
         ),
-        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
     ])
     .await;
     let reg = common::wasm_registry();
@@ -1074,6 +1142,34 @@ async fn amp_docker_openstack_ssl() {
         json!({"image": "nginx", "memory": 512}),
         Some("abc123def"),
         json!({}),
+    );
+    assert!(d.sso_url(&c, &s, "tok").await.unwrap().is_none());
+    let ui = conn(
+        &url,
+        "k",
+        json!({ "ui_url": "{base_url}/#!/containers/{remote_id}" }),
+    );
+    assert_eq!(
+        d.sso_url(&ui, &s, "tok").await.unwrap().unwrap(),
+        format!("{url}/#!/containers/abc123def")
+    );
+    assert_eq!(
+        run_custom(d.as_ref(), "login", &ui, &s, &json!({}))
+            .await
+            .unwrap()["url"],
+        format!("{url}/#!/containers/abc123def")
+    );
+    let templated = conn(
+        &url,
+        "k",
+        json!({
+            "sso_url": "{base_url}/sso?c={remote_id}&t={token}",
+            "ui_url": "{base_url}/#!/containers/{remote_id}"
+        }),
+    );
+    assert_eq!(
+        d.sso_url(&templated, &s, "PEL").await.unwrap().unwrap(),
+        format!("{url}/sso?c=abc123def&t=PEL")
     );
     run(d.as_ref(), "change_package", &c, &s).await.unwrap();
     run(d.as_ref(), "terminate", &c, &s).await.unwrap();
@@ -1117,6 +1213,12 @@ async fn amp_docker_openstack_ssl() {
     );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();
+    assert!(ssl.custom_actions().contains(&"renew"));
+    assert!(ssl
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "reissue" && a.fields.iter().any(|f| f.key == "csr")));
     let made = run(
         ssl.as_ref(),
         "create",
@@ -1143,6 +1245,14 @@ async fn amp_docker_openstack_ssl() {
             .await
             .is_err()
     );
+    let pem = "-----BEGIN CERTIFICATE REQUEST-----\nMIIBnTCCAQYCAQAwXjELMAkGA1UEBhMCVVMx\n-----END CERTIFICATE REQUEST-----";
+    run_custom(ssl.as_ref(), "reissue", &c, &s, &json!({ "csr": pem }))
+        .await
+        .unwrap();
+    let renewed = run_custom(ssl.as_ref(), "renew", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(renewed["module_data_patch"]["valid_until"], "2028-01-01");
     run(ssl.as_ref(), "terminate", &c, &s).await.unwrap();
     let mut csvc = svc(json!({"ssl_product": "x"}), None, json!({}));
     csvc.custom_fields["csr"] = json!("not a csr");

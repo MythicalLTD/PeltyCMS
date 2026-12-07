@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router";
 import { I18nProvider } from "@/lib/i18n";
 import { AdminWebsitePage } from "./Website";
 
-const REAL = {"client_dashboard_widgets":["services","invoices","tickets","announcements","kb"],"default_mode":"dark","font":"manrope","footer_columns":[{"links":[{"href":"/store","label":"Plans"}],"title":"Product"}],"footer_text":"","homepage":"home","logo_url":"","nav":[{"href":"/kb","label":"Knowledgebase"}],"primary_color":"","show_store_in_nav":true,"site_name":"PeltyCMS","tagline":"Hosting that just works."};
+const REAL = {"client_dashboard_widgets":["services","invoices","tickets","domains","announcements","kb"],"default_mode":"dark","font":"manrope","footer_columns":[{"links":[{"href":"/store","label":"Plans"}],"title":"Product"}],"footer_text":"","homepage":"home","logo_url":"","nav":[{"href":"/kb","label":"Knowledgebase"}],"primary_color":"","show_store_in_nav":true,"site_name":"PeltyCMS","tagline":"Hosting that just works."};
 const PAGE = { id: "p1", slug: "home", title: "Home", description: "", published: true, show_in_nav: false, sort_order: 0, blocks: [{ type: "hero", props: { title: "Hi", subtitle: "" } }] };
 
 function mock(site: unknown, pages: unknown) {

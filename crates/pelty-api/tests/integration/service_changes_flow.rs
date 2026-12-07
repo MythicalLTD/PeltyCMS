@@ -9,6 +9,12 @@ use serde_json::{json, Value};
 use std::str::FromStr;
 use time::OffsetDateTime;
 
+const DEFAULT_CANCEL_REASON: &str = "a1000000-0000-4000-8000-000000000001";
+
+fn cancel_body(kind: &str, note: &str) -> Value {
+    json!({ "kind": kind, "reason_id": DEFAULT_CANCEL_REASON, "reason": note })
+}
+
 fn dec(v: &Value) -> Decimal {
     Decimal::from_str(
         v.as_str()
@@ -331,7 +337,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{base}/cancellation"),
-        Some(json!({"kind": "end_of_period", "reason": "moving"})),
+        Some(cancel_body("end_of_period", "moving")),
         &alice.h(),
     )
     .await;
@@ -341,7 +347,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{base}/cancellation"),
-        Some(json!({"kind": "immediate"})),
+        Some(cancel_body("immediate", "")),
         &alice.h(),
     )
     .await;
@@ -416,7 +422,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{b2}/cancellation"),
-        Some(json!({"kind": "immediate"})),
+        Some(cancel_body("immediate", "")),
         &alice.h(),
     )
     .await;
@@ -446,7 +452,7 @@ async fn upgrade_downgrade_and_cancellation() {
         &app,
         "POST",
         &format!("{b2}/cancellation"),
-        Some(json!({"kind": "immediate"})),
+        Some(cancel_body("immediate", "")),
         &alice.h(),
     )
     .await;
