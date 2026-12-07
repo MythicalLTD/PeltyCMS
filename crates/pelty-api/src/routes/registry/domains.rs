@@ -916,10 +916,7 @@ pub async fn admin_sync(
         s.domains().set_nameservers(id, &info.nameservers).await?;
     }
     if let Ok(locked) = reg.get_lock(&d.name).await {
-        let _ = s
-            .domains()
-            .set_flags(id, None, Some(locked), None)
-            .await;
+        let _ = s.domains().set_flags(id, None, Some(locked), None).await;
     }
     audit::record(
         &s.pool,
@@ -1247,10 +1244,7 @@ pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
         s.domains().set_nameservers(d.id, &info.nameservers).await?;
     }
     if let Ok(locked) = reg.get_lock(&d.name).await {
-        let _ = s
-            .domains()
-            .set_flags(d.id, None, Some(locked), None)
-            .await;
+        let _ = s.domains().set_flags(d.id, None, Some(locked), None).await;
     }
     Ok(())
 }

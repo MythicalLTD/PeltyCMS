@@ -256,11 +256,7 @@ impl RegistrarModule for MockRegistrar {
         Box::pin(async move { r })
     }
     fn get_lock<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
-        let r = self.with(|m| {
-            Ok(m.get(domain)
-                .ok_or(RegistrarError::UnknownDomain)?
-                .locked)
-        });
+        let r = self.with(|m| Ok(m.get(domain).ok_or(RegistrarError::UnknownDomain)?.locked));
         Box::pin(async move { r })
     }
     fn set_id_protection<'a>(
