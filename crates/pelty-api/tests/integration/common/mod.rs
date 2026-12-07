@@ -755,3 +755,4 @@ pub async fn call_from(
         pelty_addon_gateway_checkout::checkout::factory,
         pelty_addon_gateway_nuvei::nuvei::descriptor(),
         pelty_addon_gateway_nuvei::nuvei::factory,
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'affiliates')",

@@ -380,7 +380,7 @@
   "apikeys.revoke_all": "Revocă toate cheile utilizatorului",
   "apikeys.revoked": "Cheia a fost revocată.",
   "apikeys.save": "Salvează",
-  "apikeys.scope_hint": "O cheie poate face doar ce puteți și dumneavoastră, limitată la permisiunile bifate. Le puteți schimba ulterior fără rotire.",
+  "apikeys.scope_hint": "O cheie poate face doar ce poți face tu, limitat la permisiunile bifate.",
   "apikeys.scopes": "Permisiuni",
   "apikeys.search": "Caută după e-mail, nume sau prefix",
   "apikeys.secret": "Cheie API",
@@ -6916,5 +6916,13 @@
   "apikeys.select_read_scopes": "Doar citire",
   "apikeys.no_scopes": "Nicio permisiune potrivită",
   "apikeys.edit_scopes": "Permisiuni",
-  "apikeys.scopes_saved": "Permisiunile au fost salvate."
+  "apikeys.scopes_saved": "Permisiunile au fost salvate.",
+  "affiliate.approve": "Approve",
+  "affiliate.min_payout": "Minimum payout",
+  "affiliate.min_payout_hint": "Requests must be at least {amount}.",
+  "affiliate.payout_settings": "Payout settings",
+  "affiliate.payout_settings_help": "Affiliates can only request a withdrawal at or above this amount (0 disables the floor).",
+  "affiliate.status.approved": "Approved",
+  "error.affiliate.below_minimum": "Amount is below the minimum payout.",
+  "error.affiliate.payout_state": "This payout cannot move to that status."
 }

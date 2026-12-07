@@ -380,7 +380,7 @@
   "apikeys.revoke_all": "Revoke all for user",
   "apikeys.revoked": "Key revoked.",
   "apikeys.save": "Save",
-  "apikeys.scope_hint": "Een sleutel kan alleen wat u kunt, beperkt tot de rechten die u aanvinkt. U kunt ze later wijzigen zonder te roteren.",
+  "apikeys.scope_hint": "A key can only do what you can, limited to the permissions you tick.",
   "apikeys.scopes": "Permissions",
   "apikeys.search": "Search by email, name or prefix",
   "apikeys.secret": "API key",
@@ -6916,5 +6916,13 @@
   "apikeys.select_read_scopes": "Alleen lezen",
   "apikeys.no_scopes": "Geen overeenkomende rechten",
   "apikeys.edit_scopes": "Rechten",
-  "apikeys.scopes_saved": "Rechten opgeslagen."
+  "apikeys.scopes_saved": "Rechten opgeslagen.",
+  "affiliate.approve": "Approve",
+  "affiliate.min_payout": "Minimum payout",
+  "affiliate.min_payout_hint": "Requests must be at least {amount}.",
+  "affiliate.payout_settings": "Payout settings",
+  "affiliate.payout_settings_help": "Affiliates can only request a withdrawal at or above this amount (0 disables the floor).",
+  "affiliate.status.approved": "Approved",
+  "error.affiliate.below_minimum": "Amount is below the minimum payout.",
+  "error.affiliate.payout_state": "This payout cannot move to that status."
 }
