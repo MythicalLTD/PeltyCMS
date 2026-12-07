@@ -7560,5 +7560,9 @@
   "domains.dns_preset_aaaa": "Añadir AAAA",
   "domains.dns_preset_cname": "Añadir CNAME",
   "error.dns_unsupported": "Este registrador no admite la sincronización de zonas DNS.",
-  "domains.redemption_renew_cta": "Restaurar antes de que termine la redención"
+  "domains.redemption_renew_cta": "Restaurar antes de que termine la redención",
+  "gift.check_link": "Check balance",
+  "gift.preview_hint": "You can check the balance before redeeming the full amount into credit.",
+  "gift.remaining": "Remaining",
+  "gift.not_redeemable": "This gift card cannot be redeemed."
 }

@@ -7560,5 +7560,9 @@
   "domains.dns_preset_aaaa": "Adaugă AAAA",
   "domains.dns_preset_cname": "Adaugă CNAME",
   "error.dns_unsupported": "Acest registrar nu suportă sincronizarea zonelor DNS.",
-  "domains.redemption_renew_cta": "Restaurează înainte de sfârșitul răscumpărării"
+  "domains.redemption_renew_cta": "Restaurează înainte de sfârșitul răscumpărării",
+  "gift.check_link": "Verifică soldul",
+  "gift.preview_hint": "Poți verifica soldul înainte de a adăuga întreaga sumă la credit.",
+  "gift.remaining": "Rămas",
+  "gift.not_redeemable": "Acest card cadou nu poate fi folosit."
 }

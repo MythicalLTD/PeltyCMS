@@ -7567,5 +7567,9 @@
   "domains.dns_preset_aaaa": "Add AAAA",
   "domains.dns_preset_cname": "Add CNAME",
   "error.dns_unsupported": "This registrar does not support DNS zone sync.",
-  "domains.redemption_renew_cta": "Restore before redemption ends"
+  "domains.redemption_renew_cta": "Restore before redemption ends",
+  "gift.check_link": "Check balance",
+  "gift.preview_hint": "You can check the balance before redeeming the full amount into credit.",
+  "gift.remaining": "Remaining",
+  "gift.not_redeemable": "This gift card cannot be redeemed."
 }

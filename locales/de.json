@@ -7560,5 +7560,9 @@
   "domains.dns_preset_aaaa": "AAAA hinzufügen",
   "domains.dns_preset_cname": "CNAME hinzufügen",
   "error.dns_unsupported": "Dieser Registrar unterstützt keine DNS-Zonen-Synchronisation.",
-  "domains.redemption_renew_cta": "Vor Ende der Einlösungsfrist wiederherstellen"
+  "domains.redemption_renew_cta": "Vor Ende der Einlösungsfrist wiederherstellen",
+  "gift.check_link": "Guthaben prüfen",
+  "gift.preview_hint": "Du kannst das Guthaben prüfen, bevor du den vollen Betrag als Gutschrift einlöst.",
+  "gift.remaining": "Verbleibend",
+  "gift.not_redeemable": "Diese Geschenkkarte kann nicht eingelöst werden."
 }

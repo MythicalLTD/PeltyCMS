@@ -147,6 +147,7 @@ export function ClientInvoicePage() {
   const creditBal = creditIn(credit.data, inv.currency);
   const usable = applicable(creditBal, data.balance);
   const facts: [string, string][] = [
+    [t("billing.currency"), inv.currency],
     [t("billing.issued"), formatDate(inv.issued_at, lang)],
     [t("billing.due"), formatDate(inv.due_at, lang)],
     [t("billing.paid_at"), formatDate(inv.paid_at, lang)],
