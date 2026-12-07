@@ -6983,5 +6983,7 @@
   "site.admin.widget.tickets": "Open tickets",
   "site.admin.widget.domains": "Domains expiring",
   "site.admin.widget.announcements": "Announcements",
-  "site.admin.widget.kb": "Knowledgebase"
+  "site.admin.widget.kb": "Knowledgebase",
+  "billable.trial_days": "Free trial (days)",
+  "billable.trial_days_hint": "First invoice waives the product charge and setup fee; billing starts after this many days. One trial per client per product. Leave empty to disable."
 }
