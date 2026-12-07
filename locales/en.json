@@ -2960,8 +2960,8 @@
   "email.order_confirmation.subject": "Order confirmation #{{order_number}}",
   "email.password_changed.body": "Hi {{name}},\n\nThe password for your account was changed from IP {{ip}}. If this was not you, reset it now: {{link}}",
   "email.password_changed.subject": "Your password was changed",
-  "email.quote_accepted.body": "Hi {{name}},\n\nThank you for accepting quote {{quote_number}} ({{total}}).\n\nDetails: {{link}}",
-  "email.quote_accepted.subject": "Quote {{quote_number}} accepted",
+  "email.quote_accepted.body": "Hi {{name}},\n\nThank you for accepting quote {{quote_number}} ({{total}}).\n\nPay the invoice here: {{link}}\n\n{{company}}",
+  "email.quote_accepted.subject": "Quote {{quote_number}} accepted — pay your invoice",
   "email.service_terminated.body": "Hi {{name}},\n\nYour service {{service}} has been terminated.\n\nDetails: {{link}}",
   "email.service_terminated.subject": "Service terminated: {{service}}",
   "email.service_unsuspended.body": "Hi {{name}},\n\nYour service {{service}} has been reactivated.\n\nDetails: {{link}}",
@@ -7439,5 +7439,6 @@
   "sticky_notes.manage": "Manage notes",
   "my_notes.scratchpad": "Private scratchpad",
   "my_notes.scratchpad_hint": "Longer private notes only you can see.",
-  "error.domain_premium_not_free": "Premium domains cannot be claimed as a free domain with a product."
+  "error.domain_premium_not_free": "Premium domains cannot be claimed as a free domain with a product.",
+  "quotes.pay_invoice": "Pay invoice"
 }

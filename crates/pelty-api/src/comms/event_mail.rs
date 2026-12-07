@@ -367,3 +367,29 @@ async fn send_welcome(s: &AppState, event: &str, sid: Uuid) -> pelty_core::AppRe
             r.map(|(c, n, t)| {
         assert_eq!(template_for("service.provisioned"), None);
         assert_eq!(template_for("service.activated"), None);
+/// Absolute client checkout URL for an unpaid invoice (WHMCS viewinvoice/pay).
+pub fn invoice_payment_url(public_url: &str, invoice_id: Uuid) -> String {
+    format!(
+        "{}/invoices/{}/pay",
+        public_url.trim_end_matches('/'),
+        invoice_id
+        "quote.accepted" => "quote_accepted",
+        "quote_accepted" => {
+            let Some(qid) = id(p, "quote_id") else {
+            let Some((c, number, _currency, inv)) = q::quote(pool, qid).await? else {
+            let iid = id(p, "invoice_id").or(inv);
+            let Some(iid) = iid else {
+            let total = match q::invoice(pool, iid).await? {
+                Some((_, _, t, _, _)) => money(&t),
+                None => String::new(),
+            extra = vec![
+                ("quote_number".into(), number),
+                ("total".into(), total),
+                ("link".into(), invoice_payment_url(base, iid)),
+            ];
+            Some(c)
+        assert_eq!(template_for("quote.accepted"), Some("quote_accepted"));
+        let iid = Uuid::parse_str("00000000-0000-0000-0000-0000000000ab").unwrap();
+            invoice_payment_url("https://billing.example/", iid),
+            "https://billing.example/invoices/00000000-0000-0000-0000-0000000000ab/pay"
+            "quote.accepted",

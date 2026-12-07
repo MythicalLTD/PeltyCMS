@@ -124,3 +124,17 @@ export function ClientQuotePage() {
     </div>
   );
 }
+/** Client SPA path to pay the invoice created when a quote is accepted. */
+export function quoteCheckoutPath(invoiceId: string) {
+  return `/invoices/${invoiceId}/pay`;
+    mutationFn: (accept: boolean) => api<{ invoice_id?: string; checkout_path?: string }>(`/client/quotes/${id}/${accept ? "accept" : "decline"}`, { method: "POST" }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["client"] });
+      if (r.invoice_id) void nav(r.checkout_path ?? quoteCheckoutPath(r.invoice_id));
+    },
+      {q.invoice_id && (
+        <div className="flex flex-wrap gap-2 self-start">
+          <Button asChild data-testid="quote-pay-link"><Link to={quoteCheckoutPath(q.invoice_id)}>{t("quotes.pay_invoice")}</Link></Button>
+          <Button asChild variant="outline"><Link to={`/invoices/${q.invoice_id}`}>{t("quotes.view_invoice")}</Link></Button>
+        </div>
+      )}

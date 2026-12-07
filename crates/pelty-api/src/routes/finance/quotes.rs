@@ -263,7 +263,15 @@ pub async fn client_accept(
         "quote.accepted",
         json!({ "quote_id": id, "customer_id": cid, "invoice_id": inv }),
     ));
-    Ok(Json(json!({ "invoice_id": inv })))
+    // WHMCS parity: hand the client a checkout URL for the issued invoice.
+    Ok(Json(match inv {
+        Some(iid) => json!({
+            "invoice_id": iid,
+            "payment_url": crate::event_mail::invoice_payment_url(&s.cfg.public_url, iid),
+            "checkout_path": format!("/invoices/{iid}/pay"),
+        }),
+        None => json!({ "invoice_id": Value::Null }),
+    }))
 }
 
 #[utoipa::path(post, path = "/api/v1/client/quotes/{id}/decline", responses((status = 200), (status = 404), (status = 409)))]

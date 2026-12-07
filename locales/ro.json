@@ -2960,8 +2960,8 @@
   "email.order_confirmation.subject": "Confirmare comandă #{{order_number}}",
   "email.password_changed.body": "Salut {{name}},\n\nParola contului tău a fost schimbată de la IP-ul {{ip}}. Dacă nu ai fost tu, reseteaz-o acum: {{link}}",
   "email.password_changed.subject": "Parola ta a fost schimbată",
-  "email.quote_accepted.body": "Salut {{name}},\n\nÎți mulțumim că ai acceptat oferta {{quote_number}} ({{total}}).\n\nDetalii: {{link}}",
-  "email.quote_accepted.subject": "Oferta {{quote_number}} a fost acceptată",
+  "email.quote_accepted.body": "Salut {{name}},\n\nÎți mulțumim că ai acceptat oferta {{quote_number}} ({{total}}).\n\nPlătește factura aici: {{link}}\n\n{{company}}",
+  "email.quote_accepted.subject": "Oferta {{quote_number}} acceptată — plătește factura",
   "email.service_terminated.body": "Salut {{name}},\n\nServiciul tău {{service}} a fost încheiat.\n\nDetalii: {{link}}",
   "email.service_terminated.subject": "Serviciu încheiat: {{service}}",
   "email.service_unsuspended.body": "Salut {{name}},\n\nServiciul tău {{service}} a fost reactivat.\n\nDetalii: {{link}}",
@@ -7432,5 +7432,6 @@
   "sticky_notes.manage": "Gestionează notele",
   "my_notes.scratchpad": "Ciornă privată",
   "my_notes.scratchpad_hint": "Note private mai lungi, vizibile doar ție.",
-  "error.domain_premium_not_free": "Domeniile premium nu pot fi revendicate ca domeniu gratuit cu un produs."
+  "error.domain_premium_not_free": "Domeniile premium nu pot fi revendicate ca domeniu gratuit cu un produs.",
+  "quotes.pay_invoice": "Plătește factura"
 }

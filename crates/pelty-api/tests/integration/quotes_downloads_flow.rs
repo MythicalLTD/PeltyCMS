@@ -625,3 +625,26 @@ async fn quote_expiry_reminders_once_per_threshold() {
         "/api/v1/admin/settings/quote-expiry-reminders",
         Some(json!({"enabled": false, "days_before": [3]})),
         &ah,
+        a.body["checkout_path"].as_str().unwrap(),
+        format!("/invoices/{iid}/pay")
+    let pay_url = a.body["payment_url"].as_str().unwrap();
+        pay_url.ends_with(&format!("/invoices/{iid}/pay")),
+        "{pay_url}"
+    // quote.accepted → quote_accepted mail with the invoice pay link.
+    let mut pay_link_ok = false;
+    for _ in 0..100 {
+        let jobs: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'quote_accepted' AND payload->>'to' = $1",
+        .bind(&alice.email)
+        .fetch_one(&st.pool)
+        if jobs >= 1 {
+            let mails = mails_to(&st, &alice.email).await;
+            pay_link_ok = mails.iter().any(|m| {
+                let needle = format!("/invoices/{iid}/pay");
+                m.text.contains(&needle) || m.html.contains(&needle)
+            });
+            if pay_link_ok {
+                break;
+            }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(pay_link_ok, "quote_accepted email with pay link for {iid}");
