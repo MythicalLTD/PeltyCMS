@@ -42,6 +42,14 @@ pub fn router() -> Router<AppState> {
             "/admin/services/{id}/change",
             post(admin_change).delete(admin_cancel_change),
         )
+        .route(
+            "/admin/services/{id}/options/quote",
+            post(admin_quote_options),
+        )
+        .route(
+            "/admin/services/{id}/options/change",
+            post(admin_change_options).delete(admin_cancel_option_change),
+        )
         .route("/admin/cancellations", get(admin_cancellations))
         .route("/admin/cancellations/{id}/decide", post(admin_decide))
 }
@@ -391,19 +399,7 @@ pub async fn client_change_options(
     Json(b): Json<OptionChangeBody>,
 ) -> ApiResult<Json<Value>> {
     owned(&s, &u, id).await?;
-    let (change, invoice) =
-        db::request_option_change(&s.pool, id, b.config, Some(u.user_id), today(), DUE_DAYS)
-            .await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "service.option_change",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({ "change_id": change.id, "status": change.status }),
-    )
-    .await?;
-    Ok(Json(json!({ "change": change, "invoice": invoice })))
+    do_option_change(&s, id, b.config, u.user_id, u.ip.as_deref()).await
 }
 
 #[utoipa::path(delete, path = "/api/v1/client/services/{id}/options/change", responses((status = 200), (status = 404)))]
@@ -414,5 +410,77 @@ pub async fn client_cancel_option_change(
 ) -> ApiResult<Json<Value>> {
     owned(&s, &u, id).await?;
     db::cancel_option_change(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "service.option_change_cancelled",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn do_option_change(
+    s: &AppState,
+    id: Uuid,
+    config: Value,
+    actor: Uuid,
+    ip: Option<&str>,
+) -> ApiResult<Json<Value>> {
+    let (change, invoice) =
+        db::request_option_change(&s.pool, id, config, Some(actor), today(), DUE_DAYS).await?;
+    audit::record(
+        &s.pool,
+        Some(actor),
+        "service.option_change",
+        Some(&id.to_string()),
+        ip,
+        json!({ "change_id": change.id, "status": change.status }),
+    )
+    .await?;
+    Ok(Json(json!({ "change": change, "invoice": invoice })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/services/{id}/options/quote", request_body = OptionChangeBody, responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_quote_options(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OptionChangeBody>,
+) -> ApiResult<Json<Value>> {
+    s.hosting().get(id).await?.ok_or(AppError::NotFound)?;
+    let q = db::quote_options(&s.pool, id, &b.config, today()).await?;
+    Ok(Json(json!(q)))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/services/{id}/options/change", request_body = OptionChangeBody, responses((status = 200), (status = 403), (status = 409), (status = 422)))]
+pub async fn admin_change_options(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OptionChangeBody>,
+) -> ApiResult<Json<Value>> {
+    s.hosting().get(id).await?.ok_or(AppError::NotFound)?;
+    do_option_change(&s, id, b.config, u.user_id, u.ip.as_deref()).await
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/services/{id}/options/change", responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_cancel_option_change(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    db::cancel_option_change(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "service.option_change_cancelled",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }

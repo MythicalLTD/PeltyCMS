@@ -12,6 +12,7 @@
 //!   renewals after `cancel_at` and complete in [`sweep`].
 //! * Configurable-option change: same upgrade/downgrade proration rules,
 //!   but the product stays the same and `services.config` is rewritten.
+//!   Same-price (lateral) swaps apply immediately with nothing due.
 use crate::catalog::{self, ConfigValue};
 use crate::db_err;
 use crate::invoices::{self, Invoice, NewItem};
@@ -277,6 +278,17 @@ pub async fn request_change(
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+    // Block when a configurable-option change is already open.
+    let opt_open: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM service_option_changes WHERE service_id = $1 AND status IN ('awaiting_payment','scheduled'))",
+    )
+    .bind(sid)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if opt_open {
+        return Err(AppError::Conflict("error.change_pending"));
+    }
     let id = Uuid::new_v4();
     let mut invoice = None;
     let status = if opt.kind == "upgrade" {
@@ -749,6 +761,18 @@ fn parse_config(v: &Value) -> AppResult<HashMap<Uuid, ConfigValue>> {
     serde_json::from_value(v.clone()).map_err(|_| AppError::Validation("error.invalid_option"))
 }
 
+/// Overlay `patch` onto the service's current config so clients can send only
+/// the options they changed.
+fn merge_config(current: &Value, patch: &Value) -> AppResult<(Value, HashMap<Uuid, ConfigValue>)> {
+    let mut merged = parse_config(current).unwrap_or_default();
+    for (k, v) in parse_config(patch)? {
+        merged.insert(k, v);
+    }
+    let value =
+        serde_json::to_value(&merged).map_err(|_| AppError::Validation("error.invalid_option"))?;
+    Ok((value, merged))
+}
+
 async fn amount_for_config(
     pool: &PgPool,
     sid: Uuid,
@@ -768,6 +792,14 @@ async fn amount_for_config(
     Ok((q.amount + addons, q.labels))
 }
 
+async fn service_config(pool: &PgPool, sid: Uuid) -> AppResult<Value> {
+    sqlx::query_scalar("SELECT config FROM services WHERE id = $1")
+        .bind(sid)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)
+}
+
 /// Quote a mid-cycle change of configurable options for an active service.
 pub async fn quote_options(
     pool: &PgPool,
@@ -777,7 +809,8 @@ pub async fn quote_options(
 ) -> AppResult<OptionQuote> {
     let s = load(pool, sid).await?;
     changeable(&s)?;
-    let cfg = parse_config(new_config)?;
+    let old_config = service_config(pool, sid).await?;
+    let (_, cfg) = merge_config(&old_config, new_config)?;
     let (new_amount, labels) = amount_for_config(pool, sid, &s, &cfg).await?;
     let exp = exponent(pool, &s.currency).await?;
     let period = current_period(pool, sid, &s, today).await?;
@@ -799,7 +832,7 @@ pub async fn quote_options(
             effective_date: None,
             labels,
         })
-    } else {
+    } else if new_amount < s.amount {
         Ok(OptionQuote {
             kind: "downgrade",
             old_amount: s.amount,
@@ -807,6 +840,17 @@ pub async fn quote_options(
             due_now: Decimal::ZERO,
             proration: None,
             effective_date: s.next_due,
+            labels,
+        })
+    } else {
+        // Same recurring price: apply immediately with nothing due.
+        Ok(OptionQuote {
+            kind: "change",
+            old_amount: s.amount,
+            new_amount,
+            due_now: Decimal::ZERO,
+            proration: None,
+            effective_date: None,
             labels,
         })
     }
@@ -833,8 +877,9 @@ pub async fn option_changes_for(pool: &PgPool, sid: Uuid) -> AppResult<Vec<Optio
 }
 
 /// Request a configurable-option change. Upgrades invoice the prorated
-/// difference; downgrades schedule for `next_due` and rewrite the recurring
-/// amount immediately (same pattern as plan changes).
+/// difference; same-price changes apply immediately; downgrades schedule for
+/// `next_due` and rewrite the recurring amount immediately (same pattern as
+/// plan changes).
 pub async fn request_option_change(
     pool: &PgPool,
     sid: Uuid,
@@ -844,13 +889,10 @@ pub async fn request_option_change(
     due_days: i64,
 ) -> AppResult<(OptionChange, Option<Invoice>)> {
     let s = load(pool, sid).await?;
-    let quote = quote_options(pool, sid, &new_config, today).await?;
-    let old_config: Value = sqlx::query_scalar("SELECT config FROM services WHERE id = $1")
-        .bind(sid)
-        .fetch_one(pool)
-        .await
-        .map_err(db_err)?;
-    if parse_config(&new_config)? == parse_config(&old_config)? {
+    let old_config = service_config(pool, sid).await?;
+    let (merged_config, _) = merge_config(&old_config, &new_config)?;
+    let quote = quote_options(pool, sid, &merged_config, today).await?;
+    if parse_config(&merged_config)? == parse_config(&old_config).unwrap_or_default() {
         return Err(AppError::Validation("error.invalid_option"));
     }
 
@@ -925,7 +967,7 @@ pub async fn request_option_change(
         .bind(id)
         .bind(sid)
         .bind(&old_config)
-        .bind(&new_config)
+        .bind(&merged_config)
         .bind(s.amount)
         .bind(quote.new_amount)
         .bind(p.credit)
@@ -944,6 +986,32 @@ pub async fn request_option_change(
         } else {
             "awaiting_payment"
         }
+    } else if quote.kind == "change" {
+        // Lateral same-price swap: apply config immediately, no invoice.
+        sqlx::query(
+            "INSERT INTO service_option_changes (id, service_id, old_config, new_config, old_amount, new_amount, status, requested_by, applied_at)
+             VALUES ($1,$2,$3,$4,$5,$6,'applied',$7, now())",
+        )
+        .bind(id)
+        .bind(sid)
+        .bind(&old_config)
+        .bind(&merged_config)
+        .bind(s.amount)
+        .bind(quote.new_amount)
+        .bind(by)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| unique_conflict(e, "error.change_pending"))?;
+        sqlx::query(
+            "UPDATE services SET config = $2, recurring_amount = $3, updated_at = now() WHERE id = $1",
+        )
+        .bind(sid)
+        .bind(&merged_config)
+        .bind(quote.new_amount)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        "applied"
     } else {
         let eff = s
             .next_due
@@ -955,7 +1023,7 @@ pub async fn request_option_change(
         .bind(id)
         .bind(sid)
         .bind(&old_config)
-        .bind(&new_config)
+        .bind(&merged_config)
         .bind(s.amount)
         .bind(quote.new_amount)
         .bind(eff)
@@ -981,20 +1049,37 @@ pub async fn request_option_change(
     Ok((c, invoice))
 }
 
+/// Withdraw a pending option change. An unpaid upgrade invoice is voided; a
+/// scheduled downgrade restores the old recurring amount.
 pub async fn cancel_option_change(pool: &PgPool, sid: Uuid) -> AppResult<()> {
-    let r = sqlx::query(
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let r: Option<(Uuid, Option<Uuid>, Decimal)> = sqlx::query_as(
         "UPDATE service_option_changes SET status = 'cancelled'
-         WHERE service_id = $1 AND status IN ('awaiting_payment','scheduled')",
+         WHERE service_id = $1 AND status IN ('awaiting_payment','scheduled')
+         RETURNING id, invoice_id, old_amount",
     )
     .bind(sid)
-    .execute(pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(db_err)?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+    let (_, inv, old) = r.ok_or(AppError::NotFound)?;
+    if inv.is_none() {
+        // Scheduled downgrade already rewrote recurring_amount; restore it.
+        sqlx::query("UPDATE services SET recurring_amount = $2, updated_at = now() WHERE id = $1")
+            .bind(sid)
+            .bind(old)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
     }
-    // Restore recurring amount for a cancelled scheduled downgrade from the change row.
-    // (Upgrade invoices stay; staff void separately.)
+    tx.commit().await.map_err(db_err)?;
+    if let Some(inv) = inv {
+        if let Some(i) = invoices::get(pool, inv).await? {
+            if i.status == "unpaid" {
+                invoices::void(pool, inv).await?;
+            }
+        }
+    }
     Ok(())
 }
 

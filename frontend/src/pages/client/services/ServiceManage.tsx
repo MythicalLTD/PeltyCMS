@@ -14,6 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
+import { OptionField, type ConfigSel } from "./Order";
 
 export interface ChangeOption { product_id: string; name: string; amount: string; kind: "upgrade" | "downgrade"; due_now: string; effective_date: string | null; proration: { days_remaining: number; days_total: number; credit: string; charge: string } | null }
 export interface PlanChange { id: string; kind: string; to_product_name: string; status: string; effective_date: string | null; invoice_id: string | null }
@@ -21,7 +22,7 @@ export interface CancelRequest { id: string; service_id: string; kind: "immediat
 export interface ProductOptionChoice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface ProductOption { id: string; name: string; required: boolean; option_type: string; qty_min: number; qty_max: number; choices: ProductOptionChoice[] }
 export interface OptionChange { id: string; status: string; old_amount: string; new_amount: string; effective_date: string | null; invoice_id: string | null }
-export interface OptionQuote { kind: "upgrade" | "downgrade"; old_amount: string; new_amount: string; due_now: string; effective_date: string | null; proration: ChangeOption["proration"]; labels: string[] }
+export interface OptionQuote { kind: "upgrade" | "downgrade" | "change"; old_amount: string; new_amount: string; due_now: string; effective_date: string | null; proration: ChangeOption["proration"]; labels: string[] }
 export interface Lifecycle {
   options: ChangeOption[];
   changes: PlanChange[];
@@ -33,6 +34,23 @@ export interface Lifecycle {
 
 export const OPEN_CHANGE = ["awaiting_payment", "scheduled"];
 
+/** Build a full selection from the service's stored config plus product defaults. */
+export function configSelection(options: ProductOption[], config?: Record<string, string | number>): ConfigSel {
+  const out: ConfigSel = {};
+  for (const o of options) {
+    const raw = config?.[o.id];
+    if (raw === undefined || raw === null || raw === "") continue;
+    out[o.id] = o.option_type === "quantity" ? Number(raw) : String(raw);
+  }
+  return out;
+}
+
+function applyLabel(kind: OptionQuote["kind"] | undefined, t: (k: string) => string) {
+  if (kind === "downgrade") return t("lifecycle.schedule_downgrade");
+  if (kind === "change") return t("lifecycle.apply_options");
+  return t("lifecycle.upgrade_now");
+}
+
 /** Upgrade/downgrade and cancellation request for one service (client side). */
 export function ServiceManageDialog({ service }: { service: Service }) {
   const { t, tCode, lang } = useI18n();
@@ -42,11 +60,19 @@ export function ServiceManageDialog({ service }: { service: Service }) {
   const [kind, setKind] = useState<"end_of_period" | "immediate">("end_of_period");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [optSel, setOptSel] = useState<Record<string, string>>({});
+  const [optSel, setOptSel] = useState<ConfigSel>({});
+  const [optSeed, setOptSeed] = useState<string | null>(null);
   const [optQuote, setOptQuote] = useState<OptionQuote | null>(null);
   const base = `/client/services/${service.id}`;
   const key = ["client", "services", service.id, "lifecycle"];
   const { data } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
+  const productOptions = data?.product_options ?? [];
+  const seedKey = open && data ? `${service.id}:${JSON.stringify(data.config ?? {})}` : null;
+  if (seedKey !== optSeed) {
+    setOptSeed(seedKey);
+    setOptSel(seedKey && data ? configSelection(data.product_options ?? [], data.config) : {});
+    setOptQuote(null);
+  }
   const done = () => { setError(null); void qc.invalidateQueries({ queryKey: ["client"] }); setOptQuote(null); };
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const change = useMutation({ mutationFn: () => api(`${base}/change`, { method: "POST", body: { product_id: target } }), onSuccess: () => { setTarget(""); done(); }, onError: fail });
@@ -60,14 +86,13 @@ export function ServiceManageDialog({ service }: { service: Service }) {
   });
   const changeOpts = useMutation({
     mutationFn: () => api(`${base}/options/change`, { method: "POST", body: { config: optSel } }),
-    onSuccess: () => { setOptSel({}); done(); },
+    onSuccess: () => { done(); },
     onError: fail,
   });
   const undoOpts = useMutation({ mutationFn: () => api(`${base}/options/change`, { method: "DELETE" }), onSuccess: done, onError: fail });
   const pending = data?.changes.find((c) => OPEN_CHANGE.includes(c.status));
   const pendingOpts = data?.option_changes?.find((c) => OPEN_CHANGE.includes(c.status));
   const opt = data?.options.find((o) => o.product_id === target);
-  const productOptions = data?.product_options ?? [];
   const money = (v: string) => formatMoney(v, service.currency, lang);
   const terminal = ["terminated", "cancelled", "fraud"].includes(service.status);
   if (terminal) return null;
@@ -89,6 +114,8 @@ export function ServiceManageDialog({ service }: { service: Service }) {
               {pending.status === "awaiting_payment" && <p className="text-muted-foreground">{t("lifecycle.pay_invoice")}</p>}
               <div><Button size="sm" variant="outline" disabled={undoChange.isPending} onClick={() => undoChange.mutate()}>{t("lifecycle.cancel_change")}</Button></div>
             </div>
+          ) : pendingOpts ? (
+            <p className="text-sm text-muted-foreground">{t("lifecycle.plan_blocked")}</p>
           ) : (data?.options.length ?? 0) === 0 ? (
             <p className="text-sm text-muted-foreground">{t("lifecycle.no_options")}</p>
           ) : (
@@ -134,18 +161,22 @@ export function ServiceManageDialog({ service }: { service: Service }) {
               ) : (
                 <>
                   {productOptions.map((o) => (
-                    <div key={o.id} className="grid gap-2">
-                      <Label htmlFor={`opt-${o.id}`}>{o.name}</Label>
-                      <Select
-                        value={String(optSel[o.id] ?? data?.config?.[o.id] ?? "")}
-                        onValueChange={(v) => { setOptSel((s) => ({ ...s, [o.id]: v })); setOptQuote(null); }}
-                      >
-                        <SelectTrigger id={`opt-${o.id}`}><SelectValue placeholder={t("lifecycle.choose_option")} /></SelectTrigger>
-                        <SelectContent>
-                          {o.choices.map((c) => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    <OptionField
+                      key={o.id}
+                      o={{
+                        id: o.id,
+                        name: o.name,
+                        required: o.required,
+                        option_type: (o.option_type as "dropdown" | "radio" | "quantity" | "yesno") || "dropdown",
+                        qty_min: o.qty_min,
+                        qty_max: o.qty_max,
+                        choices: o.choices,
+                      }}
+                      value={optSel[o.id]}
+                      onChange={(v) => { setOptSel((s) => { const next = { ...s }; if (v === undefined) delete next[o.id]; else next[o.id] = v; return next; }); setOptQuote(null); }}
+                      currency={service.currency}
+                      cycle={service.cycle}
+                    />
                   ))}
                   {optQuote && (
                     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
@@ -160,7 +191,7 @@ export function ServiceManageDialog({ service }: { service: Service }) {
                   )}
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" disabled={quoteOpts.isPending || Object.keys(optSel).length === 0} onClick={() => quoteOpts.mutate()}>{t("lifecycle.quote_options")}</Button>
-                    <Button size="sm" disabled={!optQuote || changeOpts.isPending} onClick={() => changeOpts.mutate()}>{optQuote?.kind === "downgrade" ? t("lifecycle.schedule_downgrade") : t("lifecycle.upgrade_now")}</Button>
+                    <Button size="sm" disabled={!optQuote || changeOpts.isPending} onClick={() => changeOpts.mutate()}>{applyLabel(optQuote?.kind, t)}</Button>
                   </div>
                 </>
               )}
