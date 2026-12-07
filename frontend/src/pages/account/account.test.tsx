@@ -5,18 +5,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { I18nProvider } from "@/lib/i18n";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "../auth/PasswordReset";
-import { VerifyBanner } from "@/components/account/VerifyBanner";
+import { EmailVerifyOrderGate, VerifyBanner } from "@/components/account/VerifyBanner";
 
 let calls: { url: string; method: string; body: unknown }[] = [];
 let verified = false;
 let perms: string[] = [];
+let requireVerify = false;
 beforeEach(() => {
   calls = [];
   perms = [];
+  requireVerify = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.endsWith("/auth/me")) {
       return new Response(JSON.stringify({ id: "u", email: "a@b.c", display_name: "A", locale: null, email_verified: verified, roles: [], permissions: perms, csrf_token: "c" }), { status: 200 });
+    }
+    if (url.endsWith("/public/general")) {
+      return new Response(JSON.stringify({ company_name: "T", logo_url: "", maintenance: { enabled: false, message: "", redirect_url: "" }, localisation: {}, ordering: { require_email_verification: requireVerify }, urls: { terms: "", privacy: "", support: "" }, custom_code: {} }), { status: 200 });
     }
     if (url.endsWith("/i18n")) return new Response(JSON.stringify({ languages: [{ code: "en", name: "English" }] }), { status: 200 });
     if (url.endsWith("/auth/email/verify")) {
@@ -104,5 +109,24 @@ describe("account recovery pages", () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith("/auth/me"))).toBe(true));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("verify-banner")).toBeNull();
+  });
+
+  it("order gate shows resend when verification is required before ordering", async () => {
+    verified = false;
+    requireVerify = true;
+    wrap(<EmailVerifyOrderGate />, "/");
+    fireEvent.click(await screen.findByRole("button", { name: /resend/i }));
+    await screen.findByText(/new confirmation link/i);
+    expect(calls.some((c) => c.url.endsWith("/auth/email/resend") && c.method === "POST")).toBe(true);
+    expect(screen.queryByTestId("verify-banner-dismiss")).toBeNull();
+  });
+
+  it("banner cannot be dismissed while the order gate is on", async () => {
+    verified = false;
+    requireVerify = true;
+    sessionStorage.clear();
+    wrap(<VerifyBanner />, "/");
+    await screen.findByTestId("verify-banner");
+    expect(screen.queryByTestId("verify-banner-dismiss")).toBeNull();
   });
 });

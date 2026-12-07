@@ -73,6 +73,8 @@ pub struct Ordering {
     pub show_cart_after_add: bool,
     pub grace_days: u32,
     pub enable_promo_field: bool,
+    /// WHMCS-style: block client/store orders until the account email is verified.
+    pub require_email_verification: bool,
 }
 
 impl Default for Ordering {
@@ -84,6 +86,7 @@ impl Default for Ordering {
             show_cart_after_add: true,
             grace_days: 0,
             enable_promo_field: true,
+            require_email_verification: false,
         }
     }
 }
@@ -272,6 +275,7 @@ mod tests {
         assert!(s.maintenance.enabled);
         assert_eq!(s.localisation.date_format, "DD/MM/YYYY");
         assert_eq!(s.support.max_bytes(), 5 * 1024 * 1024);
+        assert!(!s.ordering.require_email_verification);
         let mut s = s;
         s.support.attachment_max_mb = 51;
         assert!(validate(&s).is_err());

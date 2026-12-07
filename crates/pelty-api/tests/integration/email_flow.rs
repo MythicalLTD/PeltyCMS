@@ -247,6 +247,120 @@ async fn registration_sends_verification_and_verify_marks_user() {
 }
 
 #[tokio::test]
+async fn require_email_verification_blocks_orders_until_confirmed() {
+    let (app, state) = app().await;
+    pelty_database::general_settings::save(&state.pool, &Default::default())
+        .await
+        .unwrap();
+    let admin = sess(&app, &state, "admin").await;
+    let cust = sess(&app, &state, "customer").await;
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    let order = || {
+        json!({
+            "currency": "EUR",
+            "items": [{"product_id": pid, "cycle": "monthly", "config": {oid.clone(): ch[0]}}]
+        })
+    };
+
+    // Off by default: unverified customer can still order.
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/orders",
+            Some(order()),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let mut g = pelty_database::general_settings::load(&state.pool)
+        .await
+        .unwrap();
+    g.ordering.require_email_verification = true;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+
+    let pubg = call(&app, "GET", "/api/v1/public/general", None, &[]).await;
+    assert_eq!(pubg.body["ordering"]["require_email_verification"], true);
+
+    let blocked = call(
+        &app,
+        "POST",
+        "/api/v1/client/orders",
+        Some(order()),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(
+        (
+            blocked.status,
+            blocked.body["error"]["code"].as_str()
+        ),
+        (
+            StatusCode::CONFLICT,
+            Some("error.email_verification_required")
+        ),
+        "{:?}",
+        blocked.body
+    );
+
+    // Resend still works while gated.
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/auth/email/resend",
+            None,
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    let mails: Vec<_> = mails_to(&state, &cust.email)
+        .await
+        .into_iter()
+        .filter(|m| m.text.contains("/verify-email?token="))
+        .collect();
+    assert!(!mails.is_empty(), "verification mail after resend");
+    let tok = token_from(mails.last().unwrap());
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/auth/email/verify",
+            Some(json!({ "token": tok })),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/client/orders",
+            Some(order()),
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    g.ordering.require_email_verification = false;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn admin_edits_templates_per_locale_with_validation() {
     let (app, state) = app().await;
     let admin = sess(&app, &state, "admin").await;

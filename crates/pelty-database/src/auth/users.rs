@@ -1,6 +1,6 @@
 //! User repository: accounts for clients and staff.
 use crate::db_err;
-use pelty_core::AppResult;
+use pelty_core::{AppError, AppResult};
 use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -180,6 +180,29 @@ pub async fn mark_verified(pool: &PgPool, id: Uuid) -> AppResult<()> {
     .await
     .map_err(db_err)?;
     Ok(())
+}
+
+/// When General → Ordering → require_email_verification is on, the customer's
+/// owner must have confirmed their email before products or domains can be ordered.
+pub async fn ensure_verified_for_order(pool: &PgPool, customer_id: Uuid) -> AppResult<()> {
+    let cfg = crate::general_settings::load(pool).await?;
+    if !cfg.ordering.require_email_verification {
+        return Ok(());
+    }
+    let verified: Option<bool> = sqlx::query_scalar(
+        "SELECT u.email_verified_at IS NOT NULL
+         FROM customers c JOIN users u ON u.id = c.owner_user_id
+         WHERE c.id = $1",
+    )
+    .bind(customer_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    if verified == Some(true) {
+        Ok(())
+    } else {
+        Err(AppError::Conflict("error.email_verification_required"))
+    }
 }
 
 /// Consecutive failures before an account gets locked.

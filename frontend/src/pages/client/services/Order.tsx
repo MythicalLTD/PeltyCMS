@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormError } from "@/components/Field";
 import { EmptyState } from "@/components/EmptyState";
+import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/account/VerifyBanner";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
@@ -125,6 +126,7 @@ export function OptionField({ o, value, onChange, currency, cycle }: { o: Config
 export function ClientOrderPage() {
   const { t, tCode, lang } = useI18n();
   const nav = useNavigate();
+  const emailGate = useEmailVerifyBlocksOrder();
   const { data: catalog } = useQuery({ queryKey: ["catalog"], queryFn: () => api<{ products: CatalogProduct[] }>("/catalog") });
   const { data: bundles } = useQuery({ queryKey: ["catalog", "bundles"], queryFn: () => api<{ items: Bundle[] }>("/catalog/bundles") });
   const { data: profile } = useQuery({ queryKey: ["client", "profile"], queryFn: () => api<{ currency: string }>("/client/profile") });
@@ -295,6 +297,7 @@ export function ClientOrderPage() {
       <Card className="h-fit lg:sticky lg:top-4">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4">
+          <EmailVerifyOrderGate />
           <FormError message={error} />
           {form && form.fields.length > 0 && <FormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
           <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) check.mutate(); }}>
@@ -329,7 +332,7 @@ export function ClientOrderPage() {
           {bundle && !activeBundle && <p className="text-xs text-muted-foreground">{t("bundles.incomplete", { name: bundle.name })}</p>}
           <p className="text-xs text-muted-foreground">{t("order.estimate_note")}</p>
         </CardContent>
-        <CardFooter><Button className="w-full" disabled={items.length === 0 || place.isPending || (!!form && missingAnswers(form.fields, answers).length > 0)} onClick={() => place.mutate()}><ShoppingCartIcon aria-hidden />{t("order.place")}</Button></CardFooter>
+        <CardFooter><Button className="w-full" disabled={emailGate || items.length === 0 || place.isPending || (!!form && missingAnswers(form.fields, answers).length > 0)} onClick={() => place.mutate()}><ShoppingCartIcon aria-hidden />{t("order.place")}</Button></CardFooter>
       </Card>
     </div>
   );
