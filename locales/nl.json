@@ -7238,5 +7238,9 @@
   "domains.transfer_pending_desc": "De domeintransfer is ingediend en wacht op de verliezende registrar.",
   "domains.transfer_failed_title": "Transfer mislukt",
   "domains.transfer_failed_desc": "De registrar meldt dat deze transfer niet kon worden voltooid.",
-  "error.domain_not_transferring": "Dit domein wacht niet op een transfer."
+  "error.domain_not_transferring": "Dit domein wacht niet op een transfer.",
+  "general.f.support.attachment_scan_enabled": "Scan ticket attachments for malware",
+  "general.f.support.attachment_scan_webhook": "Attachment scan webhook URL (optional)",
+  "general.f.support.attachment_scan_command": "Attachment scan command (optional, use {file})",
+  "error.attachment_infected": "This attachment was rejected by the malware scanner."
 }

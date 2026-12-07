@@ -168,3 +168,12 @@ function LinksCard({ links }: { links: readonly { to: string; key: string }[] })
   );
 }
   ordering: [["default_order_form", { select: [] }], ["tos_required", "bool"], ["allow_domain_only", "bool"], ["show_cart_after_add", "bool"], ["enable_promo_field", "bool"], ["require_email_verification", "bool"], ["grace_days", "number"]],
+  ordering: [["default_order_form", { select: [] }], ["tos_required", "bool"], ["allow_domain_only", "bool"], ["show_cart_after_add", "bool"], ["enable_promo_field", "bool"], ["grace_days", "number"]],
+  support: [
+    ["attachment_max_mb", "number"],
+    ["attachments_per_message", "number"],
+    ["live_chat", "bool"],
+    ["attachment_scan_enabled", "bool"],
+    ["attachment_scan_webhook", "text"],
+    ["attachment_scan_command", "text"],
+  ],

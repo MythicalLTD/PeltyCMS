@@ -7238,5 +7238,9 @@
   "domains.transfer_pending_desc": "La transferencia se envió y espera al registrador de origen.",
   "domains.transfer_failed_title": "Transferencia fallida",
   "domains.transfer_failed_desc": "El registrador indicó que esta transferencia no pudo completarse.",
-  "error.domain_not_transferring": "Este dominio no está a la espera de una transferencia."
+  "error.domain_not_transferring": "Este dominio no está a la espera de una transferencia.",
+  "general.f.support.attachment_scan_enabled": "Scan ticket attachments for malware",
+  "general.f.support.attachment_scan_webhook": "Attachment scan webhook URL (optional)",
+  "general.f.support.attachment_scan_command": "Attachment scan command (optional, use {file})",
+  "error.attachment_infected": "This attachment was rejected by the malware scanner."
 }

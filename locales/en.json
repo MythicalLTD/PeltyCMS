@@ -7245,5 +7245,9 @@
   "domains.transfer_pending_desc": "Your domain transfer was submitted and is waiting on the losing registrar.",
   "domains.transfer_failed_title": "Transfer failed",
   "domains.transfer_failed_desc": "The registrar reported that this transfer could not be completed.",
-  "error.domain_not_transferring": "This domain is not awaiting a transfer."
+  "error.domain_not_transferring": "This domain is not awaiting a transfer.",
+  "general.f.support.attachment_scan_enabled": "Scan ticket attachments for malware",
+  "general.f.support.attachment_scan_webhook": "Attachment scan webhook URL (optional)",
+  "general.f.support.attachment_scan_command": "Attachment scan command (optional, use {file})",
+  "error.attachment_infected": "This attachment was rejected by the malware scanner."
 }
