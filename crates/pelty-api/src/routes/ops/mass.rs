@@ -292,3 +292,38 @@ pub async fn domains(
     }
     finish(&s, &u, "domain", &b.action, out).await
 }
+    /// customers: set_status | set_group | set_tax_exempt | password_reset · services: suspend | unsuspend | terminate | cancel ·
+fn as_bool(v: &Value) -> Result<bool, ApiError> {
+        Value::Bool(b) => Ok(*b),
+        Value::String(s) if s == "true" => Ok(true),
+        Value::String(s) if s == "false" => Ok(false),
+        "set_tax_exempt" => {
+            let ex = as_bool(&b.value)?;
+                    mass::customer_tax_exempt(&s.pool, id, ex)
+        "password_reset" => {
+                    crate::routes::account::admin_password_reset_for_customer(
+                        &s,
+                        id,
+                        u.ip.as_deref(),
+                    )
+                    .map_err(Into::into),
+    if !matches!(
+        b.action.as_str(),
+        "suspend" | "unsuspend" | "terminate" | "cancel"
+    ) {
+        return Err(AppError::Validation("error.invalid_action").into());
+    let reason = b
+        .value
+        .as_str()
+        .take(500)
+        .collect::<String>();
+        // Same path as the single-service action: transition, provisioning hook, event.
+        let body = serde_json::from_value(json!({ "action": b.action, "reason": reason }))
+        let r = crate::routes::billing::admin_service_action(
+            State(s.clone()),
+            perm(&u),
+            Path(id),
+            Json(body),
+        )
+        .await
+        .map(|_| ());

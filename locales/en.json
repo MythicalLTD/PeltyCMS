@@ -6553,5 +6553,7 @@
   "order_forms.untitled_field": "Untitled field",
   "order_forms.preview_hint": "How shoppers see these questions on checkout.",
   "order_forms.move_up": "Move field up",
-  "order_forms.move_down": "Move field down"
+  "order_forms.move_down": "Move field down",
+  "mass.set_tax_exempt": "Set tax exemption",
+  "mass.password_reset": "Send password reset email"
 }

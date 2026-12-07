@@ -107,6 +107,8 @@ export function AdminCustomersPage() {
       actions={[
         { key: "set_status", label: t("mass.set_status"), options: ["active", "inactive", "closed"].map((v) => ({ value: v, label: tCode(`status.${v}`) })) },
         { key: "set_group", label: t("mass.set_group"), options: [{ value: "__none", label: t("mass.no_group") }, ...(groups.data?.items ?? []).map((g) => ({ value: g.id, label: g.name }))] },
+        { key: "set_tax_exempt", label: t("mass.set_tax_exempt"), options: [{ value: "true", label: t("admin.tax.make_exempt") }, { value: "false", label: t("admin.tax.remove_exempt") }] },
+        { key: "password_reset", label: t("mass.password_reset") },
       ]} />
     <DataTable<Customer>
       title={t("billing.customers")} path={path} queryKey={["admin", "customers", q]}

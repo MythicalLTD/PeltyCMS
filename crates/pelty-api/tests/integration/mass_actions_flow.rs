@@ -103,6 +103,83 @@ async fn mass_actions_per_row_results() {
     .await;
     assert_eq!(r.body["ok"], 2);
 
+    // Tax exempt toggle.
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/mass/customers",
+        Some(json!({"ids": [ia], "action": "set_tax_exempt", "value": true})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    let c = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/customers/{ia}"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(c.body["customer"]["tax_exempt"], true);
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/mass/customers",
+        Some(json!({"ids": [ia], "action": "set_tax_exempt", "value": "false"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1);
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/customers/{ia}"),
+            None,
+            &ah,
+        )
+        .await
+        .body["customer"]["tax_exempt"],
+        false
+    );
+
+    // Password reset email for customers with login; no-login rows fail per row.
+    let email = format!("mass-nologin-{}@example.test", uuid::Uuid::new_v4());
+    let nl = call(
+        &app,
+        "POST",
+        "/api/v1/admin/customers",
+        Some(json!({"email": email, "login": "none", "first_name": "No"})),
+        &ah,
+    )
+    .await;
+    let nologin = nl.body["id"].as_str().unwrap().to_string();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/mass/customers",
+        Some(json!({"ids": [ia, nologin], "action": "password_reset"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.body["ok"], 1, "{:?}", r.body);
+    assert_eq!(r.body["failed"], 1);
+    let bad: Vec<_> = r.body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["ok"] == false)
+        .collect();
+    assert_eq!(bad[0]["id"], nologin.as_str());
+    assert_eq!(bad[0]["error"], "error.customer_no_login");
+    let mails = mails_to(&st, &a.email).await;
+    assert!(
+        mails.iter().any(|m| m.text.contains("reset-password")),
+        "expected reset mail for {:?}",
+        a.email
+    );
+
     // Tickets: open two, mass set priority + status, bad status fails per row.
     let mut tids = vec![];
     for s in [&a, &b] {
