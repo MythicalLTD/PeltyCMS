@@ -1,7 +1,9 @@
 //! Support extensions: department piping/auto-reply settings, spam rules,
-//! ticket time tracking, KB tags, announcements RSS and the contact form.
+//! ticket time tracking (billable hours → invoice), KB tags, announcements RSS
+//! and the contact form.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
+use crate::routes::billing::DUE_DAYS;
 use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::header;
@@ -11,6 +13,8 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::support_ext::{self as db, DeptUpdate, PROTOCOLS, SPAM_KINDS};
 use pelty_database::{audit, content, support, tickets};
+use pelty_extensions::events::DomainEvent;
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -34,9 +38,14 @@ pub fn router() -> Router<AppState> {
         .route("/admin/support/spam-rules/{id}", delete(del_spam))
         .route("/admin/tickets/{id}/time", get(time_list).post(time_add))
         .route("/admin/tickets/{id}/time/{entry}", delete(time_del))
+        .route("/admin/tickets/{id}/invoice-time", post(invoice_time))
         .route(
             "/admin/tickets/{id}/watchers",
             get(get_watchers).put(put_watchers),
+        )
+        .route(
+            "/admin/tickets/{id}/watch",
+            post(watch_ticket).delete(unwatch_ticket),
         )
         .route("/admin/kb/articles/{id}/tags", get(get_tags).put(put_tags))
         .route("/public/kb/tags", get(tag_cloud))
@@ -65,9 +74,9 @@ pub async fn departments(
     let out: Vec<Value> = rows
         .into_iter()
         .map(|d| {
-            let has = !d.pipe_password.is_empty();
             let mut v = json!(d);
-            v["has_password"] = json!(has);
+            v["has_password"] = json!(!d.pipe_password.is_empty());
+            v["has_inbound_token"] = json!(!d.pipe_webhook_secret.is_empty());
             v
         })
         .collect();
@@ -251,9 +260,17 @@ pub async fn time_list(
         .filter(|r| r.billable)
         .map(|r| i64::from(r.minutes))
         .sum();
-    Ok(Json(
-        json!({ "entries": rows, "total_minutes": total, "billable_minutes": billable }),
-    ))
+    let unbilled: i64 = rows
+        .iter()
+        .filter(|r| r.billable && r.invoice_id.is_none())
+        .map(|r| i64::from(r.minutes))
+        .sum();
+    Ok(Json(json!({
+        "entries": rows,
+        "total_minutes": total,
+        "billable_minutes": billable,
+        "unbilled_minutes": unbilled,
+    })))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -263,6 +280,10 @@ pub struct TimeBody {
     pub note: String,
     #[serde(default)]
     pub billable: bool,
+    /// Optional hourly rate for this entry (client currency).
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub hourly_rate: Option<Decimal>,
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/tickets/{id}/time", responses((status = 200), (status = 422)))]
@@ -272,24 +293,34 @@ pub async fn time_add(
     Path(id): Path<Uuid>,
     Json(b): Json<TimeBody>,
 ) -> ApiResult<Json<Value>> {
-    if !(1..=1440).contains(&b.minutes) || b.note.len() > 500 {
+    if !(1..=1440).contains(&b.minutes) || b.note.chars().count() > 500 {
         return Err(AppError::Validation("error.invalid_time_entry").into());
     }
     s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
-    let eid = db::add_time(&s.pool, id, u.user_id, b.minutes, b.note.trim(), b.billable).await?;
+    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let eid = db::add_time(
+        &s.pool,
+        id,
+        u.user_id,
+        b.minutes,
+        b.note.trim(),
+        b.billable,
+        rate,
+    )
+    .await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "ticket.time_added",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "entry": eid, "minutes": b.minutes, "billable": b.billable }),
+        json!({ "entry": eid, "minutes": b.minutes, "billable": b.billable, "hourly_rate": rate.to_string() }),
     )
     .await?;
     Ok(Json(json!({ "id": eid })))
 }
 
-#[utoipa::path(delete, path = "/api/v1/admin/tickets/{id}/time/{entry}", responses((status = 200)))]
+#[utoipa::path(delete, path = "/api/v1/admin/tickets/{id}/time/{entry}", responses((status = 200), (status = 409)))]
 pub async fn time_del(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
@@ -308,17 +339,65 @@ pub async fn time_del(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Default, Deserialize, utoipa::ToSchema)]
+pub struct InvoiceTimeBody {
+    /// Fallback hourly rate for entries logged without a rate.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub hourly_rate: Option<Decimal>,
+}
+
+/// Bill all unbilled billable ticket time onto one invoice.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{id}/invoice-time",
+    request_body = InvoiceTimeBody,
+    responses((status = 200), (status = 404), (status = 409), (status = 422))
+)]
+pub async fn invoice_time(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<InvoiceTimeBody>,
+) -> ApiResult<Json<Value>> {
+    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let inv = db::invoice_time(&s.pool, id, rate, DUE_DAYS).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.time_invoiced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "invoice_id": inv }),
+    )
+    .await?;
+    s.emit(DomainEvent::new(
+        "invoice.created",
+        json!({ "invoice_id": inv, "ticket_id": id }),
+    ));
+    Ok(Json(json!({ "invoice_id": inv })))
+}
+
 // ---- Watchers ----
+
+fn watchers_payload(watching: bool, watchers: &[db::Watcher]) -> Value {
+    json!({ "watching": watching, "watchers": watchers })
+}
+
+async fn watchers_json(s: &AppState, ticket: Uuid, me: Uuid) -> ApiResult<Json<Value>> {
+    let watchers = db::watcher_details(&s.pool, ticket).await?;
+    let watching = watchers.iter().any(|w| w.id == me);
+    Ok(Json(watchers_payload(watching, &watchers)))
+}
 
 #[utoipa::path(get, path = "/api/v1/admin/tickets/{id}/watchers", responses((status = 200)))]
 pub async fn get_watchers(
     State(s): State<AppState>,
-    _p: RequirePermission<perms::TicketsManage>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "watchers": db::watchers(&s.pool, id).await? }),
-    ))
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    watchers_json(&s, id, u.user_id).await
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -336,16 +415,59 @@ pub async fn put_watchers(
     s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
     let ids: Vec<Uuid> = b.user_ids.into_iter().take(20).collect();
     let w = db::set_watchers(&s.pool, id, &ids).await?;
+    let watching = w.iter().any(|x| x.id == u.user_id);
     audit::record(
         &s.pool,
         Some(u.user_id),
         "ticket.watchers",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "watchers": w }),
+        json!({ "watcher_ids": w.iter().map(|x| x.id).collect::<Vec<_>>() }),
     )
     .await?;
-    Ok(Json(json!({ "watchers": w })))
+    Ok(Json(watchers_payload(watching, &w)))
+}
+
+/// Watch this ticket as the signed-in staff member (WHMCS "Watch").
+#[utoipa::path(post, path = "/api/v1/admin/tickets/{id}/watch", responses((status = 200), (status = 404)))]
+pub async fn watch_ticket(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let w = db::add_watcher(&s.pool, id, u.user_id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.watch",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(watchers_payload(true, &w)))
+}
+
+/// Stop watching this ticket.
+#[utoipa::path(delete, path = "/api/v1/admin/tickets/{id}/watch", responses((status = 200), (status = 404)))]
+pub async fn unwatch_ticket(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    let w = db::remove_watcher(&s.pool, id, u.user_id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.unwatch",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(watchers_payload(false, &w)))
 }
 
 // ---- KB tags ----
@@ -788,7 +910,7 @@ pub async fn inbound_email(
     .await
     .map_err(AppError::Internal)?;
     Ok(Json(
-        json!({"opened": stats.opened, "replied": stats.replied, "rejected": stats.rejected, "duplicate": stats.duplicate, "spam": stats.spam}),
+        json!({"opened": stats.opened, "replied": stats.replied, "rejected": stats.rejected, "duplicate": stats.duplicate, "spam": stats.spam, "bounced": stats.bounced}),
     ))
 }
 

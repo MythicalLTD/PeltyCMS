@@ -92,11 +92,29 @@ async fn order_delete_pending_transaction_note_and_whmcs_actions() {
             .map(|_| ()),
         Some(())
     );
-    let r = call(
+    // Clearing a fraud hold requires a reason (WHMCS Set Back to Pending).
+    let missing = call(
         &app,
         "POST",
         &format!("/api/v1/admin/orders/{o1}/pending"),
         None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (missing.status, missing.body["error"]["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("error.fraud_override_reason")
+        ),
+        "{:?}",
+        missing.body
+    );
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/orders/{o1}/pending"),
+        Some(json!({"note": "false positive"})),
         &admin.h(),
     )
     .await;

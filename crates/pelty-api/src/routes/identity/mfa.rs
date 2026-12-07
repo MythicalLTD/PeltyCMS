@@ -1,7 +1,8 @@
-//! TOTP two-factor authentication: enrolment, login challenge, backup codes.
+//! TOTP two-factor authentication: enrolment, login challenge, backup/recovery codes.
 use crate::error::ApiResult;
 use crate::extract::CurrentUser;
 use crate::routes::auth::{session_response, AuthGuard};
+use crate::routes::ticket_attachments::serve;
 use crate::AppState;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -27,6 +28,10 @@ pub fn router() -> Router<AppState> {
         .route("/auth/mfa/enable", post(enable))
         .route("/auth/mfa/disable", post(disable))
         .route("/auth/mfa/backup-codes", post(regenerate))
+        .route("/auth/mfa/backup-codes/download", get(download))
+        // WHMCS-style aliases: recovery codes == backup codes.
+        .route("/auth/mfa/recovery-codes", post(regenerate_recovery))
+        .route("/auth/mfa/recovery-codes/download", get(download_recovery))
 }
 
 fn now() -> i64 {
@@ -54,7 +59,15 @@ fn new_codes() -> (Vec<String>, Vec<[u8; 32]>) {
     (plain, hashes)
 }
 
-/// Check a TOTP code (with replay protection) or a backup code.
+async fn store_reveal(s: &AppState, user_id: Uuid, plain: &[String]) -> ApiResult<()> {
+    let bytes =
+        serde_json::to_vec(plain).map_err(|e| AppError::Internal(format!("mfa reveal: {e}")))?;
+    let sealed = sbox(s)?.seal(&bytes);
+    mfa::put_reveal(&s.pool, user_id, &sealed, mfa::REVEAL_TTL_SECS).await?;
+    Ok(())
+}
+
+/// Check a TOTP code (with replay protection) or a backup/recovery code.
 /// Returns Some("totp"|"backup") on success.
 pub(crate) async fn check_code(
     s: &AppState,
@@ -87,6 +100,8 @@ pub(crate) async fn check_code(
 pub struct MfaStatus {
     pub enabled: bool,
     pub backup_codes_remaining: i64,
+    /// Sealed plaintext codes are still available for a one-time file download.
+    pub backup_download_pending: bool,
     /// Whether the server can enrol new devices (encryption key configured).
     pub available: bool,
 }
@@ -96,6 +111,7 @@ pub async fn status(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json
     Ok(Json(MfaStatus {
         enabled: mfa::is_enabled(&s.pool, u.user_id).await?,
         backup_codes_remaining: mfa::backup_remaining(&s.pool, u.user_id).await?,
+        backup_download_pending: mfa::reveal_pending(&s.pool, u.user_id).await?,
         available: s.secret_box.is_some(),
     }))
 }
@@ -142,13 +158,18 @@ pub async fn verify(
         .await?
         .filter(|u| u.is_active)
         .ok_or(AppError::InvalidCredentials)?;
+    let remaining = if method == "backup" {
+        mfa::backup_remaining(&s.pool, user_id).await?
+    } else {
+        -1
+    };
     audit::record(
         &s.pool,
         Some(user_id),
         "auth.mfa_verified",
         None,
         g.ip(),
-        json!({ "method": method }),
+        json!({ "method": method, "backup_codes_remaining": remaining }),
     )
     .await?;
     session_response(&s, &g, &headers, user).await
@@ -186,8 +207,20 @@ pub struct CodeBody {
 
 #[derive(Serialize, ToSchema)]
 pub struct BackupCodes {
-    /// Plain codes, returned exactly once.
+    /// Plain codes, returned exactly once in this JSON response.
     pub backup_codes: Vec<String>,
+    /// Alias of `backup_codes` (WHMCS / recovery-code naming).
+    pub recovery_codes: Vec<String>,
+    /// True when `/auth/mfa/backup-codes/download` can still emit the file once.
+    pub download_available: bool,
+}
+
+fn codes_response(plain: Vec<String>) -> BackupCodes {
+    BackupCodes {
+        recovery_codes: plain.clone(),
+        backup_codes: plain,
+        download_available: true,
+    }
 }
 
 #[utoipa::path(post, path = "/api/v1/auth/mfa/enable", request_body = CodeBody,
@@ -213,6 +246,7 @@ pub async fn enable(
     if !mfa::enable(&s.pool, u.user_id, step, &hashes).await? {
         return Err(AppError::Conflict("error.mfa_already_enabled").into());
     }
+    store_reveal(&s, u.user_id, &plain).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -226,9 +260,7 @@ pub async fn enable(
         "user.mfa_enabled",
         json!({ "user_id": u.user_id }),
     ));
-    Ok(Json(BackupCodes {
-        backup_codes: plain,
-    }))
+    Ok(Json(codes_response(plain)))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -278,7 +310,7 @@ pub async fn disable(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Replace all backup codes; returned once.
+/// Replace all backup/recovery codes; plaintext returned once (JSON + optional download).
 #[utoipa::path(post, path = "/api/v1/auth/mfa/backup-codes", request_body = ConfirmBody, responses((status = 200, body = BackupCodes), (status = 422)))]
 pub async fn regenerate(
     State(s): State<AppState>,
@@ -291,6 +323,7 @@ pub async fn regenerate(
     confirm(&s, &u, &b).await?;
     let (plain, hashes) = new_codes();
     mfa::replace_codes(&s.pool, u.user_id, &hashes).await?;
+    store_reveal(&s, u.user_id, &plain).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -300,7 +333,59 @@ pub async fn regenerate(
         json!({}),
     )
     .await?;
-    Ok(Json(BackupCodes {
-        backup_codes: plain,
-    }))
+    Ok(Json(codes_response(plain)))
+}
+
+/// Alias of [`regenerate`] under the recovery-codes path.
+#[utoipa::path(post, path = "/api/v1/auth/mfa/recovery-codes", request_body = ConfirmBody, responses((status = 200, body = BackupCodes), (status = 422)))]
+pub async fn regenerate_recovery(
+    s: State<AppState>,
+    u: CurrentUser,
+    b: Json<ConfirmBody>,
+) -> ApiResult<Json<BackupCodes>> {
+    regenerate(s, u, b).await
+}
+
+fn download_body(plain: &[String]) -> String {
+    let mut out = String::from(
+        "# PeltyCMS recovery codes\n# Each code works once. Store this file somewhere safe.\n\n",
+    );
+    for c in plain {
+        out.push_str(c);
+        out.push('\n');
+    }
+    out
+}
+
+/// One-time text download of the most recently generated backup/recovery codes.
+#[utoipa::path(get, path = "/api/v1/auth/mfa/backup-codes/download", responses((status = 200), (status = 404), (status = 409)))]
+pub async fn download(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Response> {
+    let Some(sealed) = mfa::take_reveal(&s.pool, u.user_id).await? else {
+        return Err(AppError::NotFound.into());
+    };
+    let plain = sbox(&s)?
+        .open(&sealed)
+        .ok_or_else(|| AppError::Internal("mfa reveal undecryptable".into()))?;
+    let codes: Vec<String> = serde_json::from_slice(&plain)
+        .map_err(|e| AppError::Internal(format!("mfa reveal decode: {e}")))?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "auth.mfa_backup_downloaded",
+        None,
+        u.ip.as_deref(),
+        json!({ "count": codes.len() }),
+    )
+    .await?;
+    serve(
+        "peltycms-recovery-codes.txt".into(),
+        "text/plain; charset=utf-8".into(),
+        download_body(&codes).into_bytes(),
+    )
+}
+
+/// Alias of [`download`] under the recovery-codes path.
+#[utoipa::path(get, path = "/api/v1/auth/mfa/recovery-codes/download", responses((status = 200), (status = 404), (status = 409)))]
+pub async fn download_recovery(s: State<AppState>, u: CurrentUser) -> ApiResult<Response> {
+    download(s, u).await
 }

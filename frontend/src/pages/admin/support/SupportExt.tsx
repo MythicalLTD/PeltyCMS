@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { ArrowsClockwiseIcon, PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, CopyIcon, PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +18,16 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactFormMetrics, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
+import { defaultPort, formatMinutes, inboundPipeCommand, inboundWebhookPath, PIPE_PROTOCOLS, SPAM_KINDS, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
 
 function useErr() {
   const { t, tCode } = useI18n();
   const [error, setError] = useState<string | null>(null);
   return { error, setError, onError: (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")) };
+}
+
+function copyText(value: string, ok: string) {
+  void navigator.clipboard?.writeText(value).then(() => toast.success(ok));
 }
 
 function MailboxDialog({ dep, onDone }: { dep: DeptSettings; onDone: () => void }) {
@@ -32,6 +36,8 @@ function MailboxDialog({ dep, onDone }: { dep: DeptSettings; onDone: () => void 
   const [f, setF] = useState({ ...dep, pipe_password: "" });
   const [inboundToken, setInboundToken] = useState<string | null>(null);
   const { error, setError, onError } = useErr();
+  const webhookPath = inboundWebhookPath(dep.id);
+  const pipeCmd = inboundPipeCommand(dep.id);
   const save = useMutation({
     mutationFn: () => api(`/admin/support/departments/${dep.id}`, { method: "PUT", body: { ...f, pipe_password: f.pipe_password || null } }),
     onSuccess: () => { setOpen(false); setInboundToken(null); toast.success(t("common.saved")); onDone(); },
@@ -39,40 +45,88 @@ function MailboxDialog({ dep, onDone }: { dep: DeptSettings; onDone: () => void 
   });
   const rotate = useMutation({
     mutationFn: () => api<{ token: string }>("/admin/support/departments/" + dep.id + "/inbound-token", { method: "POST" }),
-    onSuccess: (result) => setInboundToken(result.token), onError,
+    onSuccess: (result) => { setInboundToken(result.token); onDone(); }, onError,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const piped = f.pipe_protocol !== "none";
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setInboundToken(null); if (o) { setF({ ...dep, pipe_password: "" }); setError(null); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline">{t("common.edit")}</Button></DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{dep.name}</DialogTitle></DialogHeader>
-        <div className="grid gap-3">
-          <div className="flex items-center gap-2"><Switch id="ar" checked={f.auto_reply} onCheckedChange={(v) => set("auto_reply", v)} /><Label htmlFor="ar">{t("support_ext.auto_reply")}</Label></div>
-          {f.auto_reply && <Textarea aria-label={t("support_ext.auto_reply_text")} placeholder={t("support_ext.auto_reply_text")} value={f.auto_reply_text} onChange={(e) => set("auto_reply_text", e.target.value)} rows={3} />}
-          <div className="grid gap-1.5">
-            <Label>{t("support_ext.protocol")}</Label>
-            <Select value={f.pipe_protocol} onValueChange={(v) => setF((x) => ({ ...x, pipe_protocol: v as PipeProtocol, pipe_port: v === "none" ? x.pipe_port : defaultPort(v as PipeProtocol, x.pipe_tls) }))}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{PIPE_PROTOCOLS.map((p) => <SelectItem key={p} value={p}>{tCode(`support_ext.protocol.${p}`)}</SelectItem>)}</SelectContent>
-            </Select>
+        <div className="grid gap-4">
+          <div className="grid gap-1.5 rounded-md border p-3">
+            <Label>{t("support.pipe_email")}</Label>
+            <p className="font-mono text-sm break-all">{dep.email || t("support_ext.no_pipe_email")}</p>
+            <p className="text-xs text-muted-foreground">{t("support_ext.pipe_email_hint")}</p>
           </div>
-          {piped && (
-            <>
-              <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
-                <div className="grid gap-1.5"><Label htmlFor="ph">{t("support_ext.host")}</Label><Input id="ph" value={f.pipe_host} onChange={(e) => set("pipe_host", e.target.value)} /></div>
-                <div className="grid gap-1.5"><Label htmlFor="pp">{t("support_ext.port")}</Label><Input id="pp" type="number" inputMode="numeric" value={f.pipe_port} onChange={(e) => set("pipe_port", Number(e.target.value))} /></div>
+
+          <div className="grid gap-3">
+            <p className="text-sm font-medium">{t("support_ext.section_autoreply")}</p>
+            <div className="flex items-center gap-2"><Switch id="ar" checked={f.auto_reply} onCheckedChange={(v) => set("auto_reply", v)} /><Label htmlFor="ar">{t("support_ext.auto_reply")}</Label></div>
+            {f.auto_reply && <Textarea aria-label={t("support_ext.auto_reply_text")} placeholder={t("support_ext.auto_reply_text")} value={f.auto_reply_text} onChange={(e) => set("auto_reply_text", e.target.value)} rows={3} />}
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-sm font-medium">{t("support_ext.section_mailbox")}</p>
+            <p className="text-xs text-muted-foreground">{t("support_ext.section_mailbox_hint")}</p>
+            <div className="grid gap-1.5">
+              <Label>{t("support_ext.protocol")}</Label>
+              <Select value={f.pipe_protocol} onValueChange={(v) => setF((x) => ({ ...x, pipe_protocol: v as PipeProtocol, pipe_port: v === "none" ? x.pipe_port : defaultPort(v as PipeProtocol, x.pipe_tls) }))}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{PIPE_PROTOCOLS.map((p) => <SelectItem key={p} value={p}>{tCode(`support_ext.protocol.${p}`)}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            {piped && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
+                  <div className="grid gap-1.5"><Label htmlFor="ph">{t("support_ext.host")}</Label><Input id="ph" value={f.pipe_host} onChange={(e) => set("pipe_host", e.target.value)} /></div>
+                  <div className="grid gap-1.5"><Label htmlFor="pp">{t("support_ext.port")}</Label><Input id="pp" type="number" inputMode="numeric" value={f.pipe_port} onChange={(e) => set("pipe_port", Number(e.target.value))} /></div>
+                </div>
+                <div className="flex items-center gap-2"><Switch id="tls" checked={f.pipe_tls} onCheckedChange={(v) => setF((x) => ({ ...x, pipe_tls: v, pipe_port: defaultPort(x.pipe_protocol, v) }))} /><Label htmlFor="tls">{t("support_ext.tls")}</Label></div>
+                <div className="grid gap-1.5"><Label htmlFor="pu">{t("support_ext.username")}</Label><Input id="pu" autoComplete="off" value={f.pipe_username} onChange={(e) => set("pipe_username", e.target.value)} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="pw">{t("support_ext.password")}</Label><Input id="pw" type="password" autoComplete="new-password" placeholder={dep.has_password ? t("support_ext.password_keep") : ""} value={f.pipe_password} onChange={(e) => set("pipe_password", e.target.value)} /></div>
+              </>
+            )}
+          </div>
+
+          <div className="grid gap-3">
+            <p className="text-sm font-medium">{t("support_ext.section_webhook")}</p>
+            <p className="text-xs text-muted-foreground">{t("support_ext.section_webhook_hint")}</p>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbound-path">{t("support_ext.inbound_endpoint")}</Label>
+              <div className="flex gap-2">
+                <Input id="inbound-path" readOnly className="font-mono text-xs" value={webhookPath} />
+                <Button type="button" size="icon" variant="outline" aria-label={t("support_ext.copy")} onClick={() => copyText(webhookPath, t("support_ext.copied"))}><CopyIcon aria-hidden /></Button>
               </div>
-              <div className="flex items-center gap-2"><Switch id="tls" checked={f.pipe_tls} onCheckedChange={(v) => setF((x) => ({ ...x, pipe_tls: v, pipe_port: defaultPort(x.pipe_protocol, v) }))} /><Label htmlFor="tls">{t("support_ext.tls")}</Label></div>
-              <div className="grid gap-1.5"><Label htmlFor="pu">{t("support_ext.username")}</Label><Input id="pu" autoComplete="off" value={f.pipe_username} onChange={(e) => set("pipe_username", e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="pw">{t("support_ext.password")}</Label><Input id="pw" type="password" autoComplete="new-password" placeholder={dep.has_password ? t("support_ext.password_keep") : ""} value={f.pipe_password} onChange={(e) => set("pipe_password", e.target.value)} /></div>
-            </>
-          )}
-          <div className="flex items-center gap-2"><Switch id="guest-mail" checked={f.pipe_unknown_sender === "guest"} onCheckedChange={(v) => set("pipe_unknown_sender", v ? "guest" : "reject")} /><Label htmlFor="guest-mail">{t("support_ext.email_guests")}</Label></div>
-          <p className="text-xs text-muted-foreground">{t("support_ext.email_guests_hint")}</p>
-          <Button type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{t("support_ext.inbound_token_rotate")}</Button>
-          {inboundToken && <><p className="text-xs text-muted-foreground">{t("support_ext.inbound_token_hint")}</p><Textarea readOnly aria-label={t("support_ext.inbound_token_rotate")} value={inboundToken} /></>}
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="inbound-pipe">{t("support_ext.inbound_pipe_cmd")}</Label>
+              <div className="flex gap-2">
+                <Input id="inbound-pipe" readOnly className="font-mono text-xs" value={pipeCmd} />
+                <Button type="button" size="icon" variant="outline" aria-label={t("support_ext.copy")} onClick={() => copyText(pipeCmd, t("support_ext.copied"))}><CopyIcon aria-hidden /></Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={dep.has_inbound_token || inboundToken ? "default" : "outline"}>{dep.has_inbound_token || inboundToken ? t("support_ext.inbound_token_set") : t("support_ext.inbound_token_missing")}</Badge>
+              <Button type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{t("support_ext.inbound_token_rotate")}</Button>
+            </div>
+            {inboundToken && (
+              <div className="grid gap-1.5">
+                <p className="text-xs text-muted-foreground">{t("support_ext.inbound_token_hint")}</p>
+                <div className="flex gap-2">
+                  <Textarea readOnly aria-label={t("support_ext.inbound_token_rotate")} value={inboundToken} className="font-mono text-xs" />
+                  <Button type="button" size="icon" variant="outline" aria-label={t("support_ext.copy")} onClick={() => copyText(inboundToken, t("support_ext.copied"))}><CopyIcon aria-hidden /></Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-2">
+            <p className="text-sm font-medium">{t("support_ext.section_guests")}</p>
+            <div className="flex items-center gap-2"><Switch id="guest-mail" checked={f.pipe_unknown_sender === "guest"} onCheckedChange={(v) => set("pipe_unknown_sender", v ? "guest" : "reject")} /><Label htmlFor="guest-mail">{t("support_ext.email_guests")}</Label></div>
+            <p className="text-xs text-muted-foreground">{t("support_ext.email_guests_hint")}</p>
+          </div>
           <FormError message={error} />
         </div>
         <DialogFooter><Button onClick={() => save.mutate()} disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
@@ -99,8 +153,9 @@ export function MailboxesTab() {
         </CardContent>
       </Card>
       <ListCard<DeptSettings> rows={data?.departments} rowKey={(d) => d.id} loading={isLoading} columns={[
-        { header: t("support_ext.department"), primary: true, cell: (d) => <div className="min-w-0"><p className="font-medium">{d.name}</p><p className="truncate text-xs text-muted-foreground">{d.email || "-"}</p></div> },
+        { header: t("support_ext.department"), primary: true, cell: (d) => <div className="min-w-0"><p className="font-medium">{d.name}</p><p className="truncate text-xs text-muted-foreground">{d.email || t("support_ext.no_pipe_email")}</p></div> },
         { header: t("support_ext.protocol"), cell: (d) => <Badge variant={d.pipe_protocol === "none" ? "outline" : "default"}>{tCode(`support_ext.protocol.${d.pipe_protocol}`)}</Badge> },
+        { header: t("support_ext.inbound_token_label"), cell: (d) => <Badge variant={d.has_inbound_token ? "default" : "outline"}>{d.has_inbound_token ? t("support_ext.inbound_token_set") : t("support_ext.inbound_token_missing")}</Badge> },
         { header: t("support_ext.auto_reply"), cell: (d) => (d.auto_reply ? t("support_ext.yes") : t("support_ext.no")) },
         { header: t("automation.last_run"), cell: (d) => <div className="min-w-0 text-xs">{d.pipe_last_run ? formatDateTime(d.pipe_last_run, lang) : "-"}{d.pipe_last_error && <p className="line-clamp-2 text-destructive">{d.pipe_last_error}</p>}</div> },
         { header: "", cell: (d) => (
@@ -180,12 +235,11 @@ export function ContactTab() {
   const qc = useQueryClient();
   const [status, setStatus] = useState("new");
   const key = ["admin", "contact-messages", status];
-  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ messages: ContactMessage[]; metrics?: ContactFormMetrics }>(`/admin/contact-messages${status === "all" ? "" : `?status=${status}`}`) });
+  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ messages: ContactMessage[] }>(`/admin/contact-messages${status === "all" ? "" : `?status=${status}`}`) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "contact-messages"] });
   const { error, onError } = useErr();
   const mark = useMutation({ mutationFn: (v: { id: string; status: string }) => api(`/admin/contact-messages/${v.id}`, { method: "PUT", body: { status: v.status } }), onSuccess: refresh, onError });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/contact-messages/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
-  const metrics = data?.metrics;
   return (
     <div className="flex flex-col gap-3">
       <Card>
@@ -197,18 +251,7 @@ export function ContactTab() {
             </Select>
           </CardAction>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <FormError message={error} />
-          {metrics && (
-            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5" data-testid="contact-form-metrics">
-              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_new")}</div><div className="text-lg font-medium tabular-nums">{metrics.new}</div></div>
-              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_spam")}</div><div className="text-lg font-medium tabular-nums">{metrics.spam}</div></div>
-              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_read")}</div><div className="text-lg font-medium tabular-nums">{metrics.read}</div></div>
-              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_honeypot")}</div><div className="text-lg font-medium tabular-nums">{metrics.honeypot_discards}</div></div>
-              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_rate")}</div><div className="text-lg font-medium tabular-nums">{metrics.rate_limited}</div></div>
-            </div>
-          )}
-        </CardContent>
+        <CardContent><FormError message={error} /></CardContent>
       </Card>
       <ListCard<ContactMessage> rows={data?.messages} rowKey={(m) => m.id} loading={isLoading} columns={[
           { header: t("support_ext.from"), primary: true, cell: (m) => <div className="min-w-0"><p className="font-medium">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.email}</p></div> },
@@ -273,18 +316,159 @@ export function TicketTimeCard({ ticketId }: { ticketId: string }) {
   );
 }
 
-/** Extra staff who follow a ticket and get its notifications. */
+type TicketWatcher = { id: string; email: string; display_name: string; added_at: string };
+type WatchersResp = { watching: boolean; watchers: TicketWatcher[] };
+
+/** Extra staff who follow a ticket and get its reply notifications (WHMCS watchers). */
 export function TicketWatchersCard({ ticketId }: { ticketId: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const key = ["admin", "ticket-watchers", ticketId];
   const staff = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: { id: string; email: string; display_name: string }[] }>("/admin/ticket-staff") }).data?.items ?? [];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`) });
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<WatchersResp>(`/admin/tickets/${ticketId}/watchers`) });
   const { error, onError } = useErr();
-  const save = useMutation({ mutationFn: (ids: string[]) => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }), onSuccess: (r) => qc.setQueryData(key, r), onError });
+  const setWatchers = useMutation({
+    mutationFn: (ids: string[]) => api<WatchersResp>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+    onError,
+  });
+  const toggleMine = useMutation({
+    mutationFn: (watch: boolean) => api<WatchersResp>(`/admin/tickets/${ticketId}/watch`, { method: watch ? "POST" : "DELETE" }),
+    onSuccess: (r) => qc.setQueryData(key, r),
+    onError,
+  });
   const cur = data?.watchers ?? [];
+  const curIds = cur.map((w) => w.id);
+  const pending = setWatchers.isPending || toggleMine.isPending;
   return (
     <Card>
+      <CardHeader>
+        <CardTitle>{t("support_ext.watchers")}</CardTitle>
+        <CardDescription>{t("support_ext.watchers_hint")}</CardDescription>
+        <CardAction>
+          <Button
+            size="sm"
+            variant={data?.watching ? "secondary" : "outline"}
+            disabled={pending || data === undefined}
+            onClick={() => toggleMine.mutate(!data?.watching)}
+          >
+            {data?.watching ? t("support_ext.unwatch") : t("support_ext.watch")}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {cur.length > 0 && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {cur.map((w) => (
+              <li key={w.id} className="truncate text-muted-foreground">{w.display_name || w.email}</li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2">
+          {staff.map((s) => {
+            const on = curIds.includes(s.id);
+            return (
+              <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
+                <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
+                <Switch
+                  id={`w-${s.id}`}
+                  checked={on}
+                  disabled={pending}
+                  onCheckedChange={(v) => setWatchers.mutate(v ? [...curIds, s.id] : curIds.filter((x) => x !== s.id))}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <FormError message={error} />
+      </CardContent>
+    </Card>
+  );
+}
+import { ArrowsClockwiseIcon, PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
+import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, unbilledTicketMinutes, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TicketTimeSummary } from "@/lib/support/supportExt";
+    onSuccess: (result) => setInboundToken(result.token), onError,
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <div className="grid gap-3">
+          <div className="flex items-center gap-2"><Switch id="ar" checked={f.auto_reply} onCheckedChange={(v) => set("auto_reply", v)} /><Label htmlFor="ar">{t("support_ext.auto_reply")}</Label></div>
+          {f.auto_reply && <Textarea aria-label={t("support_ext.auto_reply_text")} placeholder={t("support_ext.auto_reply_text")} value={f.auto_reply_text} onChange={(e) => set("auto_reply_text", e.target.value)} rows={3} />}
+          <div className="grid gap-1.5">
+            <Label>{t("support_ext.protocol")}</Label>
+            <Select value={f.pipe_protocol} onValueChange={(v) => setF((x) => ({ ...x, pipe_protocol: v as PipeProtocol, pipe_port: v === "none" ? x.pipe_port : defaultPort(v as PipeProtocol, x.pipe_tls) }))}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{PIPE_PROTOCOLS.map((p) => <SelectItem key={p} value={p}>{tCode(`support_ext.protocol.${p}`)}</SelectItem>)}</SelectContent>
+          {piped && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
+                <div className="grid gap-1.5"><Label htmlFor="ph">{t("support_ext.host")}</Label><Input id="ph" value={f.pipe_host} onChange={(e) => set("pipe_host", e.target.value)} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="pp">{t("support_ext.port")}</Label><Input id="pp" type="number" inputMode="numeric" value={f.pipe_port} onChange={(e) => set("pipe_port", Number(e.target.value))} /></div>
+              <div className="flex items-center gap-2"><Switch id="tls" checked={f.pipe_tls} onCheckedChange={(v) => setF((x) => ({ ...x, pipe_tls: v, pipe_port: defaultPort(x.pipe_protocol, v) }))} /><Label htmlFor="tls">{t("support_ext.tls")}</Label></div>
+              <div className="grid gap-1.5"><Label htmlFor="pu">{t("support_ext.username")}</Label><Input id="pu" autoComplete="off" value={f.pipe_username} onChange={(e) => set("pipe_username", e.target.value)} /></div>
+              <div className="grid gap-1.5"><Label htmlFor="pw">{t("support_ext.password")}</Label><Input id="pw" type="password" autoComplete="new-password" placeholder={dep.has_password ? t("support_ext.password_keep") : ""} value={f.pipe_password} onChange={(e) => set("pipe_password", e.target.value)} /></div>
+            </>
+          )}
+          <div className="flex items-center gap-2"><Switch id="guest-mail" checked={f.pipe_unknown_sender === "guest"} onCheckedChange={(v) => set("pipe_unknown_sender", v ? "guest" : "reject")} /><Label htmlFor="guest-mail">{t("support_ext.email_guests")}</Label></div>
+          <p className="text-xs text-muted-foreground">{t("support_ext.email_guests_hint")}</p>
+          <Button type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{t("support_ext.inbound_token_rotate")}</Button>
+          {inboundToken && <><p className="text-xs text-muted-foreground">{t("support_ext.inbound_token_hint")}</p><Textarea readOnly aria-label={t("support_ext.inbound_token_rotate")} value={inboundToken} /></>}
+        { header: t("support_ext.department"), primary: true, cell: (d) => <div className="min-w-0"><p className="font-medium">{d.name}</p><p className="truncate text-xs text-muted-foreground">{d.email || "-"}</p></div> },
+/** Staff time log for one ticket (admin ticket sidebar), with optional invoice. */
+export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; customerId: string | null }) {
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<TicketTimeSummary>(`/admin/tickets/${ticketId}/time`) });
+  const [rate, setRate] = useState("");
+  const [billable, setBillable] = useState(true);
+  const add = useMutation({
+    mutationFn: () => {
+      const body: Record<string, string | number | boolean> = {
+        minutes: Number(minutes),
+        note,
+        billable,
+      };
+      if (rate.trim()) body.hourly_rate = rate.trim();
+      return api(`/admin/tickets/${ticketId}/time`, { method: "POST", body });
+    },
+    onSuccess: () => { setMinutes(""); setNote(""); setError(null); refresh(); },
+  const bill = useMutation({
+    mutationFn: () => {
+      const body: Record<string, string> = {};
+      if (rate.trim()) body.hourly_rate = rate.trim();
+      return api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
+        method: "POST",
+        body,
+      });
+    },
+    onSuccess: () => {
+      refresh();
+      toast.success(t("support_ext.invoiced"));
+      void qc.invalidateQueries({ queryKey: ["admin", "invoices"] });
+    },
+  const unbilled = data ? (data.unbilled_minutes ?? unbilledTicketMinutes(data.entries)) : 0;
+          <div className="flex flex-wrap gap-2">
+            <Input className="w-28" inputMode="decimal" aria-label={t("support_ext.hourly_rate")} placeholder={t("support_ext.hourly_rate")} value={rate} onChange={(e) => setRate(e.target.value)} />
+            <Input className="min-w-0 flex-1" aria-label={t("support_ext.note")} placeholder={t("support_ext.note")} value={note} onChange={(e) => setNote(e.target.value)} />
+                <p className="font-medium">
+                  {formatMinutes(e.minutes)}
+                  {e.invoice_id ? <Badge variant="secondary" className="ml-2">{t("support_ext.billed")}</Badge>
+                    : e.billable ? <Badge variant="outline" className="ml-2">{t("support_ext.billable")}</Badge>
+                      : <Badge variant="outline" className="ml-2">{t("support_ext.non_billable")}</Badge>}
+                </p>
+              {!e.invoice_id && <Button size="sm" variant="ghost" aria-label={t("common.delete")} onClick={() => del.mutate(e.id)}><TrashIcon aria-hidden /></Button>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+          <span>{t("support_ext.unbilled", { time: formatMinutes(unbilled) })}</span>
+          <Button size="sm" variant="outline" disabled={!unbilled || !customerId || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>
+import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactFormMetrics, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
+  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ messages: ContactMessage[]; metrics?: ContactFormMetrics }>(`/admin/contact-messages${status === "all" ? "" : `?status=${status}`}`) });
+  const metrics = data?.metrics;
+          {metrics && (
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5" data-testid="contact-form-metrics">
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_new")}</div><div className="text-lg font-medium tabular-nums">{metrics.new}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_spam")}</div><div className="text-lg font-medium tabular-nums">{metrics.spam}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_read")}</div><div className="text-lg font-medium tabular-nums">{metrics.read}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_honeypot")}</div><div className="text-lg font-medium tabular-nums">{metrics.honeypot_discards}</div></div>
+              <div><div className="text-muted-foreground">{t("support_ext.contact_metric_rate")}</div><div className="text-lg font-medium tabular-nums">{metrics.rate_limited}</div></div>
+/** Extra staff who follow a ticket and get its notifications. */
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`) });
+  const save = useMutation({ mutationFn: (ids: string[]) => api<{ watchers: string[] }>(`/admin/tickets/${ticketId}/watchers`, { method: "PUT", body: { user_ids: ids } }), onSuccess: (r) => qc.setQueryData(key, r), onError });
       <CardHeader><CardTitle>{t("support_ext.watchers")}</CardTitle><CardDescription>{t("support_ext.watchers_hint")}</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-2">
         {staff.map((s) => {
@@ -293,11 +477,5 @@ export function TicketWatchersCard({ ticketId }: { ticketId: string }) {
             <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
               <Label htmlFor={`w-${s.id}`} className="min-w-0 truncate">{s.display_name || s.email}</Label>
               <Switch id={`w-${s.id}`} checked={on} disabled={save.isPending} onCheckedChange={(v) => save.mutate(v ? [...cur, s.id] : cur.filter((x) => x !== s.id))} />
-            </div>
           );
         })}
-        <FormError message={error} />
-      </CardContent>
-    </Card>
-  );
-}
