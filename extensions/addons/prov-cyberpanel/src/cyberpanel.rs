@@ -13,14 +13,14 @@
 //!   one-time session token API; WHMCS used a password form POST to `/api/loginAPI`).
 //! * HestiaCP, `access_key:secret_key` hash, form API with `returncode`.
 //! * ISPConfig, remote user password; JSON remote API with session login.
-use pelty_provisioning::http::Method;
 use pelty_provisioning::http::call_raw;
+use pelty_provisioning::http::Method;
 use pelty_provisioning::util::{domain, gen_password, md, short_username, str_or};
 use pelty_provisioning::{
-    BoxFuture, Created, FieldSpec, ModuleInfo, ProvisionError, ProvisionResult, ProvisioningModule,
-    ServerConn, ServiceCtx, cfg_str, fld, remote_id,
+    cfg_str, fld, remote_id, BoxFuture, Created, FieldSpec, ModuleInfo, ProvisionError,
+    ProvisionResult, ProvisioningModule, ServerConn, ServiceCtx,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 #[derive(Debug, Clone, Copy)]
 pub struct CyberPanel;
