@@ -404,3 +404,10 @@ pub async fn client_auto_apply_pref(
 pub async fn admin_auto_apply_pref(
     Json(b): Json<AutoApplyPrefBody>,
     set_pref(&s, id, b.enabled, u.user_id, u.ip.as_deref()).await
+use crate::extract::{perms, CurrentUser, RequirePermission};
+use serde_json::{json, Value};
+        json!({ "customer_id": id, "amount": amount, "currency": b.currency, "balance": bal, "by": u.user_id }),
+    let locale = pelty_database::overdue::recipient(&s.pool, cid)
+        .and_then(|r| r.2)
+        .filter(|l| s.i18n.has(l))
+        .unwrap_or_else(|| s.cfg.default_locale.clone());

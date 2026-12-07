@@ -32,7 +32,7 @@ Deschide clientul din **Clienți**. Prezentarea generală reunește facturile ne
 
 ## Invoices
 
-Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply account credit to unpaid invoices (full or partial) and void unpaid invoices that have no payment yet. Clients can apply available credit in full or in part when paying an invoice. Clients download a PDF (and a UBL e-invoice) from the client area.
+Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply credit and void unpaid invoices that have no payment yet. Clients download a PDF (and a UBL e-invoice) from the client area.
 
 ## Overdue invoices and dunning
 
@@ -54,7 +54,7 @@ Bundled gateways:
 
 ## Credit and gift cards
 
-Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**. **Automatic Credit Use** (Add funds settings) applies available credit when invoices are created and by default when a client pays; each client can also opt in from **Credit & payment methods** (or staff from the customer credit dialog).
+Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**. Staff add or remove credit with a required reason (WHMCS description). **Automatic Credit Use** (Add funds settings) applies available credit when invoices are created and by default when a client pays; each client can also opt in from **Credit & payment methods** (or staff from the customer credit dialog). Apply credit to unpaid invoices from the invoice toolbar (partial amounts supported).
 
 Staff can still create codes by hand. To **sell** gift cards on the store, open the **Store products** tab and attach face value (and optional expiry) to a catalog product. When that product is paid and approved, the buyer gets a sealed code under **My gift cards**; unused codes are voided on refund, and redeemed ones claw the credit back.
 

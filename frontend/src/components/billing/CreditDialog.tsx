@@ -132,3 +132,4 @@ import { isAdjustment, type CreditState } from "@/lib/billing/credit";
                 <span className="flex min-w-0 flex-col"><span className="truncate">{e.note || tCode(`credit.kind.${e.kind}`)}</span><span className="text-xs text-muted-foreground">{formatDateTime(e.created_at, lang)}</span></span>
                 <span className="whitespace-nowrap tabular-nums">{formatMoney(e.amount, e.currency, lang)}</span>
         <DialogFooter><Button type="submit" form="credit-adjust" disabled={save.isPending}>{t("credit.adjust")}</Button></DialogFooter>
+/** Staff: view credit balances/ledger, toggle auto-apply, and add/remove credit with a reason. */

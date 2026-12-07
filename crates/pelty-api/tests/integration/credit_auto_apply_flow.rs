@@ -261,3 +261,4 @@ async fn credit_auto_apply_global_pref_and_pay() {
     );
     assert_eq!(admin_toggle.body["auto_apply_credit"], json!(true));
 }
+            Some(json!({"currency": "EUR", "amount": "40", "note": "seed"})),
