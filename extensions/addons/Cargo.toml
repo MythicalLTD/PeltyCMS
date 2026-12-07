@@ -115,3 +115,5 @@ panic = "abort"
     "braintree",
     "bitpay",
     "coinbase",
+    "wechatpay",
+    "alipay",

@@ -53,3 +53,5 @@ pelty-addon-gateway-nuvei = { path = "../../extensions/addons/nuvei", default-fe
 pelty-addon-gateway-paysafecard = { path = "../../extensions/addons/paysafecard", default-features = false }
 pelty-addon-gateway-bitpay = { path = "../../extensions/addons/bitpay", default-features = false }
 pelty-addon-gateway-coinbase = { path = "../../extensions/addons/coinbase", default-features = false }
+pelty-addon-gateway-wechatpay = { path = "../../extensions/addons/wechatpay", default-features = false }
+pelty-addon-gateway-alipay = { path = "../../extensions/addons/alipay", default-features = false }

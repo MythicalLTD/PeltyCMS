@@ -7813,5 +7813,7 @@
   "gateways.setting.location_id": "Location ID",
   "gateways.setting.notification_url": "Webhook notification URL",
   "addons.desc.gateway.bitpay": "Accept BitPay crypto invoice payments in checkout.",
-  "addons.desc.gateway.coinbase": "Accept Coinbase Commerce crypto charges in checkout."
+  "addons.desc.gateway.coinbase": "Accept Coinbase Commerce crypto charges in checkout.",
+  "addons.desc.gateway.alipay": "Acepta pagos Alipay (page-pay) en el checkout de PeltyCMS.",
+  "addons.desc.gateway.wechatpay": "Acepta WeChat Pay H5 en el checkout de PeltyCMS."
 }

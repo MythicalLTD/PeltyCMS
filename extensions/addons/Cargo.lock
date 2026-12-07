@@ -1089,6 +1089,23 @@ dependencies = [
  "tokio",
 ]
 
+
+[[package]]
+name = "pelty-addon-gateway-alipay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
 [[package]]
 name = "pelty-addon-gateway-authorizenet"
 version = "0.1.0"
@@ -1376,6 +1393,24 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "time",
+ "tokio",
+]
+
+
+[[package]]
+name = "pelty-addon-gateway-wechatpay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
  "time",
  "tokio",
 ]

@@ -7282,3 +7282,9 @@ name = "pelty-addon-gateway-coinbase"
  "pelty-addon-gateway-coinbase",
  "pelty-addon-gateway-bitpay",
  "pelty-addon-gateway-coinbase",
+name = "pelty-addon-gateway-alipay"
+name = "pelty-addon-gateway-wechatpay"
+ "pelty-addon-gateway-alipay",
+ "pelty-addon-gateway-wechatpay",
+ "pelty-addon-gateway-alipay",
+ "pelty-addon-gateway-wechatpay",

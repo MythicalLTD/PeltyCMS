@@ -518,3 +518,5 @@ async fn custom_gateway_lifecycle() {
         "paysafecard",
         "bitpay",
         "coinbase",
+        "alipay",
+        "wechatpay",

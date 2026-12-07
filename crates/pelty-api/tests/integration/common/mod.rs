@@ -769,3 +769,7 @@ pub async fn call_from(
         pelty_addon_gateway_bitpay::bitpay::factory,
         pelty_addon_gateway_coinbase::coinbase::descriptor(),
         pelty_addon_gateway_coinbase::coinbase::factory,
+        pelty_addon_gateway_alipay::alipay::descriptor(),
+        pelty_addon_gateway_alipay::alipay::factory,
+        pelty_addon_gateway_wechatpay::wechatpay::descriptor(),
+        pelty_addon_gateway_wechatpay::wechatpay::factory,
