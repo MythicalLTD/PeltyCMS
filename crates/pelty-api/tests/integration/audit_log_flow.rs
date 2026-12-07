@@ -1,6 +1,7 @@
-//! Admin audit log: every filter (action prefix, actor e-mail / id, target,
-//! IP prefix, free text, date range, system-only), validation, the action
-//! picker, CSV export (audited, formula-guarded) and permission checks.
+//! Admin audit log: every filter (action prefix, actor e-mail / id, admin,
+//! client, target, IP prefix, free text, date range, system-only), validation,
+//! the action/admin pickers, CSV export (audited, formula-guarded) and
+//! permission checks.
 use crate::common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -29,6 +30,30 @@ async fn audit_log_filters_and_export() {
         .fetch_one(&st.pool)
         .await
         .unwrap();
+    let cust_uid: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&cust.email)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+    // Ensure the customer has a billing profile for the client filter.
+    let client_id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO customers (id, owner_user_id, email, first_name, last_name, status)
+         VALUES ($1, $2, $3, 'Audit', 'Client', 'active')
+         ON CONFLICT (owner_user_id) DO UPDATE SET email = EXCLUDED.email",
+    )
+    .bind(client_id)
+    .bind(cust_uid)
+    .bind(&cust.email)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+    let client_id: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM customers WHERE owner_user_id = $1")
+            .bind(cust_uid)
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
     let tag = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let p = format!("zz{tag}");
     let rec = |action: String,
@@ -67,6 +92,31 @@ async fn audit_log_filters_and_export() {
         json!({"formula": "=HYPERLINK(1)"}),
     )
     .await;
+    // Client-related: target = customer id, metadata.customer_id, and customer as actor.
+    rec(
+        format!("{p}.client_target"),
+        Some(uid),
+        client_id.to_string(),
+        "10.9.3.3",
+        json!({}),
+    )
+    .await;
+    rec(
+        format!("{p}.client_meta"),
+        Some(uid),
+        format!("inv-{tag}"),
+        "10.9.3.4",
+        json!({"customer_id": client_id}),
+    )
+    .await;
+    rec(
+        format!("{p}.client_actor"),
+        Some(cust_uid),
+        format!("self-{tag}"),
+        "10.9.3.5",
+        json!({}),
+    )
+    .await;
     let old_id: i64 = sqlx::query_scalar("SELECT id FROM audit_logs WHERE action = $1")
         .bind(format!("{p}.beta"))
         .fetch_one(&st.pool)
@@ -89,16 +139,45 @@ async fn audit_log_filters_and_export() {
     // Action prefix: `_` is literal, so `{p}.` doesn't match `{p}_x.`.
     let r = get(format!("action={p}.")).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    assert_eq!((r.body["total"].as_i64(), ids(&r.body).len()), (Some(2), 2));
-    assert_eq!(get(format!("action={p}")).await.body["total"], 3);
+    assert_eq!(r.body["total"], 5, "{:?}", r.body);
+    assert_eq!(get(format!("action={p}")).await.body["total"], 6);
     // Actor e-mail substring and actor id.
     assert_eq!(
         get(format!("action={p}&actor={}", staff.email)).await.body["total"],
-        2
+        4
     );
     assert_eq!(
         get(format!("action={p}&actor_id={uid}")).await.body["total"],
-        2
+        4
+    );
+    // WHMCS Admin filter: staff actor only (customer actor excluded).
+    assert_eq!(
+        get(format!("action={p}&admin_id={uid}")).await.body["total"],
+        4
+    );
+    assert_eq!(
+        get(format!("action={p}&admin_id={cust_uid}")).await.body["total"],
+        0
+    );
+    // WHMCS client filter: by id, by email, and unknown → empty.
+    assert_eq!(
+        get(format!("action={p}&client_id={client_id}")).await.body["total"],
+        3
+    );
+    assert_eq!(
+        get(format!(
+            "action={p}&client={}",
+            cust.email.replace('@', "%40")
+        ))
+        .await
+        .body["total"],
+        3
+    );
+    assert_eq!(
+        get(format!("action={p}&client=missing-{tag}@example.com"))
+            .await
+            .body["total"],
+        0
     );
     // System only (no actor).
     let sys = get(format!("action={p}&system=true")).await.body;
@@ -109,7 +188,7 @@ async fn audit_log_filters_and_export() {
         get(format!("target=t-{tag}-3")).await.body["items"][0]["action"],
         format!("{p}_x.gamma")
     );
-    assert_eq!(get(format!("action={p}&ip=10.9.")).await.body["total"], 2);
+    assert_eq!(get(format!("action={p}&ip=10.9.")).await.body["total"], 5);
     assert_eq!(
         get(format!("action={p}&ip=10.9.2.2")).await.body["total"],
         1
@@ -130,7 +209,7 @@ async fn audit_log_filters_and_export() {
         get(format!("action={p}&from={today}&to={today}"))
             .await
             .body["total"],
-        3
+        6
     );
     assert_eq!(
         get(format!("action={p}&to={yesterday}")).await.body["total"],
@@ -143,7 +222,7 @@ async fn audit_log_filters_and_export() {
         0
     );
     let r = get(format!("action={p}&from={yesterday}T00:00:00Z")).await;
-    assert_eq!(r.body["total"], 3, "{:?}", r.body);
+    assert_eq!(r.body["total"], 6, "{:?}", r.body);
     // Invalid / inverted ranges.
     assert_eq!(
         get("from=yesterday".into()).await.body["error"]["code"],
@@ -173,9 +252,38 @@ async fn audit_log_filters_and_export() {
         "{a:?}"
     );
 
+    // Admin picker (audit.read only — no users.manage required).
+    let admins = call(
+        &app,
+        "GET",
+        "/api/v1/admin/audit-logs/admins",
+        None,
+        &admin.h(),
+    )
+    .await
+    .body;
+    assert!(
+        admins["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == uid.to_string() && i["email"] == staff.email),
+        "{admins:?}"
+    );
+    assert!(
+        admins["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["id"] != cust_uid.to_string()),
+        "customers must not appear in the admin picker: {admins:?}"
+    );
+
     // CSV export: same filters, BOM, formula guard; the export is audited.
     let req = Request::builder()
-        .uri(format!("/api/v1/admin/audit-logs/export.csv?action={p}"))
+        .uri(format!(
+            "/api/v1/admin/audit-logs/export.csv?action={p}&admin_id={uid}&client_id={client_id}"
+        ))
         .header("cookie", &admin.cookie)
         .body(Body::empty())
         .unwrap();
@@ -185,7 +293,8 @@ async fn audit_log_filters_and_export() {
         .to_str()
         .unwrap()
         .starts_with("text/csv"));
-    assert_eq!(res.headers()["x-total-count"], "3");
+    // admin + client overlap: client_target + client_meta (staff-authored).
+    assert_eq!(res.headers()["x-total-count"], "2");
     let body =
         String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     let lines: Vec<&str> = body.trim_end().split("\r\n").collect();
@@ -195,14 +304,39 @@ async fn audit_log_filters_and_export() {
         "{}",
         lines[0]
     );
-    assert_eq!(lines.len(), 4, "{body}");
+    assert_eq!(lines.len(), 3, "{body}");
     assert!(body.contains(&staff.email));
+    assert!(
+        body.contains("HYPERLINK") == false || !body.contains(",=HYPERLINK"),
+        "never a raw leading ="
+    );
+    let ex: Value = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'audit.exported' \
+         AND metadata->'query'->>'action' = $1 AND metadata->'query'->>'admin_id' = $2",
+    )
+    .bind(&p)
+    .bind(uid.to_string())
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(ex["rows"], 2);
+    assert_eq!(ex["query"]["client_id"], client_id.to_string());
+
+    // Unfiltered CSV still formula-guards and counts the seeded rows.
+    let req = Request::builder()
+        .uri(format!("/api/v1/admin/audit-logs/export.csv?action={p}"))
+        .header("cookie", &admin.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["x-total-count"], "6");
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(
         body.contains("HYPERLINK") && !body.contains(",=HYPERLINK"),
         "never a raw leading ="
     );
-    let ex: Value = sqlx::query_scalar("SELECT metadata FROM audit_logs WHERE action = 'audit.exported' AND metadata->'query'->>'action' = $1").bind(&p).fetch_one(&st.pool).await.unwrap();
-    assert_eq!(ex["rows"], 3);
 
     // Permissions: customers and roles without audit.read are refused.
     assert_eq!(
@@ -216,6 +350,18 @@ async fn audit_log_filters_and_export() {
             &app,
             "GET",
             "/api/v1/admin/audit-logs/actions",
+            None,
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/audit-logs/admins",
             None,
             &cust.h()
         )

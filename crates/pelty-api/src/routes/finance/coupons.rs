@@ -133,13 +133,27 @@ fn coupon_client_json(c: &coupons::Coupon) -> Value {
 #[serde(deny_unknown_fields)]
 pub struct AutoQuery {
     pub currency: String,
+}
+
+/// Running auto-apply promo for the signed-in customer (order-form estimate).
+#[utoipa::path(get, path = "/api/v1/client/coupons/auto", params(("currency" = String, Query)), responses((status = 200), (status = 422)))]
+pub async fn client_auto(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Query(q): Query<AutoQuery>,
+) -> ApiResult<Json<Value>> {
+    let cid = customer_of(&s, &u).await?;
+    let c = coupons::best_auto_apply(&s.pool, cid, &q.currency, &[]).await?;
+    Ok(Json(match c {
+        Some(c) => coupon_client_json(&c),
+        None => Value::Null,
+    }))
+}
     /// Optional cart product ids (comma-separated). When set, only promos that
     /// apply to at least one line are returned; when omitted/empty, only
     /// global (unscoped) auto-apply promos are considered.
     #[serde(default)]
     pub products: Option<String>,
-}
-
 /// Parse `products=uuid,uuid` the same way as mass-pay invoice ids.
 pub fn parse_product_ids(raw: Option<&str>) -> Result<Vec<Uuid>, pelty_core::AppError> {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -153,9 +167,6 @@ pub fn parse_product_ids(raw: Option<&str>) -> Result<Vec<Uuid>, pelty_core::App
                 .map_err(|_| pelty_core::AppError::Validation("error.validation"))
         })
         .collect()
-}
-
-/// Running auto-apply promo for the signed-in customer (order-form estimate).
 #[utoipa::path(
     get,
     path = "/api/v1/client/coupons/auto",
@@ -165,24 +176,11 @@ pub fn parse_product_ids(raw: Option<&str>) -> Result<Vec<Uuid>, pelty_core::App
     ),
     responses((status = 200), (status = 422))
 )]
-pub async fn client_auto(
-    State(s): State<AppState>,
-    u: CurrentUser,
-    Query(q): Query<AutoQuery>,
-) -> ApiResult<Json<Value>> {
-    let cid = customer_of(&s, &u).await?;
     let products = parse_product_ids(q.products.as_deref())?;
     let c = coupons::best_auto_apply(&s.pool, cid, &q.currency, &products).await?;
-    Ok(Json(match c {
-        Some(c) => coupon_client_json(&c),
-        None => Value::Null,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn parse_product_ids_accepts_csv_and_empty() {
         assert!(parse_product_ids(None).unwrap().is_empty());
@@ -193,5 +191,3 @@ mod tests {
         let got = parse_product_ids(Some(&format!(" {a}, {b} ,"))).unwrap();
         assert_eq!(got, vec![a, b]);
         assert!(parse_product_ids(Some("nope")).is_err());
-    }
-}
