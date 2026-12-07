@@ -28,3 +28,32 @@ export function crossSells(recs: Recommendations | undefined, cart: CartLine[], 
   const inCart = new Set(cart.map((c) => c.product_id));
   return (recs?.cross_sell ?? []).filter((id) => !inCart.has(id) && id !== current).slice(0, n);
 }
+
+/** Reorder a recommendation id list (admin picker up/down). */
+export function moveRec(ids: string[], index: number, delta: number): string[] {
+  const j = index + delta;
+  if (j < 0 || j >= ids.length) return ids;
+  const out = ids.slice();
+  const a = out[index]!;
+  out[index] = out[j]!;
+  out[j] = a;
+  return out;
+}
+
+/**
+ * Merge cross-sells from several products (store cart / multi-line order form).
+ * First-seen order wins; `exclude` skips cart lines and the product being viewed.
+ */
+export function mergeCrossSells(lists: Recommendations[], exclude: Iterable<string>, n = 3): string[] {
+  const skip = new Set(exclude);
+  const out: string[] = [];
+  for (const r of lists) {
+    for (const id of r.cross_sell) {
+      if (skip.has(id)) continue;
+      skip.add(id);
+      out.push(id);
+      if (out.length >= n) return out;
+    }
+  }
+  return out;
+}

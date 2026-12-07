@@ -118,6 +118,35 @@ async fn bundles_and_recommendations() {
     .await;
     assert_eq!(r.body["upsell"], json!([b]));
     assert_eq!(r.body["cross_sell"], json!([c, b]));
+    // Admin list badges: tallies per source product.
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/admin/catalog/recommendation-counts",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let counts = r.body["items"].as_array().unwrap();
+    let row = counts
+        .iter()
+        .find(|x| x["product_id"] == a)
+        .expect("counts for a");
+    assert_eq!(row["upsell"], 1);
+    assert_eq!(row["cross_sell"], 2);
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/catalog/recommendation-counts",
+            None,
+            &cust.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     // Hidden products drop out of the public list.
     sqlx::query("UPDATE products SET status = 'hidden' WHERE id = $1::uuid")
         .bind(&c)
