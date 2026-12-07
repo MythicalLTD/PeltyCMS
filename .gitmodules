@@ -194,10 +194,6 @@
 	path = extensions/addons/authorizenet
 	url = https://github.com/PeltyCMS/addon-gateway-authorizenet.git
 	branch = main
-[submodule "extensions/addons/gocardless"]
-	path = extensions/addons/gocardless
-	url = https://github.com/PeltyCMS/addon-gateway-gocardless.git
-	branch = main
 [submodule "extensions/addons/netopia"]
 	path = extensions/addons/netopia
 	url = https://github.com/PeltyCMS/addon-gateway-netopia.git
