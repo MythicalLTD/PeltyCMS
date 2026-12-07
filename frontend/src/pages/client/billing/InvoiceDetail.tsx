@@ -1,7 +1,7 @@
 import { invoiceLabel } from "@/lib/billing/billing";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { PageHeader } from "@/components/PageHeader";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { RelatedDocsCard, UblButton } from "@/components/billing/DebitNotes";
 import { docTitleKey } from "@/lib/billing/einvoice";
@@ -55,7 +55,16 @@ function BankInstructions({ i }: { i: Instructions }) {
 
 export { BankInstructions };
 
-export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; showBalance?: boolean }) {
+export function InvoiceLines({
+  d,
+  showBalance = true,
+  lineActions,
+}: {
+  d: InvoiceDetail;
+  showBalance?: boolean;
+  /** Optional staff actions rendered beside each line description. */
+  lineActions?: (item: InvoiceDetail["items"][number]) => ReactNode;
+}) {
   const { t, lang } = useI18n();
   const m = (v: string) => formatMoney(v, d.invoice.currency, lang);
   const qty = (q: string) => formatNumber(q, lang);
@@ -67,6 +76,17 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
     [t("billing.total"), m(d.invoice.total), true],
     ...(showBalance ? [[t("billing.balance"), m(d.balance), false] as [string, string, boolean]] : []),
   ];
+  const desc = (i: InvoiceDetail["items"][number]) => (
+    <div className="flex min-w-0 items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <span className="break-words">{i.description}</span>
+        {i.notes?.trim() ? (
+          <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{i.notes}</p>
+        ) : null}
+      </div>
+      {lineActions?.(i)}
+    </div>
+  );
   return (
     <>
       {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
@@ -81,7 +101,7 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
           <TableHeader><TableRow><Th>{t("billing.description")}</Th><Th className="text-right">{t("billing.quantity")}</Th><Th className="text-right">{t("billing.unit_price")}</Th><Th className="text-right">{t("billing.amount")}</Th></TableRow></TableHeader>
           <TableBody>
             {d.items.map((i) => (
-              <TableRow key={i.id}><Td>{i.description}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
+              <TableRow key={i.id}><Td>{desc(i)}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
             ))}
             {totals.map(([k, v, strong]) => (
               <TableRow key={k}><Td colSpan={3} className={strong ? "text-right font-medium" : "text-right text-muted-foreground"}>{k}</Td><Td className={`whitespace-nowrap text-right tabular-nums ${strong ? "font-medium" : ""}`}>{v}</Td></TableRow>
@@ -93,7 +113,7 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
         <ul className="divide-y border-t">
           {d.items.map((i) => (
             <li key={i.id} className="flex flex-col gap-1 px-4 py-3 text-sm">
-              <span className="break-words">{i.description}</span>
+              {desc(i)}
               <span className="flex justify-between gap-3 text-muted-foreground"><span className="tabular-nums">{qty(i.quantity)} × {m(i.unit_price)}</span><span className="whitespace-nowrap font-medium tabular-nums text-foreground">{m(i.amount)}</span></span>
             </li>
           ))}

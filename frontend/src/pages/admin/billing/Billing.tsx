@@ -53,7 +53,7 @@ import { docTitleKey } from "@/lib/billing/einvoice";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { ManualOrderDialog } from "../catalog/OrderDetail";
-import { InvoiceActions, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
+import { InvoiceActions, InvoiceItemEditButton, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
 
 /** Mutation helper: POST, then refresh the given cache prefix; errors are translated. */
 function useAction(prefix: string[]) {
@@ -247,7 +247,12 @@ export function AdminInvoicePage() {
       )}
       <PluginSlot slot="admin.invoice.detail" ctx={{ invoice_id: inv.id }} />
       <Card className="gap-0 overflow-hidden py-0">
-        <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}><InvoiceLines d={data} /></Replaceable>
+        <Replaceable section="lines" ctx={{ invoice_id: inv.id, status: inv.status }}>
+          <InvoiceLines
+            d={data}
+            lineActions={(item) => <InvoiceItemEditButton invoiceId={inv.id} item={item} />}
+          />
+        </Replaceable>
       </Card>
       {inv.status === "unpaid" && (
         <Replaceable section="record-payment" ctx={{ invoice_id: inv.id, status: inv.status }}>

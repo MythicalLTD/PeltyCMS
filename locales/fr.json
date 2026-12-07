@@ -7122,5 +7122,8 @@
   "campaign.job_attempts": "Tentatives",
   "campaign.job_run_at": "Exécution",
   "campaign.job_error": "Dernière erreur",
-  "campaign.job_none": "Aucun job d’envoi pour l’instant."
+  "campaign.job_none": "Aucun job d’envoi pour l’instant.",
+  "invoice_ops.edit_line": "Modifier la ligne",
+  "invoice_ops.edit_line_help": "Modifiez la description et la note facultative affichées sur la facture client et le PDF. Les montants restent verrouillés après émission.",
+  "invoice_ops.line_notes": "Notes de ligne (visibles au client)"
 }

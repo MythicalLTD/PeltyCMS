@@ -7122,5 +7122,8 @@
   "campaign.job_attempts": "Intentos",
   "campaign.job_run_at": "Ejecutar a",
   "campaign.job_error": "Último error",
-  "campaign.job_none": "Aún no hay trabajo de envío."
+  "campaign.job_none": "Aún no hay trabajo de envío.",
+  "invoice_ops.edit_line": "Editar línea",
+  "invoice_ops.edit_line_help": "Actualiza la descripción y la nota opcional que se muestran en la factura del cliente y en el PDF. Los importes quedan bloqueados tras emitirla.",
+  "invoice_ops.line_notes": "Notas de línea (visibles al cliente)"
 }

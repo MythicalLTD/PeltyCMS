@@ -7122,5 +7122,8 @@
   "campaign.job_attempts": "Versuche",
   "campaign.job_run_at": "Ausführung",
   "campaign.job_error": "Letzter Fehler",
-  "campaign.job_none": "Noch kein Sendeauftrag vorhanden."
+  "campaign.job_none": "Noch kein Sendeauftrag vorhanden.",
+  "invoice_ops.edit_line": "Position bearbeiten",
+  "invoice_ops.edit_line_help": "Beschreibung und optionale Notiz aktualisieren, die auf der Kundenrechnung und im PDF erscheinen. Beträge bleiben nach Ausstellung gesperrt.",
+  "invoice_ops.line_notes": "Positionsnotiz (für Kunden sichtbar)"
 }

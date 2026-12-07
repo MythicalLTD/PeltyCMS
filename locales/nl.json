@@ -7122,5 +7122,8 @@
   "campaign.job_attempts": "Pogingen",
   "campaign.job_run_at": "Uitvoeren om",
   "campaign.job_error": "Laatste fout",
-  "campaign.job_none": "Nog geen verzendtaak geregistreerd."
+  "campaign.job_none": "Nog geen verzendtaak geregistreerd.",
+  "invoice_ops.edit_line": "Regel bewerken",
+  "invoice_ops.edit_line_help": "Werk de omschrijving en optionele notitie bij die op de klantfactuur en in de PDF verschijnen. Bedragen blijven na uitgifte vergrendeld.",
+  "invoice_ops.line_notes": "Regelnotities (zichtbaar voor klant)"
 }

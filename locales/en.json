@@ -7122,5 +7122,8 @@
   "campaign.job_attempts": "Attempts",
   "campaign.job_run_at": "Run at",
   "campaign.job_error": "Last error",
-  "campaign.job_none": "No send job recorded yet."
+  "campaign.job_none": "No send job recorded yet.",
+  "invoice_ops.edit_line": "Edit line",
+  "invoice_ops.edit_line_help": "Update the description and optional note shown on the client invoice and PDF. Amounts stay locked after issue.",
+  "invoice_ops.line_notes": "Line notes (shown to client)"
 }

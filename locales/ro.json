@@ -7122,5 +7122,8 @@
   "campaign.job_attempts": "Încercări",
   "campaign.job_run_at": "Rulează la",
   "campaign.job_error": "Ultima eroare",
-  "campaign.job_none": "Niciun job de trimitere încă."
+  "campaign.job_none": "Niciun job de trimitere încă.",
+  "invoice_ops.edit_line": "Editează linia",
+  "invoice_ops.edit_line_help": "Actualizează descrierea și nota opțională afișate pe factura clientului și în PDF. Sumele rămân blocate după emitere.",
+  "invoice_ops.line_notes": "Note pe linie (vizibile clientului)"
 }

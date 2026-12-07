@@ -27,6 +27,12 @@ import { formatDate, formatMoney, type Invoice, type InvoiceItem } from "@/lib/b
 import { ublUrl } from "@/lib/billing/einvoice";
 import { pdfUrl } from "@/lib/billing/credit";
 import { useI18n } from "@/lib/i18n";
+import { Input } from "@/components/ui/input";
+import {
+  ITEM_DESCRIPTION_MAX,
+  ITEM_NOTES_MAX,
+  itemNotesPayload,
+} from "@/components/billing/invoiceItemNotes";
 
 export interface MergeCandidate { id: string; number: string | null; currency: string; total: string; due_at: string | null }
 
@@ -305,6 +311,89 @@ export function InvoiceActions({
 /** @deprecated Prefer InvoiceActions. Kept for tests that import split/merge helpers only. */
 export function InvoiceOpsBar({ inv, items }: { inv: Invoice; items: InvoiceItem[] }) {
   return <InvoiceActions inv={inv} items={items} pending={false} onRun={() => undefined} />;
+}
+
+/** Edit a line description and client-visible note (allowed after issue). */
+export function InvoiceItemEditButton({
+  invoiceId,
+  item,
+}: {
+  invoiceId: string;
+  item: InvoiceItem;
+}) {
+  const { t } = useI18n();
+  const err = useErr();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [description, setDescription] = useState(item.description);
+  const [notes, setNotes] = useState(item.notes ?? "");
+  const body = itemNotesPayload(description, notes);
+  const save = useMutation({
+    mutationFn: () => {
+      if (!body) throw new Error("invalid");
+      return api(`/admin/invoices/${invoiceId}/items/${item.id}`, {
+        method: "PATCH",
+        body,
+      });
+    },
+    onSuccess: () => {
+      setOpen(false);
+      toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: ["admin", "invoice", invoiceId] });
+    },
+  });
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-2"
+        aria-label={t("invoice_ops.edit_line")}
+        onClick={() => {
+          setDescription(item.description);
+          setNotes(item.notes ?? "");
+          setOpen(true);
+        }}
+      >
+        <NotePencilIcon aria-hidden />
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("invoice_ops.edit_line")}</DialogTitle>
+            <DialogDescription>{t("invoice_ops.edit_line_help")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor={`item-desc-${item.id}`}>{t("billing.description")}</Label>
+              <Input
+                id={`item-desc-${item.id}`}
+                maxLength={ITEM_DESCRIPTION_MAX}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`item-notes-${item.id}`}>{t("invoice_ops.line_notes")}</Label>
+              <Textarea
+                id={`item-notes-${item.id}`}
+                maxLength={ITEM_NOTES_MAX}
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+            <FormError message={err(save.error)} />
+          </div>
+          <DialogFooter>
+            <Button disabled={!body || save.isPending} onClick={() => save.mutate()}>
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 /** Staff-only and client-visible notes on an invoice. */

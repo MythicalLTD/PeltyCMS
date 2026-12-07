@@ -1147,3 +1147,19 @@ mod credit_note_opts_tests {
         assert!(credit_opts_ok(&CreditNoteOpts::default()).is_ok());
     }
 }
+    /// Client-visible line note (PDF + client invoice view).
+    pub notes: String,
+        "SELECT id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount,
+                service_id, period_start, period_end
+/// Credit-note groundwork: a finalized credit note mirroring a paid invoice's
+/// lines; the original is marked refunded. Money movement (gateway refund)
+/// is a separate step.
+pub async fn credit_note(pool: &PgPool, invoice_id: Uuid) -> AppResult<Invoice> {
+    sqlx::query("INSERT INTO invoices (id, kind, credit_for, customer_id, currency) VALUES ($1, 'credit_note', $2, $3, $4)")
+        "INSERT INTO invoice_items (id, invoice_id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+         SELECT gen_random_uuid(), $1, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
+         FROM invoice_items WHERE invoice_id = $2",
+    recompute(&mut tx, id).await?;
+    sqlx::query("UPDATE invoices c SET tax_inclusive = o.tax_inclusive, reverse_charge = o.reverse_charge, tax_breakdown = o.tax_breakdown,
+            customer_snapshot = o.customer_snapshot FROM invoices o WHERE c.id = $1 AND o.id = $2")
+    sqlx::query("UPDATE invoices SET status = 'refunded' WHERE id = $1")
