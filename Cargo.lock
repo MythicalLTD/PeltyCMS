@@ -3176,6 +3176,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-payu"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "pelty-addon-gateway-razorpay"
 version = "0.1.0"
 dependencies = [
@@ -3388,6 +3403,7 @@ dependencies = [
  "pelty-addon-gateway-mollie",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-payu",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
@@ -3559,6 +3575,7 @@ dependencies = [
 name = "pelty-notifications"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "lettre",
  "serde",
  "serde_json",
@@ -3690,6 +3707,7 @@ dependencies = [
  "pelty-addon-gateway-mollie",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-payu",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",

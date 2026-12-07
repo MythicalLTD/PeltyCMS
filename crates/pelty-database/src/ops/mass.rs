@@ -23,6 +23,13 @@ pub async fn customer_status(pool: &PgPool, id: Uuid, status: &str) -> AppResult
     }
 }
 
+pub async fn customer_tax_exempt(pool: &PgPool, id: Uuid, exempt: bool) -> AppResult<()> {
+    crate::clients::customers::update_admin(pool, id, None, None, Some(exempt))
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(())
+}
+
 pub async fn domain_auto_renew(pool: &PgPool, id: Uuid, on: bool) -> AppResult<()> {
     let r = sqlx::query("UPDATE domains SET auto_renew = $2, updated_at = now() WHERE id = $1")
         .bind(id)
