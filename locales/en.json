@@ -7711,5 +7711,10 @@
   "provisioning.field.installatron_key": "Installatron Server API key",
   "provisioning.field.installatron_app": "Installatron cPanel SSO app key",
   "profile.tax_exempt_notice": "Your account is marked tax exempt; new invoices will not include tax.",
-  "registrant.column": "Contact verify"
+  "registrant.column": "Contact verify",
+  "usage.graph_title": "Usage history",
+  "usage.graph_period": "Period",
+  "usage.graph_last_days": "Last {n} days",
+  "usage.graph_empty": "No sampled usage yet. Hourly module samples appear here after usage metrics are configured.",
+  "usage.graph_error": "Usage history could not be loaded."
 }

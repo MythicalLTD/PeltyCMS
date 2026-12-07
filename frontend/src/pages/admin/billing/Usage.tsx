@@ -229,3 +229,24 @@ export function ServiceUsageDialog({ service, admin }: { service: Service; admin
     </Dialog>
   );
 }
+import { ServiceUsageCharts } from "@/components/billing/ServiceUsageCharts";
+import { metricPayload, periodVariant, trimDecimal, validQuantity, type MetricDraft, type UsageMetric, type UsagePeriod } from "@/lib/billing/usage";
+  const [d, setD] = useState<MetricDraft>(metric ? { ...metric, unit_price: trimDecimal(metric.unit_price), included_quantity: trimDecimal(metric.included_quantity), source_divisor: trimDecimal(metric.source_divisor ?? "1"), source_key: metric.source_key ?? "", aggregate: metric.aggregate ?? "sum" } : EMPTY);
+        <DialogHeader><DialogTitle>{metric ? metric.name : t("usage.new_metric")}</DialogTitle><DialogDescription>{t("usage.metric_help")}</DialogDescription></DialogHeader>
+            <Select value={d.product_id || undefined} onValueChange={(v) => setD({ ...d, product_id: v })}>
+            {f("key", t("usage.key"), { className: "font-mono", placeholder: "bandwidth_gb" })}
+  const { data, isLoading } = useQuery({ queryKey: ["admin", "usage-metrics"], queryFn: () => api<{ items: UsageMetric[] }>("/admin/usage-metrics") });
+  const [sampled, setSampled] = useState<number | null>(null);
+  const sample = useMutation({ mutationFn: () => api<{ recorded: number }>("/admin/usage/sample", { method: "POST" }), onSuccess: (r) => setSampled(r.recorded), onError: e.fail });
+      {sampled !== null && <p className="text-sm text-muted-foreground">{t("usage.sampled_n", { n: sampled })}</p>}
+export function UsageHistory({ items, currency }: { items: UsagePeriod[]; currency: string }) {
+        const est = metrics.reduce((a, m) => a + Number(m.charge), 0);
+              <span className="font-medium">{formatDate(p.period_start, lang)}, {formatDate(p.period_end, lang)}</span>
+              <span className="flex items-center gap-2">
+                <span className="tabular-nums">{formatMoney(p.total ?? est.toFixed(4), currency, lang)}</span>
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ items: UsagePeriod[] }>(base), enabled: open });
+  const { data: metrics } = useQuery({ queryKey: ["admin", "usage-metrics"], queryFn: () => api<{ items: UsageMetric[] }>("/admin/usage-metrics"), enabled: open && !!admin });
+  const mine = (metrics?.items ?? []).filter((m) => m.product_id === service.product_id && m.active);
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <ServiceUsageCharts serviceId={service.id} admin={admin} enabled={open} compact />
+        <UsageHistory items={data?.items ?? []} currency={service.currency} />

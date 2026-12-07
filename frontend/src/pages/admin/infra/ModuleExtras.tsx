@@ -250,3 +250,24 @@ export function AdminModuleLogPage() {
   const { t } = useI18n();
   return <div className="flex flex-col gap-6"><PageHeader title={t("nav.module_log")} description={t("modx.log_desc")} /><ModuleLogCard /></div>;
 }
+import { ServiceUsageCharts } from "@/components/billing/ServiceUsageCharts";
+  if (!data) return null;
+  const hasActions = data.actions.length > 0;
+  const hasUsage = !!data.usage;
+  if (!hasActions && !hasUsage) {
+    return (
+      <CardContent className="grid gap-3 px-0">
+        <ServiceUsageCharts serviceId={serviceId} admin compact />
+      </CardContent>
+    );
+      {hasActions && (
+        <>
+          <p className="text-sm font-medium">{t("modx.custom_actions")}</p>
+          {msg && (msg.ok ? <output className="block break-all text-sm text-muted-foreground">{msg.text}</output> : <FormError message={msg.text} />)}
+          {data.actions.includes("change_password") && <Input type="password" autoComplete="new-password" placeholder={t("modx.new_password_optional")} value={pw} onChange={(e) => setPw(e.target.value)} />}
+          <div className="flex flex-wrap gap-1">
+            {data.actions.map((a) => <Button key={a} size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate(a)}>{tCode(`modx.action.${a}`)}</Button>)}
+        </>
+      {hasUsage && (
+          <UsageList usage={data.usage!} />
+      <ServiceUsageCharts serviceId={serviceId} admin compact />

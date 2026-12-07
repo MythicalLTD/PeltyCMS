@@ -278,3 +278,66 @@ export function ServiceModuleDialog({ service }: { service: Service }) {
     </Dialog>
   );
 }
+import { ServiceUsageCharts } from "@/components/billing/ServiceUsageCharts";
+interface ActionField { key: string; label: string; kind: string; required: boolean; choices: string[] }
+interface ActionMeta { id: string; label: string; description: string; danger: boolean; fields: ActionField[] }
+interface AreaTab { id: string; title: string; kind: string; view?: { type?: string; text?: string; children?: unknown[] } | null }
+interface Panel {
+  module: string | null;
+  module_name?: string;
+  status: string;
+  actions: string[];
+  action_meta?: ActionMeta[];
+  tabs?: AreaTab[];
+  usage: Record<string, unknown> | null;
+  data: Record<string, unknown>;
+  initial_password: string | null;
+  const q = useQuery({ queryKey: key, queryFn: () => api<Panel>(`/client/services/${service.id}/module`), enabled });
+    onSuccess: (r) => {
+      setForms((f) => ({ ...f, /* keep */ }));
+      {meta.map((a) => (
+        <div key={a.id} className="grid gap-2 rounded-md border p-3">
+          <div>
+            <p className="text-sm font-medium">{a.label !== a.id ? a.label : tCode(`modx.action.${a.id}`)}</p>
+            {a.description ? <p className="text-xs text-muted-foreground">{a.description}</p> : null}
+          {a.fields.map((f) => (
+            <div key={f.key} className="grid gap-1">
+              <Label htmlFor={`${a.id}-${f.key}`}>{f.label}</Label>
+              {f.kind === "textarea" ? (
+                <Textarea id={`${a.id}-${f.key}`} value={forms[a.id]?.[f.key] ?? ""} onChange={(e) => setField(a.id, f.key, e.target.value)} />
+              ) : (
+                <Input
+                  id={`${a.id}-${f.key}`}
+                  type={f.kind === "password" ? "password" : f.kind === "number" ? "number" : "text"}
+                  autoComplete={f.kind === "password" ? "new-password" : "off"}
+                  value={forms[a.id]?.[f.key] ?? ""}
+                  onChange={(e) => setField(a.id, f.key, e.target.value)}
+                />
+              )}
+          <ConfirmAction disabled={!a.danger} description={t("modx.confirm_action")} confirmLabel={a.label !== a.id ? a.label : tCode(`modx.action.${a.id}`)} onConfirm={() => run.mutate(a.id)}>
+            <Button size="sm" variant={a.danger ? "destructive" : "outline"} disabled={run.isPending} onClick={a.danger ? undefined : () => run.mutate(a.id)}>
+              {a.label !== a.id ? a.label : tCode(`modx.action.${a.id}`)}
+            </Button>
+          </ConfirmAction>
+  // Nested children (stack/row lite)
+    if (data.tabs && data.tabs.length > 0) return data.tabs;
+    // Legacy fallback when API has no tabs yet
+    const out: AreaTab[] = [{ id: "overview", title: t("modx.tab.overview"), kind: "overview" }];
+    if (Object.keys(data.data).length || data.initial_password) out.push({ id: "details", title: t("modx.tab.details"), kind: "data" });
+    if (data.usage) out.push({ id: "usage", title: t("modx.tab.usage"), kind: "usage" });
+    if (data.actions.length) out.push({ id: "actions", title: t("modx.tab.actions"), kind: "actions" });
+    return out;
+  const meta = data?.action_meta?.length
+    ? data.action_meta
+    : (data?.actions ?? []).map((id) => ({
+        id,
+        label: id,
+        description: "",
+        danger: ["stop", "shutdown", "reboot", "restart", "reissue", "reset_password"].includes(id),
+        fields: id.includes("password") ? [{ key: "password", label: t("modx.new_password_optional"), kind: "password", required: false, choices: [] }] : [],
+      }));
+          {tab.kind === "usage" && (
+            <div className="grid gap-4">
+              {data.usage ? <UsageList usage={data.usage} /> : <p className="text-sm text-muted-foreground">{t("modx.no_usage")}</p>}
+              <ServiceUsageCharts serviceId={service.id} enabled={enabled} compact />
+          {tab.kind === "actions" && <ActionForms meta={meta} forms={forms} setField={setField} run={run} t={t} tCode={tCode} />}
