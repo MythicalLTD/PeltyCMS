@@ -5,7 +5,8 @@ import { I18nProvider } from "@/lib/i18n";
 import { BackupCodesPanel, downloadText } from "./BackupCodesPanel";
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+  vi.stubGlobal("fetch", vi.fn<(input: RequestInfo | URL, _init?: RequestInit) => Promise<Response>>(async (input: RequestInfo | URL) => {
+    const url = String(input);
     if (url.includes("/i18n")) return new Response(JSON.stringify({ languages: [{ code: "en", name: "English" }] }), { status: 200 });
     if (url.endsWith("/auth/mfa/recovery-codes/download")) {
       return new Response("# PeltyCMS recovery codes\nabcde-fghij\n", {
@@ -15,17 +16,17 @@ beforeEach(() => {
     }
     return new Response(JSON.stringify({}), { status: 200 });
   }));
-  Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => undefined) } });
+  Object.assign(navigator, { clipboard: { writeText: vi.fn<() => Promise<void>>(async () => undefined) } });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("BackupCodesPanel", () => {
   it("downloads once and requires confirm before continue", async () => {
-    const onDone = vi.fn();
-    const createObjectURL = vi.fn(() => "blob:codes");
-    const revokeObjectURL = vi.fn();
+    const onDone = vi.fn<() => void>();
+    const createObjectURL = vi.fn<() => string>(() => "blob:codes");
+    const revokeObjectURL = vi.fn<() => void>();
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
-    const click = vi.fn();
+    const click = vi.fn<() => void>();
     const realCreate = Document.prototype.createElement;
     vi.spyOn(document, "createElement").mockImplementation(function (this: Document, tag: string, options?: ElementCreationOptions) {
       const el = realCreate.call(this, tag, options);
@@ -56,10 +57,10 @@ describe("BackupCodesPanel", () => {
   });
 
   it("downloadText writes a plain text blob", () => {
-    const createObjectURL = vi.fn(() => "blob:x");
-    const revokeObjectURL = vi.fn();
+    const createObjectURL = vi.fn<() => string>(() => "blob:x");
+    const revokeObjectURL = vi.fn<() => void>();
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
-    const click = vi.fn();
+    const click = vi.fn<() => void>();
     const realCreate = Document.prototype.createElement;
     vi.spyOn(document, "createElement").mockImplementation(function (this: Document, tag: string, options?: ElementCreationOptions) {
       const el = realCreate.call(this, tag, options);
