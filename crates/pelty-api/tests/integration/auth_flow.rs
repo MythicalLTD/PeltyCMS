@@ -438,3 +438,15 @@ async fn setup_login_link_signs_admin_in_once() {
     assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(again.body["error"]["code"], "error.invalid_token");
 }
+
+#[tokio::test]
+async fn password_requirements_are_public() {
+    let (app, _) = app().await;
+    let r = call(&app, "GET", "/api/v1/auth/password-requirements", None, &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["min_length"].as_u64().unwrap_or(0) >= 8);
+    assert!(r.body["require_upper"].is_boolean());
+    assert!(r.body["require_lower"].is_boolean());
+    assert!(r.body["require_digit"].is_boolean());
+    assert!(r.body["require_symbol"].is_boolean());
+}

@@ -25,7 +25,7 @@ Sources (public pages read for this note):
 | Coupons and promo codes | all | Coupons with start/expiry dates already exist |
 | Timed sales with no code ("20% off ranks this weekend") | Tebex, CraftingStore | **Gap**: only code-based coupons |
 | Creator codes (support a streamer at checkout) | Tebex | **Gap**: affiliates exist, but they work through referral sign-up, not a code typed at checkout |
-| Discord role given on purchase, removed on expiry | CraftingStore, Tebex | **Gap**: Discord sign-in exists (`sso-discord` addon), no role sync |
+| Discord role given on purchase, removed on expiry | CraftingStore, Tebex | **Built** (`discord_roles` module): product or group → role rules, grant on purchase/renewal/activation, revoke on suspend/terminate/refund; uses linked `sso-discord` identity |
 | Many payment methods incl. PaySafeCard, local methods, crypto | Gamster, Tebex | Gateway addons exist for Stripe, PayPal, Mollie, crypto, manual, Paddle, Adyen, Razorpay, GoCardless, Netopia, Authorize.Net. **Gap**: no PaySafeCard gateway |
 | Prices shown excl. tax with tax added at checkout, EU VAT handled | Gamster | Tax rules, VAT/VIES and PDF/e-invoices exist |
 | Vote for the server, get rewards; vote leaderboard | server lists / plugins (outside the stores) | `server_community` vote sites with token-checked callbacks and rewards through delivery |

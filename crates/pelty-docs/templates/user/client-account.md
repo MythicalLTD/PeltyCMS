@@ -10,8 +10,8 @@ This guide is for customers using the PeltyCMS client area. Your provider may ha
 
 ## Your details
 
-- **My details** (`/my-details`): name, company, address, tax number and any extra fields your provider asks for. These appear on your invoices.
-- **Account** (`/account`): your profile and avatar, password, and sub-accounts: invite other people to your account with their own sign-in and limited access.
+- **My details** (`/my-details`): name, company, address, tax number and any extra fields your provider asks for. These appear on your invoices. You can also opt in or out of marketing / newsletter email here.
+- **Account** (`/account`): your profile and avatar, password, email preferences (invoices, services, support, marketing), and sub-accounts: invite other people to your account with their own sign-in and limited access.
 - **Sessions** (`/sessions`): where you are signed in, two-factor authentication, passkeys and your security question. See [Security](client-security.md).
 - **Email history** (`/emails`): every email sent to you.
 - **Terms of service**: when your provider publishes new terms you are asked to accept them before continuing.
