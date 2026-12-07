@@ -72,6 +72,13 @@
       "input": {"id": "stripe", "config": {}, "secret_names": ["secret_key", "webhook_secret"], "headers": {"stripe-signature": "t=100,v1=f24813bc17de731687757f8034062e3ec5184b1c8030d7b92d1db3d847fefb4a"}, "body_b64": "eyJpZCI6ImU1IiwidHlwZSI6InBheW1lbnRfaW50ZW50LnBheW1lbnRfZmFpbGVkIiwiZGF0YSI6eyJvYmplY3QiOnsiaWQiOiJwaV8zIiwibWV0YWRhdGEiOnsicGVsdHlfcGF5bWVudF9pZCI6InAtMSJ9fX19", "now": 100000},
       "expect": {"error": "invalid_signature:"},
       "http": []
+    },
+    {
+      "name": "Radar early fraud warning maps to disputed",
+      "op": "parse_webhook",
+      "input": {"id": "stripe", "config": {}, "secret_names": ["secret_key", "webhook_secret"], "headers": {"stripe-signature": "t=100,v1=c4b1c6729cc798cff625b21fd71ee2c094ba10c44e46f4b1fddd49d1f8ce831f"}, "body_b64": "eyJpZCI6ImVmdyIsInR5cGUiOiJyYWRhci5lYXJseV9mcmF1ZF93YXJuaW5nLmNyZWF0ZWQiLCJkYXRhIjp7Im9iamVjdCI6eyJpZCI6Imlzc2ZyXzEiLCJhY3Rpb25hYmxlIjp0cnVlLCJjaGFyZ2UiOiJjaF8xIiwicGF5bWVudF9pbnRlbnQiOiJwaV9lZnciLCJmcmF1ZF90eXBlIjoibWlzYyJ9fX0=", "now": 100},
+      "expect": {"value": {"event_id": "efw", "event_type": "radar.early_fraud_warning.created", "kind": "disputed", "provider_ref": "pi_efw", "payment_id": null}},
+      "http": []
     }
   ]
 }

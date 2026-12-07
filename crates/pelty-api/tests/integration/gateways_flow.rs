@@ -97,6 +97,8 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .unwrap()
         .iter()
         .any(|s| s["key"] == "min_amount"));
+    assert_eq!(stripe["maturity"], "sandbox");
+    assert!(stripe["capabilities"]["webhooks"].as_bool() == Some(true));
 
     // ---- Validation.
     let ah = admin.h();
@@ -287,6 +289,19 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
     .await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&evt).fetch_one(&st.pool).await.unwrap();
+    assert_eq!(n, 1);
+
+    let efw = format!("evt_efw_{}", uuid::Uuid::new_v4().simple());
+    let efw_body = json!({"id": efw, "type": "radar.early_fraud_warning.created", "data": {"object": {"id": "issfr_i", "actionable": true, "charge": "ch_i", "payment_intent": "pi_x", "fraud_type": "misc"}}}).to_string();
+    let (code, _) = raw_post(
+        &app,
+        "/api/v1/webhooks/stripe",
+        &[("stripe-signature", sign("whsec_integration", now, &efw_body))],
+        efw_body,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&efw).fetch_one(&st.pool).await.unwrap();
     assert_eq!(n, 1);
 
     // ---- Test-webhook tool: verifies + parses, never applies.
