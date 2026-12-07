@@ -28,8 +28,10 @@ pub use commerce::bundles;
 pub use commerce::catalog;
 pub use commerce::data_feeds;
 pub use commerce::order_forms;
+pub use commerce::product_downloads;
 pub use commerce::store;
 pub mod hosting;
+pub use hosting::cancellation_reasons;
 pub use hosting::modules_ext;
 pub use hosting::provisioning;
 pub use hosting::service_changes;
@@ -43,6 +45,7 @@ pub use clients::affiliate_extras;
 pub use clients::affiliates;
 pub use clients::avatars;
 pub use clients::banned_emails;
+pub use clients::client_documents;
 pub use clients::client_extras;
 pub use clients::client_group_rules;
 pub use clients::client_groups;
@@ -61,6 +64,7 @@ pub use identity::security_questions;
 pub use identity::sso;
 pub use identity::staff;
 pub mod helpdesk;
+pub use helpdesk::appointments;
 pub use helpdesk::content;
 pub use helpdesk::downloads;
 pub use helpdesk::live_chat;
@@ -70,15 +74,18 @@ pub use helpdesk::support;
 pub use helpdesk::support_ext;
 pub use helpdesk::ticket_ai;
 pub use helpdesk::ticket_attachments;
+pub use helpdesk::ticket_followups;
 pub use helpdesk::ticket_macros;
 pub use helpdesk::ticket_sla;
 pub use helpdesk::ticket_statuses;
+pub use helpdesk::ticket_tags;
 pub use helpdesk::tickets;
 pub mod messaging;
 pub use messaging::campaigns;
 pub use messaging::email_log;
 pub use messaging::email_templates;
 pub use messaging::link_tracking;
+pub use messaging::mail_providers;
 pub use messaging::smtp;
 pub use messaging::webhook_endpoints;
 pub use messaging::webhooks;
@@ -169,9 +176,11 @@ pub fn api_router() -> Router<AppState> {
         .merge(domains::router())
         .merge(domain_pricing::router())
         .merge(kyc::router())
+        .merge(client_documents::router())
         .merge(usage::router())
         .merge(bundles::router())
         .merge(ticket_statuses::router())
+        .merge(ticket_tags::router())
         .merge(email_log::router())
         .merge(banned_emails::router())
         .merge(sso::router())
@@ -185,10 +194,12 @@ pub fn api_router() -> Router<AppState> {
         .merge(customers::router())
         .merge(customer_workspace::router())
         .merge(catalog::router())
+        .merge(product_downloads::router())
         .merge(coupons::router())
         .merge(provisioning::router())
         .merge(modules_ext::router())
         .merge(service_changes::router())
+        .merge(cancellation_reasons::router())
         .merge(affiliates::router())
         .merge(quotes::router())
         .merge(downloads::router())
@@ -203,6 +214,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(webhook_endpoints::router())
         .merge(settings::router())
         .merge(smtp::router())
+        .merge(mail_providers::router())
         .merge(tax::router())
         .merge(overdue::router())
         .merge(payment_methods::router())
@@ -218,6 +230,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(content::router())
         .merge(network_status::router())
         .merge(admin_tools::router())
+        .merge(appointments::router())
         .merge(security_questions::router())
         .merge(link_tracking::router())
         .merge(data_feeds::router())
@@ -247,6 +260,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(ssl::router())
         .merge(fraud::router())
         .merge(ticket_macros::router())
+        .merge(ticket_followups::router())
         .merge(ticket_sla::router())
         .merge(ticket_ai::router())
         .merge(gateways::router())
@@ -286,6 +300,8 @@ pub struct ListQuery {
     pub status: Option<String>,
     /// Scope a list to one customer (services, …).
     pub customer_id: Option<Uuid>,
+    /// Staff ticket list: filter by a single normalised tag slug.
+    pub tag: Option<String>,
 }
 
 impl ListQuery {
@@ -302,4 +318,15 @@ impl ListQuery {
     pub fn status(&self) -> Option<&str> {
         self.status.as_deref().filter(|s| !s.is_empty())
     }
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
 }
+pub use helpdesk::client_announcements;
+        .merge(client_announcements::router())
+pub use messaging::sms_settings;
+        .merge(sms_settings::router())
+pub use helpdesk::client_banners;
+        .merge(client_banners::router())
+pub use helpdesk::ticket_cc;
+        .merge(ticket_cc::router())

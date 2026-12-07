@@ -4,10 +4,11 @@
 
 **API keys** (`/api-keys`) creates personal tokens to automate your account through the PeltyCMS API, for example to list invoices or order services from your own scripts.
 
-- Give the key a name, choose what it may do (scopes) and optionally an expiry (1 to 3650 days).
+- Give the key a name, choose what it may do (scopes — a subset of your own permissions) and optionally an expiry (1 to 3650 days).
 - The key is shown **once**. Store it like a password.
 - Send it as a header: `Authorization: Bearer pelty_…`.
 - A key cannot sign in, change your password or manage other keys.
+- You can narrow or widen a live key's scopes later without rotating it (still limited to permissions you hold).
 - Revoke a key at any time; the list shows when and from which IP address each key was last used.
 
 ```bash

@@ -32,11 +32,15 @@ Deschide clientul din **Clienți**. Prezentarea generală reunește facturile ne
 
 ## Invoices
 
-Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. How far ahead renewals are invoiced, whether service and domain renewals are auto-generated, and continuous invoice generation (keep billing while a prior invoice is unpaid) are set under Admin → Jobs → **Invoice generation** (WHMCS Automation → Invoice Generation parity). An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply credit and void unpaid invoices that have no payment yet. Clients download a PDF (and a UBL e-invoice) from the client area.
+Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply credit and void unpaid invoices that have no payment yet. Clients download a PDF (and a UBL e-invoice) from the client area.
 
 ## Overdue invoices and dunning
 
-The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges due invoices to the client's default saved payment method, retries on the configured schedule and mails a dunning notice after each failed attempt.
+The daily `billing.overdue` task sends first, second and third overdue notices (WHMCS Reminder settings parity: days after due, 0 = off; each notice uses its own email template), suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. Pre-due unpaid reminders are configured under Admin → Billing → **Billing tools** → Payment reminders. The daily `billing.autopay` task charges due invoices to the client's default saved payment method, retries on the configured schedule and mails a dunning notice after each failed attempt.
+
+## Quote expiry reminders
+
+Admin → Billing → **Billing tools** → **Quote expiry reminders** configures WHMCS-style first, second and third notices (days before `valid_until`; 0 turns a step off). Defaults are 7 / 3 / 1. The daily `billing.quote_expiry_reminders` job mails `quote_expiry_soon` once per quote and threshold for sent quotes still within their validity window. A dry-run preview and **Run now** are on the same tab.
 
 ## Payment gateways
 
@@ -54,7 +58,7 @@ Bundled gateways:
 
 ## Credit and gift cards
 
-Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**.
+Clients can add funds to their account credit and pay invoices with it; staff manage gift cards in Admin → Billing → **Gift cards**. Staff add or remove credit with a required reason (WHMCS description). **Automatic Credit Use** (Add funds settings) applies available credit when invoices are created and by default when a client pays; each client can also opt in from **Credit & payment methods** (or staff from the customer credit dialog). Apply credit to unpaid invoices from the invoice toolbar (partial amounts supported).
 
 Staff can still create codes by hand. To **sell** gift cards on the store, open the **Store products** tab and attach face value (and optional expiry) to a catalog product. When that product is paid and approved, the buyer gets a sealed code under **My gift cards**; unused codes are voided on refund, and redeemed ones claw the credit back.
 
