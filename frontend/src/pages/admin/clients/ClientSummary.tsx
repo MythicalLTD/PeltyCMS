@@ -3,8 +3,9 @@ import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { invoiceLabel } from "@/lib/billing/billing";
 import { useEffect } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -20,10 +21,12 @@ import { CreditDialog } from "@/components/billing/CreditDialog";
 import { BillingContactEditButton } from "@/components/billing/BillingContactEdit";
 import { ClientAccountActions } from "@/components/account/ClientAccountActions";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
@@ -73,6 +76,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
               <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
             </CardContent>
           </Card>
+          {manage && <OverdueReminderOptOutCard customerId={c.id} optedOut={!!c.overdue_reminders_opt_out} />}
           {manage && <VerifySecurityAnswerCard customerId={c.id} />}
           <Card><CardHeader><CardTitle>{t("client.tab.notes")}</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm">
@@ -195,6 +199,30 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         </Replaceable></TabsContent>}
       </Tabs>
     </div>
+  );
+}
+
+function OverdueReminderOptOutCard({ customerId, optedOut }: { customerId: string; optedOut: boolean }) {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: (next: boolean) => api(`/admin/customers/${customerId}`, { method: "PATCH", body: { overdue_reminders_opt_out: next } }),
+    onSuccess: () => { toast.success(t("common.saved")); void qc.invalidateQueries({ queryKey: workspaceKey(customerId) }); void qc.invalidateQueries({ queryKey: ["admin", "customers"] }); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <Card data-testid="overdue-reminders-opt-out">
+      <CardHeader>
+        <CardTitle>{t("admin.overdue.opt_out")}</CardTitle>
+        <CardDescription>{t("admin.overdue.opt_out_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-start justify-between gap-4">
+          <Label htmlFor="od-opt-out">{optedOut ? t("admin.overdue.enable_reminders") : t("admin.overdue.opt_out")}</Label>
+          <Switch id="od-opt-out" checked={optedOut} disabled={m.isPending} onCheckedChange={(v) => m.mutate(v)} />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

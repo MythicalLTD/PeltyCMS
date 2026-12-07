@@ -149,7 +149,135 @@ pub fn late_fee(s: &OverdueSettings, balance: Decimal, exponent: u32) -> Decimal
     )
 }
 
-type Row = (Uuid, Uuid, String, Decimal, Decimal, String, Date);
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ReminderPreviewItem {
+    pub invoice_id: Uuid,
+    pub customer_id: Uuid,
+    pub customer_email: String,
+    pub number: String,
+    #[schema(value_type = String)]
+    pub balance: Decimal,
+    pub currency: String,
+    #[schema(value_type = String)]
+    pub due_date: Date,
+    pub days_overdue: i64,
+    #[schema(value_type = String)]
+    pub run_date: Date,
+    /// Days-after-due threshold that would newly fire on `run_date`.
+    pub threshold_days: i32,
+    /// True when the customer opted out of overdue reminder emails.
+    pub skipped_opt_out: bool,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ReminderPreview {
+    pub enabled: bool,
+    #[schema(value_type = String)]
+    pub as_of: Date,
+    pub horizon_days: i32,
+    pub reminder_days: Vec<i32>,
+    pub items: Vec<ReminderPreviewItem>,
+}
+
+/// Dry-run: invoices that would receive a reminder on each day in
+/// `[today, today + horizon_days)`. Simulates marks so a threshold appears
+/// only on the first day it would fire. Opted-out clients are listed with
+/// `skipped_opt_out` instead of being omitted.
+pub async fn preview_reminders(
+    pool: &PgPool,
+    today: Date,
+    horizon_days: i32,
+) -> AppResult<ReminderPreview> {
+    let cfg = get_settings(pool).await?;
+    let horizon = horizon_days.clamp(1, 90);
+    let mut out = ReminderPreview {
+        enabled: cfg.enabled,
+        as_of: today,
+        horizon_days: horizon,
+        reminder_days: cfg.reminder_days.clone(),
+        items: Vec::new(),
+    };
+    if !cfg.enabled || cfg.reminder_days.is_empty() {
+        return Ok(out);
+    }
+    let end = today + time::Duration::days(i64::from(horizon));
+    type PreviewRow = (
+        Uuid,
+        Uuid,
+        String,
+        String,
+        Decimal,
+        Decimal,
+        String,
+        Date,
+        bool,
+    );
+    let rows: Vec<PreviewRow> = sqlx::query_as(
+        "SELECT i.id, i.customer_id, c.email::text, COALESCE(i.number, 'PF-' || upper(left(i.id::text, 8))),
+                i.total, i.amount_paid, i.currency::text, i.due_at::date, c.overdue_reminders_opt_out
+         FROM invoices i
+         JOIN customers c ON c.id = i.customer_id
+         WHERE i.kind IN ('invoice', 'debit_note') AND i.status = 'unpaid' AND i.finalized_at IS NOT NULL
+           AND i.due_at IS NOT NULL AND i.due_at::date < $1 AND i.total > i.amount_paid
+           AND NOT EXISTS (SELECT 1 FROM overdue_actions a WHERE a.ref_id = i.id)
+         ORDER BY i.due_at, i.id",
+    )
+    .bind(end)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+
+    // Existing reminder marks from the DB, then simulated marks as we walk days.
+    let mut marked: std::collections::HashSet<(Uuid, i32)> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT invoice_id, action FROM overdue_actions WHERE action LIKE 'reminder:%'",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?
+    .into_iter()
+    .filter_map(|(id, action)| {
+        action
+            .strip_prefix("reminder:")?
+            .parse::<i32>()
+            .ok()
+            .map(|d| (id, d))
+    })
+    .collect();
+
+    for offset in 0..horizon {
+        let run_date = today + time::Duration::days(i64::from(offset));
+        for (id, customer_id, email, number, total, paid, currency, due, opt_out) in &rows {
+            if *due >= run_date {
+                continue;
+            }
+            let days = (run_date - *due).whole_days();
+            let balance = *total - *paid;
+            for &threshold in &cfg.reminder_days {
+                if i64::from(threshold) > days {
+                    continue;
+                }
+                let key = (*id, threshold);
+                if !marked.insert(key) {
+                    continue;
+                }
+                out.items.push(ReminderPreviewItem {
+                    invoice_id: *id,
+                    customer_id: *customer_id,
+                    customer_email: email.clone(),
+                    number: number.clone(),
+                    balance,
+                    currency: currency.clone(),
+                    due_date: *due,
+                    days_overdue: days,
+                    run_date,
+                    threshold_days: threshold,
+                    skipped_opt_out: *opt_out,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// Run all overdue actions due on `today`.
 pub async fn run_overdue(pool: &PgPool, today: Date) -> AppResult<Report> {
@@ -159,9 +287,11 @@ pub async fn run_overdue(pool: &PgPool, today: Date) -> AppResult<Report> {
         return Ok(report);
     }
     // Late-fee invoices are not themselves charged fees or reminded twice over.
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT i.id, i.customer_id, COALESCE(i.number, 'PF-' || upper(left(i.id::text, 8))), i.total, i.amount_paid, i.currency::text, i.due_at::date
+    let rows: Vec<(Uuid, Uuid, String, Decimal, Decimal, String, Date, bool)> = sqlx::query_as(
+        "SELECT i.id, i.customer_id, COALESCE(i.number, 'PF-' || upper(left(i.id::text, 8))), i.total, i.amount_paid, i.currency::text, i.due_at::date,
+                c.overdue_reminders_opt_out
          FROM invoices i
+         JOIN customers c ON c.id = i.customer_id
          WHERE i.kind IN ('invoice', 'debit_note') AND i.status = 'unpaid' AND i.finalized_at IS NOT NULL
            AND i.due_at IS NOT NULL AND i.due_at::date < $1 AND i.total > i.amount_paid
            AND NOT EXISTS (SELECT 1 FROM overdue_actions a WHERE a.ref_id = i.id)
@@ -171,25 +301,28 @@ pub async fn run_overdue(pool: &PgPool, today: Date) -> AppResult<Report> {
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
-    for (id, customer_id, number, total, paid, currency, due) in rows {
+    for (id, customer_id, number, total, paid, currency, due, opt_out) in rows {
         let days = (today - due).whole_days();
         let balance = total - paid;
 
         // Reminders: record every crossed threshold, mail once per run.
-        let mut newly = false;
-        for d in cfg.reminder_days.iter().filter(|d| i64::from(**d) <= days) {
-            newly |= mark(pool, id, &format!("reminder:{d}"), None).await?;
-        }
-        if newly {
-            report.reminders.push(Reminder {
-                invoice_id: id,
-                customer_id,
-                number: number.clone(),
-                balance,
-                currency: currency.clone(),
-                due_date: due,
-                days_overdue: days,
-            });
+        // Opted-out clients skip both mark and mail so re-enabling can catch up.
+        if !opt_out {
+            let mut newly = false;
+            for d in cfg.reminder_days.iter().filter(|d| i64::from(**d) <= days) {
+                newly |= mark(pool, id, &format!("reminder:{d}"), None).await?;
+            }
+            if newly {
+                report.reminders.push(Reminder {
+                    invoice_id: id,
+                    customer_id,
+                    number: number.clone(),
+                    balance,
+                    currency: currency.clone(),
+                    due_date: due,
+                    days_overdue: days,
+                });
+            }
         }
 
         if cfg.late_fee_days > 0
