@@ -1,8 +1,8 @@
 //! Timed client-area announcement banners: admin CRUD (`content.manage`) and
 //! the active list for signed-in clients.
-use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
 use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -11,7 +11,7 @@ use pelty_database::audit;
 use pelty_database::client_announcements::{
     self as ca, ClientAnnouncement, ClientAnnouncementInput,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -97,9 +97,6 @@ pub async fn admin_delete(
 
 /// Active banners for the signed-in client area.
 #[utoipa::path(get, path = "/api/v1/client/announcements/active", responses((status = 200), (status = 401)))]
-pub async fn client_active(
-    State(s): State<AppState>,
-    _u: CurrentUser,
-) -> ApiResult<Json<Value>> {
+pub async fn client_active(State(s): State<AppState>, _u: CurrentUser) -> ApiResult<Json<Value>> {
     Ok(Json(json!({ "items": ca::active(&s.pool).await? })))
 }
