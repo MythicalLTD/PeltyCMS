@@ -26,9 +26,10 @@ async fn jobs_for(app: &axum::Router, admin: &Sess, sid: &str) -> Vec<Value> {
         &admin.h(),
     )
     .await;
+    assert_eq!(r.status, StatusCode::OK, "discord jobs list: {:?}", r.body);
     r.body["items"]
         .as_array()
-        .unwrap()
+        .unwrap_or_else(|| panic!("discord jobs list missing items: {:?}", r.body))
         .iter()
         .filter(|j| j["service_id"] == sid)
         .cloned()
@@ -320,6 +321,80 @@ async fn discord_roles_follow_purchases() {
         deletes
     );
 
+    // Group defaults + activate hook (keep in this test: a sibling test racing
+    // reset_modules would 404 the jobs list mid-poll).
+    let fresh = sess(&app, &st, "customer").await;
+    let (gpid, goid, gch) = seed_product(&app, &admin).await;
+    let gid: String = sqlx::query_scalar("SELECT group_id::text FROM products WHERE id = $1::uuid")
+        .bind(&gpid)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/discord-roles/group-rules/{gid}"),
+        Some(json!({"role_ids": [ROLE_A], "remove_on_expiry": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let gmock = MockTransport::new();
+    st.set_http(Arc::new(gmock.clone()));
+    let gsid = buy(&app, &admin, &fresh, &gpid, &goid, &gch[0]).await;
+    let js = settled(&app, &admin, &gsid, "add", 1).await;
+    assert!(js.iter().all(|j| j["status"] == "waiting"), "{js:?}");
+    let me = call(&app, "GET", "/api/v1/auth/me", None, &fresh.h()).await;
+    let guid = me.body["id"].as_str().unwrap().to_string();
+    let gdiscord = format!(
+        "8{:017}",
+        uuid::Uuid::new_v4().as_u128() % 100_000_000_000_000_000
+    );
+    sqlx::query(
+        "INSERT INTO user_identities (id, user_id, provider, subject) VALUES ($1, $2::uuid, 'discord', $3)",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(&guid)
+    .bind(&gdiscord)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+    gmock.push(204, "");
+    st.emit(DomainEvent::new(
+        "user.identity_linked",
+        json!({"user_id": guid, "provider": "discord"}),
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(gmock.requests().len(), 1);
+    let js = settled(&app, &admin, &gsid, "add", 1).await;
+    assert!(js.iter().all(|j| j["status"] == "done"), "{js:?}");
+
+    let pid2 = call(
+        &app,
+        "POST",
+        "/api/v1/admin/catalog/products",
+        Some(json!({"group_id": gid, "name": "Alt rank", "slug": format!("alt-{}", uuid::Uuid::new_v4().simple())})),
+        &admin.h(),
+    )
+    .await;
+    let pid2 = pid2.body["id"].as_str().unwrap().to_string();
+    let pending: String = sqlx::query_scalar(
+        "INSERT INTO services (id, customer_id, product_id, status, cycle, currency, recurring_amount)
+         SELECT gen_random_uuid(), customer_id, $2::uuid, 'pending', cycle, currency, recurring_amount FROM services WHERE id = $1::uuid RETURNING id::text",
+    )
+    .bind(&gsid)
+    .bind(&pid2)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    gmock.push(204, "");
+    st.emit(DomainEvent::new(
+        "service.activated",
+        json!({"service_id": pending, "from": "pending"}),
+    ));
+    let js = settled(&app, &admin, &pending, "add", 1).await;
+    assert!(js.iter().all(|j| j["status"] == "done"), "{js:?}");
+    assert_eq!(gmock.requests().len(), 2);
     // Module off: nothing is queued, admin API is gone.
     reset_modules(&st).await;
     st.emit(DomainEvent::new(

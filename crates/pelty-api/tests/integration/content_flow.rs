@@ -39,9 +39,42 @@ async fn kb_publish_search_votes_and_permissions() {
     let slug = format!("reset-{tag}");
     let r = call(&app, "POST", "/api/v1/admin/kb/articles", Some(json!({"category_id": cat, "slug": slug, "title": format!("Reset password {tag}"), "body": "Click forgot zebrafish<script>", "locale": "xx"})), &admin.h()).await;
     assert_eq!(r.body["error"]["code"], "error.unknown_locale");
-    let r = call(&app, "POST", "/api/v1/admin/kb/articles", Some(json!({"category_id": cat, "slug": slug, "title": format!("Reset password {tag}"), "body": "Click forgot zebrafish<script>"})), &admin.h()).await;
+    let too_long = "m".repeat(301);
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/articles",
+        Some(json!({
+            "category_id": cat,
+            "slug": slug,
+            "title": format!("Reset password {tag}"),
+            "body": "Click forgot zebrafish<script>",
+            "meta_description": too_long
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["error"]["code"], "error.invalid_meta_description");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/articles",
+        Some(json!({
+            "category_id": cat,
+            "slug": slug,
+            "title": format!("Reset password {tag}"),
+            "body": "Click forgot zebrafish<script>",
+            "meta_description": format!("  How to reset your password {tag}  ")
+        })),
+        &admin.h(),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let aid = r.body["article"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        r.body["article"]["meta_description"],
+        format!("How to reset your password {tag}")
+    );
     // Duplicate slug.
     let r = call(
         &app,
@@ -76,8 +109,26 @@ async fn kb_publish_search_votes_and_permissions() {
     .await;
     assert_eq!(r.body["articles"].as_array().unwrap().len(), 0);
 
-    let r = call(&app, "PUT", &format!("/api/v1/admin/kb/articles/{aid}"), Some(json!({"category_id": cat, "slug": slug, "title": format!("Reset password {tag}"), "body": "Click forgot zebrafish<script>", "is_published": true})), &admin.h()).await;
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/kb/articles/{aid}"),
+        Some(json!({
+            "category_id": cat,
+            "slug": slug,
+            "title": format!("Reset password {tag}"),
+            "body": "Click forgot zebrafish<script>",
+            "meta_description": format!("How to reset your password {tag}"),
+            "is_published": true
+        })),
+        &admin.h(),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        r.body["article"]["meta_description"],
+        format!("How to reset your password {tag}")
+    );
 
     // Ticket-time suggestions match any word (OR), not all of them.
     let r = call(
@@ -126,6 +177,10 @@ async fn kb_publish_search_votes_and_permissions() {
     )
     .await;
     assert_eq!(r.body["article"]["body"], "Click forgot zebrafish<script>");
+    assert_eq!(
+        r.body["article"]["meta_description"],
+        format!("How to reset your password {tag}")
+    );
     assert_eq!(r.body["article"]["views"], 1);
     assert_eq!(
         call(
@@ -133,6 +188,18 @@ async fn kb_publish_search_votes_and_permissions() {
             "POST",
             &format!("/api/v1/public/kb/articles/{slug}/vote"),
             Some(json!({"helpful": true})),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/public/kb/articles/{slug}/vote"),
+            Some(json!({"helpful": false})),
             &[]
         )
         .await
@@ -148,6 +215,11 @@ async fn kb_publish_search_votes_and_permissions() {
     )
     .await;
     assert_eq!(r.body["article"]["helpful_yes"], 1);
+    assert_eq!(r.body["article"]["helpful_no"], 1);
+    assert_eq!(
+        r.body["article"]["meta_description"],
+        format!("How to reset your password {tag}")
+    );
 
     // Category with articles can't be deleted.
     let r = call(

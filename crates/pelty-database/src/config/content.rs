@@ -24,6 +24,8 @@ pub struct Article {
     pub slug: String,
     pub title: String,
     pub body: String,
+    /// Optional SEO / Open Graph blurb (empty when unset).
+    pub meta_description: String,
     pub locale: Option<String>,
     pub is_published: bool,
     pub views: i64,
@@ -49,6 +51,7 @@ pub struct ArticleInput<'a> {
     pub slug: &'a str,
     pub title: &'a str,
     pub body: &'a str,
+    pub meta_description: &'a str,
     pub locale: Option<&'a str>,
     pub is_published: bool,
 }
@@ -61,7 +64,7 @@ pub struct AnnouncementInput<'a> {
     pub published_at: Option<OffsetDateTime>,
 }
 
-const ART: &str = "id, category_id, slug, title, body, locale, is_published, views, helpful_yes, helpful_no, updated_at";
+const ART: &str = "id, category_id, slug, title, body, meta_description, locale, is_published, views, helpful_yes, helpful_no, updated_at";
 const ANN: &str = "id, title, body, locale, is_published, published_at";
 
 pub async fn categories(
@@ -242,12 +245,14 @@ pub async fn vote(pool: &PgPool, slug: &str, helpful: bool) -> AppResult<bool> {
 
 pub async fn create_article(pool: &PgPool, a: &ArticleInput<'_>) -> AppResult<Article> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO kb_articles (category_id, slug, title, body, locale, is_published) VALUES ($1,$2,$3,$4,$5,$6) RETURNING {ART}"
+        "INSERT INTO kb_articles (category_id, slug, title, body, meta_description, locale, is_published)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING {ART}"
     )))
     .bind(a.category_id)
     .bind(a.slug)
     .bind(a.title)
     .bind(a.body)
+    .bind(a.meta_description)
     .bind(a.locale)
     .bind(a.is_published)
     .fetch_one(pool)
@@ -261,7 +266,7 @@ pub async fn update_article(
     a: &ArticleInput<'_>,
 ) -> AppResult<Option<Article>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE kb_articles SET category_id=$2, slug=$3, title=$4, body=$5, locale=$6, is_published=$7, updated_at=now()
+        "UPDATE kb_articles SET category_id=$2, slug=$3, title=$4, body=$5, meta_description=$6, locale=$7, is_published=$8, updated_at=now()
          WHERE id=$1 RETURNING {ART}"
     )))
     .bind(id)
@@ -269,6 +274,7 @@ pub async fn update_article(
     .bind(a.slug)
     .bind(a.title)
     .bind(a.body)
+    .bind(a.meta_description)
     .bind(a.locale)
     .bind(a.is_published)
     .fetch_optional(pool)

@@ -166,3 +166,27 @@ pub async fn payment_exists_by_ref(
     .await
     .map_err(db_err)
 }
+
+/// Replace a checkout merchant reference with the provider's permanent id
+/// (e.g. Adyen `pspReference` after AUTHORISATION). No-op when `from` is absent.
+pub async fn replace_provider_ref(
+    pool: &PgPool,
+    gateway: &str,
+    from: &str,
+    to: &str,
+) -> AppResult<u64> {
+    if from == to {
+        return Ok(0);
+    }
+    let r = sqlx::query(
+        "UPDATE payments SET provider_ref = $3, updated_at = now()
+         WHERE gateway = $1 AND provider_ref = $2",
+    )
+    .bind(gateway)
+    .bind(from)
+    .bind(to)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(r.rows_affected())
+}
