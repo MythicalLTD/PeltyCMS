@@ -2,7 +2,7 @@ import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CaretLeftIcon, CaretRightIcon, KeyIcon, ProhibitIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { ApiKeysPage, IpBadges, KeyIpButton } from "@/pages/account/ApiKeys";
+import { ApiKeysPage, IpBadges, KeyIpButton, KeyScopesButton } from "@/pages/account/ApiKeys";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { ListCard } from "@/components/ListPage";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +60,14 @@ export function AllApiKeysCard() {
           { header: t("apikeys.last_used"), cell: (k) => (k.last_used_at ? formatDateTime(k.last_used_at, lang) : t("apikeys.never")) },
           { header: "", className: "text-right", cell: (k) => (
             <span className="flex flex-wrap justify-end gap-1">
+              {!k.revoked_at && (
+                <KeyScopesButton
+                  k={{ id: k.id, scopes: k.scopes }}
+                  base="/admin/api-keys"
+                  fetchAvailable={() => api<{ available_scopes: string[] }>(`/admin/users/${k.user_id}/api-key-scopes`).then((r) => r.available_scopes)}
+                  onSaved={() => void qc.invalidateQueries({ queryKey: ["admin", "api-keys"] })}
+                />
+              )}
               {!k.revoked_at && <KeyIpButton k={{ id: k.id, allowed_ips: k.allowed_ips ?? [] }} base="/admin/api-keys" onSaved={() => void qc.invalidateQueries({ queryKey: ["admin", "api-keys"] })} />}
               {!k.revoked_at && (
                 <ConfirmAction description={t("apikeys.confirm_revoke")} confirmLabel={t("apikeys.revoke")} onConfirm={() => revoke.mutate(k.id)}>

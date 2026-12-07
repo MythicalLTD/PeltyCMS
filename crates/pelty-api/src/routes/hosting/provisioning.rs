@@ -235,7 +235,10 @@ pub async fn modules(
     State(s): State<AppState>,
     _p: RequirePermission<perms::ServersManage>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "items": s.provisioning.list() })))
+    Ok(Json(json!({
+        "items": s.provisioning.list(),
+        "client_action_catalog": pelty_provisioning::CLIENT_MODULE_ACTIONS,
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/servers", responses((status = 200), (status = 403)))]
@@ -413,6 +416,16 @@ pub async fn product_set(
         }
     }
     let config = b.config.unwrap_or_else(|| json!({}));
+    if let Some(m) = module {
+        let actions = s
+            .provisioning
+            .get(m)
+            .ok_or(AppError::Validation("error.unknown_module"))?
+            .custom_actions();
+        if let Err(code) = pelty_provisioning::validate_client_actions(&config, actions) {
+            return Err(AppError::Validation(code).into());
+        }
+    }
     db::set_product_module(&s.pool, id, module, b.server_id, &config).await?;
     let declared = module
         .and_then(|m| s.provisioning.get(m))

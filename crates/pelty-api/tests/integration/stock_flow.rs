@@ -97,3 +97,176 @@ async fn product_stock_limits_and_backorders() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+#[tokio::test]
+async fn product_stock_alerts_once_until_restocked() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let c = sess(&app, &st, "customer").await;
+    let (pid, _, _) = seed_product(&app, &admin).await;
+    let ah = admin.h();
+
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/stock-alerts",
+            Some(json!({"enabled": true, "threshold": -1})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/stock-alerts",
+            Some(json!({"enabled": true, "threshold": 5})),
+            &c.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/stock-alerts",
+        Some(json!({"enabled": true, "threshold": 5})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["threshold"], 5);
+
+    let surl = format!("/api/v1/admin/catalog/products/{pid}/stock");
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &surl,
+            Some(json!({"stock_enabled": true, "stock_qty": 3, "allow_backorder": false})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    let mine = |v: Vec<pelty_database::catalog::LowStockProduct>| {
+        v.into_iter()
+            .filter(|p| p.product_id.to_string() == pid)
+            .collect::<Vec<_>>()
+    };
+    let first = mine(
+        pelty_database::catalog::run_stock_alerts(&st.pool)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].stock_qty, 3);
+    assert!(
+        mine(
+            pelty_database::catalog::run_stock_alerts(&st.pool)
+                .await
+                .unwrap()
+        )
+        .is_empty(),
+        "sent once"
+    );
+
+    // Full job path mails staff with catalog.manage exactly once for this product.
+    let before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'admin_low_stock' AND payload->>'to' = $1",
+    )
+    .bind(&admin.email)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    let out = pelty_api::stock_alerts::run(&st).await.unwrap();
+    assert_eq!(out["sent"], 0, "already claimed by run_stock_alerts");
+    sqlx::query("DELETE FROM product_stock_alerts WHERE product_id = $1::uuid")
+        .bind(&pid)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+    let out = pelty_api::stock_alerts::run(&st).await.unwrap();
+    assert!(out["sent"].as_u64().unwrap() >= 1, "{out}");
+    let after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'admin_low_stock' AND payload->>'to' = $1",
+    )
+    .bind(&admin.email)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert!(after > before, "mailed admin");
+
+    // Restock above threshold clears the claim so a later dip alerts again.
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &surl,
+            Some(json!({"stock_enabled": true, "stock_qty": 20, "allow_backorder": false})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert!(mine(
+        pelty_database::catalog::run_stock_alerts(&st.pool)
+            .await
+            .unwrap()
+    )
+    .is_empty());
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &surl,
+            Some(json!({"stock_enabled": true, "stock_qty": 2, "allow_backorder": false})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        mine(
+            pelty_database::catalog::run_stock_alerts(&st.pool)
+                .await
+                .unwrap()
+        )
+        .len(),
+        1
+    );
+
+    assert!(pelty_api::stock_alerts::schedule(&st)
+        .await
+        .unwrap()
+        .is_some());
+    assert!(
+        pelty_api::stock_alerts::schedule(&st)
+            .await
+            .unwrap()
+            .is_none(),
+        "deduped per day"
+    );
+
+    let off = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/stock-alerts",
+        Some(json!({"enabled": false, "threshold": 5})),
+        &ah,
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+    assert!(pelty_database::catalog::run_stock_alerts(&st.pool)
+        .await
+        .unwrap()
+        .is_empty());
+}

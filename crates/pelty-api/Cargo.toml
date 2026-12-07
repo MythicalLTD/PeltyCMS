@@ -71,15 +71,18 @@ pelty-addon-registrar-opensrs = { path = "../../extensions/addons/reg-opensrs", 
 pelty-addon-registrar-godaddy = { path = "../../extensions/addons/reg-godaddy", default-features = false }
 pelty-addon-registrar-centralnic = { path = "../../extensions/addons/reg-centralnic", default-features = false }
 pelty-addon-registrar-generic = { path = "../../extensions/addons/reg-generic", default-features = false }
+pelty-addon-registrar-mock = { path = "../../extensions/addons/reg-mock", default-features = false }
 pelty-addon-gateway-stripe = { path = "../../extensions/addons/stripe", default-features = false }
 pelty-addon-gateway-paypal = { path = "../../extensions/addons/paypal", default-features = false }
 pelty-addon-gateway-mollie = { path = "../../extensions/addons/mollie", default-features = false }
+pelty-addon-gateway-payu = { path = "../../extensions/addons/payu", default-features = false }
 pelty-addon-gateway-razorpay = { path = "../../extensions/addons/razorpay", default-features = false }
 pelty-addon-gateway-gocardless = { path = "../../extensions/addons/gocardless", default-features = false }
 pelty-addon-gateway-crypto = { path = "../../extensions/addons/crypto", default-features = false }
 pelty-addon-gateway-paddle = { path = "../../extensions/addons/paddle", default-features = false }
 pelty-addon-gateway-adyen = { path = "../../extensions/addons/adyen", default-features = false }
-pelty-addon-gateway-amazon-pay = { path = "../../extensions/addons/amazon-pay", default-features = false }
+pelty-addon-gateway-worldpay = { path = "../../extensions/addons/worldpay", default-features = false }
+pelty-addon-gateway-twocheckout = { path = "../../extensions/addons/twocheckout", default-features = false }
 pelty-addon-gateway-manual = { path = "../../extensions/addons/manual", default-features = false }
 pelty-addon-gateway-custom = { path = "../../extensions/addons/custom", default-features = false }
 pelty-auth = { workspace = true }
@@ -94,3 +97,7 @@ sqlx = { workspace = true }
 [[test]]
 name = "integration"
 path = "tests/integration/main.rs"
+pelty-addon-gateway-skrill = { path = "../../extensions/addons/skrill", default-features = false }
+pelty-addon-gateway-checkout = { path = "../../extensions/addons/checkout", default-features = false }
+pelty-addon-gateway-nuvei = { path = "../../extensions/addons/nuvei", default-features = false }
+pelty-addon-gateway-amazon-pay = { path = "../../extensions/addons/amazon-pay", default-features = false }
