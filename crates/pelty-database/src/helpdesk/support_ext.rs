@@ -1,10 +1,13 @@
 //! Support extensions: department auto-reply + mailbox settings, spam
-//! rules, time tracking, KB tags and contact form messages.
+//! rules, time tracking (billable hours → invoice), KB tags and contact form messages.
 use crate::db_err;
+use crate::invoices::{self, NewItem};
+use crate::projects::entry_amount;
 use pelty_core::{AppError, AppResult};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 // ---- Department settings ----
@@ -200,12 +203,23 @@ pub struct TimeEntry {
     pub minutes: i32,
     pub note: String,
     pub billable: bool,
+    /// Hourly rate in the client's currency (0 = use invoice fallback rate).
+    pub hourly_rate: Decimal,
+    pub invoice_id: Option<Uuid>,
     pub created_at: OffsetDateTime,
+}
+
+fn check_rate(rate: Decimal) -> AppResult<()> {
+    if rate < Decimal::ZERO || rate > Decimal::from(1_000_000) || rate.scale() > 2 {
+        return Err(AppError::Validation("error.invalid_amount"));
+    }
+    Ok(())
 }
 
 pub async fn time_entries(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<TimeEntry>> {
     sqlx::query_as(
-        "SELECT e.id, e.ticket_id, e.staff_id, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS staff_name, e.minutes, e.note, e.billable, e.created_at
+        "SELECT e.id, e.ticket_id, e.staff_id, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS staff_name,
+                e.minutes, e.note, e.billable, e.hourly_rate, e.invoice_id, e.created_at
          FROM ticket_time_entries e LEFT JOIN users u ON u.id = e.staff_id WHERE e.ticket_id = $1 ORDER BY e.created_at",
     )
     .bind(ticket)
@@ -221,29 +235,136 @@ pub async fn add_time(
     minutes: i32,
     note: &str,
     billable: bool,
+    hourly_rate: Decimal,
 ) -> AppResult<Uuid> {
-    sqlx::query_scalar("INSERT INTO ticket_time_entries (ticket_id, staff_id, minutes, note, billable) VALUES ($1,$2,$3,$4,$5) RETURNING id")
-        .bind(ticket)
-        .bind(staff)
-        .bind(minutes)
-        .bind(note)
-        .bind(billable)
-        .fetch_one(pool)
-        .await
-        .map_err(db_err)
+    check_rate(hourly_rate)?;
+    sqlx::query_scalar(
+        "INSERT INTO ticket_time_entries (ticket_id, staff_id, minutes, note, billable, hourly_rate)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+    )
+    .bind(ticket)
+    .bind(staff)
+    .bind(minutes)
+    .bind(note)
+    .bind(billable)
+    .bind(hourly_rate)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
 }
 
+/// Invoiced entries are kept (they back an invoice line).
 pub async fn delete_time(pool: &PgPool, ticket: Uuid, id: Uuid) -> AppResult<()> {
-    let r = sqlx::query("DELETE FROM ticket_time_entries WHERE id = $1 AND ticket_id = $2")
-        .bind(id)
-        .bind(ticket)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    let locked: Option<bool> = sqlx::query_scalar(
+        "SELECT invoice_id IS NOT NULL FROM ticket_time_entries WHERE id = $1 AND ticket_id = $2",
+    )
+    .bind(id)
+    .bind(ticket)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    match locked {
+        None => return Err(AppError::NotFound),
+        Some(true) => return Err(AppError::Conflict("error.time_entry_locked")),
+        Some(false) => {}
+    }
+    let r = sqlx::query(
+        "DELETE FROM ticket_time_entries WHERE id = $1 AND ticket_id = $2 AND invoice_id IS NULL",
+    )
+    .bind(id)
+    .bind(ticket)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::Conflict("error.time_entry_locked"));
     }
     Ok(())
+}
+
+/// Invoice all unbilled billable time on the ticket (one line per entry).
+/// `fallback_rate` is used when an entry's own rate is 0.
+pub async fn invoice_time(
+    pool: &PgPool,
+    ticket: Uuid,
+    fallback_rate: Decimal,
+    due_days: i64,
+) -> AppResult<Uuid> {
+    check_rate(fallback_rate)?;
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let row: Option<(Option<Uuid>, i64, String)> =
+        sqlx::query_as("SELECT customer_id, number, subject FROM tickets WHERE id = $1 FOR UPDATE")
+            .bind(ticket)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    let (cust, number, subject) = row.ok_or(AppError::NotFound)?;
+    let cust = cust.ok_or(AppError::Conflict("error.ticket_no_client"))?;
+    let entries: Vec<(Uuid, i32, String, Decimal, Date)> = sqlx::query_as(
+        "SELECT id, minutes, note, hourly_rate, (created_at AT TIME ZONE 'UTC')::date
+         FROM ticket_time_entries
+         WHERE ticket_id = $1 AND billable AND invoice_id IS NULL
+         ORDER BY created_at FOR UPDATE",
+    )
+    .bind(ticket)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if entries.is_empty() {
+        return Err(AppError::Conflict("error.ticket_nothing_to_bill"));
+    }
+    let priced: Vec<(Uuid, i32, String, Decimal, Date)> = entries
+        .into_iter()
+        .map(|(id, m, note, rate, day)| {
+            let rate = if rate.is_zero() { fallback_rate } else { rate };
+            (id, m, note, rate, day)
+        })
+        .collect();
+    if priced.iter().any(|e| e.3.is_zero()) {
+        return Err(AppError::Conflict("error.ticket_nothing_to_bill"));
+    }
+    let cur: String = sqlx::query_scalar("SELECT currency::text FROM customers WHERE id = $1")
+        .bind(cust)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    let lines: Vec<NewItem> = priced
+        .iter()
+        .map(|(_, m, note, rate, d)| {
+            let dur = format!("{}h{:02}m", m / 60, m % 60);
+            NewItem {
+                description: format!(
+                    "Ticket #{number}: {subject} · {d} {dur}{}",
+                    if note.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", {note}")
+                    }
+                )
+                .chars()
+                .take(500)
+                .collect(),
+                quantity: Decimal::ONE,
+                unit_price: entry_amount(*rate, *m),
+                tax_rate: Decimal::ZERO,
+                service_id: None,
+                period: None,
+                auto_tax: true,
+            }
+        })
+        .collect();
+    let inv = invoices::create_draft(&mut tx, cust, &cur, None).await?;
+    invoices::add_items(&mut tx, inv, &cur, &lines).await?;
+    invoices::finalize(&mut tx, inv, due_days).await?;
+    let ids: Vec<Uuid> = priced.iter().map(|e| e.0).collect();
+    sqlx::query("UPDATE ticket_time_entries SET invoice_id = $2 WHERE id = ANY($1)")
+        .bind(&ids)
+        .bind(inv)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(inv)
 }
 
 // ---- KB tags ----

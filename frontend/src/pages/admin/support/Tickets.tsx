@@ -260,3 +260,10 @@ export function AdminTicketPage() {
     </div>
   );
 }
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+      const target = found.items.find((x) => String(x.number) === mergeNo.trim());
+                    <Select value="" onValueChange={(v) => { const c = canned?.items.find((x) => x.id === v); if (c) setBody((b) => (b ? `${b}\n\n${c.body}` : c.body)); }}>
+                      <SelectContent>{canned?.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
+          {data && <TicketTimeCard ticketId={data.ticket.id} customerId={data.ticket.customer_id} />}
+                  <Button variant="outline" disabled={!mergeNo || merge.isPending} onClick={() => merge.mutate()}>{t("tickets.merge")}</Button>

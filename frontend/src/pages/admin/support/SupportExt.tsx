@@ -344,3 +344,74 @@ export function TicketWatchersCard({ ticketId }: { ticketId: string }) {
     </Card>
   );
 }
+import { ArrowsClockwiseIcon, PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
+import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, unbilledTicketMinutes, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TicketTimeSummary } from "@/lib/support/supportExt";
+    onSuccess: (result) => setInboundToken(result.token), onError,
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <div className="grid gap-3">
+          <div className="flex items-center gap-2"><Switch id="ar" checked={f.auto_reply} onCheckedChange={(v) => set("auto_reply", v)} /><Label htmlFor="ar">{t("support_ext.auto_reply")}</Label></div>
+          {f.auto_reply && <Textarea aria-label={t("support_ext.auto_reply_text")} placeholder={t("support_ext.auto_reply_text")} value={f.auto_reply_text} onChange={(e) => set("auto_reply_text", e.target.value)} rows={3} />}
+          <div className="grid gap-1.5">
+            <Label>{t("support_ext.protocol")}</Label>
+            <Select value={f.pipe_protocol} onValueChange={(v) => setF((x) => ({ ...x, pipe_protocol: v as PipeProtocol, pipe_port: v === "none" ? x.pipe_port : defaultPort(v as PipeProtocol, x.pipe_tls) }))}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{PIPE_PROTOCOLS.map((p) => <SelectItem key={p} value={p}>{tCode(`support_ext.protocol.${p}`)}</SelectItem>)}</SelectContent>
+          {piped && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
+                <div className="grid gap-1.5"><Label htmlFor="ph">{t("support_ext.host")}</Label><Input id="ph" value={f.pipe_host} onChange={(e) => set("pipe_host", e.target.value)} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="pp">{t("support_ext.port")}</Label><Input id="pp" type="number" inputMode="numeric" value={f.pipe_port} onChange={(e) => set("pipe_port", Number(e.target.value))} /></div>
+              <div className="flex items-center gap-2"><Switch id="tls" checked={f.pipe_tls} onCheckedChange={(v) => setF((x) => ({ ...x, pipe_tls: v, pipe_port: defaultPort(x.pipe_protocol, v) }))} /><Label htmlFor="tls">{t("support_ext.tls")}</Label></div>
+              <div className="grid gap-1.5"><Label htmlFor="pu">{t("support_ext.username")}</Label><Input id="pu" autoComplete="off" value={f.pipe_username} onChange={(e) => set("pipe_username", e.target.value)} /></div>
+              <div className="grid gap-1.5"><Label htmlFor="pw">{t("support_ext.password")}</Label><Input id="pw" type="password" autoComplete="new-password" placeholder={dep.has_password ? t("support_ext.password_keep") : ""} value={f.pipe_password} onChange={(e) => set("pipe_password", e.target.value)} /></div>
+            </>
+          )}
+          <div className="flex items-center gap-2"><Switch id="guest-mail" checked={f.pipe_unknown_sender === "guest"} onCheckedChange={(v) => set("pipe_unknown_sender", v ? "guest" : "reject")} /><Label htmlFor="guest-mail">{t("support_ext.email_guests")}</Label></div>
+          <p className="text-xs text-muted-foreground">{t("support_ext.email_guests_hint")}</p>
+          <Button type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{t("support_ext.inbound_token_rotate")}</Button>
+          {inboundToken && <><p className="text-xs text-muted-foreground">{t("support_ext.inbound_token_hint")}</p><Textarea readOnly aria-label={t("support_ext.inbound_token_rotate")} value={inboundToken} /></>}
+        { header: t("support_ext.department"), primary: true, cell: (d) => <div className="min-w-0"><p className="font-medium">{d.name}</p><p className="truncate text-xs text-muted-foreground">{d.email || "-"}</p></div> },
+/** Staff time log for one ticket (admin ticket sidebar), with optional invoice. */
+export function TicketTimeCard({ ticketId, customerId }: { ticketId: string; customerId: string | null }) {
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<TicketTimeSummary>(`/admin/tickets/${ticketId}/time`) });
+  const [rate, setRate] = useState("");
+  const [billable, setBillable] = useState(true);
+  const add = useMutation({
+    mutationFn: () => {
+      const body: Record<string, string | number | boolean> = {
+        minutes: Number(minutes),
+        note,
+        billable,
+      };
+      if (rate.trim()) body.hourly_rate = rate.trim();
+      return api(`/admin/tickets/${ticketId}/time`, { method: "POST", body });
+    },
+    onSuccess: () => { setMinutes(""); setNote(""); setError(null); refresh(); },
+  const bill = useMutation({
+    mutationFn: () => {
+      const body: Record<string, string> = {};
+      if (rate.trim()) body.hourly_rate = rate.trim();
+      return api<{ invoice_id: string }>(`/admin/tickets/${ticketId}/invoice-time`, {
+        method: "POST",
+        body,
+      });
+    },
+    onSuccess: () => {
+      refresh();
+      toast.success(t("support_ext.invoiced"));
+      void qc.invalidateQueries({ queryKey: ["admin", "invoices"] });
+    },
+  const unbilled = data ? (data.unbilled_minutes ?? unbilledTicketMinutes(data.entries)) : 0;
+          <div className="flex flex-wrap gap-2">
+            <Input className="w-28" inputMode="decimal" aria-label={t("support_ext.hourly_rate")} placeholder={t("support_ext.hourly_rate")} value={rate} onChange={(e) => setRate(e.target.value)} />
+            <Input className="min-w-0 flex-1" aria-label={t("support_ext.note")} placeholder={t("support_ext.note")} value={note} onChange={(e) => setNote(e.target.value)} />
+                <p className="font-medium">
+                  {formatMinutes(e.minutes)}
+                  {e.invoice_id ? <Badge variant="secondary" className="ml-2">{t("support_ext.billed")}</Badge>
+                    : e.billable ? <Badge variant="outline" className="ml-2">{t("support_ext.billable")}</Badge>
+                      : <Badge variant="outline" className="ml-2">{t("support_ext.non_billable")}</Badge>}
+                </p>
+              {!e.invoice_id && <Button size="sm" variant="ghost" aria-label={t("common.delete")} onClick={() => del.mutate(e.id)}><TrashIcon aria-hidden /></Button>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+          <span>{t("support_ext.unbilled", { time: formatMinutes(unbilled) })}</span>
+          <Button size="sm" variant="outline" disabled={!unbilled || !customerId || bill.isPending} onClick={() => bill.mutate()}>{t("support_ext.invoice_time")}</Button>

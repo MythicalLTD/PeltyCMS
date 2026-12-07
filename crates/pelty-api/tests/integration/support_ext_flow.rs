@@ -271,7 +271,7 @@ async fn support_ext_end_to_end() {
         StatusCode::OK
     );
 
-    // Time tracking.
+    // Time tracking + billable hours → invoice.
     let r = call(
         &app,
         "POST",
@@ -285,7 +285,7 @@ async fn support_ext_end_to_end() {
         &app,
         "POST",
         &format!("/api/v1/admin/tickets/{tid}/time"),
-        Some(json!({"minutes": 30, "billable": true, "note": "debug"})),
+        Some(json!({"minutes": 90, "billable": true, "note": "debug", "hourly_rate": "50.00"})),
         &admin.h(),
     )
     .await;
@@ -298,6 +298,14 @@ async fn support_ext_end_to_end() {
     )
     .await;
     let e2 = r.body["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{tid}/time"),
+        Some(json!({"minutes": 7, "billable": true})),
+        &admin.h(),
+    )
+    .await;
     let r = call(
         &app,
         "GET",
@@ -309,9 +317,10 @@ async fn support_ext_end_to_end() {
     assert_eq!(
         (
             r.body["total_minutes"].as_i64(),
-            r.body["billable_minutes"].as_i64()
+            r.body["billable_minutes"].as_i64(),
+            r.body["unbilled_minutes"].as_i64()
         ),
-        (Some(45), Some(30))
+        (Some(112), Some(97), Some(97))
     );
     call(
         &app,
@@ -329,7 +338,7 @@ async fn support_ext_end_to_end() {
         &admin.h(),
     )
     .await;
-    assert_eq!(r.body["total_minutes"], 30);
+    assert_eq!(r.body["total_minutes"], 97);
     assert_eq!(
         call(
             &app,
@@ -341,6 +350,66 @@ async fn support_ext_end_to_end() {
         .await
         .status,
         StatusCode::FORBIDDEN
+    );
+    // 90 min @ 50 + 7 min @ fallback 50 = 75.00 + 5.83.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{tid}/invoice-time"),
+        Some(json!({"hourly_rate": "50.00"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let inv = r.body["invoice_id"].as_str().unwrap().to_string();
+    let sub: rust_decimal::Decimal =
+        sqlx::query_scalar("SELECT sum(amount) FROM invoice_items WHERE invoice_id = $1::uuid")
+            .bind(&inv)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(sub, "80.83".parse().unwrap());
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{tid}/invoice-time"),
+        Some(json!({"hourly_rate": "50.00"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("error.ticket_nothing_to_bill"))
+    );
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/tickets/{tid}/time"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["unbilled_minutes"], 0);
+    let billed = r.body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["invoice_id"] == inv.as_str())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/admin/tickets/{tid}/time/{billed}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
     );
 
     // Watchers: staff only; client replies notify them.

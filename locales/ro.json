@@ -6834,5 +6834,14 @@
   "sms.source_http": "HTTP gateway",
   "sms.source_memory": "Test memory",
   "sms.invoice_due_soon": "Invoice {{invoice_number}} due {{due_date}} ({{total}}). Pay: {{link}}",
-  "sms.service_suspended": "Service {{service}} suspended: {{reason}}. {{link}}"
+  "sms.service_suspended": "Service {{service}} suspended: {{reason}}. {{link}}",
+  "support_ext.hourly_rate": "Tarif orar",
+  "support_ext.billed": "Facturat",
+  "support_ext.non_billable": "Nefacturabil",
+  "support_ext.unbilled": "Nefacturat: {time}",
+  "support_ext.invoice_time": "Facturează timpul nefacturat",
+  "support_ext.invoiced": "Factură creată",
+  "error.ticket_nothing_to_bill": "Nu există timp facturabil nefacturat sau tariful orar este 0.",
+  "error.ticket_no_client": "Acest tichet nu are client de facturat.",
+  "audit.event.ticket.time_invoiced": "Timp pe tichet facturat"
 }

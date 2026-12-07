@@ -809,6 +809,7 @@ use utoipa::OpenApi;
         super::support_ext::time_list,
         super::support_ext::time_add,
         super::support_ext::time_del,
+        super::support_ext::invoice_time,
         super::support_ext::get_watchers,
         super::support_ext::put_watchers,
         super::support_ext::get_tags,

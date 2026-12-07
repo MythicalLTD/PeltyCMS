@@ -6834,5 +6834,14 @@
   "sms.source_http": "HTTP gateway",
   "sms.source_memory": "Test memory",
   "sms.invoice_due_soon": "Invoice {{invoice_number}} due {{due_date}} ({{total}}). Pay: {{link}}",
-  "sms.service_suspended": "Service {{service}} suspended: {{reason}}. {{link}}"
+  "sms.service_suspended": "Service {{service}} suspended: {{reason}}. {{link}}",
+  "support_ext.hourly_rate": "Hourly rate",
+  "support_ext.billed": "Billed",
+  "support_ext.non_billable": "Non-billable",
+  "support_ext.unbilled": "Unbilled: {time}",
+  "support_ext.invoice_time": "Invoice unbilled time",
+  "support_ext.invoiced": "Invoice created",
+  "error.ticket_nothing_to_bill": "There is no unbilled billable time, or the hourly rate is 0.",
+  "error.ticket_no_client": "This ticket has no client to bill.",
+  "audit.event.ticket.time_invoiced": "Ticket time invoiced"
 }

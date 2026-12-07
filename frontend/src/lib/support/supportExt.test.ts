@@ -22,3 +22,12 @@ describe("supportExt", () => {
     expect(inboundPipeCommand(id)).toBe(`pelty-server mail pipe --department ${id}`);
   });
 });
+import { defaultPort, formatMinutes, unbilledTicketMinutes, validEmail, type TimeEntry } from "./supportExt";
+const entry = (partial: Partial<TimeEntry>): TimeEntry => ({
+  id: "x", staff_name: null, minutes: 0, note: "", billable: true, hourly_rate: "0", invoice_id: null, created_at: "", ...partial,
+  it("unbilled minutes", () => {
+    expect(unbilledTicketMinutes([
+      entry({ id: "a", minutes: 30, billable: true, invoice_id: null }),
+      entry({ id: "b", minutes: 20, billable: false }),
+      entry({ id: "c", minutes: 10, billable: true, invoice_id: "inv" }),
+    ])).toBe(30);
