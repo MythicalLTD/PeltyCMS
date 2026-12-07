@@ -51,6 +51,9 @@ pub struct Order {
     pub currency: String,
     pub total: Decimal,
     pub invoice_id: Option<Uuid>,
+    /// Set when this order was created by accepting a quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_id: Option<Uuid>,
     /// Status of the order's invoice, so an accepted-but-unpaid order can be
     /// shown as awaiting payment.
     pub invoice_status: Option<String>,
@@ -60,7 +63,7 @@ pub struct Order {
     pub created_at: OffsetDateTime,
 }
 
-const COLS: &str = "id, number, customer_id, status, currency::text AS currency, total, invoice_id, \
+const COLS: &str = "id, number, customer_id, status, currency::text AS currency, total, invoice_id, quote_id, \
     (SELECT i.status::text FROM invoices i WHERE i.id = orders.invoice_id) AS invoice_status, approved_at, created_at";
 
 /// Validate cart, price every line from the catalog (never from the client),
@@ -916,3 +919,127 @@ pub(crate) async fn record_status_change(
     .map_err(db_err)?;
     Ok(())
 }
+use sqlx::{FromRow, PgPool};
+/// One addon on a cart line: bare UUID (qty 1) or `{addon_id, quantity}`.
+#[serde(untagged)]
+pub enum CartAddon {
+    Id(Uuid),
+    Qty {
+        addon_id: Uuid,
+        #[serde(default = "cart_addon_one")]
+        quantity: i32,
+    },
+fn cart_addon_one() -> i32 {
+    1
+impl CartAddon {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Self::Id(id) => *id,
+            Self::Qty { addon_id, .. } => *addon_id,
+    pub fn quantity(&self) -> i32 {
+        match self {
+            Self::Id(_) => 1,
+            Self::Qty { quantity, .. } => *quantity,
+    /// Addons ordered with this parent product (WHMCS product addons).
+    /// Accepts `["uuid"]` or `[{"addon_id":"…","quantity":2}]`.
+    pub addons: Vec<CartAddon>,
+impl CartItem {
+    /// Normalized addon id → quantity for quoting.
+    pub fn addon_qty(&self) -> AppResult<Vec<(Uuid, i32)>> {
+        let pairs: Vec<(Uuid, i32)> = self.addons.iter().map(|a| (a.id(), a.quantity())).collect();
+        addons::normalize_selection(&[], &pairs)
+const COLS: &str = "id, number, customer_id, status, currency::text AS currency, total, invoice_id, \
+        let extras = addons::quote_qty(
+            &it.cycle,
+            &it.addon_qty()?,
+        .await?;
+        let up = credit.as_ref().map_or(Decimal::ZERO, |c| c.amount);
+        let mut discount = match &coupon {
+            Some(c) if c.applies_to(q.product_id) => {
+                coupons::line_discount(&c.kind, c.value, base, exp)
+        if let Some(c) = coupon
+            .as_ref()
+            .filter(|c| c.applies_addons && c.applies_to(q.product_id))
+            discount += extras
+                .iter()
+                .filter(|a| a.cycle != "one_time")
+                .map(|a| coupons::line_discount(&c.kind, c.value, a.line_amount(), exp))
+                .sum::<Decimal>();
+            Some(c) if c.recurring && q.cycle != "one_time" => discount,
+        if let Some(b) = bundle.filter(|b| b.items.contains(&idx)) {
+            let d = coupons::line_discount(
+                "percent",
+                b.percent,
+                (base - discount).max(Decimal::ZERO),
+                exp,
+            );
+            bundle_total += d;
+            used[idx] += d;
+            line_bundle = d;
+        if let Some((_, pct)) = &group {
+            let base = base + extras.iter().map(|a| a.line_amount()).sum::<Decimal>() - discount;
+            let d = coupons::line_discount("percent", *pct, base, exp);
+            group_total += d;
+            used[idx] += d;
+        sqlx::query("INSERT INTO order_items (id, order_id, product_id, cycle, amount, setup_fee, config, custom_fields, discount, recurring_discount, promo_cycles, bundle_discount, gift_to, upgrade_credit) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
+            .bind(coupon.as_ref().filter(|c| c.recurring).and_then(|c| c.recurring_cycles))
+        if let Some(c) = credit {
+            crate::tiers::record(&mut tx, item_id, c).await?;
+            unit_price: q.amount,
+        if let Some(c) = credit {
+                description: format!("Upgrade credit: {} (from {})", q.product_name, c.from_name),
+                unit_price: -c.amount,
+        if q.setup_fee > Decimal::ZERO {
+            sqlx::query(
+                "INSERT INTO order_item_addons (order_item_id, addon_id, cycle, amount, setup_fee, quantity) VALUES ($1,$2,$3,$4,$5,$6)",
+            )
+            .bind(a.addon_id)
+            .bind(&a.cycle)
+            .bind(a.amount)
+            .bind(a.setup_fee)
+            .bind(a.quantity)
+            let qty = Decimal::from(a.quantity);
+                quantity: qty,
+        let mut left = (q.amount - used[idx]).max(Decimal::ZERO);
+        for d in addon_discounts.iter().filter(|d| d.item == idx) {
+            let amt = d.amount.round_dp(exp).min(left);
+            if amt <= Decimal::ZERO {
+                continue;
+            left -= amt;
+            addon_total += amt;
+                description: format!("{}, {}", d.label, q.product_name),
+                unit_price: -amt,
+    let items: Vec<(Uuid, Uuid, String, Decimal, Decimal, Option<i32>)> = sqlx::query_as("SELECT id, product_id, cycle, amount, recurring_discount, promo_cycles FROM order_items WHERE order_id = $1")
+        .fetch_all(&mut *tx)
+    for (item_id, product, cyc, full, rd, cycles) in items {
+        let next = cycle::months(&cyc).map(|m| cycle::add_months(today, m));
+        // recorded with a zero recurring amount. Amount is unit × quantity.
+            "INSERT INTO service_addons (id, service_id, addon_id, cycle, recurring_amount, quantity)
+             SELECT gen_random_uuid(), $1, addon_id, cycle,
+                    CASE WHEN cycle = 'one_time' THEN 0 ELSE amount * quantity END,
+                    quantity
+pub async fn cancel(pool: &PgPool, id: Uuid, fraud: bool) -> AppResult<Order> {
+    .bind(if fraud { "fraud" } else { "cancelled" })
+pub async fn reopen(pool: &PgPool, id: Uuid) -> AppResult<Order> {
+    let o: Order = sqlx::query_as(sqlx::AssertSqlSafe(format!("UPDATE orders SET status = 'pending' WHERE id = $1 AND status IN ('cancelled','fraud') RETURNING {COLS}")))
+        .ok_or(AppError::Conflict("error.order_not_cancelled"))?;
+#[cfg(test)]
+mod cart_addon_tests {
+    use super::*;
+    #[test]
+    fn deserializes_bare_ids_and_qty_objects() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let item: CartItem = serde_json::from_value(serde_json::json!({
+            "product_id": a,
+            "cycle": "monthly",
+            "addons": [a, {"addon_id": b, "quantity": 3}]
+        }))
+        .unwrap();
+        assert_eq!(item.addons.len(), 2);
+        assert_eq!(item.addons[0].id(), a);
+        assert_eq!(item.addons[0].quantity(), 1);
+        assert_eq!(item.addons[1].id(), b);
+        assert_eq!(item.addons[1].quantity(), 3);
+        let qty = item.addon_qty().unwrap();
+        assert!(qty.contains(&(a, 1)) && qty.contains(&(b, 3)));

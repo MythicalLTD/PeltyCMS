@@ -127,6 +127,27 @@ impl DomainService {
         domains::mark_active(&self.pool, id, registered_on, expires_on).await
     }
 
+    /// Same as [`domains::mark_transferring`].
+    pub async fn mark_transferring(&self, id: Uuid, expires_on: Date) -> AppResult<()> {
+        domains::mark_transferring(&self.pool, id, expires_on).await
+    }
+
+    /// Same as [`domains::set_transfer_status`].
+    pub async fn set_transfer_status(
+        &self,
+        id: Uuid,
+        status: &str,
+        detail: Option<&str>,
+        domain_status: Option<&str>,
+    ) -> AppResult<()> {
+        domains::set_transfer_status(&self.pool, id, status, detail, domain_status).await
+    }
+
+    /// Same as [`domains::transferring_batch`].
+    pub async fn transferring_batch(&self, limit: i64) -> AppResult<Vec<Domain>> {
+        domains::transferring_batch(&self.pool, limit).await
+    }
+
     /// Same as [`domains::mark_error`].
     pub async fn mark_error(&self, id: Uuid, err: &str, fatal: bool) -> AppResult<()> {
         domains::mark_error(&self.pool, id, err, fatal).await
@@ -228,8 +249,13 @@ impl DomainService {
     }
 
     /// Same as [`domains::sync_batch`].
-    pub async fn sync_batch(&self, limit: i64) -> AppResult<Vec<Domain>> {
-        domains::sync_batch(&self.pool, limit).await
+    pub async fn sync_batch(&self, limit: i64, stale_hours: i64) -> AppResult<Vec<Domain>> {
+        domains::sync_batch(&self.pool, limit, stale_hours).await
+    }
+
+    /// Same as [`domains::sync_status_counts`].
+    pub async fn sync_status_counts(&self, stale_hours: i64) -> AppResult<(i64, i64, i64)> {
+        domains::sync_status_counts(&self.pool, stale_hours).await
     }
 
     /// Same as [`domains::bulk_adjust_prices`].

@@ -56,6 +56,7 @@ export const ADMIN_NAV: NavCategory[] = [
   ] },
   { id: "products", label: "navcat.products", icon: PackageIcon, items: [
     { to: "/admin/products", label: "nav.products", desc: "navdesc.admin_products", icon: PackageIcon, primary: true },
+    { to: "/admin/product-addons", label: "nav.product_addons", desc: "navdesc.admin_product_addons", icon: StackIcon },
     { to: "/admin/services", label: "nav.services", desc: "navdesc.admin_services", icon: HardDrivesIcon, primary: true },
     { to: "/admin/orders", label: "nav.orders", desc: "navdesc.admin_orders", icon: ShoppingCartIcon, primary: true },
     { to: "/admin/servers", label: "nav.servers", desc: "navdesc.admin_servers", icon: ComputerTowerIcon, primary: true },
@@ -81,6 +82,7 @@ export const ADMIN_NAV: NavCategory[] = [
   ] },
   { id: "support", label: "navcat.support", icon: LifebuoyIcon, items: [
     { to: "/admin/tickets", label: "nav.tickets", desc: "navdesc.admin_tickets", icon: LifebuoyIcon, primary: true },
+    { to: "/admin/ticket-followups", label: "nav.ticket_followups", desc: "navdesc.admin_ticket_followups", icon: ClockCountdownIcon },
     { to: "/admin/live-chat", label: "nav.live_chat", desc: "navdesc.admin_live_chat", icon: ChatsCircleIcon, primary: true },
     { to: "/admin/content", label: "nav.content", desc: "navdesc.admin_content", icon: NewspaperIcon, primary: true },
     { to: "/admin/client-announcements", label: "nav.client_announcements", desc: "navdesc.admin_client_announcements", icon: MegaphoneIcon },
@@ -170,6 +172,7 @@ export const CLIENT_NAV_TREE: NavCategory[] = [
     { to: "/messages", label: "nav.market_messages", desc: "navdesc.market_messages", icon: ChatsCircleIcon },
     { to: "/projects", label: "nav.projects", desc: "navdesc.projects", icon: KanbanIcon },
     { to: "/verification", label: "nav.kyc", desc: "navdesc.kyc", icon: IdentificationCardIcon },
+    { to: "/documents", label: "nav.client_documents", desc: "navdesc.client_documents", icon: FolderOpenIcon, primary: true },
     { to: "/kb", label: "nav.kb", desc: "navdesc.kb", icon: BookOpenTextIcon, primary: true },
     { to: "/announcements", label: "nav.announcements", desc: "navdesc.announcements", icon: MegaphoneIcon, primary: true },
     { to: "/network-status", label: "nav.network_status", desc: "navdesc.network_status", icon: PulseIcon, primary: true },
@@ -229,3 +232,5 @@ export function hubLeaves(scope: NavScope, cat: NavCategory, enabled?: ReadonlyS
   const extra = (cat.related ?? []).map((to) => all.find((l) => l.to === to)).filter((l): l is FlatLeaf => !!l);
   return [...cat.items, ...extra].filter((l) => !enabled || routeAllowed(l.to, enabled));
 }
+  ArrowFatLinesUpIcon, ArrowsLeftRightIcon, TerminalWindowIcon, BankIcon, BellRingingIcon, BookOpenTextIcon, BrowserIcon, BuildingsIcon, CalendarDotsIcon, ChartBarIcon, ChartLineUpIcon, ChatsCircleIcon, CheckSquareIcon, KanbanIcon, ClockCountdownIcon, CodeIcon, ComputerTowerIcon, CreditCardIcon, CrownIcon, CurrencyCircleDollarIcon, DatabaseIcon, EnvelopeIcon, EnvelopeSimpleIcon, FileTextIcon, FolderOpenIcon, GameControllerIcon, GaugeIcon, GearSixIcon, GiftIcon, GlobeIcon, HandshakeIcon, HardDrivesIcon, HeartIcon, HeartbeatIcon, IdentificationBadgeIcon, IdentificationCardIcon, KeyIcon, LifebuoyIcon, ListChecksIcon, ListMagnifyingGlassIcon, LockKeyIcon, MegaphoneIcon, NewspaperIcon, NotePencilIcon, NotebookIcon, PackageIcon, PaletteIcon, PaperPlaneTiltIcon, PercentIcon, PlugsConnectedIcon, PulseIcon, PuzzlePieceIcon, QueueIcon, ReceiptIcon, RocketLaunchIcon, ScrollIcon, ShieldCheckIcon, ShieldWarningIcon, ShoppingCartIcon, SignInIcon, SlidersHorizontalIcon, SquaresFourIcon, StackIcon, StarIcon, StorefrontIcon, TextboxIcon, TicketIcon, TranslateIcon, UploadSimpleIcon, UserCircleIcon, UserGearIcon, UsersIcon, UsersThreeIcon, WalletIcon, XCircleIcon,
+    { to: "/admin/client-banners", label: "nav.client_banners", desc: "navdesc.admin_client_banners", icon: MegaphoneIcon },

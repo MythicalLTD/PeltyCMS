@@ -624,3 +624,101 @@ async fn fraudlabs_http_hook_scores_orders() {
         &format!("/api/v1/admin/fraud/checks?order_id={order2}"),
     assert_eq!(q.body["items"][0]["score"], json!(0));
     assert_eq!(q.body["items"][0]["reasons"], json!([]));
+/// WHMCS Set Back to Pending: clear an automatic reject hold with a reason,
+/// and marking fraud from the order page closes an open review.
+async fn fraud_manual_override_and_cancel_closes_review() {
+    let put = call(
+            "enabled": true, "review_score": 40, "reject_score": 50,
+            "max_orders_per_ip_day": 0, "max_orders_per_customer_day": 0,
+            "max_customers_per_ip": 0, "blocked_countries": ["KP"]
+    assert_eq!(put.status, StatusCode::OK, "{:?}", put.body);
+    // Automatic reject → fraud status; override requires a note and clears the check.
+    let rejected = sess(&app, &st, "customer").await;
+    call(
+        "/api/v1/client/profile",
+        Some(json!({"country": "KP", "first_name": "K"})),
+        &rejected.h(),
+        &rejected.h(),
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+    let order_id: String = sqlx::query_scalar(
+        "SELECT o.id::text FROM orders o JOIN customers c ON c.id = o.customer_id JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1 ORDER BY o.created_at DESC LIMIT 1",
+    .bind(&rejected.email)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    let st_kp: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1::uuid")
+        .bind(&order_id)
+        .fetch_one(&st.pool)
+        .unwrap();
+    let no_note = call(
+        &format!("/api/v1/admin/orders/{order_id}/pending"),
+        Some(json!({})),
+        (no_note.status, no_note.body["error"]["code"].clone()),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("error.fraud_override_reason")
+    let cleared = call(
+        &format!("/api/v1/admin/orders/{order_id}/pending"),
+        Some(json!({"note": "known good customer"})),
+    assert_eq!(cleared.status, StatusCode::OK, "{:?}", cleared.body);
+    assert_eq!(cleared.body["status"], "pending");
+            cleared.body["fraud_check"]["decision"].clone(),
+            cleared.body["fraud_check"]["review_note"].clone()
+        (json!("approved"), json!("known good customer"))
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'fraud.hold_cleared' AND target = $1",
+    .bind(&order_id)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    // Open review → cancel as fraud from the order page closes the check.
+    let held = sess(&app, &st, "customer").await;
+    call(
+        "/api/v1/client/profile",
+        Some(json!({"country": "FR", "first_name": "F"})),
+        &held.h(),
+    // FR alone is not enough without the hook; use a disposable domain heuristic.
+    let put = call(
+            "enabled": true, "review_score": 40, "reject_score": 90,
+            "max_orders_per_ip_day": 0, "max_orders_per_customer_day": 0,
+            "max_customers_per_ip": 0, "disposable_email_score": 50,
+            "disposable_domains": ["hold.test"]
+    assert_eq!(put.status, StatusCode::OK, "{:?}", put.body);
+        .bind(&held.email)
+        .bind(format!("{}@hold.test", uuid::Uuid::new_v4().simple()))
+        .execute(&st.pool)
+        .unwrap();
+    let r = call(&app, "POST", "/api/v1/client/orders", Some(body), &held.h()).await;
+    let hold_order = r.body["order"]["id"].as_str().unwrap().to_string();
+        &format!("/api/v1/admin/fraud/checks?order_id={hold_order}&open=true"),
+    assert_eq!(q.body["items"].as_array().unwrap().len(), 1, "{:?}", q.body);
+    let check_id = q.body["items"][0]["id"].as_str().unwrap().to_string();
+    let cancel = call(
+        &format!("/api/v1/admin/orders/{hold_order}/cancel"),
+        Some(json!({"fraud": true, "note": "confirmed chargeback ring"})),
+    assert_eq!(cancel.status, StatusCode::OK, "{:?}", cancel.body);
+    assert_eq!(cancel.body["status"], "fraud");
+            cancel.body["fraud_check"]["decision"].clone(),
+            cancel.body["fraud_check"]["review_note"].clone()
+        (json!("rejected"), json!("confirmed chargeback ring"))
+        &format!("/api/v1/admin/fraud/checks/{check_id}"),
+    assert_eq!(c.body["decision"], "rejected");
+    let _ = call(
+    ) -> pelty_api::fraud::BoxFuture<'a, Result<pelty_api::fraud::HookOutcome, String>> {
+                Ok(pelty_api::fraud::HookOutcome {
+                    hits: vec![pelty_api::fraud::Hit {
+                        rule: "fr".into(),
+                        score: 55,
+                    }],
+                    signals: json!({}),
+                })
+                Ok(pelty_api::fraud::HookOutcome::default())
+        row["signals"]["http_hook"]["fraudlabspro_status"],
+        json!("REVIEW")
+        row["signals"]["http_hook"]["fraudlabspro_id"],
+        json!("20260101-ABC")
+        sqlx::query_scalar::<_, String>("SELECT status FROM orders WHERE id = $1::uuid")
+            .bind(&order_id)
+            .fetch_one(&st.pool)
+            .unwrap(),
+        "fraud"

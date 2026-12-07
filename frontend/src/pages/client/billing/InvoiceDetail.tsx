@@ -1,7 +1,7 @@
 import { invoiceLabel } from "@/lib/billing/billing";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { PageHeader } from "@/components/PageHeader";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { RelatedDocsCard, UblButton } from "@/components/billing/DebitNotes";
 import { docTitleKey } from "@/lib/billing/einvoice";
@@ -55,7 +55,16 @@ function BankInstructions({ i }: { i: Instructions }) {
 
 export { BankInstructions };
 
-export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; showBalance?: boolean }) {
+export function InvoiceLines({
+  d,
+  showBalance = true,
+  lineActions,
+}: {
+  d: InvoiceDetail;
+  showBalance?: boolean;
+  /** Optional staff actions rendered beside each line description. */
+  lineActions?: (item: InvoiceDetail["items"][number]) => ReactNode;
+}) {
   const { t, lang } = useI18n();
   const m = (v: string) => formatMoney(v, d.invoice.currency, lang);
   const qty = (q: string) => formatNumber(q, lang);
@@ -67,12 +76,24 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
     [t("billing.total"), m(d.invoice.total), true],
     ...(showBalance ? [[t("billing.balance"), m(d.balance), false] as [string, string, boolean]] : []),
   ];
+  const desc = (i: InvoiceDetail["items"][number]) => (
+    <div className="flex min-w-0 items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <span className="break-words">{i.description}</span>
+        {i.notes?.trim() ? (
+          <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{i.notes}</p>
+        ) : null}
+      </div>
+      {lineActions?.(i)}
+    </div>
+  );
   return (
     <>
-      {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
+      {(d.invoice.reverse_charge || d.invoice.tax_inclusive || d.invoice.customer_snapshot?.tax_exempt === true) && (
         <div className="flex flex-col gap-1 border-b px-4 py-3 text-sm text-muted-foreground" data-testid="tax-notes">
           {d.invoice.reverse_charge && <p>{t("billing.reverse_charge")}</p>}
           {d.invoice.tax_inclusive && <p>{t("billing.tax_inclusive")}</p>}
+          {d.invoice.customer_snapshot?.tax_exempt === true && <p>{t("profile.tax_exempt_notice")}</p>}
           {typeof d.invoice.customer_snapshot?.vat_number === "string" && d.invoice.customer_snapshot.vat_number && <p>{t("billing.vat_number")}: <span className="font-mono">{d.invoice.customer_snapshot.vat_number}</span></p>}
         </div>
       )}
@@ -81,7 +102,7 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
           <TableHeader><TableRow><Th>{t("billing.description")}</Th><Th className="text-right">{t("billing.quantity")}</Th><Th className="text-right">{t("billing.unit_price")}</Th><Th className="text-right">{t("billing.amount")}</Th></TableRow></TableHeader>
           <TableBody>
             {d.items.map((i) => (
-              <TableRow key={i.id}><Td>{i.description}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
+              <TableRow key={i.id}><Td>{desc(i)}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
             ))}
             {totals.map(([k, v, strong]) => (
               <TableRow key={k}><Td colSpan={3} className={strong ? "text-right font-medium" : "text-right text-muted-foreground"}>{k}</Td><Td className={`whitespace-nowrap text-right tabular-nums ${strong ? "font-medium" : ""}`}>{v}</Td></TableRow>
@@ -93,7 +114,7 @@ export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; show
         <ul className="divide-y border-t">
           {d.items.map((i) => (
             <li key={i.id} className="flex flex-col gap-1 px-4 py-3 text-sm">
-              <span className="break-words">{i.description}</span>
+              {desc(i)}
               <span className="flex justify-between gap-3 text-muted-foreground"><span className="tabular-nums">{qty(i.quantity)} × {m(i.unit_price)}</span><span className="whitespace-nowrap font-medium tabular-nums text-foreground">{m(i.amount)}</span></span>
             </li>
           ))}
@@ -127,6 +148,7 @@ export function ClientInvoicePage() {
   const creditBal = creditIn(credit.data, inv.currency);
   const usable = applicable(creditBal, data.balance);
   const facts: [string, string][] = [
+    [t("billing.currency"), inv.currency],
     [t("billing.issued"), formatDate(inv.issued_at, lang)],
     [t("billing.due"), formatDate(inv.due_at, lang)],
     [t("billing.paid_at"), formatDate(inv.paid_at, lang)],
@@ -260,3 +282,43 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
     </Card>
   );
 }
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { formatDate, formatMoney, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
+export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; showBalance?: boolean }) {
+              <TableRow key={i.id}><Td>{i.description}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
+              <span className="break-words">{i.description}</span>
+      {inv.status === "unpaid" && inv.kind === "invoice" && (
+                <ApplyCreditDialog
+                  scope="client"
+                  invoiceId={inv.id}
+                  currency={inv.currency}
+                  balance={data.balance}
+                  trigger={
+                    <Button variant="secondary" data-testid="apply-credit">
+                      <CoinsIcon aria-hidden />{t("credit.apply", { amount: m(usable) })}
+                    </Button>
+                  }
+                />
+import { useState } from "react";
+  const snap = d.invoice.customer_snapshot;
+  const snapVat = typeof snap?.vat_number === "string" ? snap.vat_number.trim() : "";
+  const snapTax = typeof snap?.tax_id === "string" ? snap.tax_id.trim() : "";
+  const showTaxNotes = !!(d.invoice.reverse_charge || d.invoice.tax_inclusive || snapVat || snapTax);
+      {showTaxNotes && (
+          {snapVat ? <p>{t("billing.vat_number")}: <span className="font-mono">{snapVat}</span></p> : null}
+          {snapTax ? <p>{t("profile.tax_id")}: <span className="font-mono">{snapTax}</span></p> : null}
+  const usable = applicable(creditIn(credit.data, inv.currency), data.balance);
+import { CreditCardIcon, FilePdfIcon } from "@phosphor-icons/react";
+      {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
+  const usable = data ? applicable(creditIn(credit.data, inv.currency), data.balance) : "0";
+          <CardContent className="flex flex-col gap-2 [&_button]:min-h-11 sm:[&_button]:min-h-9">
+            {usable !== "0" && (
+              <ApplyCreditDialog
+                scope="client"
+                invoiceId={inv.id}
+                currency={inv.currency}
+                balance={data.balance}
+              />
+            <Button asChild data-testid="pay-link"><Link to={`/invoices/${inv.id}/pay`}><CreditCardIcon aria-hidden />{t("billing.pay")}</Link></Button>

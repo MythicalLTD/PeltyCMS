@@ -114,3 +114,26 @@ pub async fn delete_appointment(
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+    /// `scheduled` (default), `completed`, `cancelled`, or `all`
+    pub status: Option<String>,
+    /// Filter by assigned staff user id
+    pub assigned_to: Option<Uuid>,
+        "items": appointments::list(
+            &s.pool,
+            from,
+            to,
+            q.status.as_deref(),
+            q.assigned_to,
+        .await?
+        json!({
+            "customer_id": b.customer_id,
+            "scheduled_on": b.scheduled_on.map(|d| d.to_string()),
+            "starts_at": b.starts_at.map(|t| t.to_string()),
+            "status": b.status,
+        }),
+        json!({
+            "customer_id": b.customer_id,
+            "scheduled_on": b.scheduled_on.map(|d| d.to_string()),
+            "starts_at": b.starts_at.map(|t| t.to_string()),
+            "status": b.status,
+        }),

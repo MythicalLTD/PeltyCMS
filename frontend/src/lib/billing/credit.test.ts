@@ -79,3 +79,18 @@ describe("credit helpers", () => {
     expect(pdfUrl("client", "abc")).toBe("/api/v1/client/invoices/abc/pdf");
   });
 });
+    expect(applyCreditBody("  ")).toEqual({});
+    expect(isApplyAmount("20.00", "20")).toBe(true);
+    expect(isApplyAmount("1.001", "20")).toBe(false);
+import { applicable, applyCreditDefault, cmpDec, creditIn, isAdjustment, pdfUrl } from "./credit";
+  it("defaults apply-credit from preference and balances", () => {
+    expect(applyCreditDefault("10", "5", true)).toBe(true);
+    expect(applyCreditDefault("10", "5", false)).toBe(false);
+    expect(applyCreditDefault("0", "5", true)).toBe(false);
+    expect(applyCreditDefault("10", "0", true)).toBe(false);
+  applyCreditDefault,
+function labelTCode(k: string) {
+  it("defaults pay-path apply-credit from preference and balances", () => {
+    expect(creditKindLabel("applied", "goodwill", labelTCode)).toBe("goodwill");
+    expect(creditKindLabel("applied", "  ", labelTCode)).toBe("Applied to invoice");
+    expect(creditKindLabel("mystery", "", labelTCode)).toBe("mystery");

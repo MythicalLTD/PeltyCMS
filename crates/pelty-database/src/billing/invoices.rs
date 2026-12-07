@@ -820,11 +820,26 @@ pub async fn set_provider_ref(
 #[derive(Debug, Clone, Serialize)]
 pub struct Applied {
     pub payment_id: Uuid,
+    /// Primary invoice (`payments.invoice_id`); for multi-pay this is the first target.
     pub invoice_id: Uuid,
     /// True if this call was a replay and changed nothing.
     pub duplicate: bool,
-    /// True if this call moved the invoice to `paid`.
+    /// True if this call moved at least one invoice to `paid`.
     pub invoice_paid: bool,
+    /// Invoices newly moved to `paid` by this apply (empty on replay).
+    #[serde(default)]
+    pub paid_invoice_ids: Vec<Uuid>,
+}
+
+/// Invoice ids covered by a multi-pay checkout (`payment_targets`), ordered.
+pub async fn payment_target_ids(pool: &PgPool, payment_id: Uuid) -> AppResult<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT invoice_id FROM payment_targets WHERE payment_id = $1 ORDER BY invoice_id",
+    )
+    .bind(payment_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// Credit a payment exactly once. Single-invoice payments use `payments.invoice_id`;
@@ -846,6 +861,7 @@ pub(crate) async fn apply_locked(tx: &mut Tx<'_>, payment_id: Uuid) -> AppResult
             invoice_id: primary_id,
             duplicate: true,
             invoice_paid: false,
+            paid_invoice_ids: vec![],
         });
     }
     let mut targets: Vec<(Uuid, Decimal)> = sqlx::query_as(
@@ -868,7 +884,7 @@ pub(crate) async fn apply_locked(tx: &mut Tx<'_>, payment_id: Uuid) -> AppResult
         .execute(&mut **tx)
         .await
         .map_err(db_err)?;
-    let mut any_newly_paid = false;
+    let mut paid_invoice_ids = Vec::new();
     for (invoice_id, amount) in &targets {
         let inv: (String, String) =
             sqlx::query_as("SELECT status, currency::text FROM invoices WHERE id = $1 FOR UPDATE")
@@ -896,14 +912,15 @@ pub(crate) async fn apply_locked(tx: &mut Tx<'_>, payment_id: Uuid) -> AppResult
         .map_err(db_err)?;
         if now_paid {
             number_if_proforma(tx, *invoice_id).await?;
-            any_newly_paid = true;
+            paid_invoice_ids.push(*invoice_id);
         }
     }
     Ok(Applied {
         payment_id,
         invoice_id: primary_id,
         duplicate: false,
-        invoice_paid: any_newly_paid,
+        invoice_paid: !paid_invoice_ids.is_empty(),
+        paid_invoice_ids,
     })
 }
 
@@ -968,6 +985,7 @@ pub async fn record_payment(
                     invoice_id,
                     duplicate: true,
                     invoice_paid: false,
+                    paid_invoice_ids: vec![],
                 },
                 _ => return Err(AppError::Conflict("error.idempotency_conflict")),
             }
@@ -1147,3 +1165,19 @@ mod credit_note_opts_tests {
         assert!(credit_opts_ok(&CreditNoteOpts::default()).is_ok());
     }
 }
+    /// Client-visible line note (PDF + client invoice view).
+    pub notes: String,
+        "SELECT id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount,
+                service_id, period_start, period_end
+/// Credit-note groundwork: a finalized credit note mirroring a paid invoice's
+/// lines; the original is marked refunded. Money movement (gateway refund)
+/// is a separate step.
+pub async fn credit_note(pool: &PgPool, invoice_id: Uuid) -> AppResult<Invoice> {
+    sqlx::query("INSERT INTO invoices (id, kind, credit_for, customer_id, currency) VALUES ($1, 'credit_note', $2, $3, $4)")
+        "INSERT INTO invoice_items (id, invoice_id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+         SELECT gen_random_uuid(), $1, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
+         FROM invoice_items WHERE invoice_id = $2",
+    recompute(&mut tx, id).await?;
+    sqlx::query("UPDATE invoices c SET tax_inclusive = o.tax_inclusive, reverse_charge = o.reverse_charge, tax_breakdown = o.tax_breakdown,
+            customer_snapshot = o.customer_snapshot FROM invoices o WHERE c.id = $1 AND o.id = $2")
+    sqlx::query("UPDATE invoices SET status = 'refunded' WHERE id = $1")

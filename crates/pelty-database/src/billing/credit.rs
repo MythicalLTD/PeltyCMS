@@ -2,7 +2,7 @@
 //! credit is spent by applying it to an unpaid invoice, which records a
 //! `credit` gateway payment through the normal (exactly-once) payment path.
 use crate::{
-    db_err,
+    add_funds, db_err,
     invoices::{self, Applied, Tx},
 };
 use pelty_core::{AppError, AppResult};
@@ -13,6 +13,40 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub const GATEWAY: &str = "credit";
+
+/// Per-client Automatic Credit Use preference.
+pub async fn auto_apply_pref(pool: &PgPool, customer: Uuid) -> AppResult<bool> {
+    sqlx::query_scalar("SELECT auto_apply_credit FROM customers WHERE id = $1")
+        .bind(customer)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?
+        .ok_or(AppError::NotFound)
+}
+
+pub async fn set_auto_apply_pref(pool: &PgPool, customer: Uuid, on: bool) -> AppResult<()> {
+    let n = sqlx::query(
+        "UPDATE customers SET auto_apply_credit = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(customer)
+    .bind(on)
+    .execute(pool)
+    .await
+    .map_err(db_err)?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// True when the global setting or the client's preference asks to auto-apply.
+pub async fn should_auto_apply(pool: &PgPool, customer: Uuid) -> AppResult<bool> {
+    if auto_apply_pref(pool, customer).await? {
+        return Ok(true);
+    }
+    Ok(add_funds::get_settings(pool).await?.auto_apply_credit)
+}
 
 #[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
 pub struct Entry {
@@ -118,8 +152,10 @@ pub struct CreditApplied {
     pub balance: Decimal,
 }
 
-/// Apply up to `amount` (default: as much as possible) of the customer's
-/// credit to their unpaid invoice.
+/// Apply up to `amount` of the customer's credit to their unpaid invoice.
+/// When `amount` is omitted, as much as the credit balance and invoice due
+/// allow is applied. An explicit amount is clamped down to the due balance
+/// (WHMCS-style) and rejected when it exceeds available credit.
 pub async fn apply_to_invoice(
     pool: &PgPool,
     customer: Uuid,

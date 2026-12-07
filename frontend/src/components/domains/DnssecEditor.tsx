@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,11 +14,22 @@ import { type DsOption, type DsRecord, type DnssecState } from "@/lib/store/doma
 const emptyRow = (): DsRecord => ({ key_tag: 0, algorithm: 13, digest_type: 2, digest: "" });
 
 /** DNSSEC enable/disable + DS record editor (WHMCS-parity). `base` is `/client/domains/{id}` or `/admin/domains/{id}`. */
-export function DnssecEditor({ base, disabled }: { base: string; disabled?: boolean }) {
+export function DnssecEditor({
+  base,
+  disabled,
+  showSync,
+  domainQueryKey,
+}: {
+  base: string;
+  disabled?: boolean;
+  /** Staff: pull DS records from the registrar. */
+  showSync?: boolean;
+  domainQueryKey?: readonly unknown[];
+}) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
   const key = ["dnssec", base];
-  const { data, error: loadErr } = useQuery({
+  const { data, error: loadErr, isLoading } = useQuery({
     queryKey: key,
     queryFn: () => api<DnssecState>(`${base}/dnssec`),
     enabled: !disabled,
@@ -35,6 +46,13 @@ export function DnssecEditor({ base, disabled }: { base: string; disabled?: bool
       setRows(data.items);
     }
   }
+  const afterSave = (r: DnssecState) => {
+    qc.setQueryData(key, r);
+    setEnabled(r.enabled);
+    setRows(r.items);
+    setError(null);
+    if (domainQueryKey) void qc.invalidateQueries({ queryKey: domainQueryKey });
+  };
   const save = useMutation({
     mutationFn: () =>
       api<DnssecState>(`${base}/dnssec`, {
@@ -49,25 +67,21 @@ export function DnssecEditor({ base, disabled }: { base: string; disabled?: bool
           })),
         },
       }),
-    onSuccess: (r) => {
-      qc.setQueryData(key, r);
-      setEnabled(r.enabled);
-      setRows(r.items);
-      setError(null);
-    },
+    onSuccess: afterSave,
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const toggle = useMutation({
     mutationFn: (v: boolean) => api<DnssecState>(`${base}/dnssec`, { method: "PUT", body: { enabled: v, records: v ? undefined : [] } }),
-    onSuccess: (r) => {
-      qc.setQueryData(key, r);
-      setEnabled(r.enabled);
-      setRows(r.items);
-      setError(null);
-    },
+    onSuccess: afterSave,
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const pull = useMutation({
+    mutationFn: () => api<DnssecState>(`${base}/dnssec/sync`, { method: "POST" }),
+    onSuccess: afterSave,
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   if (disabled) return <p className="text-sm text-muted-foreground">{t("domains.dnssec_inactive")}</p>;
+  if (isLoading) return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
   if (loadErr) return <FormError message={loadErr instanceof ApiError ? tCode(loadErr.code) : t("error.internal")} />;
   const algs: DsOption[] = data?.algorithms ?? [];
   const digests: DsOption[] = data?.digest_types ?? [];
@@ -79,6 +93,7 @@ export function DnssecEditor({ base, disabled }: { base: string; disabled?: bool
         <div className="grid gap-1">
           <Label htmlFor="dnssec-on">{t("domains.dnssec")}</Label>
           <p className="text-xs text-muted-foreground">{t("domains.dnssec_hint")}</p>
+          {data?.can_sync === false && <p className="text-xs text-muted-foreground">{t("domains.dnssec_local_hint")}</p>}
         </div>
         <Switch
           id="dnssec-on"
@@ -87,6 +102,12 @@ export function DnssecEditor({ base, disabled }: { base: string; disabled?: bool
           onCheckedChange={(v) => toggle.mutate(v)}
         />
       </div>
+      {showSync && data?.can_sync && (
+        <Button type="button" variant="outline" className="w-fit" disabled={pull.isPending} onClick={() => pull.mutate()}>
+          <ArrowClockwiseIcon aria-hidden />
+          {t("domains.dnssec_sync")}
+        </Button>
+      )}
       {enabled && (
         <form
           className="grid gap-3"

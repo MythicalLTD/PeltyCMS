@@ -511,3 +511,124 @@ async fn saved_methods_autopay_retries_and_dunning() {
             .unwrap();
     assert!(audit >= 1);
 }
+
+#[tokio::test]
+async fn autopay_reclaims_stuck_and_uses_non_expired_card() {
+    let (_, mut st) = app().await;
+    let mut reg = GatewayRegistry::default();
+    reg.register(
+        pelty_addon_gateway_stripe::stripe::descriptor(),
+        mock_factory,
+    );
+    reg.register(
+        pelty_addon_gateway_manual::manual::descriptor(),
+        pelty_addon_gateway_manual::manual::factory,
+    );
+    st.gateways = Arc::new(reg);
+    pelty_database::raw_execute(&st.pool, "INSERT INTO payment_gateways (id, enabled) VALUES ('stripe', TRUE) ON CONFLICT (id) DO UPDATE SET enabled = TRUE").await.unwrap();
+    let app = pelty_api::router(st.clone());
+    let admin = sess(&app, &st, "admin").await;
+    let alice = sess(&app, &st, "customer").await;
+    let aid = call(
+        &app,
+        "PUT",
+        "/api/v1/client/profile",
+        Some(json!({"country": "DE", "first_name": "Alice"})),
+        &alice.h(),
+    )
+    .await
+    .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let base = "/api/v1/client/billing/payment-methods";
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            base,
+            Some(json!({"gateway": "stripe", "token": "pm_card_expired"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    sqlx::query(
+        "UPDATE payment_methods SET exp_month = 1, exp_year = 2020, is_default = true WHERE customer_id = $1::uuid",
+    )
+    .bind(&aid)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            base,
+            Some(json!({"gateway": "stripe", "token": "pm_card_visa"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    call(
+        &app,
+        "PUT",
+        "/api/v1/client/billing/auto-pay",
+        Some(json!({"enabled": true})),
+        &alice.h(),
+    )
+    .await;
+    let inv = invoice_due(&app, &st, &admin, &aid, "3.00").await;
+    let stuck = uuid::Uuid::new_v4();
+    let backup: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM payment_methods WHERE customer_id = $1::uuid AND NOT is_default LIMIT 1",
+    )
+    .bind(&aid)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO autopay_attempts (id, invoice_id, customer_id, payment_method_id, attempt, status, next_retry, updated_at)
+         VALUES ($1, $2::uuid, $3::uuid, $4, 0, 'processing', NULL, '2020-01-01T00:00:00Z')",
+    )
+    .bind(stuck)
+    .bind(&inv)
+    .bind(&aid)
+    .bind(backup)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+    DECLINE.store(false, Ordering::SeqCst);
+    CHARGES.lock().unwrap().clear();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/autopay/run",
+        Some(json!({"date": "2026-01-10"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["reclaimed_stuck"].as_u64().unwrap() >= 1);
+    assert_eq!(attempts(&st, &inv).await[0].1, "succeeded");
+    assert!(
+        CHARGES
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .body
+            .contains("payment_method=pm_card_visa")
+    );
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM invoices WHERE id = $1::uuid AND last_capture_attempt_at IS NOT NULL",
+    )
+    .bind(&inv)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}

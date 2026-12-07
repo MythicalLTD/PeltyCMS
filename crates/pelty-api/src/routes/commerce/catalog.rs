@@ -779,3 +779,32 @@ pub async fn delete_option(
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+use axum::extract::{Path, State};
+use pelty_database::audit;
+use pelty_database::catalog::{self, OptionInput, Price, ProductInput, StockAlertSettings};
+            axum::routing::delete(delete_option),
+            "/admin/settings/stock-alerts",
+            get(stock_alerts_get).put(stock_alerts_put),
+#[utoipa::path(get, path = "/api/v1/catalog", responses((status = 200)))]
+pub async fn public_catalog(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    let v = json!({ "groups": groups, "products": products });
+pub async fn list_currencies(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    let c: Vec<_> = pelty_database::currencies::list(&s.pool)
+        .map(|c| json!({ "code": c.code, "exponent": c.exponent, "rate": c.rate.to_string(), "is_default": c.is_default, "prefix": c.prefix, "suffix": c.suffix }))
+    Ok(Json(json!({ "items": c })))
+#[utoipa::path(get, path = "/api/v1/admin/settings/stock-alerts", responses((status = 200), (status = 403)))]
+pub async fn stock_alerts_get(
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<StockAlertSettings>> {
+    Ok(Json(catalog::stock_alert_settings(&s.pool).await?))
+#[utoipa::path(put, path = "/api/v1/admin/settings/stock-alerts", request_body = StockAlertSettings, responses((status = 200), (status = 422)))]
+pub async fn stock_alerts_put(
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<StockAlertSettings>,
+) -> ApiResult<Json<StockAlertSettings>> {
+    let v = catalog::set_stock_alert_settings(&s.pool, b).await?;
+    audit::record(
+        "settings.stock_alerts",
+        None,
+        json!(v),
+    Ok(Json(v))

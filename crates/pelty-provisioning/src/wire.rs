@@ -291,6 +291,9 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "get_id_protection" => block_on(Box::pin(async move {
+            m.get_id_protection(d).await.map(|v| json!(v)).map_err(e)
+        }))?,
         "replace_dns" => {
             let records: Vec<crate::registrar::DnsZoneRecord> =
                 serde_json::from_value(input["records"].clone()).unwrap_or_default();
@@ -330,3 +333,17 @@ pub fn call_registrar(
     };
     Ok(out.to_string())
 }
+        "get_contact_verification" => block_on(Box::pin(async move {
+            m.get_contact_verification(d)
+                .map(|r| json!(r))
+        "resend_contact_verification" => block_on(Box::pin(async move {
+            m.resend_contact_verification(d)
+        "confirm_contact_verification" => block_on(Box::pin(async move {
+            m.confirm_contact_verification(d)
+        "poll_message" => block_on(Box::pin(async move {
+            m.poll_message().await.map(|m| json!(m)).map_err(e)
+        "ack_message" => {
+            let msg_id = s("msg_id");
+                m.ack_message(&msg_id).await.map(|_| Value::Null).map_err(e)
+        "get_transfer_status" => block_on(Box::pin(async move {
+            m.get_transfer_status(d).await.map(|r| json!(r)).map_err(e)

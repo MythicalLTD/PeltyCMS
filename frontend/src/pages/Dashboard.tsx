@@ -227,3 +227,36 @@ export function DashboardPage() {
     </div>
   );
 }
+import { WarningIcon, CalendarIcon, FileTextIcon, KeyIcon, HardDrivesIcon, ReceiptIcon, CaretRightIcon, ShoppingCartIcon, LifebuoyIcon, BookOpenIcon, GlobeIcon, NotePencilIcon, DotsSixVerticalIcon, EyeIcon, EyeSlashIcon, ArrowsInLineHorizontalIcon, ArrowsOutLineHorizontalIcon, SquaresFourIcon, CheckIcon, ArrowCounterClockwiseIcon, ListChecksIcon, EnvelopeSimpleIcon, type Icon } from "@phosphor-icons/react";
+type TodoKind = "unpaid_invoice" | "pending_domain" | "unverified_email" | "ticket_reply"
+interface ClientTodo { kind: TodoKind; id: string | null; title: string; href: string }
+interface ClientDashboard { active_services: number; unpaid_invoices: number; overdue_invoices: number; due: CurrencyTotal[]; upcoming: Upcoming[]; spend_series: MonthRevenue[]; todos: ClientTodo[] }
+const TODO_ICON: Record<TodoKind, Icon> = {
+  unpaid_invoice: ReceiptIcon,
+  pending_domain: GlobeIcon,
+  unverified_email: EnvelopeSimpleIcon,
+  ticket_reply: LifebuoyIcon,
+};
+function ClientTodos({ items }: { items: ClientTodo[] | undefined }) {
+    <Card className="shadow-sm" data-testid="client-todos">
+        <CardTitle className="flex items-center gap-2"><ListChecksIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("dashboard.todos")}</CardTitle>
+        <CardDescription>{t("dashboard.todos_hint")}</CardDescription>
+        {!items || items.length === 0 ? (
+          <EmptyState icon={CheckIcon} title={t("dashboard.todos_empty")} description={t("dashboard.todos_empty_hint")} />
+            {items.map((todo) => {
+              const I = TODO_ICON[todo.kind] ?? ListChecksIcon;
+              const label = todo.kind === "unverified_email"
+                ? t("dashboard.todo.unverified_email")
+                : t(`dashboard.todo.${todo.kind}` as TranslationKey, { title: todo.title });
+              return (
+                <li key={`${todo.kind}-${todo.id ?? todo.href}`}>
+                  <Link to={todo.href} className="flex min-h-12 items-center gap-3 rounded-md px-1 py-2 hover:bg-accent/50" data-testid={`todo-${todo.kind}`}>
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><I weight="duotone" className="size-5" aria-hidden /></div>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+                    <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+        todos: <ClientTodos items={data?.todos} />,
+        stats: <Replaceable section="stats"><div className="grid gap-3 *:min-w-0 sm:grid-cols-3 sm:gap-4">

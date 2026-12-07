@@ -10,7 +10,7 @@ import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { api } from "@/lib/api";
 import { usePublicSite } from "@/lib/admin/site";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
-import { enabledHomeWidgets, homeWidgetOn, type HomeWidgetId } from "@/lib/client/homeWidgets";
+import { enabledHomeWidgets, type HomeWidgetId } from "@/lib/client/homeWidgets";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n-core";
 
@@ -44,13 +44,13 @@ export function HomeWidgets() {
   const { t, tCode, lang } = useI18n();
   const site = usePublicSite();
   const enabled = enabledHomeWidgets(site.data?.config.client_dashboard_widgets);
-  const on = (id: HomeWidgetId) => homeWidgetOn(enabled, id);
   const { data } = useQuery({ queryKey: ["client", "home", lang], queryFn: () => api<Home>(`/client/home?locale=${lang}`) });
   if (!data) return null;
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="grid gap-4 *:min-w-0 md:grid-cols-2 xl:grid-cols-3" data-testid="home-widgets">
-        {on("services") && data.services && (
+
+  const panel = (id: HomeWidgetId): ReactNode | null => {
+    switch (id) {
+      case "services":
+        return data.services && (
           <Widget id="services" icon={HardDrivesIcon} title={t("home.active_services")} to="/services" empty={data.services.length === 0}>
             {data.services.map((s) => (
               <li key={s.id}>
@@ -67,8 +67,9 @@ export function HomeWidgets() {
               </li>
             ))}
           </Widget>
-        )}
-        {on("invoices") && data.invoices && (
+        );
+      case "invoices":
+        return data.invoices && (
           <Widget id="invoices" icon={FileTextIcon} title={t("home.unpaid_invoices")} to="/invoices" empty={data.invoices.length === 0}>
             {data.invoices.map((i) => (
               <li key={i.id}>
@@ -84,8 +85,9 @@ export function HomeWidgets() {
               </li>
             ))}
           </Widget>
-        )}
-        {on("tickets") && data.tickets && (
+        );
+      case "tickets":
+        return data.tickets && (
           <Widget id="tickets" icon={LifebuoyIcon} title={t("home.open_tickets")} to="/tickets" empty={data.tickets.length === 0}>
             {data.tickets.map((k) => (
               <li key={k.id}>
@@ -102,8 +104,9 @@ export function HomeWidgets() {
               </li>
             ))}
           </Widget>
-        )}
-        {on("domains") && data.domains && (
+        );
+      case "domains":
+        return data.domains && (
           <Widget id="domains" icon={GlobeIcon} title={t("home.domains_expiring")} to="/domains" empty={data.domains.length === 0}>
             {data.domains.map((d) => (
               <li key={d.id}>
@@ -120,17 +123,31 @@ export function HomeWidgets() {
               </li>
             ))}
           </Widget>
-        )}
-        {on("announcements") && (
+        );
+      case "announcements":
+        return (
           <Widget id="announcements" icon={MegaphoneIcon} title={t("nav.announcements")} to="/announcements" empty={data.announcements.length === 0}>
             {data.announcements.map((a) => <li key={a.id} className="grid gap-0.5 py-2 text-sm"><span className="font-medium">{a.title}</span><span className="line-clamp-2 text-xs text-muted-foreground">{a.excerpt}</span></li>)}
           </Widget>
-        )}
-        {on("kb") && (
+        );
+      case "kb":
+        return (
           <Widget id="kb" icon={BookOpenTextIcon} title={t("home.kb_suggestions")} to="/kb" empty={data.kb.length === 0}>
             {data.kb.map((a) => <li key={a.id}><Link to={`/kb/${a.slug}`} className={`${row} hover:bg-accent/50`}>{a.title}<CaretRightIcon aria-hidden className="text-muted-foreground" /></Link></li>)}
           </Widget>
-        )}
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 *:min-w-0 md:grid-cols-2 xl:grid-cols-3" data-testid="home-widgets">
+        {enabled.map((id) => {
+          const node = panel(id);
+          return node ? <div key={id}>{node}</div> : null;
+        })}
       </div>
       <PluginSlot slot="client.home" />
     </div>

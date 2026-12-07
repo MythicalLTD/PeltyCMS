@@ -18,6 +18,8 @@ describe("fieldError", () => {
     expect(fieldError(f({ field_type: "checkbox", required: true }), "0")).toBe("error.field_required");
     expect(fieldError(f({ field_type: "link" }), "ftp://x")).toBe("fields.bad_link");
     expect(fieldError(f({ field_type: "link" }), "https://a.b")).toBeNull();
+    expect(fieldError(f({ field_type: "dropdown", options: ["A", "B"] }), "C")).toBe("fields.bad_choice");
+    expect(fieldError(f({ field_type: "dropdown", options: ["A"], required: true }), "")).toBe("error.field_required");
   });
 });
 

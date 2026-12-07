@@ -1,6 +1,6 @@
 //! Public storefront: persisted carts with a read-only price/tax preview,
 //! abandoned-cart lookup, customer contacts (sub-accounts), email
-//! preferences, login history and admin order notes.
+//! preferences and admin order notes.
 use crate::orders::{CartItem, MAX_ITEMS};
 use crate::{addons, catalog, coupons, db_err, tax};
 use pelty_billing::cycle;
@@ -162,6 +162,7 @@ pub async fn abandoned(pool: &PgPool, idle_minutes: i64, limit: i64) -> AppResul
          WHERE c.order_id IS NULL AND c.reminded_at IS NULL AND jsonb_array_length(c.items) > 0
            AND c.updated_at < now() - make_interval(mins => $1::int)
            AND COALESCE(c.email, cu.email::text) IS NOT NULL
+           AND NOT COALESCE(cu.marketing_opt_out, false)
            AND COALESCE(p.marketing, true)
          ORDER BY c.updated_at LIMIT $2",
     )
@@ -180,6 +181,95 @@ pub async fn mark_reminded(pool: &PgPool, id: Uuid) -> AppResult<bool> {
         .await
         .map_err(db_err)?;
     Ok(r.rows_affected() == 1)
+}
+
+/// Admin setting for the abandoned-cart reminder job.
+pub const CART_ABANDON_KEY: &str = "store.cart_abandon";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CartAbandonSettings {
+    pub enabled: bool,
+    /// Hours a cart must sit idle before a reminder is mailed (1..=168).
+    pub idle_hours: i32,
+}
+
+impl Default for CartAbandonSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            idle_hours: 2,
+        }
+    }
+}
+
+impl CartAbandonSettings {
+    pub fn normalized(self) -> AppResult<Self> {
+        if !(1..=168).contains(&self.idle_hours) {
+            return Err(AppError::Validation("error.invalid_idle_hours"));
+        }
+        Ok(self)
+    }
+
+    pub fn idle_minutes(&self) -> i64 {
+        i64::from(self.idle_hours) * 60
+    }
+}
+
+pub async fn cart_abandon_settings(pool: &PgPool) -> AppResult<CartAbandonSettings> {
+    Ok(crate::settings::get(pool, CART_ABANDON_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_cart_abandon_settings(
+    pool: &PgPool,
+    s: CartAbandonSettings,
+) -> AppResult<CartAbandonSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        CART_ABANDON_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
+#[cfg(test)]
+mod cart_abandon_tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_legacy_two_hour_idle() {
+        let s = CartAbandonSettings::default();
+        assert!(s.enabled);
+        assert_eq!(s.idle_hours, 2);
+        assert_eq!(s.idle_minutes(), 120);
+    }
+
+    #[test]
+    fn rejects_out_of_range_hours() {
+        assert!(CartAbandonSettings {
+            enabled: true,
+            idle_hours: 0
+        }
+        .normalized()
+        .is_err());
+        assert!(CartAbandonSettings {
+            enabled: false,
+            idle_hours: 169
+        }
+        .normalized()
+        .is_err());
+        assert!(CartAbandonSettings {
+            enabled: false,
+            idle_hours: 24
+        }
+        .normalized()
+        .is_ok());
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -864,15 +954,44 @@ impl Default for EmailPrefs {
 }
 
 pub async fn email_prefs(pool: &PgPool, customer: Uuid) -> AppResult<EmailPrefs> {
-    Ok(sqlx::query_as("SELECT invoices, services, support, marketing FROM customer_email_prefs WHERE customer_id = $1")
-        .bind(customer)
-        .fetch_optional(pool)
-        .await
-        .map_err(db_err)?
-        .unwrap_or_default())
+    // `customers.marketing_opt_out` is the marketing consent source of truth;
+    // invoice/service/support toggles live only on customer_email_prefs.
+    let row: Option<(bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT COALESCE(p.invoices, true), COALESCE(p.services, true), COALESCE(p.support, true),
+                NOT c.marketing_opt_out
+         FROM customers c
+         LEFT JOIN customer_email_prefs p ON p.customer_id = c.id
+         WHERE c.id = $1",
+    )
+    .bind(customer)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    let Some((invoices, services, support, marketing)) = row else {
+        return Err(AppError::NotFound);
+    };
+    Ok(EmailPrefs {
+        invoices,
+        services,
+        support,
+        marketing,
+    })
 }
 
 pub async fn put_email_prefs(pool: &PgPool, customer: Uuid, p: &EmailPrefs) -> AppResult<()> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let n = sqlx::query(
+        "UPDATE customers SET marketing_opt_out = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(customer)
+    .bind(!p.marketing)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
     sqlx::query(
         "INSERT INTO customer_email_prefs (customer_id, invoices, services, support, marketing) VALUES ($1,$2,$3,$4,$5)
          ON CONFLICT (customer_id) DO UPDATE SET invoices = $2, services = $3, support = $4, marketing = $5, updated_at = now()",
@@ -882,36 +1001,11 @@ pub async fn put_email_prefs(pool: &PgPool, customer: Uuid, p: &EmailPrefs) -> A
     .bind(p.services)
     .bind(p.support)
     .bind(p.marketing)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
     Ok(())
-}
-
-// login history
-
-#[derive(Debug, Clone, FromRow, Serialize)]
-pub struct LoginEvent {
-    pub action: String,
-    pub ip: Option<String>,
-    pub user_agent: Option<String>,
-    #[serde(with = "time::serde::rfc3339")]
-    pub created_at: OffsetDateTime,
-}
-
-pub async fn login_history(pool: &PgPool, user: Uuid, limit: i64) -> AppResult<Vec<LoginEvent>> {
-    sqlx::query_as(
-        "SELECT action, ip,
-                COALESCE(metadata->>'user_agent', (SELECT s.user_agent FROM sessions s WHERE s.id::text = audit_logs.target)) AS user_agent,
-                created_at FROM audit_logs
-         WHERE actor_id = $1 AND action IN ('auth.login','auth.login_failed','auth.login_locked','auth.logout')
-         ORDER BY created_at DESC, id DESC LIMIT $2",
-    )
-    .bind(user)
-    .bind(limit)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)
 }
 
 // order notes
@@ -926,10 +1020,11 @@ pub struct OrderNote {
     pub created_at: OffsetDateTime,
 }
 
+/// Chronological staff notes for an order (oldest first; never for clients).
 pub async fn order_notes(pool: &PgPool, order: Uuid) -> AppResult<Vec<OrderNote>> {
     sqlx::query_as(
         "SELECT n.id, n.author_id, u.display_name AS author, n.body, n.created_at FROM order_notes n
-         LEFT JOIN users u ON u.id = n.author_id WHERE n.order_id = $1 ORDER BY n.created_at, n.id",
+         LEFT JOIN users u ON u.id = n.author_id WHERE n.order_id = $1 ORDER BY n.created_at ASC, n.id ASC",
     )
     .bind(order)
     .fetch_all(pool)
@@ -1149,3 +1244,140 @@ pub async fn disable_user(pool: &PgPool, user: Uuid) -> AppResult<()> {
         .map_err(db_err)?;
     Ok(())
 }
+//! preferences, login history and admin order notes.
+const CART_COLS: &str =
+    "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
+    /// Unit recurring/one-time price.
+    pub quantity: i32,
+        let extras = addons::quote_qty(
+            &mut tx,
+            it.product_id,
+            &it.cycle,
+            &currency,
+            &it.addon_qty()?,
+        )
+        .await?;
+        // the upgrade price).
+        let credit = crate::tiers::credit_for(
+            &mut tx,
+            customer,
+            it.gift_to.as_deref(),
+            it.product_id,
+            &currency,
+            exp,
+            false,
+        )
+        .filter(|c| sources.insert(c.source));
+        upgrade_total += up;
+        let d = match &promo {
+            Some(c) if c.applies_to(q.product_id) => {
+                coupons::line_discount(&c.kind, c.value, base, exp)
+            _ => Decimal::ZERO,
+        let bundle_line = match &bundle {
+            Some(b) if b.items.contains(&idx) => {
+                coupons::line_discount("percent", b.percent, (base - d).max(Decimal::ZERO), exp)
+            _ => Decimal::ZERO,
+        if let Some(pct) = group_pct {
+            let base = base - d + extras.iter().map(|a| a.line_amount()).sum::<Decimal>();
+            group_line = coupons::line_discount("percent", pct, base, exp);
+            group += group_line;
+        let sale = product_groups
+            .get(&q.product_id)
+            .and_then(|g| crate::timed_sales::best(&sales, q.product_id, *g));
+        let sale_discount = sale.map_or(Decimal::ZERO, |x| {
+            (base * x.percent / Decimal::from(100))
+                .min((base - d - bundle_line - group_line).max(Decimal::ZERO))
+        let creator_discount = (base * creator_pct / Decimal::from(100))
+            .round_dp(exp)
+            .min((base - d - bundle_line - group_line - sale_discount).max(Decimal::ZERO));
+        amounts.push(q.amount);
+        if up > Decimal::ZERO {
+            amounts.push(-up);
+        if q.setup_fee > Decimal::ZERO {
+            amounts.push(q.setup_fee);
+            amounts.push(a.line_amount());
+                amounts.push(a.line_setup());
+            amount: q.amount,
+            setup_fee: q.setup_fee,
+                    quantity: a.quantity,
+                    .map(|a| (a.amount + a.setup_fee) * Decimal::from(a.quantity))
+// login history
+pub struct LoginEvent {
+    pub action: String,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+pub async fn login_history(pool: &PgPool, user: Uuid, limit: i64) -> AppResult<Vec<LoginEvent>> {
+        "SELECT action, ip,
+                COALESCE(metadata->>'user_agent', (SELECT s.user_agent FROM sessions s WHERE s.id::text = audit_logs.target)) AS user_agent,
+                created_at FROM audit_logs
+         WHERE actor_id = $1 AND action IN ('auth.login','auth.login_failed','auth.login_locked','auth.logout')
+         ORDER BY created_at DESC, id DESC LIMIT $2",
+         LEFT JOIN users u ON u.id = n.author_id WHERE n.order_id = $1 ORDER BY n.created_at, n.id",
+pub async fn mark_order_refunded(pool: &PgPool, order: Uuid) -> AppResult<()> {
+    sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = $1 AND status <> 'fraud'")
+/// Client home: active services, unpaid invoices, open tickets, latest
+/// announcements and suggested knowledge-base articles (locale-aware).
+        "SELECT id, number, currency::text AS currency, total, amount_paid, due_at, (due_at < now()) AS overdue
+         FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at, id LIMIT 5",
+         WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC, id LIMIT 5",
+        "services": services, "invoices": invoices, "tickets": tickets,
+    pub cart_items: Value,
+    pub recovery_unsub_token: Uuid,
+    pub first_name: String,
+const ABANDONED_WHERE: &str = "c.order_id IS NULL AND c.reminded_at IS NULL AND jsonb_array_length(c.items) > 0
+           AND NOT EXISTS (
+               SELECT 1 FROM cart_marketing_opt_outs o
+               WHERE o.email = lower(trim(COALESCE(c.email, cu.email::text)))
+           )";
+        "SELECT c.id, c.customer_id,
+                COALESCE(c.email, cu.email::text) AS email,
+                jsonb_array_length(c.items) AS items,
+                c.locale,
+                c.currency::text AS currency,
+                c.country,
+                c.items AS cart_items,
+                c.coupon,
+                c.creator_code,
+                c.recovery_unsub_token,
+                COALESCE(NULLIF(trim(cu.first_name), ''), '') AS first_name
+         FROM carts c
+         LEFT JOIN customers cu ON cu.id = c.customer_id
+         WHERE {ABANDONED_WHERE}
+         ORDER BY c.updated_at LIMIT $2"
+/// Admin setting for the abandoned-cart reminder job (shared key with storefront UI).
+/// Cart-recovery unsubscribe by `recovery_unsub_token` (scanner-safe lookup).
+pub async fn cart_recovery_unsubscribe(
+    token: Uuid,
+    apply: bool,
+) -> AppResult<Option<String>> {
+    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT lower(trim(COALESCE(c.email, cu.email::text))), c.customer_id
+         WHERE c.recovery_unsub_token = $1
+           AND COALESCE(c.email, cu.email::text) IS NOT NULL",
+    .bind(token)
+    let Some((email, customer_id)) = row else {
+    if !apply {
+        return Ok(Some(mask_cart_email(&email)));
+        "INSERT INTO cart_marketing_opt_outs (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
+    .bind(&email)
+    if let Some(cid) = customer_id {
+        sqlx::query(
+            "UPDATE customers SET marketing_opt_out = true, updated_at = now() WHERE id = $1",
+        .bind(cid)
+        .execute(&mut *tx)
+        sqlx::query(
+            "INSERT INTO customer_email_prefs (customer_id, invoices, services, support, marketing)
+             VALUES ($1, true, true, true, false)
+             ON CONFLICT (customer_id) DO UPDATE SET marketing = false, updated_at = now()",
+        .bind(cid)
+        .execute(&mut *tx)
+    Ok(Some(mask_cart_email(&email)))
+fn mask_cart_email(e: &str) -> String {
+    match e.split_once('@') {
+        Some((u, d)) => format!("{}***@{d}", u.chars().next().unwrap_or('*')),
+        None => "***".into(),
+            let base = base - d + extras.iter().map(|a| a.amount).sum::<Decimal>();
+    Ok(sqlx::query_as("SELECT invoices, services, support, marketing FROM customer_email_prefs WHERE customer_id = $1")
+        .fetch_optional(pool)
+        .map_err(db_err)?
+    .execute(pool)

@@ -28,6 +28,7 @@ export interface CatalogProduct {
   options: ConfigOption[];
   stock_enabled?: boolean; stock_qty?: number; allow_backorder?: boolean;
   image_url?: string;
+  featured?: boolean;
 }
 export type StockState = "out" | "backorder" | "low" | "in" | null;
 /** Storefront stock badge: null when the product doesn't track stock. */
@@ -451,3 +452,16 @@ import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bu
     enabled: wantRecs,
   const upsells = wantRecs && pid ? (recs?.upsell ?? []).map(byId).filter((p): p is CatalogProduct => !!p).slice(0, Math.min(2, recsMax)) : [];
   const cross = wantRecs ? crossSells(recs, cart, pid, recsMax).map(byId).filter((p): p is CatalogProduct => !!p) : [];
+import { RelatedProducts } from "@/components/store/RelatedProducts";
+        <RelatedProducts title={t("cross_sell.title")} products={cross} currency={currency} onAdd={(p) => addProduct(p, cycle)} />
+import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/account/VerifyBanner";
+  const emailGate = useEmailVerifyBlocksOrder();
+          <EmailVerifyOrderGate />
+        <CardFooter><Button className="w-full" disabled={emailGate || items.length === 0 || place.isPending || (!!form && missingAnswers(form.fields, answers).length > 0)} onClick={() => place.mutate()}><ShoppingCartIcon aria-hidden />{t("order.place")}</Button></CardFooter>
+import { autoCouponPath } from "@/pages/admin/billing/Coupons";
+  const autoProductIds = useMemo(() => {
+    if (cart.length > 0) return cart.map((l) => l.product_id);
+    return pid ? [pid] : [];
+  }, [cart, pid]);
+    queryKey: ["client", "coupons", "auto", currency, autoProductIds.join(",")],
+    queryFn: () => api<CouponInfo | null>(autoCouponPath(currency, autoProductIds)),

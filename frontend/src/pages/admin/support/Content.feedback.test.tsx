@@ -13,3 +13,4 @@ describe("admin KB feedback stats", () => {
     expect(helpfulRate(s.yes, s.no)).toBe(80);
   });
 });
+    expect(s.views).toBe(20);
