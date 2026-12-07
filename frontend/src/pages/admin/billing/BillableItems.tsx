@@ -332,6 +332,7 @@ export function AddLinesDialog({ invoiceId, trigger }: { invoiceId: string; trig
 /** Per-product "generate the renewal invoice N days before due". */
 export function ProductBillingDialog({ productId, productName }: { productId: string; productName: string }) {
   const { t, tCode } = useI18n();
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState<string | null>(null);
   const { data } = useQuery({ queryKey: ["admin", "product-billing", productId], enabled: open, queryFn: () => api<{ invoice_days_before: number | null; default_days: number }>(`/admin/catalog/products/${productId}/billing`) });
@@ -351,7 +352,15 @@ export function ProductBillingDialog({ productId, productName }: { productId: st
       await api(`/admin/catalog/products/${productId}/fixed-term`, { method: "PUT", body: { auto_terminate_days: curTerm.trim() === "" ? null : Number(curTerm) } });
       await api(`/admin/catalog/products/${productId}/trial`, { method: "PUT", body: { trial_days: curTrial.trim() === "" ? null : Number(curTrial) } });
     },
-    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); setTrial(null); },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "product-billing", productId] });
+      void qc.invalidateQueries({ queryKey: ["admin", "product-fixed-term", productId] });
+      void qc.invalidateQueries({ queryKey: ["admin", "product-trial", productId] });
+      setOpen(false);
+      setDays(null);
+      setTerm(null);
+      setTrial(null);
+    },
   });
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); setTrial(null); m.reset(); }}>

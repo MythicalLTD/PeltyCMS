@@ -402,58 +402,79 @@ pub async fn place_full(
                 auto_tax: true,
             });
         }
-        for a in extras {
-            sqlx::query("INSERT INTO order_item_addons (order_item_id, addon_id, cycle, amount, setup_fee) VALUES ($1,$2,$3,$4,$5)")
-                .bind(item_id)
-                .bind(a.addon_id)
-                .bind(&a.cycle)
-                .bind(a.amount)
-                .bind(a.setup_fee)
-                .execute(&mut *tx)
-                .await
-                .map_err(db_err)?;
-            let line = |description: String, unit_price: Decimal| NewItem {
-                description,
-                quantity: Decimal::ONE,
-                unit_price,
-                tax_rate: Decimal::ZERO,
-                service_id: None,
-                period: None,
-                auto_tax: true,
-            };
-            if a.amount > Decimal::ZERO || a.setup_fee == Decimal::ZERO {
-                lines.push(line(
-                    format!("{}, addon: {}, {}", q.product_name, a.name, a.cycle),
-                    a.amount,
-                ));
+        if trial.is_none() {
+            for a in extras {
+                sqlx::query("INSERT INTO order_item_addons (order_item_id, addon_id, cycle, amount, setup_fee) VALUES ($1,$2,$3,$4,$5)")
+                    .bind(item_id)
+                    .bind(a.addon_id)
+                    .bind(&a.cycle)
+                    .bind(a.amount)
+                    .bind(a.setup_fee)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+                let line = |description: String, unit_price: Decimal| NewItem {
+                    description,
+                    quantity: Decimal::ONE,
+                    unit_price,
+                    tax_rate: Decimal::ZERO,
+                    service_id: None,
+                    period: None,
+                    auto_tax: true,
+                };
+                if a.amount > Decimal::ZERO || a.setup_fee == Decimal::ZERO {
+                    lines.push(line(
+                        format!("{}, addon: {}, {}", q.product_name, a.name, a.cycle),
+                        a.amount,
+                    ));
+                }
+                if a.setup_fee > Decimal::ZERO {
+                    lines.push(line(
+                        format!("{}, addon: {}, setup", q.product_name, a.name),
+                        a.setup_fee,
+                    ));
+                }
             }
-            if a.setup_fee > Decimal::ZERO {
-                lines.push(line(
-                    format!("{}, addon: {}, setup", q.product_name, a.name),
-                    a.setup_fee,
-                ));
+        } else {
+            for a in extras {
+                sqlx::query("INSERT INTO order_item_addons (order_item_id, addon_id, cycle, amount, setup_fee) VALUES ($1,$2,$3,$4,$5)")
+                    .bind(item_id)
+                    .bind(a.addon_id)
+                    .bind(&a.cycle)
+                    .bind(a.amount)
+                    .bind(a.setup_fee)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
             }
         }
     }
     if let Some(c) = &coupon {
         if discount_total <= Decimal::ZERO {
-            return Err(AppError::Validation("error.coupon_not_applicable"));
+            let waived_by_trial = trials
+                .iter()
+                .zip(quotes.iter())
+                .any(|(t, (q, ..))| t.is_some() && c.applies_to(q.product_id));
+            if !waived_by_trial {
+                return Err(AppError::Validation("error.coupon_not_applicable"));
+            }
+        } else {
+            let what = match (c.recurring, c.recurring_cycles) {
+                (true, Some(n)) => format!("{n} invoices"),
+                (true, None) => "recurring".to_string(),
+                _ => "first invoice".to_string(),
+            };
+            lines.push(NewItem {
+                description: format!("Promo {} ({what})", c.code),
+                quantity: Decimal::ONE,
+                unit_price: -discount_total,
+                tax_rate: Decimal::ZERO,
+                service_id: None,
+                period: None,
+                auto_tax: true,
+            });
+            coupons::redeem(&mut tx, c, customer_id, order_id, discount_total).await?;
         }
-        let what = match (c.recurring, c.recurring_cycles) {
-            (true, Some(n)) => format!("{n} invoices"),
-            (true, None) => "recurring".to_string(),
-            _ => "first invoice".to_string(),
-        };
-        lines.push(NewItem {
-            description: format!("Promo {} ({what})", c.code),
-            quantity: Decimal::ONE,
-            unit_price: -discount_total,
-            tax_rate: Decimal::ZERO,
-            service_id: None,
-            period: None,
-            auto_tax: true,
-        });
-        coupons::redeem(&mut tx, c, customer_id, order_id, discount_total).await?;
     }
     if let Some((name, pct)) = &group {
         if group_total > Decimal::ZERO {

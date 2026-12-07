@@ -584,10 +584,12 @@ pub async fn preview(
                 amounts.push(line_setup);
             }
         }
-        for a in &extras {
-            amounts.push(a.amount);
-            if a.setup_fee > Decimal::ZERO {
-                amounts.push(a.setup_fee);
+        if trial.is_none() {
+            for a in &extras {
+                amounts.push(a.amount);
+                if a.setup_fee > Decimal::ZERO {
+                    amounts.push(a.setup_fee);
+                }
             }
         }
         lines.push(PreviewLine {
@@ -603,8 +605,16 @@ pub async fn preview(
                     addon_id: a.addon_id,
                     name: a.name,
                     cycle: a.cycle,
-                    amount: a.amount,
-                    setup_fee: a.setup_fee,
+                    amount: if trial.is_some() {
+                        Decimal::ZERO
+                    } else {
+                        a.amount
+                    },
+                    setup_fee: if trial.is_some() {
+                        Decimal::ZERO
+                    } else {
+                        a.setup_fee
+                    },
                 })
                 .collect(),
             discount: d,
@@ -621,7 +631,8 @@ pub async fn preview(
     }
     drop(tx); // read-only; rolled back
     let promo_code = promo.as_ref().map(|c| c.code.clone());
-    if promo.is_some() && discount <= Decimal::ZERO && !items.is_empty() {
+    let promo_waived_by_trial = !lines.is_empty() && lines.iter().all(|l| l.trial_days.is_some());
+    if promo.is_some() && discount <= Decimal::ZERO && !items.is_empty() && !promo_waived_by_trial {
         coupon_error = Some("error.coupon_not_applicable");
     }
     if discount > Decimal::ZERO {
