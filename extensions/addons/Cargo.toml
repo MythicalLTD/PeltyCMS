@@ -110,3 +110,4 @@ panic = "abort"
     "skrill",
     "checkout",
     "nuvei",
+    "paysafecard",
