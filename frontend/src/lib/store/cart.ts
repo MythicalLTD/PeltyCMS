@@ -29,6 +29,17 @@ export function crossSells(recs: Recommendations | undefined, cart: CartLine[], 
   return (recs?.cross_sell ?? []).filter((id) => !inCart.has(id) && id !== current).slice(0, n);
 }
 
+/** Reorder a recommendation id list (admin picker up/down). */
+export function moveRec(ids: string[], index: number, delta: number): string[] {
+  const j = index + delta;
+  if (j < 0 || j >= ids.length) return ids;
+  const out = ids.slice();
+  const a = out[index]!;
+  out[index] = out[j]!;
+  out[j] = a;
+  return out;
+}
+
 /**
  * Product ids to ask the catalog recommendations endpoint for: the product
  * being configured (first, for upsells) plus every cart line.

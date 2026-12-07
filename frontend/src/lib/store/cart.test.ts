@@ -39,3 +39,6 @@ import { bundleDiscount, crossSells, matchBundle, mergeCrossSells, moveRec, type
     expect(recommendationSources([line("a", "monthly"), line("b", "monthly"), line("a", "annual")], "c")).toEqual(["c", "a", "b"]);
     expect(recommendationSources([line("a", "monthly")], null)).toEqual(["a"]);
     expect(recommendationSources([], null)).toEqual([]);
+import { bundleDiscount, crossSells, matchBundle, moveRec, recommendationSources, type Bundle } from "./cart";
+    expect(moveRec(["a", "b", "c"], 1, 1)).toEqual(["a", "c", "b"]);
+    expect(moveRec(["a", "b"], 0, -1)).toEqual(["a", "b"]);
