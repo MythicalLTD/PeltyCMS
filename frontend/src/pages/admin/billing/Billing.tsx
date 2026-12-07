@@ -38,6 +38,7 @@ import { formatDateTime } from "@/lib/format";
 import { InvoiceLines } from "@/pages/client/billing/InvoiceDetail";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
+import { serviceMassActions } from "@/pages/admin/billing/serviceMass";
 import { MERGE_KEY } from "@/pages/admin/messaging/Campaigns";
 import { useNavigate } from "react-router";
 import { RefundDialog, RefundsCard } from "@/components/billing/RefundsCard";
@@ -288,7 +289,7 @@ export function AdminServicesPage() {
     <div className="flex flex-col gap-3">
       <FormError message={a.error} />
       <MassBar sel={sel} endpoint="/admin/mass/services" invalidate={["admin", "services"]}
-        actions={["suspend", "unsuspend", "terminate", "cancel"].map((k) => ({ key: k, label: tCode(`action.${k}`) }))} />
+        actions={serviceMassActions(t, tCode)} />
       <DataTable<Service>
         title={t("billing.services")} path="/admin/services" queryKey={["admin", "services"]}
         columns={[
