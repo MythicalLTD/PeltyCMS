@@ -175,6 +175,44 @@ mod registrars {
             r.transfer("x.ro", "bad", "").await,
             Err(RegistrarError::BadAuthCode)
         ));
+        // DNS: search A..SRV then replace (delete existing A + add TXT)
+        t.push(
+            200,
+            r#"{"1":{"host":"@","type":"A","value":"1.2.3.4","timetolive":"600"},"recsonpage":"1","recsindb":"1"}"#,
+        );
+        for _ in 0..6 {
+            t.push(200, r#"{"recsonpage":"0","recsindb":"0"}"#);
+        }
+        assert_eq!(r.get_dns("pelty.ro").await.unwrap()[0].value, "1.2.3.4");
+        t.push(
+            200,
+            r#"{"1":{"host":"@","type":"A","value":"1.2.3.4","timetolive":"600"},"recsonpage":"1","recsindb":"1"}"#,
+        );
+        for _ in 0..6 {
+            t.push(200, r#"{"recsonpage":"0","recsindb":"0"}"#);
+        }
+        t.push(200, r#"{"status":"Success"}"#);
+        t.push(200, r#"{"status":"Success"}"#);
+        r.replace_dns(
+            "pelty.ro",
+            &[DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            assert!(reqs
+                .last()
+                .unwrap()
+                .url
+                .contains("/dns/manage/add-txt-record.json"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -216,6 +254,53 @@ mod registrars {
             r.renew("zz.net", 1, "").await,
             Err(RegistrarError::UnknownDomain)
         ));
+        t.push(
+            200,
+            "<interface-response><RRPCode>200</RRPCode><ErrCount>0</ErrCount></interface-response>",
+        );
+        r.renew("pelty.net", 1, "2029-01-05").await.unwrap();
+        {
+            let reqs = t.requests();
+            assert_eq!(
+                reqs.last().unwrap().query("command").as_deref(),
+                Some("Extend")
+            );
+        }
+        t.push(
+            200,
+            "<interface-response><ErrCount>1</ErrCount><errors><Err1>Invalid Auth code</Err1></errors></interface-response>",
+        );
+        assert!(matches!(
+            r.transfer("pelty.net", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(
+            200,
+            r#"<interface-response><host><name>@</name><type>A</type><address>9.9.9.9</address><ttl>300</ttl><hostid>1</hostid></host><ErrCount>0</ErrCount></interface-response>"#,
+        );
+        assert_eq!(r.get_dns("pelty.net").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            "<interface-response><ErrCount>0</ErrCount></interface-response>",
+        );
+        r.replace_dns(
+            "pelty.net",
+            &[DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("SetHosts"));
+            assert_eq!(q.query("RecordType1").as_deref(), Some("TXT"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
