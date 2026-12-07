@@ -35,8 +35,6 @@ pub const CLIENT_ACTIONS: &[&str] = &[
     "status",
     "download",
     "resend_validation",
-    "reinstall",
-    "rebuild",
 ];
 
 /// Keys from module data shown to the customer.
@@ -301,20 +299,6 @@ fn client_actions(
         .collect()
 }
 
-/// Module client area filtered to the caller's allow-list and enriched by
-/// optional product `client_area` overrides (tabs, labels, fields).
-fn client_area_for(
-    module: &dyn pelty_provisioning::ProvisioningModule,
-    product_cfg: &Value,
-    actions: &[&str],
-) -> pelty_provisioning::ClientArea {
-    pelty_provisioning::resolve_area(
-        module.client_area(),
-        product_cfg.get("client_area"),
-        actions,
-    )
-}
-
 async fn owned(s: &AppState, u: &CurrentUser, id: Uuid) -> ApiResult<services::Service> {
     let c = customer_of(s, u).await?;
     Ok(s.hosting()
@@ -365,14 +349,25 @@ pub async fn client_panel(
     };
     // Module-declared client area (tabs + action meta), with optional product
     // config override under `client_area` (WHMCS-style per-product panels).
-    let area = client_area_for(m.as_ref(), &t.product_config, &actions);
+    let mut area = m.client_area();
+    area.actions.retain(|a| actions.iter().any(|x| x == &a.id));
+    if let Some(over) = t.product_config.get("client_area") {
+        area = pelty_provisioning::parse_override(over, area);
+        area.actions.retain(|a| actions.iter().any(|x| x == &a.id));
+    }
+    // Serialize action meta with owned strings so overrides can rename labels.
     let action_meta: Vec<Value> = area
         .actions
         .iter()
         .map(|a| {
+            let label = t
+                .product_config
+                .pointer(&format!("/client_area/action_labels/{}", a.id))
+                .and_then(|v| v.as_str())
+                .unwrap_or(a.label);
             json!({
                 "id": a.id,
-                "label": a.label,
+                "label": label,
                 "description": a.description,
                 "danger": a.danger,
                 "fields": a.fields.iter().map(|f| json!({
@@ -417,61 +412,42 @@ pub async fn client_action(
         .as_deref()
         .and_then(|m| s.provisioning.get(m))
         .ok_or(AppError::Conflict("error.module_unavailable"))?;
-    let allowed = client_actions(m.as_ref(), &t.product_config);
-    if !allowed.contains(&action.as_str()) {
+    if !client_actions(m.as_ref(), &t.product_config).contains(&action.as_str()) {
         return Err(AppError::Validation("error.invalid_module_action").into());
     }
-    // Customers may only pass fields declared on the (possibly product-overridden)
-    // action meta. Fall back to password for change/reset when meta is empty.
-    let area = client_area_for(m.as_ref(), &t.product_config, &allowed);
-    let meta = area.actions.iter().find(|a| a.id == action);
-    let mut allowed_fields: Vec<(String, String)> = meta
-        .map(|a| {
-            a.fields
-                .iter()
-                .map(|f| (f.key.clone(), f.kind.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    if allowed_fields.is_empty() && matches!(action.as_str(), "change_password" | "reset_password")
-    {
-        allowed_fields.push(("password".into(), "password".into()));
-    }
+    // Customers may only pass fields declared on the action (password by
+    // default for change_password / reset_password; others from action_meta).
+    let allowed_keys: Vec<&str> = m
+        .client_area()
+        .actions
+        .iter()
+        .find(|a| a.id == action)
+        .map(|a| a.fields.iter().map(|f| f.key).collect())
+        .unwrap_or_else(|| {
+            if matches!(action.as_str(), "change_password" | "reset_password") {
+                vec!["password"]
+            } else {
+                vec![]
+            }
+        });
     let raw = body.map(|b| b.0).unwrap_or(json!({}));
     let mut params = serde_json::Map::new();
     if let Some(obj) = raw.as_object() {
-        for (k, kind) in &allowed_fields {
+        for k in allowed_keys {
             if let Some(v) = obj.get(k) {
                 match v {
                     // PEM CSRs routinely exceed 512 bytes; keep under the action payload cap.
-                    Value::String(s) if s.len() <= pelty_provisioning::field_max_len(kind) => {
-                        // Select: reject values outside the declared choices.
-                        if kind == "select" {
-                            let ok = meta
-                                .and_then(|a| a.fields.iter().find(|f| f.key == *k))
-                                .is_some_and(|f| f.choices.iter().any(|c| c == s));
-                            if !ok {
-                                continue;
-                            }
-                        }
-                        params.insert(k.clone(), Value::String(s.clone()));
+                    Value::String(s) if s.len() <= 16_384 => {
+                        params.insert(k.to_string(), Value::String(s.clone()));
                     }
-                    Value::Number(n) if kind == "number" => {
-                        params.insert(k.clone(), Value::Number(n.clone()));
+                    Value::Number(n) => {
+                        params.insert(k.to_string(), Value::Number(n.clone()));
                     }
                     Value::Bool(b) => {
-                        params.insert(k.clone(), Value::Bool(*b));
+                        params.insert(k.to_string(), Value::Bool(*b));
                     }
                     _ => {}
                 }
-            }
-        }
-    }
-    // Required fields must be present after filtering.
-    if let Some(a) = meta {
-        for f in &a.fields {
-            if f.required && !params.contains_key(&f.key) {
-                return Err(AppError::Validation("error.invalid_module_action").into());
             }
         }
     }
@@ -635,3 +611,48 @@ impl axum::extract::FromRequestParts<AppState> for Ip {
         Ok(Ip(crate::extract::client_ip(parts)))
     }
 }
+    "reinstall",
+    "rebuild",
+/// Module client area filtered to the caller's allow-list and enriched by
+/// optional product `client_area` overrides (tabs, labels, fields).
+fn client_area_for(
+    actions: &[&str],
+) -> pelty_provisioning::ClientArea {
+    pelty_provisioning::resolve_area(
+        module.client_area(),
+        product_cfg.get("client_area"),
+        actions,
+    let area = client_area_for(m.as_ref(), &t.product_config, &actions);
+                "label": a.label,
+    let allowed = client_actions(m.as_ref(), &t.product_config);
+    if !allowed.contains(&action.as_str()) {
+    // Customers may only pass fields declared on the (possibly product-overridden)
+    // action meta. Fall back to password for change/reset when meta is empty.
+    let area = client_area_for(m.as_ref(), &t.product_config, &allowed);
+    let meta = area.actions.iter().find(|a| a.id == action);
+    let mut allowed_fields: Vec<(String, String)> = meta
+            a.fields
+                .iter()
+                .map(|f| (f.key.clone(), f.kind.clone()))
+    if allowed_fields.is_empty() && matches!(action.as_str(), "change_password" | "reset_password")
+        allowed_fields.push(("password".into(), "password".into()));
+        for (k, kind) in &allowed_fields {
+                    Value::String(s) if s.len() <= pelty_provisioning::field_max_len(kind) => {
+                        // Select: reject values outside the declared choices.
+                        if kind == "select" {
+                            let ok = meta
+                                .and_then(|a| a.fields.iter().find(|f| f.key == *k))
+                                .is_some_and(|f| f.choices.iter().any(|c| c == s));
+                            if !ok {
+                                continue;
+                            }
+                        }
+                        params.insert(k.clone(), Value::String(s.clone()));
+                    Value::Number(n) if kind == "number" => {
+                        params.insert(k.clone(), Value::Number(n.clone()));
+                        params.insert(k.clone(), Value::Bool(*b));
+    // Required fields must be present after filtering.
+    if let Some(a) = meta {
+        for f in &a.fields {
+            if f.required && !params.contains_key(&f.key) {
+                return Err(AppError::Validation("error.invalid_module_action").into());

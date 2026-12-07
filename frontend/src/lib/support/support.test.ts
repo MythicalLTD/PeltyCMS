@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRate, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution } from "./support";
+import { appendCannedBody, canRate, cannedByCategory, findMergeTarget, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned, type Ticket } from "./support";
 
 const statusTr = (c: string) => `T(${c})`;
 
@@ -21,9 +21,10 @@ describe("support helpers", () => {
     expect(minutes(1440 + 180)).toBe("1d 3h");
   });
   it("decides when a client may rate", () => {
-    expect(canRate({ first_response_at: "x", merged_into: null, rating: null })).toBe(true);
-    expect(canRate({ first_response_at: null, merged_into: null, rating: null })).toBe(false);
-    expect(canRate({ first_response_at: "x", merged_into: null, rating: 3 })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: null, rating: null })).toBe(true);
+    expect(canRate({ status: "answered", merged_into: null, rating: null })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: "x", rating: null })).toBe(false);
+    expect(canRate({ status: "closed", merged_into: null, rating: 3 })).toBe(false);
   });
 });
 
@@ -55,3 +56,35 @@ describe("distribution", () => {
     expect(distribution({ ratings: 0, avg_rating: null, csat: null, rated_tickets_share: null, r1: 0, r2: 0, r3: 0, r4: 0, r5: 0 })[0]).toEqual([5, 0, 0]);
   });
 });
+
+const canned = (id: string, title: string, category = ""): Canned => ({ id, title, body: "x", department_id: null, category });
+
+describe("canned replies", () => {
+  it("groups by category with uncategorised last", () => {
+    const groups = cannedByCategory([canned("1", "A", "Billing"), canned("2", "B"), canned("3", "C", "Billing")]);
+    expect(groups.map((g) => g.key)).toEqual(["Billing", ""]);
+    expect(groups[0]!.items.map((c) => c.id)).toEqual(["1", "3"]);
+  });
+  it("appends body with a blank line", () => {
+    expect(appendCannedBody("Hi", "Thanks")).toBe("Hi\n\nThanks");
+    expect(appendCannedBody("", "Thanks")).toBe("Thanks");
+    expect(appendCannedBody("Hi", "  ")).toBe("Hi");
+  });
+});
+
+describe("ticket merge target", () => {
+  const rows: Pick<Ticket, "id" | "number" | "subject" | "merged_into">[] = [
+    { id: "a", number: 10, subject: "Keep", merged_into: null },
+    { id: "b", number: 20, subject: "Gone", merged_into: "x" },
+    { id: "c", number: 30, subject: "Target", merged_into: null },
+  ];
+  it("matches ticket number and rejects self or merged", () => {
+    expect(findMergeTarget(rows, "30", "a")?.subject).toBe("Target");
+    expect(findMergeTarget(rows, "10", "a")).toBeNull();
+    expect(findMergeTarget(rows, "20", "a")).toBeNull();
+    expect(findMergeTarget(rows, "99", "a")).toBeNull();
+  });
+});
+import { appendCannedBody, canRate, cannedByCategory, minutes, parseTags, slaPercent, statusLabel, statusSlugValid, suggestText, distribution, type Canned } from "./support";
+const canned = (id: string, title: string, category = ""): Canned => ({
+  id, title, body: "x", department_id: null, category, sort_order: 0, uses: 0,

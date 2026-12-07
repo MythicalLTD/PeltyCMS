@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanSegment, emptySegment, localToIso, MERGE_KEY, progress, takeMergeIds } from "./Campaigns";
+import { defaultDesign, fromHtml, toText } from "@/lib/admin/emailBlocks";
+import { CAMPAIGN_VARS, campaignPayload, cleanSegment, emptySegment, localToIso, MERGE_KEY, progress, takeMergeIds } from "./Campaigns";
 
 describe("campaign helpers", () => {
   it("cleans segments", () => {
@@ -21,5 +22,21 @@ describe("campaign helpers", () => {
     expect(localToIso("")).toBeNull();
     expect(localToIso("nope")).toBeNull();
     expect(localToIso("2030-01-02T03:04")).toMatch(/^2030-01-0[12]T/);
+  });
+  it("exposes campaign merge vars", () => {
+    expect(CAMPAIGN_VARS).toContain("first_name");
+    expect(CAMPAIGN_VARS).toContain("unsubscribe_url");
+  });
+  it("builds payload from visual design", () => {
+    const design = defaultDesign([...CAMPAIGN_VARS]);
+    const p = campaignPayload({ name: "News", subject: "Hi", body: "ignored", html: "", design, segment: emptySegment() });
+    expect(p.html).toContain("pelty-blocks:");
+    expect(p.body).toBe(toText(design));
+    expect(fromHtml(p.html!)).not.toBeNull();
+    expect(p.segment.statuses).toEqual(["active"]);
+  });
+  it("keeps code-mode html and body", () => {
+    const p = campaignPayload({ name: "News", subject: "Hi", body: "Plain {{name}}", html: "<p>Hi</p>", design: null, segment: emptySegment() });
+    expect(p).toMatchObject({ body: "Plain {{name}}", html: "<p>Hi</p>" });
   });
 });

@@ -228,7 +228,7 @@ async fn groups_licensing_custom_actions_and_log() {
     assert_eq!(p.status, StatusCode::OK, "{:?}", p.body);
     assert_eq!(p.body["data"]["license_key"], key.as_str());
     assert_eq!(p.body["data"]["bound_domain"], "shop.example");
-    assert_eq!(p.body["actions"], json!(["reissue"]));
+    assert_eq!(p.body["actions"], json!(["reissue", "status"]));
     assert_eq!(
         call(
             &app,
@@ -300,7 +300,7 @@ async fn groups_licensing_custom_actions_and_log() {
         &admin.h(),
     )
     .await;
-    assert_eq!(us.body["actions"], json!(["reissue"]));
+    assert_eq!(us.body["actions"], json!(["reissue", "status"]));
     let log = call(
         &app,
         "GET",

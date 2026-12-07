@@ -22,6 +22,7 @@ Clients can sign in to their panel from the service page with a one-time token (
 
 - **cPanel / WHM** creates a real session token via the API.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
+- **Softaculous** creates a Remote session via `createSession` and returns the `rsid` login URL.
 
 ## Custom-field kit
 
@@ -59,6 +60,10 @@ Not supported yet on these modules:
 - Automatic account **transfer** between servers (re-create on the target, then terminate the source).
 
 Prefer testing create → change password → suspend → unsuspend → change package → terminate on a staging server before going live.
+
+## Softaculous (auto-installer)
+
+Softaculous Remote (WHMCS Softaculous parity lite) creates Remote users on pay, optionally auto-installs a script when the product sets `soft` (SID) plus FTP fields, and offers client **login** / SSO via Softaculous `createSession`. Suspend and unsuspend are no-ops — Softaculous Remote has no account suspend API. Terminate deletes the Remote user (and removes a known install when `insid` is stored).
 
 ## Provisioning modules
 
