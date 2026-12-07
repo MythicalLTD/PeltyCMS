@@ -425,6 +425,39 @@ pub fn decode_words(v: &str) -> String {
     out
 }
 
+fn delivery_status_part(headers: &[(String, String)], body: &str, depth: u8) -> Option<String> {
+    if depth > 5 {
+        return None;
+    }
+    let ct = header(headers, "content-type");
+    let ctl = ct.to_ascii_lowercase();
+    if ctl.starts_with("message/delivery-status") {
+        return Some(
+            decode_body(body, header(headers, "content-transfer-encoding"))
+                .replace("\r\n", "\n")
+                .trim()
+                .to_string(),
+        );
+    }
+    if !ctl.starts_with("multipart/") {
+        return None;
+    }
+    let boundary = param(ct, "boundary")?;
+    let delim = format!("--{boundary}");
+    for part in body.split(&delim).skip(1) {
+        if part.starts_with("--") {
+            break;
+        }
+        let part = part.trim_start_matches(['\r', '\n']);
+        let (h, b) = split_head(part);
+        let ph = unfold_headers(h);
+        if let Some(dsn) = delivery_status_part(&ph, b, depth + 1) {
+            return Some(dsn);
+        }
+    }
+    None
+}
+
 fn text_part(headers: &[(String, String)], body: &str, depth: u8) -> Option<String> {
     let ct = header(headers, "content-type");
     let ctl = ct.to_ascii_lowercase();
@@ -599,6 +632,21 @@ pub fn parse_message(raw: &str, fallback_to: &str) -> InboundMail {
         .collect();
     let auto = header(&headers, "auto-submitted");
     let precedence = header(&headers, "precedence").to_ascii_lowercase();
+    let content_type = header(&headers, "content-type").to_ascii_lowercase();
+    let delivery_report = content_type.starts_with("multipart/report")
+        || content_type.starts_with("message/delivery-status");
+    let mut body = text_part(&headers, b, 0)
+        .unwrap_or_default()
+        .replace("\r\n", "\n")
+        .trim()
+        .to_string();
+    // Prefer the machine-readable DSN block when present so bounce stubs can
+    // read Final-Recipient / Action / Status without a second MIME walk.
+    if delivery_report {
+        if let Some(dsn) = delivery_status_part(&headers, b, 0) {
+            body = dsn;
+        }
+    }
     InboundMail {
         message_id: message_id.chars().take(900).collect(),
         from: decode_words(header(&headers, "from")),
@@ -608,18 +656,13 @@ pub fn parse_message(raw: &str, fallback_to: &str) -> InboundMail {
             decode_words(to)
         },
         subject: decode_words(header(&headers, "subject")),
-        body: text_part(&headers, b, 0)
-            .unwrap_or_default()
-            .replace("\r\n", "\n")
-            .trim()
-            .to_string(),
+        body,
         references,
         automatic: (!auto.is_empty() && !auto.eq_ignore_ascii_case("no"))
             || matches!(precedence.trim(), "bulk" | "junk" | "list")
             || !header(&headers, "x-auto-response-suppress").is_empty()
-            || header(&headers, "content-type")
-                .to_ascii_lowercase()
-                .starts_with("multipart/report"),
+            || delivery_report,
+        delivery_report,
         attachments,
         invalid_mime,
         remote_uid: None,
@@ -810,6 +853,13 @@ mod tests {
         assert_eq!(reply.references[0], "fixture-mixed@example.test");
         assert_eq!(crate::pipe::strip_quoted(&reply.body), "Still broken.");
         assert!(parse_message(include_str!("../../tests/fixtures/inbound-auto.eml"), "").automatic);
+        let bounce = parse_message(include_str!("../../tests/fixtures/inbound-bounce.eml"), "");
+        assert!(bounce.automatic);
+        assert!(bounce.delivery_report);
+        let report = crate::pipe::bounce_report(&bounce).expect("dsn");
+        assert_eq!(report.final_recipient.as_deref(), Some("lost@example.test"));
+        assert_eq!(report.action.as_deref(), Some("failed"));
+        assert_eq!(report.status.as_deref(), Some("5.1.1"));
         assert!(
             parse_message(
                 "Precedence: list

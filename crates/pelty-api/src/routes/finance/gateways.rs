@@ -79,48 +79,18 @@ fn secret_status(d: &GatewayDescriptor, row: Option<&GatewayRow>) -> Value {
 /// Gateways talk to providers only through an injected `HttpTransport`. Until a
 /// gateway has been exercised against the provider's sandbox (or live), operators
 /// should treat it as mock-tested. Manual bank transfer never leaves the panel.
-fn default_maturity(kind: &str) -> &'static str {
+fn maturity(kind: &str) -> &'static str {
     match kind {
         "manual" => "local",
         _ => "mock",
     }
 }
 
-fn maturity_label(m: Option<&str>) -> Option<&'static str> {
-    match m {
-        Some("local") => Some("local"),
-        Some("mock") => Some("mock"),
-        Some("sandbox") => Some("sandbox"),
-        Some("live") => Some("live"),
-        _ => None,
-    }
-}
-
-/// Maturity declared in a first-party gateway source tree (`extensions/addons/<engine>/addon.json`).
-fn vendored_gateway_maturity(kind: &str) -> Option<&'static str> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../extensions/addons")
-        .join(kind)
-        .join("addon.json");
-    let raw = std::fs::read_to_string(path).ok()?;
-    let v: Value = serde_json::from_str(&raw).ok()?;
-    maturity_label(v.get("maturity").and_then(|m| m.as_str()))
-}
-
-fn gateway_maturity(s: &AppState, kind: &str) -> &'static str {
-    crate::addons::catalog(s)
-        .into_iter()
-        .find(|e| e.manifest.kind == "gateway" && e.manifest.engine_id() == kind)
-        .and_then(|e| e.manifest.effective_maturity())
-        .or_else(|| vendored_gateway_maturity(kind))
-        .unwrap_or_else(|| default_maturity(kind))
-}
-
-fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
+fn item(d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
     let settings: Vec<_> = COMMON_SETTINGS.iter().chain(d.settings.iter()).collect();
     json!({
         "id": id, "kind": d.id, "name": d.name, "capabilities": d.capabilities,
-        "maturity": gateway_maturity(s, d.id),
+        "maturity": maturity(d.id),
         "custom": id.starts_with(CUSTOM_PREFIX),
         "enabled": row.is_some_and(|r| r.enabled),
         "config": row.map(|r| r.config.clone()).unwrap_or(json!({})),
@@ -144,11 +114,11 @@ pub async fn list_gateways(
         .descriptors()
         .into_iter()
         .filter(|d| d.id != pelty_payments::CUSTOM_ID)
-        .map(|d| item(&s, &d, d.id, rows.iter().find(|r| r.id == d.id)))
+        .map(|d| item(&d, d.id, rows.iter().find(|r| r.id == d.id)))
         .collect();
     for r in rows.iter().filter(|r| r.id.starts_with(CUSTOM_PREFIX)) {
         if let Some(d) = s.gateways.descriptor(&r.id) {
-            items.push(item(&s, &d, &r.id, Some(r)));
+            items.push(item(&d, &r.id, Some(r)));
         }
     }
     Ok(Json(json!({ "items": items })))
@@ -715,12 +685,43 @@ pub async fn configure_from_setup(s: &AppState, g: &SetupGateway) -> Result<Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{default_maturity, vendored_gateway_maturity};
+    use super::maturity;
 
     #[test]
     fn gateway_maturity_labels() {
+        assert_eq!(maturity("manual"), "local");
+        assert_eq!(maturity("stripe"), "mock");
+        assert_eq!(maturity("adyen"), "mock");
+    }
+}
+fn default_maturity(kind: &str) -> &'static str {
+fn maturity_label(m: Option<&str>) -> Option<&'static str> {
+    match m {
+        Some("local") => Some("local"),
+        Some("mock") => Some("mock"),
+        Some("sandbox") => Some("sandbox"),
+        Some("live") => Some("live"),
+        _ => None,
+/// Maturity declared in a first-party gateway source tree (`extensions/addons/<engine>/addon.json`).
+fn vendored_gateway_maturity(kind: &str) -> Option<&'static str> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../extensions/addons")
+        .join(kind)
+        .join("addon.json");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    maturity_label(v.get("maturity").and_then(|m| m.as_str()))
+fn gateway_maturity(s: &AppState, kind: &str) -> &'static str {
+    crate::addons::catalog(s)
+        .find(|e| e.manifest.kind == "gateway" && e.manifest.engine_id() == kind)
+        .and_then(|e| e.manifest.effective_maturity())
+        .or_else(|| vendored_gateway_maturity(kind))
+        .unwrap_or_else(|| default_maturity(kind))
+fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
+        "maturity": gateway_maturity(s, d.id),
+        .map(|d| item(&s, &d, d.id, rows.iter().find(|r| r.id == d.id)))
+            items.push(item(&s, &d, &r.id, Some(r)));
+    use super::{default_maturity, vendored_gateway_maturity};
         assert_eq!(default_maturity("manual"), "local");
         assert_eq!(default_maturity("stripe"), "mock");
         assert_eq!(vendored_gateway_maturity("payu"), Some("sandbox"));
-    }
-}
