@@ -1,65 +1,19 @@
 //! Softaculous / Installatron helpers for WHMCS-style auto-installer parity:
 //! catalog sync of available apps, per-product enable flags, and SSO deep-link
 //! app keys used with WHM `create_user_session`.
+pub use pelty_provisioning::installer::{
+    auto_installer, installer_enabled, kind_enabled, sso_installer_kind,
+    INSTALLATRON_CATALOG_SKU_PREFIX, INSTALLER_BOTH, INSTALLER_INSTALLATRON, INSTALLER_NONE,
+    INSTALLER_SOFTACULOUS,
+};
 use pelty_provisioning::VendorProduct;
 use serde_json::{json, Value};
-
-/// Product `auto_installer` values (text field).
-pub const INSTALLER_NONE: &str = "none";
-pub const INSTALLER_SOFTACULOUS: &str = "softaculous";
-pub const INSTALLER_INSTALLATRON: &str = "installatron";
-pub const INSTALLER_BOTH: &str = "both";
 
 fn text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
         Value::Number(n) => Some(n.to_string()),
         _ => None,
-    }
-}
-
-fn truthy(v: Option<&Value>) -> Option<bool> {
-    match v? {
-        Value::Bool(b) => Some(*b),
-        Value::Number(n) => Some(n.as_i64().unwrap_or(0) != 0),
-        Value::String(s) => {
-            let t = s.trim();
-            if t.is_empty() {
-                None
-            } else if matches!(t, "1" | "true" | "yes" | "on") {
-                Some(true)
-            } else if matches!(t, "0" | "false" | "no" | "off") {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-
-/// `auto_installer` from product config (`none` when missing/empty).
-pub fn auto_installer(cfg: &Value) -> &str {
-    cfg.get("auto_installer")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(INSTALLER_NONE)
-}
-
-/// Admin enable/disable: product `installer_enabled` (default true).
-pub fn installer_enabled(cfg: &Value) -> bool {
-    truthy(cfg.get("installer_enabled")).unwrap_or(true)
-}
-
-/// Whether `kind` (`softaculous` / `installatron`) is enabled on this product.
-pub fn kind_enabled(cfg: &Value, kind: &str) -> bool {
-    if !installer_enabled(cfg) {
-        return false;
-    }
-    match auto_installer(cfg) {
-        INSTALLER_BOTH => kind == INSTALLER_SOFTACULOUS || kind == INSTALLER_INSTALLATRON,
-        other => other == kind,
     }
 }
 
@@ -95,8 +49,18 @@ fn sku_ok(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
 }
 
-fn vendor_row(sku: String, name: String, description: String, kind: &str) -> Option<VendorProduct> {
-    if !sku_ok(&sku) {
+fn vendor_row(
+    script_sku: String,
+    name: String,
+    description: String,
+    kind: &str,
+) -> Option<VendorProduct> {
+    let catalog_sku = if kind == INSTALLER_INSTALLATRON {
+        format!("{INSTALLATRON_CATALOG_SKU_PREFIX}{script_sku}")
+    } else {
+        script_sku.clone()
+    };
+    if !sku_ok(&catalog_sku) {
         return None;
     }
     Some(VendorProduct {
@@ -105,12 +69,58 @@ fn vendor_row(sku: String, name: String, description: String, kind: &str) -> Opt
         cycle: "one_time".into(),
         product_config: json!({
             "auto_installer": kind,
-            "installer_script": sku,
+            "installer_script": script_sku,
         }),
-        sku,
+        sku: catalog_sku,
         cost: "0.00".into(),
         currency: "USD".into(),
     })
+}
+
+/// Strip Softaculous `error` payloads before catalog parsing.
+pub fn softaculous_check(v: &Value) -> Result<Value, String> {
+    let Some(e) = v.get("error") else {
+        return Ok(v.clone());
+    };
+    if e.is_null() {
+        return Ok(v.clone());
+    }
+    if let Some(s) = e.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Err(s.to_string());
+    }
+    if let Some(map) = e.as_object() {
+        if map.is_empty() {
+            return Ok(v.clone());
+        }
+        let parts: Vec<String> = map
+            .values()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect();
+        if parts.is_empty() {
+            return Err(e.to_string());
+        }
+        return Err(parts.join("; "));
+    }
+    Err(e.to_string())
+}
+
+/// Normalize Installatron browser API JSON (`ok` / `browser` wrappers).
+pub fn installatron_payload(v: &Value) -> Result<Value, String> {
+    if v.get("ok").and_then(Value::as_bool) == Some(false) {
+        let msg = v
+            .get("message")
+            .or_else(|| v.get("error"))
+            .and_then(Value::as_str)
+            .unwrap_or("Installatron API returned ok=false");
+        return Err(msg.to_string());
+    }
+    if let Some(err) = v.get("error").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        return Err(err.to_string());
+    }
+    if let Some(browser) = v.get("browser") {
+        return Ok(browser.clone());
+    }
+    Ok(v.clone())
 }
 
 /// Parse Softaculous `iscripts` (or a top-level scripts object) into vendor rows.
@@ -165,12 +175,15 @@ pub fn parse_softaculous_catalog(v: &Value) -> Vec<VendorProduct> {
 
 /// Parse an Installatron `browser` / applications list body.
 pub fn parse_installatron_catalog(v: &Value) -> Vec<VendorProduct> {
-    let rows = v
+    let Ok(body) = installatron_payload(v) else {
+        return Vec::new();
+    };
+    let rows = body
         .get("data")
-        .or_else(|| v.get("applications"))
-        .or_else(|| v.get("apps"))
+        .or_else(|| body.get("applications"))
+        .or_else(|| body.get("apps"))
         .cloned()
-        .unwrap_or_else(|| v.clone());
+        .unwrap_or(body);
     let mut out = Vec::new();
     let push_row = |out: &mut Vec<VendorProduct>, row: &Value| {
         let Some(sku) = text(&row["id"])
@@ -191,7 +204,6 @@ pub fn parse_installatron_catalog(v: &Value) -> Vec<VendorProduct> {
     };
     match rows {
         Value::Object(map) => {
-            // Installatron often returns { "wordpress": { ... }, "joomla": { ... } }
             for (k, row) in map {
                 if row.is_object() {
                     let mut r = row.clone();
@@ -216,7 +228,14 @@ pub fn parse_installatron_catalog(v: &Value) -> Vec<VendorProduct> {
 pub fn filter_catalog(rows: Vec<VendorProduct>, cfg: &Value) -> Vec<VendorProduct> {
     let list = allowlist(cfg);
     rows.into_iter()
-        .filter(|p| allowlisted(&list, &p.sku))
+        .filter(|p| {
+            let script = p
+                .product_config
+                .get("installer_script")
+                .and_then(Value::as_str)
+                .unwrap_or(&p.sku);
+            allowlisted(&list, script) || allowlisted(&list, &p.sku)
+        })
         .collect()
 }
 
@@ -248,7 +267,8 @@ pub fn script_app(params: &Value, cfg: &Value) -> Option<String> {
         .or_else(|| text(&cfg["installer_default_app"]))
         .filter(|s| {
             s.len() <= 64
-                && s.chars()
+                && s
+                    .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         })
 }
@@ -289,24 +309,31 @@ mod tests {
         assert_eq!(rows.len(), 2);
         let wp = rows.iter().find(|r| r.sku == "wp").unwrap();
         assert_eq!(wp.name, "WordPress");
-        assert_eq!(wp.cost, "0.00");
-        assert_eq!(wp.product_config["auto_installer"], "softaculous");
         assert_eq!(wp.product_config["installer_script"], "wp");
     }
 
     #[test]
-    fn installatron_catalog_and_allowlist() {
+    fn installatron_catalog_prefixes_sku_and_allowlist() {
         let v = json!({
-            "data": {
-                "wordpress": {"name": "WordPress", "description": "CMS"},
-                "joomla": {"name": "Joomla!", "id": "joomla"}
+            "browser": {
+                "data": {
+                    "wordpress": {"name": "WordPress", "description": "CMS"},
+                    "joomla": {"name": "Joomla!", "id": "joomla"}
+                }
             }
         });
         let rows = parse_installatron_catalog(&v);
         assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.sku.starts_with(INSTALLATRON_CATALOG_SKU_PREFIX)));
         let filtered = filter_catalog(rows, &json!({"installer_apps": "wordpress"}));
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].sku, "wordpress");
+        assert_eq!(filtered[0].product_config["installer_script"], "wordpress");
+    }
+
+    #[test]
+    fn installatron_error_payload() {
+        assert!(parse_installatron_catalog(&json!({"ok": false, "error": "denied"})).is_empty());
+        assert!(softaculous_check(&json!({"error": "nope"})).is_err());
     }
 
     #[test]

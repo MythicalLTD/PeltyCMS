@@ -243,3 +243,23 @@ export function AdminTaxPage() {
     </div>
   );
 }
+export interface TaxSettings { enabled: boolean; inclusive: boolean; home_country: string; reverse_charge: boolean }
+  const [form, setForm] = useState<TaxSettings>(data ?? { enabled: false, inclusive: false, home_country: "", reverse_charge: false });
+export interface InvoiceBranding {
+  company_name: string;
+  address: string;
+  tax_id: string;
+  footer: string;
+  accent: string;
+  /** When false, line notes are staff/admin only (hidden from client area + client PDF). */
+  show_line_notes_client: boolean;
+  const [form, setForm] = useState<InvoiceBranding>(
+    data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827", show_line_notes_client: true },
+    if (data !== undefined) {
+      setForm({ ...data, show_line_notes_client: data.show_line_notes_client ?? true });
+    }
+            id="br-line-notes"
+            label={t("admin.branding.show_line_notes_client")}
+            hint={t("admin.branding.show_line_notes_client_help")}
+            checked={form.show_line_notes_client}
+            onChange={(show_line_notes_client) => setForm({ ...form, show_line_notes_client })}

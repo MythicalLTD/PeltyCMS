@@ -7802,5 +7802,8 @@
   "netstatus.subscriber_pending": "Bevestiging in afwachting",
   "netstatus.subscriber_remove": "Abonnee verwijderen",
   "netstatus.subscriber_remove_confirm": "{email} verwijderen van statusmails?",
+  "admin.branding.show_line_notes_client": "Show line notes to clients",
+  "admin.branding.show_line_notes_client_help": "When off, per-line notes still appear in admin and on staff PDF downloads, but not in the client area or client PDF.",
+  "provisioning.field.installer_sso_prefer": "SSO installer preference (softaculous or installatron)",
   "addons.desc.gateway.paysafecard": "Accept PaySafeCard voucher payments in checkout"
 }
