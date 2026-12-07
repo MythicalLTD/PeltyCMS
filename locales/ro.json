@@ -4312,7 +4312,7 @@
   "error.time_entry_locked": "Pontajele facturate nu pot fi șterse.",
   "error.project_link_invalid": "Tichetul sau factura nu aparține clientului proiectului.",
   "error.project_no_client": "Asociază mai întâi un client proiectului.",
-  "error.project_nothing_to_bill": "Nu există timp facturabil nefacturat sau tariful orar este 0.",
+  "error.project_nothing_to_bill": "Nu există timp facturabil nefacturat sau nu este setat un tarif orar.",
   "nav.getting_started": "Primii pași",
   "navdesc.admin_getting_started": "Lista de configurare inițială",
   "setup.banner_title": "Finalizează configurarea magazinului",
@@ -7774,5 +7774,6 @@
   "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided.",
   "affiliate.pay_to_credit": "Credit account on payout",
   "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit.",
-  "domains.lock_unavailable": "Blocarea transferului nu poate fi modificată până când domeniul este activ și modulul registrar este configurat."
+  "domains.lock_unavailable": "Blocarea transferului nu poate fi modificată până când domeniul este activ și modulul registrar este configurat.",
+  "project.invoice_fallback_rate": "Tarif pe înregistrare"
 }

@@ -4312,7 +4312,7 @@
   "error.time_entry_locked": "Invoiced time entries cannot be deleted.",
   "error.project_link_invalid": "That ticket or invoice does not belong to this project's client.",
   "error.project_no_client": "Assign a client to the project first.",
-  "error.project_nothing_to_bill": "There is no unbilled billable time, or the hourly rate is 0.",
+  "error.project_nothing_to_bill": "Es gibt keine unabgerechnete abrechenbare Zeit oder keinen Stundensatz.",
   "nav.getting_started": "Getting started",
   "navdesc.admin_getting_started": "First-run setup checklist",
   "setup.banner_title": "Finish setting up your store",
@@ -7774,5 +7774,6 @@
   "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided.",
   "affiliate.pay_to_credit": "Credit account on payout",
   "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit.",
-  "domains.lock_unavailable": "Transfer lock cannot be changed until the domain is active and a registrar module is configured."
+  "domains.lock_unavailable": "Transfer lock cannot be changed until the domain is active and a registrar module is configured.",
+  "project.invoice_fallback_rate": "Satz (Eintrag)"
 }
