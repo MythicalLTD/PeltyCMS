@@ -2,9 +2,10 @@
 //! `id=tr_…`; [`handle_webhook`](PaymentGateway::handle_webhook) therefore
 //! fetches the payment from the API and trusts only that response.
 //!
-//! Checkout, refund, and webhook settlement (including full refunds) are covered
-//! by unit tests with mock HTTP. `provider_ref` is the payment `tr_…` id for
-//! the full lifecycle — no separate PSP promotion step.
+//! Bancontact and iDEAL are first-class Mollie methods. Operators can pin
+//! checkout to one of them via the `payment_method` setting, or leave `auto`
+//! so Mollie's hosted page lists every method enabled on the profile.
+//! Sandbox-first: use a Mollie `test_` API key until live-ready.
 use pelty_payments::http::{api_base, form_decode, send_json, url_encode};
 use pelty_payments::*;
 #[allow(unused_imports)]
@@ -19,13 +20,21 @@ use {
 
 pub const API_BASE: &str = "https://api.mollie.com/v2";
 
+/// Mollie method ids operators may pin. Empty/`auto` means hosted method picker.
+pub const PAYMENT_METHODS: &[&str] = &["auto", "ideal", "bancontact"];
+
 pub struct MollieGateway {
     key: String,
     base: String,
+    /// When set, forced onto `POST /v2/payments` as `"method"`.
+    method: Option<&'static str>,
     t: Arc<dyn HttpTransport>,
 }
 
-const SETTINGS: &[SettingField] = &[SettingField::of("api_base", "url")];
+const SETTINGS: &[SettingField] = &[
+    SettingField::of("api_base", "url"),
+    SettingField::select("payment_method", PAYMENT_METHODS),
+];
 
 pub fn descriptor() -> GatewayDescriptor {
     GatewayDescriptor {
@@ -47,10 +56,23 @@ pub fn descriptor() -> GatewayDescriptor {
     }
 }
 
+fn pinned_method(cfg: &GatewayConfig) -> Result<Option<&'static str>, GatewayError> {
+    match cfg.str("payment_method").unwrap_or("auto") {
+        "" | "auto" => Ok(None),
+        "ideal" => Ok(Some("ideal")),
+        "bancontact" => Ok(Some("bancontact")),
+        other => Err(GatewayError::Config(format!(
+            "payment_method must be one of {}, got {other}",
+            PAYMENT_METHODS.join("|")
+        ))),
+    }
+}
+
 pub fn factory(cfg: &GatewayConfig) -> Result<Box<dyn PaymentGateway>, GatewayError> {
     Ok(Box::new(MollieGateway {
         key: cfg.secret("api_key")?.into(),
         base: api_base(&cfg.config, API_BASE)?,
+        method: pinned_method(cfg)?,
         t: cfg.transport.clone(),
     }))
 }
@@ -113,7 +135,11 @@ impl PaymentGateway for MollieGateway {
         "mollie"
     }
     fn display_name(&self) -> &'static str {
-        "Mollie"
+        match self.method {
+            Some("ideal") => "iDEAL",
+            Some("bancontact") => "Bancontact",
+            _ => "Mollie",
+        }
     }
     fn capabilities(&self) -> Capabilities {
         descriptor().capabilities
@@ -123,7 +149,7 @@ impl PaymentGateway for MollieGateway {
         r: &'a PaymentRequest,
     ) -> BoxFuture<'a, Result<PaymentInit, GatewayError>> {
         Box::pin(async move {
-            let body = serde_json::json!({
+            let mut body = serde_json::json!({
                 "amount": {"currency": r.amount.currency.as_str(), "value": decimal_str(r.amount)?},
                 "description": r.description,
                 "redirectUrl": r.success_url,
@@ -131,6 +157,9 @@ impl PaymentGateway for MollieGateway {
                 "webhookUrl": r.webhook_url,
                 "metadata": {"pelty_payment_id": r.payment_id, "reference": r.reference},
             });
+            if let Some(m) = self.method {
+                body["method"] = serde_json::Value::String(m.into());
+            }
             let v = send_json(
                 self.t.as_ref(),
                 self.spec("POST", "/payments", Some(body), Some(&r.idempotency_key)),
@@ -244,6 +273,16 @@ mod tests {
         .unwrap()
     }
 
+    fn g_method(t: &MockTransport, method: &str) -> Box<dyn PaymentGateway> {
+        factory(&cfg(
+            "mollie",
+            serde_json::json!({ "payment_method": method }),
+            &[("api_key", "test_abc")],
+            t,
+        ))
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn create_webhook_refund() {
         let t = MockTransport::new();
@@ -261,6 +300,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&s.body).unwrap();
         assert_eq!(v["amount"]["value"], "10.00");
         assert_eq!(v["webhookUrl"], "https://panel.example/api/v1/webhooks/x");
+        assert!(v.get("method").is_none(), "auto leaves method unset");
         assert_eq!(s.header("authorization"), Some("Bearer test_abc"));
 
         t.push(200, r#"{"id":"tr_1","status":"paid","amount":{"value":"10.00"},"amountRefunded":{"value":"0.00"},"metadata":{"pelty_payment_id":"p1"}}"#);
@@ -309,9 +349,54 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn pins_ideal_and_bancontact() {
+        let t = MockTransport::new();
+        for (method, name) in [("ideal", "iDEAL"), ("bancontact", "Bancontact")] {
+            t.push(201, r#"{"id":"tr_m","status":"open","_links":{"checkout":{"href":"https://www.mollie.com/checkout/tr_m"}}}"#);
+            let gw = g_method(&t, method);
+            assert_eq!(gw.display_name(), name);
+            gw.create_payment(&req("12.50", "EUR")).await.unwrap();
+            let v: serde_json::Value =
+                serde_json::from_str(&t.requests().last().unwrap().body).unwrap();
+            assert_eq!(v["method"], method);
+        }
+    }
+
     #[test]
+    fn rejects_unknown_payment_method() {
+        let t = MockTransport::new();
+        let err = match factory(&cfg(
+            "mollie",
+            serde_json::json!({ "payment_method": "paypal" }),
+            &[("api_key", "test_abc")],
+            &t,
+        )) {
+            Ok(_) => panic!("expected Config error"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, GatewayError::Config(_)));
+    }
+
+    #[test]
+    fn advertises_method_select_and_refunds() {
+        let d = descriptor();
+        assert!(d.capabilities.refunds && d.capabilities.webhooks);
+        let field = d
+            .settings
+            .iter()
+            .find(|s| s.key == "payment_method")
+            .expect("payment_method setting");
+        assert_eq!(field.kind, "select");
+        assert_eq!(field.options, PAYMENT_METHODS);
+    }
+}
+//! Checkout, refund, and webhook settlement (including full refunds) are covered
+//! by unit tests with mock HTTP. `provider_ref` is the payment `tr_…` id for
+//! the full lifecycle — no separate PSP promotion step.
+const SETTINGS: &[SettingField] = &[SettingField::of("api_base", "url")];
+        "Mollie"
+            let body = serde_json::json!({
     fn advertises_refunds_and_webhooks() {
         let c = descriptor().capabilities;
         assert!(c.refunds && c.webhooks);
-    }
-}

@@ -81,7 +81,7 @@ fn secret_status(d: &GatewayDescriptor, row: Option<&GatewayRow>) -> Value {
 /// should treat it as mock-tested. Manual bank transfer never leaves the panel.
 fn maturity(kind: &str) -> &'static str {
     match kind {
-        "manual" => "local",
+        "manual" | "sepa" => "local",
         _ => "mock",
     }
 }
@@ -712,8 +712,11 @@ mod tests {
     #[test]
     fn gateway_maturity_labels() {
         assert_eq!(maturity("manual"), "local");
+        assert_eq!(maturity("sepa"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
+        assert_eq!(maturity("square"), "mock");
+        assert_eq!(maturity("braintree"), "mock");
     }
 
     #[test]
@@ -764,5 +767,38 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         "checkout" | "nuvei" => "sandbox",
         assert_eq!(maturity("checkout"), "sandbox");
         assert_eq!(maturity("nuvei"), "sandbox");
+        assert_eq!(default_maturity("unknown-gateway"), "mock");
         assert_eq!(vendored_gateway_maturity("adyen"), Some("mock"));
+        assert_eq!(vendored_gateway_maturity("stripe"), Some("sandbox"));
+    fn stripe_descriptor_capabilities() {
+        let d = pelty_addon_gateway_stripe::stripe::descriptor();
+        let c = d.capabilities;
+        assert!(c.checkout && c.webhooks && c.refunds && c.recurring);
+        assert_eq!(maturity("amazon-pay"), "mock");
+        "manual" => "local",
+/// Client-facing label when Mollie (or similar) pins Bancontact / iDEAL.
+fn method_display_name(config: &Value) -> Option<&'static str> {
+    match config.get("payment_method").and_then(|v| v.as_str()) {
+        Some("ideal") => Some("iDEAL"),
+        Some("bancontact") => Some("Bancontact"),
+            .or_else(|| method_display_name(&r.config))
+    use super::{default_maturity, method_display_name, vendored_gateway_maturity};
+    use serde_json::json;
+        assert_eq!(vendored_gateway_maturity("mollie"), Some("sandbox"));
+    fn mollie_method_labels() {
+        assert_eq!(method_display_name(&json!({"payment_method":"ideal"})), Some("iDEAL"));
+        assert_eq!(
+            method_display_name(&json!({"payment_method":"bancontact"})),
+            Some("Bancontact")
+        );
+        assert_eq!(method_display_name(&json!({"payment_method":"auto"})), None);
+        assert_eq!(method_display_name(&json!({})), None);
+/// Maturity from a gateway addon manifest (`extensions/addons/<engine>/addon.json`).
+fn gateway_maturity(kind: &str) -> &'static str {
+    vendored_gateway_maturity(kind).unwrap_or_else(|| default_maturity(kind))
+        "maturity": gateway_maturity(d.id),
+        assert_eq!(vendored_gateway_maturity("paypal"), Some("mock"));
+        assert_eq!(vendored_gateway_maturity("gocardless"), Some("sandbox"));
+    fn gocardless_descriptor_capabilities() {
+        let d = pelty_addon_gateway_gocardless::gocardless::descriptor();
         assert_eq!(vendored_gateway_maturity("mollie"), Some("live"));

@@ -55,6 +55,7 @@ export function gatewayFormFromConfig(g: Gateway): Record<string, string | boole
     if (s.kind === "bool") f[s.key] = v === true;
     else if (s.kind === "json") f[s.key] = v === undefined ? "" : JSON.stringify(v, null, 2);
     else if (Array.isArray(v)) f[s.key] = v.join(", ");
+    else if (s.kind === "select") f[s.key] = v === undefined || v === null || v === "" ? (s.options[0] ?? "") : String(v);
     else f[s.key] = v === undefined || v === null ? "" : String(v);
   }
   return f;
@@ -91,8 +92,10 @@ function SettingsDialog({ g, onClose }: { g: Gateway; onClose: () => void }) {
               if (s.kind === "bool") return <div key={s.key} className="flex items-center gap-2"><Switch id={id} checked={form[s.key] === true} onCheckedChange={(v) => setForm({ ...form, [s.key]: v })} /><Label htmlFor={id}>{label}</Label></div>;
               if (s.kind === "select") return (
                 <div key={s.key} className="flex flex-col gap-2"><Label htmlFor={id}>{label}</Label>
-                  <Select value={String(form[s.key] ?? "")} onValueChange={(v) => setForm({ ...form, [s.key]: v })}><SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{s.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent></Select></div>);
+                  <Select value={String(form[s.key] ?? s.options[0] ?? "")} onValueChange={(v) => setForm({ ...form, [s.key]: v })}><SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>{s.options.map((o) => <SelectItem key={o} value={o}>{tCode(`gateways.setting.${s.key}.${o}`)}</SelectItem>)}</SelectContent></Select>
+                  {s.key === "payment_method" && <p className="text-xs text-muted-foreground">{t("gateways.payment_method_hint")}</p>}
+                </div>);
               if (s.kind === "textarea" || s.kind === "json") return (
                 <div key={s.key} className="flex flex-col gap-2 sm:col-span-2"><Label htmlFor={id}>{label}</Label>
                   <Textarea id={id} rows={s.kind === "json" ? 8 : 3} className={s.kind === "json" ? "font-mono text-xs" : undefined} value={String(form[s.key] ?? "")} onChange={(e) => setForm({ ...form, [s.key]: e.target.value })} /></div>);

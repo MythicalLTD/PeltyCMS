@@ -292,6 +292,14 @@ impl SettingField {
             options: &[],
         }
     }
+    pub const fn select(key: &'static str, options: &'static [&'static str]) -> Self {
+        SettingField {
+            key,
+            kind: "select",
+            required: false,
+            options,
+        }
+    }
 }
 
 /// Settings every gateway understands (handled by the HTTP layer).

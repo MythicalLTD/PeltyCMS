@@ -36,7 +36,7 @@ A starter catalog (DV/wildcard SSL plus site-builder and email upsells) lives at
 
 ## Regional payment gateways
 
-Beyond Stripe/PayPal, bundled gateways include **Authorize.net** (Accept Hosted, US-centric), **Netopia Payments** (Romania, RON/EUR), and **Mollie**/Adyen-style redirects for broader EU coverage. Install them from the official registry or upload the zips from `cargo xtask addons`.
+Beyond Stripe/PayPal, bundled gateways include **Authorize.net** (Accept Hosted, US-centric), **Netopia Payments** (Romania, RON/EUR), and **Mollie**/Adyen-style redirects for broader EU coverage. Mollie already covers Benelux local methods: set **Payment method** to **iDEAL** or **Bancontact** (or leave **Auto** for Mollie's hosted picker), and start with a `test_` API key. Install them from the official registry or upload the zips from `cargo xtask addons`.
 
 ## Plugins
 
