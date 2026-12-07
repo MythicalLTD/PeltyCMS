@@ -98,7 +98,8 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Value>,
     /// Honest verification level for the admin UI: `local`, `mock`,
-    /// `sandbox`, or `live`. Omitted provider modules default to `mock`.
+    /// `sandbox`, or `live`. Omitted gateways default to `mock` (or `local`
+    /// for manual bank transfer) until authors declare otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maturity: Option<String>,
 }
@@ -130,6 +131,7 @@ impl Manifest {
             } else {
                 "mock"
             }),
+            // HTTP provider modules are mock-tested in-tree unless marked otherwise.
             "provisioning" | "registrar" | "captcha" | "sso" => Some("mock"),
             _ => None,
         }
@@ -1994,3 +1996,8 @@ mod tests {
         assert_eq!(builtin_id("gateway", "custom_http"), "gateway-custom-http");
     }
 }
+    fn cloudflare_manifest_maturity_is_mock() {
+        let raw = include_str!("../../../../extensions/addons/reg-cloudflare/addon.json");
+        let m: Manifest = serde_json::from_str(raw).unwrap();
+        assert_eq!(m.maturity.as_deref(), Some("mock"));
+    /// `sandbox`, or `live`. Omitted provider modules default to `mock`.

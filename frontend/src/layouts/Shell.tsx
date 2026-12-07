@@ -8,6 +8,7 @@ import { categoryForPath, flatNav, hubPath, isActive, navTree, type NavCategory,
 import { PageErrorBoundary } from "@/components/PageErrorBoundary";
 import { VerifyBanner } from "@/components/account/VerifyBanner";
 import { ImpersonationBanner } from "@/components/account/ImpersonationBanner";
+import { ClientAnnouncementBanner } from "@/components/account/ClientAnnouncementBanner";
 import { Logo } from "@/components/Logo";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -284,6 +285,7 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
         <div className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-5 sm:px-6 sm:py-8">
           <ImpersonationBanner />
           <VerifyBanner />
+          {scope === "client" && <ClientAnnouncementBanner />}
           <LayoutSlot area={scope === "admin" ? "admin" : "client"} pos="banner" className="mb-4 flex flex-col gap-2" />
           <PageErrorBoundary resetKey={loc.pathname}>
             <RouteSlot pos="before" className="mb-4 flex flex-col gap-3" />
