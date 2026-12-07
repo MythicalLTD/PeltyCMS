@@ -223,7 +223,8 @@ async fn auto_apply_coupon_discounts_without_code() {
     let admin = sess(&app, &_st, "admin").await;
     let bob = sess(&app, &_st, "customer").await;
     let (pid, oid, ch) = seed_product(&app, &admin).await;
-    let item = json!({"product_id": pid, "cycle": "monthly", "config": {oid.clone(): ch[0].clone()}});
+    let item =
+        json!({"product_id": pid, "cycle": "monthly", "config": {oid.clone(): ch[0].clone()}});
     let tag = uniq("AUTO");
     let starts = (time::OffsetDateTime::now_utc() - time::Duration::hours(1))
         .format(&time::format_description::well_known::Rfc3339)
@@ -274,7 +275,12 @@ async fn auto_apply_coupon_discounts_without_code() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|l| l["description"].as_str().map(|d| d.contains("Coupon")).unwrap_or(false));
+        .find(|l| {
+            l["description"]
+                .as_str()
+                .map(|d| d.contains("Coupon"))
+                .unwrap_or(false)
+        });
     assert!(discount.is_some(), "invoice should show coupon line");
 
     let cart_url = format!("/api/v1/store/carts/{}", uuid::Uuid::new_v4());
