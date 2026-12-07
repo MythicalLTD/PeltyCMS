@@ -240,9 +240,7 @@ pub async fn for_ticket(pool: &PgPool, ticket: Uuid) -> AppResult<TicketSla> {
     )))
     .bind(ticket).fetch_optional(pool).await.map_err(db_err)?.ok_or(AppError::NotFound)?;
     let (pid, fr, res, warn, created, first, closed, status, department_id) = r;
-    let hours = department_hours::get(pool, department_id)
-        .await
-        .unwrap_or_default();
+    let hours = department_hours::get(pool, department_id).await?;
     let now = OffsetDateTime::now_utc();
     let w = warn.unwrap_or(80);
     Ok(TicketSla {
