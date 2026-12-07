@@ -715,13 +715,12 @@ pub async fn cancel(
 pub async fn reopen(pool: &PgPool, id: Uuid, actor: impl Into<Option<Uuid>>) -> AppResult<Order> {
     let actor: Option<Uuid> = actor.into();
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let from: String =
-        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db_err)?
-            .ok_or(AppError::NotFound)?;
+    let from: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?
+        .ok_or(AppError::NotFound)?;
     if from != "cancelled" && from != "fraud" {
         return Err(AppError::Conflict("error.order_not_cancelled"));
     }
@@ -802,13 +801,12 @@ pub async fn mark_refunded(
 ) -> AppResult<()> {
     let actor: Option<Uuid> = actor.into();
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let from: Option<String> = sqlx::query_scalar(
-        "SELECT status FROM orders WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db_err)?;
+    let from: Option<String> =
+        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
     let Some(from) = from else {
         return Err(AppError::NotFound);
     };
