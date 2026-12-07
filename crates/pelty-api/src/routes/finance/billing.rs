@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .route("/client/services", get(client_services))
         .route("/client/services/{id}", get(client_service))
         .route("/client/dashboard", get(client_dashboard))
+        .route("/client/dashboard/todos/dismiss", post(client_dismiss_todo))
         .route("/admin/dashboard", get(admin_dashboard))
         .route(
             "/admin/orders",
@@ -1502,6 +1503,30 @@ pub async fn client_dashboard(State(s): State<AppState>, u: CurrentUser) -> ApiR
     Ok(Json(
         crate::addon_filters::apply(&s, "client.dashboard", d, json!({ "customer_id": cid })).await,
     ))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DismissTodoBody {
+    pub kind: String,
+    pub id: Uuid,
+}
+
+/// Persist dismissal of one dashboard to-do for the signed-in user.
+#[utoipa::path(
+    post,
+    path = "/api/v1/client/dashboard/todos/dismiss",
+    request_body = DismissTodoBody,
+    responses((status = 200), (status = 401), (status = 404), (status = 422))
+)]
+pub async fn client_dismiss_todo(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Json(b): Json<DismissTodoBody>,
+) -> ApiResult<Json<Value>> {
+    let cid = customer_of(&s, &u).await?;
+    pelty_database::dashboard::dismiss_client_todo(&s.pool, cid, u.user_id, &b.kind, b.id).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/dashboard", responses((status = 200, body = pelty_database::dashboard::AdminDashboard), (status = 403)))]

@@ -268,4 +268,40 @@ async fn client_dashboard_todos_compose_invoices_domains_email_and_tickets() {
     assert!(kinds(&d2.body).contains(&"unpaid_invoice".to_string()));
     assert!(kinds(&d2.body).contains(&"pending_domain".to_string()));
     assert!(kinds(&d2.body).contains(&"ticket_reply".to_string()));
+
+    // Dismiss persists across reloads; foreign customers cannot dismiss.
+    let bad = call(
+        &app,
+        "POST",
+        "/api/v1/client/dashboard/todos/dismiss",
+        Some(json!({"kind": "unpaid_invoice", "id": inv})),
+        &other.h(),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::NOT_FOUND, "{}", bad.body);
+
+    let dismiss = call(
+        &app,
+        "POST",
+        "/api/v1/client/dashboard/todos/dismiss",
+        Some(json!({"kind": "unpaid_invoice", "id": inv})),
+        &client.h(),
+    )
+    .await;
+    assert_eq!(dismiss.status, StatusCode::OK, "{}", dismiss.body);
+    let invalid = call(
+        &app,
+        "POST",
+        "/api/v1/client/dashboard/todos/dismiss",
+        Some(json!({"kind": "nope", "id": inv})),
+        &client.h(),
+    )
+    .await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", invalid.body);
+
+    let d3 = call(&app, "GET", "/api/v1/client/dashboard", None, &client.h()).await;
+    assert_eq!(d3.status, StatusCode::OK, "{}", d3.body);
+    assert!(!kinds(&d3.body).contains(&"unpaid_invoice".to_string()));
+    assert!(kinds(&d3.body).contains(&"pending_domain".to_string()));
+    assert!(kinds(&d3.body).contains(&"ticket_reply".to_string()));
 }
