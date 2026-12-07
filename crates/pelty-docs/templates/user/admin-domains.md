@@ -13,7 +13,7 @@ On a domain page, staff can refresh transfer status with **Refresh transfer stat
 
 On the **Pricing** tab you can select extensions and bulk-edit active state, group, or the per-TLD **Allow premium names** flag (WHMCS-style). **Price sync** can preview and apply registrar cost updates with margin rules, and optionally **add missing TLDs** from the registrar that are not yet on your price list. Global premium markup still lives under Price sync → Premium domains.
 
-Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can also reveal the EPP / transfer code on a domain (domain must be unlocked; the code is emailed to the client by default, same as WHMCS `DomainRequestEPPCode`).
 
 Staff can **Sync with registrar** (expiry, status, nameservers and WHOIS contact when the registrar returns it) or **Refresh WHOIS contacts** alone from a domain’s detail page or the domains mass bar. Clients have the same WHOIS refresh on their domain page and in bulk actions.
 

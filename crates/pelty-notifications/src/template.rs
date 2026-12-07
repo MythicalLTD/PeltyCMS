@@ -272,6 +272,10 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "domain", "reason", "link", "company"],
     },
     TemplateDef {
+        name: "domain_epp_code",
+        vars: &["name", "domain", "code", "link", "company"],
+    },
+    TemplateDef {
         name: "domain_expired",
         vars: &["name", "domain", "expires_on", "link", "company"],
     },

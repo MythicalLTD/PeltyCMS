@@ -7256,5 +7256,12 @@
   "domains.sync_freshness.never": "Never",
   "domains.sync_freshness.due": "Due",
   "domains.sync_freshness.ok": "Synced",
-  "macros.merge_aliases": "WHMCS aliases:"
+  "macros.merge_aliases": "WHMCS aliases:",
+  "error.epp_locked": "Unlock the domain (turn off registrar lock) before requesting the transfer (EPP) code.",
+  "domains.epp_locked_hint": "Turn off registrar lock first, then show the transfer code.",
+  "domains.epp_emailed": "Transfer code emailed to the account holder.",
+  "domains.epp_admin_hint": "Reveal the transfer (EPP) code for transfer-out. The domain must be unlocked. The code is emailed to the client by default.",
+  "email.name.domain_epp_code": "Domain transfer (EPP) code",
+  "email.domain_epp_code.subject": "Transfer code for {{domain}}",
+  "email.domain_epp_code.body": "Hi {{name}},\n\nYour transfer (EPP) code for {{domain}} is:\n\n{{code}}\n\nGive this code only to the registrar you are moving the domain to. Manage the domain: {{link}}"
 }

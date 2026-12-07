@@ -376,3 +376,6 @@ import { TransferStatusAlert } from "@/components/domains/TransferStatus";
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">{t("domains.transfer_status_title")}</span>
                 <Badge variant={statusVariant(d.transfer_status)}>{tCode(`domains.transfer_status.${d.transfer_status}`)}</Badge>
+import { ArrowLeftIcon, GlobeIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { EppCodeReveal } from "@/components/domains/EppCodeReveal";
+            {d.status === "active" && <EppCodeReveal endpoint={`/client/domains/${id}/epp`} locked={!!d.registrar_lock} />}

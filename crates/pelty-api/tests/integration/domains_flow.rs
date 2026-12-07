@@ -927,3 +927,26 @@ async fn domains_end_to_end() {
         (exp + time::Duration::days(60)).to_string()
     assert!(r.body["domain"]["grace_period_ends"].is_null());
     assert!(r.body["domain"]["redemption_period_ends"].is_null());
+    // EPP / transfer-out: registrar lock must be off first (WHMCS parity).
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+    assert_eq!(r.body["error"]["code"], "error.epp_locked");
+        &format!("/api/v1/client/domains/{did}/addons"),
+        Some(json!({"registrar_lock": false})),
+    // Owner reveal: audited, emailed, stable mock code. Staff can reveal too.
+        Some(json!({"email": true})),
+    assert_eq!(r.body["emailed"], true);
+    let epp_jobs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'domain_epp_code'",
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert!(epp_jobs >= 1, "expected domain_epp_code email job");
+        &format!("/api/v1/admin/domains/{did}/epp"),
+        Some(json!({"email": false})),
+    assert_eq!(r.body["emailed"], false);
+        mails
+            .any(|m| m.text.contains("MOCK-") && m.text.contains(&name)),
+        "EPP code emailed"
+        mails
+            .filter(|m| m.subject.contains("expires") && m.text.contains(&name))
+            .count(),

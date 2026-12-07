@@ -1593,3 +1593,4 @@ mod coverage {
         super::domains::admin_domain_sync_settings,
         super::domains::admin_domain_sync_settings_put,
             super::domains::OrderBody, super::domains::NsBody, super::domains::ContactBody, super::domains::AutoRenewBody, super::domains::RenewBody, super::domains::AdminUpdate, super::domains::DomainSyncSettingsBody,
+            super::domains::OrderBody, super::domains::NsBody, super::domains::ContactBody, super::domains::AutoRenewBody, super::domains::EppBody, super::domains::RenewBody, super::domains::AdminUpdate,

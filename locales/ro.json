@@ -7256,5 +7256,12 @@
   "domains.sync_freshness.never": "Niciodată",
   "domains.sync_freshness.due": "Scadent",
   "domains.sync_freshness.ok": "Sincronizat",
-  "macros.merge_aliases": "Aliasuri WHMCS:"
+  "macros.merge_aliases": "Aliasuri WHMCS:",
+  "error.epp_locked": "Deblochează domeniul (oprește blocarea la registrar) înainte de a solicita codul de transfer (EPP).",
+  "domains.epp_locked_hint": "Oprește mai întâi blocarea la registrar, apoi afișează codul de transfer.",
+  "domains.epp_emailed": "Codul de transfer a fost trimis pe email titularului contului.",
+  "domains.epp_admin_hint": "Afișează codul de transfer (EPP) pentru mutare. Domeniul trebuie să fie deblocat. Codul este trimis pe email clientului în mod implicit.",
+  "email.name.domain_epp_code": "Cod de transfer domeniu (EPP)",
+  "email.domain_epp_code.subject": "Cod de transfer pentru {{domain}}",
+  "email.domain_epp_code.body": "Bună {{name}},\n\nCodul tău de transfer (EPP) pentru {{domain}} este:\n\n{{code}}\n\nOferă acest cod doar registrarului la care muți domeniul. Gestionează domeniul: {{link}}"
 }

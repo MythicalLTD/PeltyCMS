@@ -20,3 +20,4 @@ Search for a name at `/domain-search` (or from the store), add it to the cart an
 Several domains can be changed at once with the bulk actions.
 
 {{routes:/client/domains}}
+- Get the **EPP / transfer code** to move the domain elsewhere (unlock registrar lock first; the code is also emailed).

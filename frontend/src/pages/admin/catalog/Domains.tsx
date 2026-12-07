@@ -565,3 +565,5 @@ function DomainSyncSettingsCard() {
                 <Badge variant={domainSyncFreshnessVariant(syncFresh)}>{tCode(`domains.sync_freshness.${syncFresh}`)}</Badge>
                 <span>{formatDateTime(d.synced_at ?? null, lang)}</span>
               </span>
+import { EppCodeReveal } from "@/components/domains/EppCodeReveal";
+            {d.status === "active" && <EppCodeReveal endpoint={`/admin/domains/${id}/epp`} locked={!!d.registrar_lock} hint={t("domains.epp_admin_hint")} />}
