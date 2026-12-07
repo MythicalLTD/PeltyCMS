@@ -318,6 +318,7 @@ export function AdminDomainPage() {
   });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const lockSync = data.transfer_lock?.can_sync ?? d.status === "active";
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
@@ -347,8 +348,8 @@ export function AdminDomainPage() {
               <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
             <div className="grid gap-2">
               <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
-                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={d.status !== "active" || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
-              <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
+                <Switch id="a-lock" checked={!!d.registrar_lock} disabled={!lockSync || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{lockSync ? t("domains.lock_hint") : t("domains.lock_unavailable")}</p>
             </div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>

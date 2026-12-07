@@ -262,6 +262,7 @@ async fn domains_end_to_end() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["domain"]["registrar_lock"], false);
+    assert_eq!(r.body["transfer_lock"]["can_sync"], true);
     assert_eq!(
         call(
             &app,

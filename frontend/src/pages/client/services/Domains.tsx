@@ -194,6 +194,7 @@ export function ClientDomainsPage() {
               { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
               { header: t("ssl.title"), cell: (x) => <Link className="inline-flex" to="/ssl" title={t("nav.ssl")}><SslBadge check={ssl.get(x.id)} /></Link> },
               { header: t("domains.auto_renew"), cell: (x) => (x.auto_renew ? t("domains.on") : t("domains.off")) },
+              { header: t("domains.registrar_lock"), cell: (x) => (x.status === "active" ? (x.registrar_lock ? t("domains.locked") : t("domains.unlocked")) : "—") },
             ]} />
         </TabsContent>
         <TabsContent value="new"><DomainSearch /></TabsContent>
@@ -229,6 +230,7 @@ export function ClientDomainPage() {
   const renew = useMutation({ mutationFn: () => api<{ invoice_id: string }>(`/client/domains/${id}/renew`, { method: "POST", body: { years: 1 } }), onSuccess: (r) => nav(`/invoices/${r.invoice_id}`), onError: onErr });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const lockSync = data.transfer_lock?.can_sync ?? d.status === "active";
   const editable = d.status === "active" || d.status === "pending";
   return (
     <div className="flex flex-col gap-4">
@@ -252,8 +254,8 @@ export function ClientDomainPage() {
               <div className="grid gap-3 border-t pt-3">
                 <div className="grid gap-2">
                   <div className="flex items-center justify-between gap-2"><Label htmlFor="d-lock">{t("domains.registrar_lock")}</Label>
-                    <Switch id="d-lock" checked={!!d.registrar_lock} disabled={lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
-                  <p className="text-xs text-muted-foreground">{t("domains.lock_hint")}</p>
+                    <Switch id="d-lock" checked={!!d.registrar_lock} disabled={!lockSync || lock.isPending} onCheckedChange={(v) => lock.mutate(v)} /></div>
+                  <p className="text-xs text-muted-foreground">{lockSync ? t("domains.lock_hint") : t("domains.lock_unavailable")}</p>
                 </div>
                 <div className="grid gap-2 border-t pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">

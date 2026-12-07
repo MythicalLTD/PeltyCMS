@@ -24,14 +24,12 @@ async fn reg_ok(r: Result<(), RegistrarError>) -> ApiResult<()> {
     }
 }
 
-async fn push_lock(s: &AppState, d: &Domain, locked: bool) -> ApiResult<()> {
+/// Whether staff/clients can push transfer-lock changes for this domain.
+async fn lock_can_sync(s: &AppState, d: &Domain) -> bool {
     if d.status != "active" {
-        return Ok(());
+        return false;
     }
-    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
-        return Ok(());
-    };
-    reg_ok(reg.set_lock(&d.name, locked).await).await
+    matches!(crate::addons::registrar(s, &d.registrar).await, Ok(Some(_)))
 }
 
 /// Transfer-lock change via the registrar module. Requires an active domain and
@@ -52,6 +50,31 @@ async fn apply_lock(s: &AppState, d: &Domain, locked: bool) -> ApiResult<()> {
     s.domains()
         .set_flags(d.id, None, Some(locked), None)
         .await?;
+    Ok(())
+}
+
+async fn record_lock_changed(
+    s: &AppState,
+    user_id: Option<Uuid>,
+    domain_id: Uuid,
+    locked: bool,
+    by_staff: bool,
+    ip: Option<&str>,
+    audit_extra: Value,
+) -> ApiResult<()> {
+    audit::record(
+        &s.pool,
+        user_id,
+        "domain.lock_changed",
+        Some(&domain_id.to_string()),
+        ip,
+        audit_extra,
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.lock_changed",
+        json!({ "domain_id": domain_id, "locked": locked, "by_staff": by_staff }),
+    ));
     Ok(())
 }
 
@@ -175,9 +198,13 @@ async fn currency_of(s: &AppState, cid: Uuid) -> ApiResult<String> {
 async fn detail(s: &AppState, d: Domain) -> ApiResult<Json<Value>> {
     let renewals = s.domains().renewals(d.id).await?;
     let rv = pelty_database::registrant_verify::get(&s.pool, d.id).await?;
-    Ok(Json(
-        json!({ "domain": d, "renewals": renewals, "registrant_verification": rv }),
-    ))
+    let can_sync = lock_can_sync(s, &d).await;
+    Ok(Json(json!({
+        "domain": d,
+        "renewals": renewals,
+        "registrant_verification": rv,
+        "transfer_lock": { "can_sync": can_sync },
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/domains/tlds", responses((status = 200)))]
@@ -588,19 +615,16 @@ pub async fn client_lock(
     let c = customer_for(&s, &u, "domains").await?;
     let d = s.domains().get_owned(id, c).await?;
     apply_lock(&s, &d, b.locked).await?;
-    audit::record(
-        &s.pool,
+    record_lock_changed(
+        &s,
         Some(u.user_id),
-        "domain.lock_changed",
-        Some(&id.to_string()),
+        id,
+        b.locked,
+        false,
         u.ip.as_deref(),
         json!({ "locked": b.locked }),
     )
     .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "domain.lock_changed",
-        json!({ "domain_id": id, "locked": b.locked, "by_staff": false }),
-    ));
     detail(&s, s.domains().get_owned(id, c).await?).await
 }
 
@@ -614,19 +638,16 @@ pub async fn admin_lock(
 ) -> ApiResult<Json<Value>> {
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
     apply_lock(&s, &d, b.locked).await?;
-    audit::record(
-        &s.pool,
+    record_lock_changed(
+        &s,
         Some(u.user_id),
-        "domain.lock_changed",
-        Some(&id.to_string()),
+        id,
+        b.locked,
+        true,
         u.ip.as_deref(),
         json!({ "locked": b.locked, "by": "admin" }),
     )
     .await?;
-    s.emit(pelty_extensions::events::DomainEvent::new(
-        "domain.lock_changed",
-        json!({ "domain_id": id, "locked": b.locked, "by_staff": true }),
-    ));
     detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
 
@@ -852,19 +873,30 @@ pub async fn admin_update(
     Path(id): Path<Uuid>,
     Json(b): Json<AdminUpdate>,
 ) -> ApiResult<Json<Value>> {
-    let d = s
+    let mut d = s
         .domains()
         .admin_update(id, b.status.as_deref(), b.expires_on, b.auto_renew)
         .await?;
-    if b.dns_management.is_some() || b.registrar_lock.is_some() || b.privacy.is_some() {
-        if let Some(locked) = b.registrar_lock {
-            push_lock(&s, &d, locked).await?;
-        }
+    if let Some(locked) = b.registrar_lock {
+        apply_lock(&s, &d, locked).await?;
+        record_lock_changed(
+            &s,
+            Some(u.user_id),
+            id,
+            locked,
+            true,
+            u.ip.as_deref(),
+            json!({ "locked": locked, "by": "admin", "via": "patch" }),
+        )
+        .await?;
+        d = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
+    }
+    if b.dns_management.is_some() || b.privacy.is_some() {
         if let Some(privacy) = b.privacy {
             push_privacy(&s, &d, privacy).await?;
         }
         s.domains()
-            .set_flags(id, b.dns_management, b.registrar_lock, b.privacy)
+            .set_flags(id, b.dns_management, None, b.privacy)
             .await?;
     }
     if let Some(n) = &b.admin_notes {
@@ -1061,15 +1093,35 @@ pub async fn client_addons(
         return Err(AppError::Validation("error.domain_not_active").into());
     }
     if let Some(locked) = b.registrar_lock {
-        push_lock(&s, &d, locked).await?;
+        apply_lock(&s, &d, locked).await?;
+        record_lock_changed(
+            &s,
+            Some(u.user_id),
+            id,
+            locked,
+            false,
+            u.ip.as_deref(),
+            json!({ "locked": locked, "via": "addons" }),
+        )
+        .await?;
     }
     if let Some(privacy) = b.privacy {
         push_privacy(&s, &d, privacy).await?;
     }
-    s.domains()
-        .set_flags(id, b.dns_management, b.registrar_lock, b.privacy)
-        .await?;
-    audit::record(&s.pool, Some(u.user_id), "domain.addons_changed", Some(&id.to_string()), u.ip.as_deref(), json!({ "dns_management": b.dns_management, "privacy": b.privacy, "registrar_lock": b.registrar_lock })).await?;
+    if b.dns_management.is_some() || b.privacy.is_some() {
+        s.domains()
+            .set_flags(id, b.dns_management, None, b.privacy)
+            .await?;
+    }
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.addons_changed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "dns_management": b.dns_management, "privacy": b.privacy }),
+    )
+    .await?;
     detail(&s, s.domains().get_owned(id, c).await?).await
 }
 
@@ -1105,12 +1157,8 @@ async fn bulk_one(
             .map_err(Into::into),
         "lock" => {
             let locked = b.value.unwrap_or(true);
-            push_lock(s, d, locked).await?;
-            s.domains()
-                .set_flags(d.id, None, Some(locked), None)
-                .await
-                .map(|_| json!(null))
-                .map_err(Into::into)
+            apply_lock(s, d, locked).await?;
+            Ok(json!(null))
         }
         "renew" => {
             if !db::RENEWABLE.contains(&d.status.as_str()) {
