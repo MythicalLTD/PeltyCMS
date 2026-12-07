@@ -456,6 +456,78 @@ pub async fn add_contact(
         .map_err(db_err)
 }
 
+/// Recent contact-form submissions in the last hour for this IP and email
+/// (used to tighten the public form beyond the short in-memory window).
+pub async fn contact_recent(pool: &PgPool, ip: &str, email: &str) -> AppResult<(i64, i64)> {
+    let email = email.trim().to_lowercase();
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM contact_messages WHERE ip = $1 AND created_at > now() - interval '1 hour'),
+           (SELECT count(*) FROM contact_messages WHERE lower(email) = $2 AND created_at > now() - interval '1 hour')",
+    )
+    .bind(ip)
+    .bind(&email)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Admin contact-inbox metrics (honeypot discards, rate limits, open inbox counts).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ContactFormMetrics {
+    pub honeypot_discards: i64,
+    pub rate_limited: i64,
+    pub new: i64,
+    pub spam: i64,
+    pub read: i64,
+}
+
+pub async fn bump_contact_honeypot(pool: &PgPool) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE contact_form_metrics SET honeypot_discards = honeypot_discards + 1, updated_at = now() WHERE id = 1",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn bump_contact_rate_limited(pool: &PgPool) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE contact_form_metrics SET rate_limited = rate_limited + 1, updated_at = now() WHERE id = 1",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn contact_metrics(pool: &PgPool) -> AppResult<ContactFormMetrics> {
+    let (honeypot_discards, rate_limited): (i64, i64) = sqlx::query_as(
+        "SELECT honeypot_discards, rate_limited FROM contact_form_metrics WHERE id = 1",
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?
+    .unwrap_or((0, 0));
+    let (new, spam, read): (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM contact_messages WHERE status = 'new'),
+           (SELECT count(*) FROM contact_messages WHERE status = 'spam'),
+           (SELECT count(*) FROM contact_messages WHERE status = 'read')",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(ContactFormMetrics {
+        honeypot_discards,
+        rate_limited,
+        new,
+        spam,
+        read,
+    })
+}
+
 pub async fn contacts(pool: &PgPool, status: Option<&str>) -> AppResult<Vec<ContactMessage>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {CM_COLS} FROM contact_messages WHERE ($1::text IS NULL OR status = $1) ORDER BY created_at DESC LIMIT 200")))
         .bind(status)
@@ -502,6 +574,16 @@ pub async fn delete_contact(pool: &PgPool, id: Uuid) -> AppResult<()> {
 
 // ---- Ticket watchers (multiple staff per ticket) ----
 
+/// Staff member watching a ticket (WHMCS-style CC / follower).
+#[derive(Debug, Clone, FromRow, Serialize, utoipa::ToSchema)]
+pub struct Watcher {
+    pub id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
 pub async fn watchers(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<Uuid>> {
     sqlx::query_scalar("SELECT user_id FROM ticket_watchers WHERE ticket_id = $1 ORDER BY added_at")
         .bind(ticket)
@@ -510,8 +592,66 @@ pub async fn watchers(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<Uuid>> {
         .map_err(db_err)
 }
 
+/// Watchers with display fields for the admin ticket UI.
+pub async fn watcher_details(pool: &PgPool, ticket: Uuid) -> AppResult<Vec<Watcher>> {
+    sqlx::query_as(
+        "SELECT u.id, u.email::text AS email, u.display_name, tw.added_at
+           FROM ticket_watchers tw
+           JOIN users u ON u.id = tw.user_id
+          WHERE tw.ticket_id = $1
+          ORDER BY tw.added_at, u.display_name, u.email",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Whether `user` currently watches `ticket`.
+pub async fn is_watching(pool: &PgPool, ticket: Uuid, user: Uuid) -> AppResult<bool> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM ticket_watchers WHERE ticket_id = $1 AND user_id = $2",
+    )
+    .bind(ticket)
+    .bind(user)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(n > 0)
+}
+
+/// Add one staff watcher (no-op if already watching or not tickets.manage).
+pub async fn add_watcher(pool: &PgPool, ticket: Uuid, user: Uuid) -> AppResult<Vec<Watcher>> {
+    sqlx::query(
+        "INSERT INTO ticket_watchers (ticket_id, user_id)
+         SELECT $1, u.id FROM users u
+         JOIN user_roles ur ON ur.user_id = u.id
+         JOIN role_permissions rp ON rp.role_id = ur.role_id
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE u.id = $2 AND p.name = 'tickets.manage' AND u.is_active
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(ticket)
+    .bind(user)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    watcher_details(pool, ticket).await
+}
+
+/// Remove one watcher.
+pub async fn remove_watcher(pool: &PgPool, ticket: Uuid, user: Uuid) -> AppResult<Vec<Watcher>> {
+    sqlx::query("DELETE FROM ticket_watchers WHERE ticket_id = $1 AND user_id = $2")
+        .bind(ticket)
+        .bind(user)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    watcher_details(pool, ticket).await
+}
+
 /// Replace the watcher list; only staff accounts are kept.
-pub async fn set_watchers(pool: &PgPool, ticket: Uuid, users: &[Uuid]) -> AppResult<Vec<Uuid>> {
+pub async fn set_watchers(pool: &PgPool, ticket: Uuid, users: &[Uuid]) -> AppResult<Vec<Watcher>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     sqlx::query("DELETE FROM ticket_watchers WHERE ticket_id = $1")
         .bind(ticket)
@@ -531,7 +671,7 @@ pub async fn set_watchers(pool: &PgPool, ticket: Uuid, users: &[Uuid]) -> AppRes
     .await
     .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    watchers(pool, ticket).await
+    watcher_details(pool, ticket).await
 }
 
 pub const INBOUND_NOTIFY_JOB: &str = "support.inbound_notify";

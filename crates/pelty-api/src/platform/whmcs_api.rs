@@ -83,6 +83,7 @@ pub const ACTIONS: &[&str] = &[
     // Orders
     "DeleteOrder",
     "PendingOrder",
+    "AddOrderNote",
     "GetOrderStatuses",
     "GetPromotions",
     // Billing
@@ -129,8 +130,7 @@ pub const ACTIONS: &[&str] = &[
     "AddProjectTask",
     "DeleteProjectTask",
     "AddProjectTime",
-    "AddTicketTime",
-    "InvoiceTicketTime",
+    "InvoiceProjectTime",
 ];
 
 /// WHMCS order statuses (PeltyCMS has these four).
@@ -561,6 +561,11 @@ pub fn translate(
             format!("/api/v1/admin/orders/{}/pending", need("orderid")?),
             None,
         ),
+        "AddOrderNote" => (
+            Method::POST,
+            format!("/api/v1/admin/orders/{}/notes", need("orderid")?),
+            Some(json!({ "body": need("notes")? })),
+        ),
         // Answered by `static_reply`; the native call only authenticates the
         // key and checks the matching scope.
         "GetOrderStatuses" => (
@@ -608,9 +613,11 @@ pub fn translate(
             (
                 Method::POST,
                 format!("/api/v1/admin/customers/{}/credit", need("clientid")?),
-                Some(
-                    json!({ "currency": need("currency")?.to_ascii_uppercase(), "amount": amt, "note": s(p, "description").unwrap_or("") }),
-                ),
+                Some(json!({
+                    "currency": need("currency")?.to_ascii_uppercase(),
+                    "amount": amt,
+                    "note": need("description")?,
+                })),
             )
         }
         "ApplyCredit" => {
@@ -706,7 +713,17 @@ pub fn translate(
         // Servers / system
         "GetServers" => (Method::GET, "/api/v1/admin/servers".into(), None),
         "GetHealthStatus" => (Method::GET, "/api/v1/admin/servers/health".into(), None),
-        "GetToDoItems" => (Method::GET, "/api/v1/admin/todos".into(), None),
+        "GetToDoItems" => {
+            let extra = s(p, "clientid")
+                .or_else(|| s(p, "userid"))
+                .map(|c| format!("customer_id={}", enc(c)))
+                .unwrap_or_default();
+            (
+                Method::GET,
+                format!("/api/v1/admin/todos?{}", q(&extra)),
+                None,
+            )
+        }
         "GetEmailTemplates" => (Method::GET, "/api/v1/admin/email-templates".into(), None),
         "GetAdminUsers" => (Method::GET, format!("/api/v1/admin/users?{}", q("")), None),
         "GetActivityLog" => (
@@ -800,6 +817,9 @@ pub fn translate(
             if let Some(d) = s(p, "duedate") {
                 b["due_date"] = json!(d);
             }
+            if let Some(r) = s(p, "hourlyrate").or(s(p, "rate")) {
+                b["hourly_rate"] = json!(r);
+            }
             if action == "CreateProject" {
                 (Method::POST, "/api/v1/admin/projects".into(), Some(b))
             } else {
@@ -833,18 +853,14 @@ pub fn translate(
             ),
             None,
         ),
-        "AddProjectTime" => (
-            Method::POST,
-            format!("/api/v1/admin/projects/{}/time", need("projectid")?),
-            Some(
-                json!({ "task_id": s(p, "taskid"), "minutes": need("minutes")?, "note": s(p, "notes").unwrap_or("") }),
-            ),
-        ),
-        "AddTicketTime" => {
+        "AddProjectTime" => {
             let mut b = json!({
                 "minutes": need("minutes")?,
                 "note": s(p, "notes").unwrap_or(""),
             });
+            if let Some(t) = s(p, "taskid") {
+                b["task_id"] = json!(t);
+            }
             if let Some(r) = s(p, "hourlyrate").or(s(p, "rate")) {
                 b["hourly_rate"] = json!(r);
             }
@@ -856,19 +872,19 @@ pub fn translate(
             }
             (
                 Method::POST,
-                format!("/api/v1/admin/tickets/{}/time", need("ticketid")?),
+                format!("/api/v1/admin/projects/{}/time", need("projectid")?),
                 Some(b),
             )
         }
-        "InvoiceTicketTime" => {
+        "InvoiceProjectTime" => {
             let body = s(p, "hourlyrate")
                 .or(s(p, "rate"))
                 .map(|r| json!({ "hourly_rate": r }));
             (
                 Method::POST,
                 format!(
-                    "/api/v1/admin/tickets/{}/invoice-time",
-                    need("ticketid")?
+                    "/api/v1/admin/projects/{}/invoice-time",
+                    need("projectid")?
                 ),
                 body,
             )
@@ -1108,23 +1124,54 @@ mod tests {
                 // fine: routed with defaults
             }
         }
+        let (_, path, body) = translate(
+            "InvoiceProjectTime",
+            &m(json!({"projectid": "p1", "hourlyrate": "25.00"})),
+        )
+        .unwrap();
+        assert_eq!(path, "/api/v1/admin/projects/p1/invoice-time");
+        assert_eq!(body.unwrap()["hourly_rate"], "25.00");
+        let (_, _, body) = translate(
+            "AddProjectTime",
+            &m(json!({"projectid": "p1", "minutes": "30", "billable": "1", "hourlyrate": "80"})),
+        )
+        .unwrap();
+        assert_eq!(body.unwrap()["hourly_rate"], "80");
+        assert_eq!(body.unwrap()["billable"], true);
         let (mth, path, _) = translate("DeleteOrder", &m(json!({"orderid": "o1"}))).unwrap();
         assert_eq!(
             (mth, path.as_str()),
             (Method::DELETE, "/api/v1/admin/orders/o1")
         );
+        let (mth, path, body) = translate(
+            "AddOrderNote",
+            &m(json!({"orderid": "o1", "notes": "Called"})),
+        )
+        .unwrap();
+        assert_eq!(
+            (mth, path.as_str()),
+            (Method::POST, "/api/v1/admin/orders/o1/notes")
+        );
+        assert_eq!(body.unwrap()["body"], "Called");
         let (_, _, b) = translate(
             "AddCredit",
-            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove"})),
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove", "description": "goodwill clawback"})),
         )
         .unwrap();
         assert_eq!(
             (
                 b.as_ref().unwrap()["amount"].as_str(),
-                b.as_ref().unwrap()["currency"].as_str()
+                b.as_ref().unwrap()["currency"].as_str(),
+                b.as_ref().unwrap()["note"].as_str(),
             ),
-            (Some("-5.00"), Some("EUR"))
+            (Some("-5.00"), Some("EUR"), Some("goodwill clawback"))
         );
+        assert!(translate(
+            "AddCredit",
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur"})),
+        )
+        .unwrap_err()
+        .contains("description"));
         let (_, path, b) = translate(
             "MergeTicket",
             &m(json!({"ticketid": "t1", "mergeticketids": "t2"})),
@@ -1139,20 +1186,6 @@ mod tests {
             &m(json!({"ticketid": "t1", "mergeticketids": "t2,t3"}))
         )
         .is_err());
-        let (_, path, body) = translate(
-            "InvoiceTicketTime",
-            &m(json!({"ticketid": "t1", "hourlyrate": "25.00"})),
-        )
-        .unwrap();
-        assert_eq!(path, "/api/v1/admin/tickets/t1/invoice-time");
-        assert_eq!(body.unwrap()["hourly_rate"], "25.00");
-        let (_, _, body) = translate(
-            "AddTicketTime",
-            &m(json!({"ticketid": "t1", "minutes": "30", "billable": "1", "hourlyrate": "80"})),
-        )
-        .unwrap();
-        assert_eq!(body.unwrap()["hourly_rate"], "80");
-        assert_eq!(body.unwrap()["billable"], true);
         let (_, _, b) = translate("AddBillableItem", &m(json!({"clientid": "c", "description": "x", "amount": "1", "invoiceaction": "nextinvoice"}))).unwrap();
         assert_eq!(b.unwrap()["invoice_action"], "next_invoice");
         assert_eq!(static_reply("GetOrderStatuses").unwrap()["totalresults"], 4);
@@ -1166,3 +1199,24 @@ mod tests {
         );
     }
 }
+    "AddTicketTime",
+    "InvoiceTicketTime",
+                Some(
+                    json!({ "currency": need("currency")?.to_ascii_uppercase(), "amount": amt, "note": s(p, "description").unwrap_or("") }),
+        "GetToDoItems" => (Method::GET, "/api/v1/admin/todos".into(), None),
+        "AddProjectTime" => (
+            format!("/api/v1/admin/projects/{}/time", need("projectid")?),
+                json!({ "task_id": s(p, "taskid"), "minutes": need("minutes")?, "note": s(p, "notes").unwrap_or("") }),
+        "AddTicketTime" => {
+                format!("/api/v1/admin/tickets/{}/time", need("ticketid")?),
+        "InvoiceTicketTime" => {
+                    "/api/v1/admin/tickets/{}/invoice-time",
+                    need("ticketid")?
+            &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove"})),
+                b.as_ref().unwrap()["currency"].as_str()
+            (Some("-5.00"), Some("EUR"))
+            "InvoiceTicketTime",
+            &m(json!({"ticketid": "t1", "hourlyrate": "25.00"})),
+        assert_eq!(path, "/api/v1/admin/tickets/t1/invoice-time");
+            "AddTicketTime",
+            &m(json!({"ticketid": "t1", "minutes": "30", "billable": "1", "hourlyrate": "80"})),

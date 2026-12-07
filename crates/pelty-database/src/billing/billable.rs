@@ -411,6 +411,67 @@ pub async fn fixed_term_due(pool: &PgPool, limit: i64) -> AppResult<Vec<Uuid>> {
     .map_err(db_err)
 }
 
+/// Free-trial length in days for a product (null = no free trial).
+pub async fn product_trial(pool: &PgPool, product: Uuid) -> AppResult<Option<i32>> {
+    let r: Option<Option<i32>> =
+        sqlx::query_scalar("SELECT trial_days FROM products WHERE id = $1")
+            .bind(product)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_err)?;
+    r.ok_or(AppError::NotFound)
+}
+
+pub async fn set_product_trial(pool: &PgPool, product: Uuid, days: Option<i32>) -> AppResult<()> {
+    if days.is_some_and(|d| !(1..=3650).contains(&d)) {
+        return Err(v());
+    }
+    let r = sqlx::query("UPDATE products SET trial_days = $2 WHERE id = $1")
+        .bind(product)
+        .bind(days)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Eligible free-trial length for a customer ordering `product` on `cycle`.
+/// One trial per customer per product; one-time cycles never trial.
+pub async fn trial_for(
+    tx: &mut invoices::Tx<'_>,
+    customer: Uuid,
+    product: Uuid,
+    cycle: &str,
+) -> AppResult<Option<i32>> {
+    if cycle == "one_time" || !cycle::is_valid(cycle) {
+        return Ok(None);
+    }
+    let days: Option<i32> = sqlx::query_scalar("SELECT trial_days FROM products WHERE id = $1")
+        .bind(product)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db_err)?
+        .flatten();
+    let Some(days) = days else {
+        return Ok(None);
+    };
+    let prior: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM services WHERE customer_id = $1 AND product_id = $2",
+    )
+    .bind(customer)
+    .bind(product)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    if prior > 0 {
+        return Ok(None);
+    }
+    Ok(Some(days))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

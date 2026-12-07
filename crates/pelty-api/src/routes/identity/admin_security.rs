@@ -117,9 +117,8 @@ pub async fn change_password(
     if b.new_password == b.current_password {
         return Err(AppError::Validation("error.password_reused").into());
     }
-    pelty_auth::policy::load(&s.pool)
-        .await?
-        .check_password(&b.new_password, &user.email)?;
+    pelty_auth::policy::check_password_for_user(&s.pool, u.user_id, &b.new_password, &user.email)
+        .await?;
     users::set_password(&s.pool, u.user_id, &password::hash(&b.new_password)?).await?;
     let revoked = sessions::revoke_others(&s.pool, u.user_id, u.session_id).await?;
     sessions::mark_reauth(&s.pool, u.user_id, u.session_id).await?;

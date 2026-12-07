@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { I18nProvider } from "@/lib/i18n";
-import { RegistrantAlert, VerifyRegistrantPage } from "./RegistrantVerification";
+import { RegistrantAlert, RegistrantBadge, VerifyRegistrantPage } from "./RegistrantVerification";
 
 let calls: { url: string; method: string; body: unknown }[] = [];
 let ok = true;
@@ -43,6 +43,14 @@ describe("registrant verification", () => {
     wrap(<VerifyRegistrantPage />, "/verify-registrant?token=bad");
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.queryByTestId("registrant-ok")).toBeNull();
+  });
+  it("badge highlights suspension risk while pending", () => {
+    wrap(<RegistrantBadge v={{ ...v, pending_suspension: true }} />, "/");
+    expect(screen.getByText(/suspension/i)).toBeTruthy();
+  });
+  it("alert shows suspension hint when registrar may suspend", () => {
+    wrap(<RegistrantAlert domainId="d1" v={{ ...v, pending_suspension: true }} />, "/");
+    expect(screen.getByTestId("registrant-alert").textContent).toMatch(/suspend/i);
   });
   it("alert shows for pending, hides when verified, and resends", async () => {
     wrap(<RegistrantAlert domainId="d1" v={v} />, "/");
