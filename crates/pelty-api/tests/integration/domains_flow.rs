@@ -385,7 +385,9 @@ async fn domains_end_to_end() {
     let _ = again;
     let mails = mails_to(&state, &cust.email).await;
     assert!(
-        mails.iter().any(|m| m.text.contains("MOCK-") && m.text.contains(&name)),
+        mails
+            .iter()
+            .any(|m| m.text.contains("MOCK-") && m.text.contains(&name)),
         "EPP code emailed"
     );
     assert_eq!(
