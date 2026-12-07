@@ -119,6 +119,8 @@ impl Manifest {
         }
     }
     /// Resolved maturity for API/UI (manifest value, else honest defaults).
+    /// Provider-backed kinds default to `mock` until authors declare sandbox/live;
+    /// `manual` bank transfer is `local`.
     pub fn effective_maturity(&self) -> Option<&'static str> {
         if let Some(m) = self.maturity.as_deref() {
             return MATURITIES.iter().copied().find(|&x| x == m);
@@ -129,6 +131,7 @@ impl Manifest {
             } else {
                 "mock"
             }),
+            // HTTP provider modules are mock-tested in-tree unless marked otherwise.
             "provisioning" | "registrar" | "captcha" | "sso" => Some("mock"),
             _ => None,
         }
@@ -1418,6 +1421,8 @@ fn entry_json(e: &CatalogEntry, row: Option<&reg::InstalledAddon>) -> Value {
         Some(r) if r.enabled => "enabled",
         Some(_) => "disabled",
     };
+    // Build then attach `maturity` — nesting it in the outer `json!` with the
+    // WASM capabilities object exceeds the default macro recursion limit.
     let mut out = json!({
         "id": e.manifest.id, "name": e.manifest.name, "version": e.manifest.version,
         "kind": e.manifest.kind, "engine": e.manifest.engine, "description": e.manifest.description,
@@ -1991,3 +1996,13 @@ mod tests {
         assert_eq!(builtin_id("gateway", "custom_http"), "gateway-custom-http");
     }
 }
+    fn cloudflare_manifest_maturity_is_mock() {
+        let raw = include_str!("../../../../extensions/addons/reg-cloudflare/addon.json");
+        let m: Manifest = serde_json::from_str(raw).unwrap();
+        assert_eq!(m.maturity.as_deref(), Some("mock"));
+    /// `sandbox`, or `live`. Omitted provider modules default to `mock`.
+    /// Resolved maturity for API/UI (manifest value, else honest gateway default).
+        if self.kind == "gateway" {
+            return Some(if self.engine_id() == "manual" {
+            });
+        None

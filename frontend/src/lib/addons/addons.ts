@@ -7,6 +7,7 @@ export interface Addon {
   id: string; name: string; version: string; kind: AddonKind; engine: string; description: string; author: string;
   permissions: string[]; settings_schema: SettingSpec[]; source: "builtin" | "disk"; hash: string; status: AddonStatus;
   installed_version: string | null; integrity_ok: boolean;
+  /** Present when declared or defaulted (gateways → mock/local). */
   maturity?: AddonMaturity | null;
   /** WASM addons: sandbox capabilities approved at install. */
   wasm?: boolean; provides?: string | null; abi?: string | null; capabilities?: AddonCapabilities | null;

@@ -3202,6 +3202,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-payu"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "pelty-addon-gateway-razorpay"
 version = "0.1.0"
 dependencies = [
@@ -3219,6 +3234,20 @@ dependencies = [
  "sha2 0.11.3",
  "subtle",
  "time",
+]
+
+[[package]]
+name = "pelty-addon-gateway-skrill"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "md5",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3316,6 +3345,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-registrar-mock"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-registrar-namecheap"
 version = "0.1.0"
 dependencies = [
@@ -3402,12 +3441,15 @@ dependencies = [
  "pelty-addon-gateway-nuvei",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-payu",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
  "pelty-addon-registrar-godaddy",
+ "pelty-addon-registrar-mock",
  "pelty-addon-registrar-namecheap",
  "pelty-addon-registrar-opensrs",
  "pelty-addon-registrar-resellerclub",
@@ -3572,6 +3614,7 @@ dependencies = [
 name = "pelty-notifications"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "lettre",
  "serde",
  "serde_json",
@@ -3705,7 +3748,9 @@ dependencies = [
  "pelty-addon-gateway-nuvei",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-payu",
  "pelty-addon-gateway-razorpay",
+ "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-opensrs",
  "pelty-core",

@@ -25,6 +25,7 @@ export interface SettingField { key: string; kind: string; required: boolean; op
 export type GatewayMaturity = "local" | "mock" | "sandbox" | "live";
 export interface Gateway {
   id: string; kind: string; name: string; custom: boolean; enabled: boolean; capabilities: Record<string, boolean>;
+  /** Honest verification level from the API (`local` / `mock` / …). */
   maturity?: GatewayMaturity;
   config: Record<string, unknown>; secrets: Record<string, { env: string | null; configured: boolean }>; settings: SettingField[]; currencies: string[]; webhook_path: string;
 }

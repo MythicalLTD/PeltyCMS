@@ -54,9 +54,9 @@ impl AuthService {
         ip: Option<&str>,
     ) -> AppResult<users::User> {
         let email = normalize_email(i.email)?;
-        crate::policy::load(&self.pool)
-            .await?
-            .check_password(i.password, &email)?;
+        // Customer (and guest/sub-account) passwords use the client policy;
+        // staff boot roles use the staff security policy.
+        crate::policy::check_password(&self.pool, i.password, &email, role == "customer").await?;
         let name = i.display_name.trim();
         if name.chars().count() > 100 {
             return Err(AppError::Validation("error.name_too_long"));
@@ -234,6 +234,12 @@ impl AuthService {
             json!({ "user_agent": i.user_agent.map(|u| u.chars().take(255).collect::<String>()) }),
         )
         .await?;
+        // WHMCS-parity durable client login history (owners + sub-accounts only).
+        if let Err(e) =
+            pelty_database::login_history::record(&self.pool, user.id, i.ip, i.user_agent).await
+        {
+            tracing::warn!(error = %e, user_id = %user.id, "client login history record failed");
+        }
         Ok(IssuedSession {
             token: tok,
             csrf_token: csrf,
