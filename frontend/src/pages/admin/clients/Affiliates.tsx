@@ -16,7 +16,14 @@ import { formatDate, formatMoney } from "@/lib/billing/billing";
 import type { Affiliate, AffiliateField, Payout } from "@/lib/p2";
 import { useI18n } from "@/lib/i18n";
 import { AffiliateExtrasAdmin } from "@/pages/admin/clients/AffiliateExtras";
-import { FieldInputs } from "@/pages/admin/clients/ClientExtras";
+import { FieldInputs, fieldError } from "@/pages/admin/clients/ClientExtras";
+
+function formatFieldValue(f: AffiliateField, raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "—";
+  if (f.field_type === "checkbox") return v === "1" ? "✓" : "—";
+  return v;
+}
 
 function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
   const { t, tCode } = useI18n();
@@ -39,6 +46,8 @@ function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const current = vals ?? fields.data?.values ?? {};
+  const fieldDefs = fields.data?.fields ?? [];
+  const fieldsInvalid = fieldDefs.some((f) => fieldError(f, current[f.id] ?? "") !== null);
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setRate(a.commission_percent); setActive(a.status === "active"); setVals(null); setError(null); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline">{t("common.edit")}</Button></DialogTrigger>
@@ -50,13 +59,31 @@ function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
             <Input id="a-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></div>
           <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="a-act">{t("coupons.active")}</Label>
             <Switch id="a-act" checked={active} onCheckedChange={setActive} /></div>
-          {(fields.data?.fields?.length ?? 0) > 0 && (
+          {fieldDefs.length > 0 && (
             <div className="grid gap-3">
               <Label>{t("affiliate.signup_fields")}</Label>
-              <FieldInputs fields={fields.data!.fields} values={current} onChange={setVals} />
+              {!vals ? (
+                <>
+                  <dl className="grid gap-2 rounded-md border bg-muted/30 p-3 text-sm">
+                    {fieldDefs.map((f) => (
+                      <div key={f.id} className="grid gap-0.5 sm:grid-cols-[minmax(8rem,12rem)_1fr]">
+                        <dt className="text-muted-foreground">{f.name}{f.admin_only && ` (${t("fields.admin_only")})`}</dt>
+                        <dd className="break-words font-medium">{formatFieldValue(f, fields.data?.values[f.id])}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => {
+                    const seed: Record<string, string> = {};
+                    for (const f of fieldDefs) seed[f.id] = fields.data?.values[f.id] ?? "";
+                    setVals(seed);
+                  }}>{t("affiliate.signup_fields_edit")}</Button>
+                </>
+              ) : (
+                <FieldInputs fields={fieldDefs} values={current} onChange={setVals} />
+              )}
             </div>
           )}
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={save.isPending || (vals !== null && fieldsInvalid)}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

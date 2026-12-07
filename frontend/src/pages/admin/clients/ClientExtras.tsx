@@ -43,6 +43,7 @@ export function fieldError(f: ClientField, v: string): string | null {
   const s = v.trim();
   if (!s || (f.field_type === "checkbox" && s === "0")) return f.required ? "error.field_required" : null;
   if (f.field_type === "link" && !/^https?:\/\/\S+$/.test(s)) return "fields.bad_link";
+  if (f.field_type === "dropdown" && !f.options.includes(s)) return "fields.bad_choice";
   return null;
 }
 
@@ -57,7 +58,7 @@ export function FieldInputs({ fields, values, onChange }: { fields: ClientField[
     <div className="grid gap-4">
       {fields.map((f) => {
         const v = values[f.id] ?? "";
-        const err = v ? fieldError(f, v) : null;
+        const err = fieldError(f, v);
         const id = `cf-${f.id}`;
         return (
           <div key={f.id} className="grid gap-1.5">
