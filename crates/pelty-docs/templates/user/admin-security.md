@@ -27,6 +27,8 @@ Admin → Security → **Security** sets the policy below. Empty values mean "of
 
 {{fields:crates/pelty-auth/src/policy.rs:SecurityPolicy}}
 
+Password length and complexity rules are also exposed publicly at `GET /api/v1/auth/password-requirements` so registration, password reset and the account password-change form can show the live requirements without signing in.
+
 ## Step-up (sudo mode)
 
 With `admin_reauth_minutes` set, staff must re-enter their password (or use a passkey) before a change guarded by one of these permissions when their last full sign-in is older than that:

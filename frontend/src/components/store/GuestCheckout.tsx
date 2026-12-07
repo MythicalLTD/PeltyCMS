@@ -6,6 +6,7 @@ import { Captcha } from "@/components/Captcha";
 import { Field, FormError } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { usePublicGeneral } from "@/lib/admin/general";
 import { api, ApiError, setCsrfToken } from "@/lib/api";
 import { emailLooksValid, identityComplete, identityError, shownFields, type GuestAvailability } from "@/lib/guestCheckout";
 import { useI18n } from "@/lib/i18n";
@@ -18,7 +19,10 @@ interface Placed { order: { id: string }; invoice: { id: string; status: string 
 /** Whether the open cart can be bought as a guest (module + store setting). */
 export function useGuestCheckout(cartId: string | null) {
   const { enabled } = useModules();
-  const on = enabled.has("guest_checkout") && !!cartId;
+  const { data: general } = usePublicGeneral();
+  // Guest checkout creates unverified accounts; hide it when orders require confirmation.
+  const blocked = !!general?.ordering?.require_email_verification;
+  const on = enabled.has("guest_checkout") && !!cartId && !blocked;
   const q = useQuery({
     queryKey: ["store", "guest-checkout", cartId],
     queryFn: () => api<GuestAvailability>(`/store/guest-checkout/${cartId}`),
