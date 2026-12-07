@@ -528,3 +528,32 @@ async fn pterodactyl_reinstall_status_and_usage() {
         .iter()
         .any(|(me, p, _, _)| me == "POST" && p.ends_with("/reinstall")));
 }
+async fn featherpanel_sso_login_and_template() {
+    let user_uuid = "11111111-2222-3333-4444-555555555555";
+            &format!("/api/admin/users/{user_uuid}/sso-token"),
+            json!({"success": true, "data": {"token": "fp-sso-tok", "expires_in": 5}}),
+            "/api/admin/users/serverRequest/5",
+            json!({"success": true, "data": {"user": {"id": 5, "uuid": user_uuid}}}),
+    let mut svc_ctx = svc(json!({}), Some("31"));
+    svc_ctx.module_data = json!({ "owner_id": 5, "owner_uuid": user_uuid });
+    let login = p
+        .sso_url(&base, &svc_ctx, "pelty-tok")
+        login,
+        format!("{url}/auth/login?sso_login_token=fp-sso-tok&redirect=%2Fserver%2F31")
+    let legacy = ServiceCtx {
+        module_data: json!({ "owner_id": 5 }),
+        ..svc_ctx.clone()
+        p.sso_url(&base, &legacy, "x").await.unwrap().unwrap(),
+        format!("{url}/auth/login?sso_login_token=fp-sso-tok&redirect=%2Fserver%2F31")
+        config: json!({ "sso_url": "{base_url}/ext?rid={remote_id}&t={token}" }),
+        p.sso_url(&templated, &svc_ctx, "PEL")
+        format!(
+            "{}/ext?rid=31&t=PEL",
+            templated.base_url.trim_end_matches('/')
+        )
+        .find(|(me, path, _, _)| {
+            me == "POST" && path.starts_with(&format!("/api/admin/users/{user_uuid}/sso-token"))
+        })
+        .expect("mint SSO token POST");
+    assert_eq!(hit.3, "Bearer fp_key");
+        p.sso_url(&base, &svc(json!({}), Some("31")), "x").await,
