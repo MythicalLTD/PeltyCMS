@@ -1,7 +1,7 @@
 #![allow(dead_code)]
-use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use axum::Router;
 use http_body_util::BodyExt;
 use pelty_api::AppState;
 use pelty_core::config::Config;
@@ -257,7 +257,11 @@ pub async fn stale_and_live(state: &AppState, a: String, b: String) -> (String, 
     .fetch_one(&state.pool)
     .await
     .expect("token lookup");
-    if live { (a, b) } else { (b, a) }
+    if live {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }
 
 /// Pull `token=...` out of the first link in a mail body.

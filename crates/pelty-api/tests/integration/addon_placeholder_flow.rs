@@ -2,13 +2,13 @@
 //! 'builtin'`) left by migration 0220 must not block the packaged addons.
 use crate::common::*;
 use axum::{
-    Router,
     body::Body,
     http::{Request, StatusCode},
+    Router,
 };
 use http_body_util::BodyExt;
 use pelty_database::addon_registry as reg;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tower::ServiceExt;
 
 static PLACEHOLDER_SUITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -209,11 +209,9 @@ async fn upload_replaces_builtin_placeholder() {
                 r.body
             );
         } else {
-            assert!(
-                pelty_api::addons::gateway_enabled(&s, "manual")
-                    .await
-                    .unwrap()
-            );
+            assert!(pelty_api::addons::gateway_enabled(&s, "manual")
+                .await
+                .unwrap());
         }
         // A second install is still refused; real (non-placeholder) rows
         // keep the normal upgrade rules.
