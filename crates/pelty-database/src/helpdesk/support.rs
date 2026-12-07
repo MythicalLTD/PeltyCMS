@@ -125,7 +125,12 @@ pub async fn rate(
 /// Move every message (and attachment) of `source` into `target`, close the
 /// source and point it at the target. Both must belong to the same customer.
 /// Adds an internal note on the target (WHMCS-style merge trail).
-pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid, staff: Option<Uuid>) -> AppResult<()> {
+pub async fn merge(
+    pool: &PgPool,
+    source: Uuid,
+    target: Uuid,
+    staff: Option<Uuid>,
+) -> AppResult<()> {
     if source == target {
         return Err(AppError::Validation("error.ticket_merge_self"));
     }
@@ -144,13 +149,12 @@ pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid, staff: Option<Uuid
         Some(false) => return Err(AppError::Validation("error.ticket_merge_customer")),
         Some(true) => {}
     }
-    let (src_no, src_subject): (i32, String) = sqlx::query_as(
-        "SELECT number, left(subject, 500) FROM tickets WHERE id = $1",
-    )
-    .bind(source)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(db_err)?;
+    let (src_no, src_subject): (i32, String) =
+        sqlx::query_as("SELECT number, left(subject, 500) FROM tickets WHERE id = $1")
+            .bind(source)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
     let merge_note = format!("[Merged ticket #{src_no}: {src_subject}]");
     for q in [
         "UPDATE ticket_messages SET ticket_id = $2 WHERE ticket_id = $1",
