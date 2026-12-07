@@ -5,7 +5,9 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::IntoResponse;
 use axum::Router;
 use pelty_addon_provisioning_spamexperts::spamexperts::SpamExperts;
-use pelty_provisioning::{run, run_custom, ProvisioningModule, ServerConn, ServiceCtx};
+use pelty_provisioning::{
+    run, run_custom, ProvisionError, ProvisioningModule, ServerConn, ServiceCtx,
+};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
@@ -243,6 +245,58 @@ async fn spamexperts_lifecycle_against_mock() {
             .path
             .contains("alice.example"));
     }
+}
+
+#[tokio::test]
+async fn missing_api_password_is_config_error() {
+    let c = ServerConn {
+        base_url: "https://api.antispamcloud.test".into(),
+        api_key: "".into(),
+        config: json!({"username": "admin"}),
+    };
+    let m = SpamExperts;
+    assert!(matches!(
+        m.test_connection(&c).await,
+        Err(ProvisionError::Config(_))
+    ));
+}
+
+async fn start_rejecting() -> String {
+    async fn handler(
+        State(_m): State<Mock>,
+        _method: Method,
+        _uri: Uri,
+        _headers: HeaderMap,
+        _body: Bytes,
+    ) -> impl IntoResponse {
+        (
+            StatusCode::OK,
+            axum::Json(json!({
+                "messages": {"error": ["domain already exists"]},
+                "result": false
+            })),
+        )
+            .into_response()
+    }
+    let m = Mock {
+        log: Arc::default(),
+    };
+    let app = Router::new().fallback(handler).with_state(m);
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn api_result_false_is_rejected() {
+    let url = start_rejecting().await;
+    let c = conn(&url);
+    let m = SpamExperts;
+    assert!(matches!(
+        run(&m, "create", &c, &svc(None, json!({}))).await,
+        Err(ProvisionError::Rejected { status: 422, .. })
+    ));
 }
 
 #[test]

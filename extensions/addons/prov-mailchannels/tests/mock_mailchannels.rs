@@ -5,7 +5,9 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::IntoResponse;
 use axum::Router;
 use pelty_addon_provisioning_mailchannels::mailchannels::MailChannels;
-use pelty_provisioning::{run, run_custom, ProvisioningModule, ServerConn, ServiceCtx};
+use pelty_provisioning::{
+    run, run_custom, ProvisionError, ProvisioningModule, ServerConn, ServiceCtx,
+};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
@@ -197,6 +199,33 @@ async fn mailchannels_lifecycle_against_mock() {
     assert!(hits(&log)
         .iter()
         .any(|h| h.method == "DELETE" && h.path == "/domains/alice.example"));
+}
+
+#[tokio::test]
+async fn missing_api_key_is_config_error() {
+    let c = ServerConn {
+        base_url: "https://api.mailchannels.test".into(),
+        api_key: "   ".into(),
+        config: json!({}),
+    };
+    let m = MailChannels;
+    assert!(matches!(
+        m.test_connection(&c).await,
+        Err(ProvisionError::Config(_))
+    ));
+}
+
+#[tokio::test]
+async fn checkout_downstream_port_is_sent_on_create() {
+    let (log, url) = start().await;
+    let m = MailChannels;
+    let c = conn(&url);
+    let mut s = svc(None, json!({}));
+    s.custom_fields["downstream_port"] = json!(587);
+    let made = run(&m, "create", &c, &s).await.unwrap().unwrap();
+    assert_eq!(made.remote_id, "alice.example");
+    let body: Value = serde_json::from_str(&find(&hits(&log), "POST", "/domains").body).unwrap();
+    assert_eq!(body["downstreamAddresses"][0]["port"], 587);
 }
 
 #[test]
