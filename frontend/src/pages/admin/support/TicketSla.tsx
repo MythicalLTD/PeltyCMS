@@ -4,10 +4,11 @@ import { PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ListCard } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
@@ -15,14 +16,16 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import {
-  blankSlaPolicy, minutes, minutesInput, minutesUntil, PRIORITIES, slaPolicyValid, slaSpecificity, slaStateVariant,
-  type Department, type SlaAtRisk, type SlaPolicy, type SlaPolicyDraft, type SlaTarget, type Staff, type TicketSlaInfo,
+  blankPrioritySla, blankSlaPolicy, hoursInput, minutes, minutesInput, minutesUntil, PRIORITIES, prioritySlaValid,
+  slaPolicyValid, slaSpecificity, slaStateVariant,
+  type Department, type PrioritySlaSettings, type SlaAtRisk, type SlaPolicy, type SlaPolicyDraft, type SlaTarget, type Staff, type TicketSlaInfo,
 } from "@/lib/support/support";
 
 const NONE = "none";
 const opt = (v: string | null) => v ?? NONE;
 const unopt = (v: string) => (v === NONE ? null : v);
 const POLICIES = ["admin", "ticket-sla-policies"];
+const PRIORITY_SLA = ["admin", "ticket-priority-sla"];
 
 function useLists() {
   const deps = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") }).data?.items ?? [];
@@ -86,6 +89,98 @@ function PolicyDialog({ initial, trigger }: { initial?: SlaPolicy; trigger: Reac
         <DialogFooter><Button type="submit" form="sla-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** WHMCS-style response/resolve hours per priority; syncs into global policies. */
+export function PrioritySlaCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const { data } = useQuery({ queryKey: PRIORITY_SLA, queryFn: () => api<PrioritySlaSettings>("/admin/settings/ticket-priority-sla") });
+  const [draft, setDraft] = useState<PrioritySlaSettings | null>(null);
+  const cur = draft ?? data ?? blankPrioritySla();
+  const save = useMutation({
+    mutationFn: (b: PrioritySlaSettings) => api<PrioritySlaSettings>("/admin/settings/ticket-priority-sla", { method: "PUT", body: b }),
+    onSuccess: () => {
+      setError(null);
+      setDraft(null);
+      void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[1]).startsWith("ticket-") });
+    },
+    onError: (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const setTarget = (priority: string, field: "response_hours" | "resolve_hours", value: number | null) => {
+    const targets = PRIORITIES.map((p) => {
+      const existing = cur.targets.find((x) => x.priority === p) ?? { priority: p, response_hours: null, resolve_hours: null };
+      return p === priority ? { ...existing, [field]: value } : existing;
+    });
+    setDraft({ ...cur, targets });
+  };
+  const valid = prioritySlaValid(cur);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("sla.priority_targets")}</CardTitle>
+        <CardDescription>{t("sla.priority_targets_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[28rem] text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th className="pb-2 pr-3 font-medium">{t("tickets.priority_label")}</th>
+                <th className="pb-2 pr-3 font-medium">{t("sla.response_hours")}</th>
+                <th className="pb-2 font-medium">{t("sla.resolve_hours")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PRIORITIES.map((p) => {
+                const row = cur.targets.find((x) => x.priority === p) ?? { priority: p, response_hours: null, resolve_hours: null };
+                return (
+                  <tr key={p} className="border-t">
+                    <td className="py-2 pr-3 font-medium">{tCode(`tickets.priority.${p}`)}</td>
+                    <td className="py-2 pr-3">
+                      <Input
+                        id={`sla-resp-${p}`}
+                        type="number"
+                        min={1}
+                        className="h-9 w-28"
+                        aria-label={t("sla.response_hours")}
+                        value={row.response_hours ?? ""}
+                        onChange={(e) => setTarget(p, "response_hours", hoursInput(e.target.value))}
+                      />
+                    </td>
+                    <td className="py-2">
+                      <Input
+                        id={`sla-res-${p}`}
+                        type="number"
+                        min={1}
+                        className="h-9 w-28"
+                        aria-label={t("sla.resolve_hours")}
+                        value={row.resolve_hours ?? ""}
+                        onChange={(e) => setTarget(p, "resolve_hours", hoursInput(e.target.value))}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-muted-foreground">{t("sla.priority_targets_blank")}</p>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch
+            checked={cur.highlight_overdue}
+            onCheckedChange={(on) => setDraft({ ...cur, highlight_overdue: on })}
+          />
+          {t("sla.highlight_overdue")}
+        </label>
+        <FormError message={error} />
+        <div>
+          <Button disabled={!draft || !valid || save.isPending} onClick={() => save.mutate(cur)}>{t("common.save")}</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -173,6 +268,7 @@ export function TicketSlaBadges({ ticketId, version }: { ticketId: string; versi
       <TargetBadge label={t("sla.first_response")} target={data.first_response} />
       <TargetBadge label={t("sla.resolution")} target={data.resolution} />
       {data.paused && <Badge variant="outline">{t("sla.paused")}</Badge>}
+      {data.business_hours && <Badge variant="outline" title={t("support.hours_sla_hint")}>{t("support.hours_badge")}</Badge>}
     </>
   );
 }
