@@ -49,11 +49,21 @@ pub struct FraudSettings {
     /// Optional HTTP fraud network endpoint (MaxMind / FraudLabs-style or custom).
     /// PeltyCMS POSTs the order context as JSON and expects
     /// `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`.
+    /// For `http_hook_provider = "maxmind"`, an empty URL uses the public minFraud Score API.
     #[serde(default)]
     pub http_hook_url: String,
-    /// Bearer / API key sent as `Authorization: Bearer …` (empty = no header).
+    /// Bearer / API key sent as `Authorization: Bearer …` for `custom`.
+    /// For `maxmind`, use `accountId:licenseKey` (Basic auth).
     #[serde(default)]
     pub http_hook_key: String,
+    /// How to shape the HTTP fraud request/response: `custom` (generic JSON) or
+    /// `maxmind` (minFraud Score API: `risk_score` → hit).
+    #[serde(default = "default_http_hook_provider")]
+    pub http_hook_provider: String,
+}
+
+fn default_http_hook_provider() -> String {
+    "custom".into()
 }
 
 impl Default for FraudSettings {
@@ -77,6 +87,7 @@ impl Default for FraudSettings {
             shared_ip_score: 30,
             http_hook_url: String::new(),
             http_hook_key: String::new(),
+            http_hook_provider: default_http_hook_provider(),
         }
     }
 }
@@ -164,6 +175,13 @@ impl FraudSettings {
         self.vpn_ranges = r;
         self.http_hook_url = self.http_hook_url.trim().to_string();
         self.http_hook_key = self.http_hook_key.trim().to_string();
+        self.http_hook_provider = self.http_hook_provider.trim().to_ascii_lowercase();
+        if self.http_hook_provider.is_empty() {
+            self.http_hook_provider = default_http_hook_provider();
+        }
+        if !matches!(self.http_hook_provider.as_str(), "custom" | "maxmind") {
+            return Err("error.fraud_http_provider");
+        }
         if !self.http_hook_url.is_empty() {
             let ok = (self.http_hook_url.starts_with("https://")
                 || self.http_hook_url.starts_with("http://"))
@@ -174,6 +192,12 @@ impl FraudSettings {
         }
         if self.http_hook_key.len() > 500 {
             return Err("error.validation");
+        }
+        if self.http_hook_provider == "maxmind"
+            && !self.http_hook_key.is_empty()
+            && !self.http_hook_key.contains(':')
+        {
+            return Err("error.fraud_maxmind_key");
         }
         Ok(self)
     }
@@ -355,3 +379,16 @@ pub async fn decide(
     }
     get(pool, id).await
 }
+    /// Optional HTTP fraud network endpoint (MaxMind / FraudLabs / custom).
+    /// For `custom`, PeltyCMS POSTs the order context as JSON and expects
+    /// For `maxmind` / `fraudlabs`, an empty URL uses the public Score / Screen API.
+    /// Bearer / API key for `custom`. For `maxmind`, use `accountId:licenseKey`
+    /// (Basic auth). For `fraudlabs`, the FraudLabs Pro license key (form field).
+    /// How to shape the HTTP fraud request/response: `custom` (generic JSON),
+    /// `maxmind` (minFraud Score), or `fraudlabs` (FraudLabs Pro Screen Order).
+        if self.http_hook_provider == "fraudlabspro" {
+            self.http_hook_provider = "fraudlabs".into();
+        if !matches!(
+            self.http_hook_provider.as_str(),
+            "custom" | "maxmind" | "fraudlabs"
+        ) {

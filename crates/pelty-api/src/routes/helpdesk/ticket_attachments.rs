@@ -121,11 +121,10 @@ pub async fn upload(
     let ct = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok());
-    let limit = pelty_database::general_settings::load(&s.pool)
+    let support = pelty_database::general_settings::load(&s.pool)
         .await?
-        .support
-        .max_bytes();
-    if body.len() > limit {
+        .support;
+    if body.len() > support.max_bytes() {
         return Err(AppError::BadRequest("error.attachment_too_large").into());
     }
     let kind = sniff(ct, &body).map_err(|c| {
@@ -136,7 +135,11 @@ pub async fn upload(
         }
     })?;
     let name = clean_name(q.filename.as_deref().unwrap_or("file"));
-    let a = att::create_pending(&s.pool, u.user_id, &name, kind, &body).await?;
+    let outcome = super::attachment_scan::scan(&support, &name, kind, &body).await;
+    let status = outcome
+        .as_status()
+        .ok_or(AppError::Validation("error.attachment_infected"))?;
+    let a = att::create_pending(&s.pool, u.user_id, &name, kind, &body, status).await?;
     Ok(Json(json!(a)))
 }
 

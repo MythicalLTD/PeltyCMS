@@ -71,7 +71,7 @@ async fn staff_get_mail_for_customer_activity() {
         .bind(&tid).fetch_one(&state.pool).await.unwrap();
     assert_eq!(n, 1, "only the assignee is mailed");
 
-    // Staff replies don't notify staff.
+    // Staff replies don't notify the author (watchers are covered in ticket_watchers_flow).
     call(
         &app,
         "POST",

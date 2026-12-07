@@ -240,6 +240,61 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
         StatusCode::CONFLICT
     );
 
+    // DNSSEC enable + DS records (WHMCS-parity).
+    let dig = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/dnssec"),
+        Some(json!({"enabled": true, "records": [{"key_tag": 2371, "algorithm": 13, "digest_type": 2, "digest": dig}]})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["enabled"], true);
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 1);
+    assert!(r.body["algorithms"].as_array().unwrap().len() >= 4);
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/domains/{did}/dnssec"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["items"][0]["key_tag"], 2371);
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/dnssec"),
+        Some(
+            json!({"records": [{"key_tag": 1, "algorithm": 13, "digest_type": 2, "digest": "zz"}]}),
+        ),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["error"]["code"], "error.invalid_ds_record");
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/dnssec"),
+        Some(json!({"enabled": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["enabled"], false);
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 0);
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/{did}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["dnssec"], false);
+
     // Lifecycle: expired 5 days ago → grace; renewal adds the grace fee.
     let today = time::OffsetDateTime::now_utc().date();
     sqlx::query(
@@ -260,6 +315,17 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "grace");
+    let expired_on = today - time::Duration::days(5);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (expired_on + time::Duration::days(10)).to_string(),
+        "{:?}",
+        r.body["domain"]
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (expired_on + time::Duration::days(30)).to_string()
+    );
     let r = call(
         &app,
         "POST",
@@ -290,6 +356,15 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "redemption");
+    let expired_on = today - time::Duration::days(15);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (expired_on + time::Duration::days(10)).to_string()
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (expired_on + time::Duration::days(30)).to_string()
+    );
     sqlx::query("UPDATE domains SET expires_on = $2, synced_at = now() WHERE id = $1")
         .bind(uuid::Uuid::parse_str(&did).unwrap())
         .bind(today - time::Duration::days(31))
@@ -306,6 +381,15 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "expired");
+    let expired_on = today - time::Duration::days(31);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (expired_on + time::Duration::days(10)).to_string()
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (expired_on + time::Duration::days(30)).to_string()
+    );
 
     // Admin bulk: status back to active + lock; client bulk nameservers.
     let r = call(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blankForm, formPayload, formProducts, missingAnswers, splitList, tldList } from "./orderForms";
+import { blankForm, fieldsForPreview, formPayload, formProducts, missingAnswers, reorderFields, splitList, tldList } from "./orderForms";
 
 describe("order forms", () => {
   it("normalises lists and tlds", () => {
@@ -26,5 +26,15 @@ describe("order forms", () => {
     const items = [{ id: "1" }, { id: "2" }];
     expect(formProducts(null, items)).toHaveLength(2);
     expect(formProducts({ product_ids: ["2"] }, items)).toEqual([{ id: "2" }]);
+  });
+  it("reorders fields and builds preview labels", () => {
+    const f = [
+      { key: "a", label: "A", kind: "text" as const, required: false, options: [] },
+      { key: "b", label: "", kind: "text" as const, required: false, options: [] },
+      { key: "c", label: "", kind: "text" as const, required: false, options: [] },
+    ];
+    expect(reorderFields(f, 0, 2).map((x) => x.key)).toEqual(["b", "c", "a"]);
+    expect(reorderFields(f, 0, 0)).toBe(f);
+    expect(fieldsForPreview([{ key: "x", label: "  ", kind: "text", required: false, options: [] }, { key: "", label: "", kind: "text", required: false, options: [] }], "Untitled").map((x) => x.label)).toEqual(["x", "Untitled"]);
   });
 });
