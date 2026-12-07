@@ -1279,3 +1279,5 @@ mod nuvei {
                 e.kind,
                 e.payment_id.as_deref()
                 Some("1000037"),
+            r#"{"status":"SUCCESS","transactionStatus":"APPROVED"}"#,
+            gw.complete_payment("ord_1", &HashMap::new()).await.unwrap(),

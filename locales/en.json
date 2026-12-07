@@ -6504,7 +6504,7 @@
   "addons.maturity.mock": "Mock-tested only",
   "addons.maturity.sandbox": "Sandbox-verified",
   "addons.maturity.live": "Live-verified",
-  "addons.maturity_hint": "Provider HTTP for this addon is covered by offline mock tests only. Do not treat it as production-ready until sandbox or live verification.",
+  "addons.maturity_hint": "Provider HTTP for this addon is covered by offline mock tests only. Do not treat it as production-ready until sandbox or live verification is documented.",
   "mass.sync": "Sync with registrar",
   "quotes.edit": "Edit quote",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",

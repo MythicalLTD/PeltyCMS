@@ -759,3 +759,8 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
                 json!({ "status": "pending", "invoice_id": p.invoice_id }),
     Ok(Json(json!({ "status": now, "invoice_id": p.invoice_id })))
         assert_eq!(vendored_gateway_maturity("skrill"), Some("sandbox"));
+/// Honest verification level for the admin UI (`addon.json` maturity for WASM
+/// gateways such as Checkout.com and Nuvei is mirrored here).
+        "checkout" | "nuvei" => "sandbox",
+        assert_eq!(maturity("checkout"), "sandbox");
+        assert_eq!(maturity("nuvei"), "sandbox");
