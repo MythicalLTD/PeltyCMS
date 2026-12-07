@@ -20,7 +20,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
-interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean }
+interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean; client_login_alerts: boolean }
 interface CaptchaPolicy { mode: string; provider: string; forms: string[] }
 interface Addon { id: string; kind: string; name: string; status: string }
 interface Tos { id: string; version: string; url: string; summary: string; published_at: string }
@@ -59,7 +59,7 @@ function PolicyCard() {
             <Field id="pw-age" type="number" min={1} label={t("security.pw_max_age")} hint={t("security.pw_max_age_hint")} value={p.password_max_age_days ?? ""} onChange={opt("password_max_age_days")} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {(["require_upper", "require_lower", "require_digit", "require_symbol", "login_alerts"] as const).map((k) => (
+            {(["require_upper", "require_lower", "require_digit", "require_symbol", "login_alerts", "client_login_alerts"] as const).map((k) => (
               <div key={k} className="flex items-center gap-2"><Switch id={k} checked={p[k]} onCheckedChange={(v) => setP({ ...p, [k]: v })} /><Label htmlFor={k}>{t(`security.${k}`)}</Label></div>
             ))}
           </div>

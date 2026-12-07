@@ -245,3 +245,27 @@ pub async fn password_changed_at(
         .await
         .map_err(db_err)
 }
+
+/// Whether this user opted in to new-IP login alerts.
+pub async fn login_alerts(pool: &PgPool, id: Uuid) -> AppResult<bool> {
+    sqlx::query_scalar("SELECT login_alerts FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map(|v: Option<bool>| v.unwrap_or(false))
+        .map_err(db_err)
+}
+
+/// Set the per-user login-alerts preference.
+pub async fn set_login_alerts(pool: &PgPool, id: Uuid, enabled: bool) -> AppResult<()> {
+    let r = sqlx::query("UPDATE users SET login_alerts = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(enabled)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(pelty_core::AppError::NotFound);
+    }
+    Ok(())
+}
