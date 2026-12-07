@@ -341,6 +341,28 @@ mod registrars {
             r.transfer("x.org", "no", "").await,
             Err(RegistrarError::BadAuthCode)
         ));
+        t.push(
+            200,
+            r#"<item key="is_success">1</item><item key="attributes"><dt_assoc><item key="records"><dt_assoc><item key="A"><dt_array><item key="0"><dt_assoc><item key="subdomain"></item><item key="ip_address">1.2.3.4</item></dt_assoc></item></dt_array></item></dt_assoc></item></dt_assoc></item>"#,
+        );
+        assert_eq!(r.get_dns("pelty.org").await.unwrap()[0].value, "1.2.3.4");
+        t.push(200, r#"<item key="is_success">1</item>"#);
+        r.replace_dns(
+            "pelty.org",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            assert!(reqs.last().unwrap().body.contains("SET_DNS_ZONE"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -434,6 +456,60 @@ mod registrars {
             r.epp_code("pelty.xyz").await.unwrap().as_deref(),
             Some("Xy-9")
         );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.renew("pelty.xyz", 1, "2029-09-09").await.unwrap();
+        {
+            let reqs = t.requests();
+            assert_eq!(
+                reqs.last().unwrap().query("command").as_deref(),
+                Some("RenewDomain")
+            );
+        }
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 540\ndescription = Invalid Authorization code\nEOF\n",
+        );
+        assert!(matches!(
+            r.transfer("pelty.xyz", "bad", "").await,
+            Err(RegistrarError::BadAuthCode)
+        ));
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = OK\nproperty[name][0] = @\nproperty[type][0] = A\nproperty[content][0] = 9.9.9.9\nproperty[ttl][0] = 300\nEOF\n",
+        );
+        assert_eq!(r.get_dns("pelty.xyz").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = OK\nproperty[name][0] = @\nproperty[type][0] = A\nproperty[content][0] = 9.9.9.9\nproperty[ttl][0] = 300\nEOF\n",
+        );
+        t.push(
+            200,
+            "[RESPONSE]\ncode = 200\ndescription = Command completed successfully\nEOF\n",
+        );
+        r.replace_dns(
+            "pelty.xyz",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        {
+            let reqs = t.requests();
+            let q = reqs.last().unwrap();
+            assert_eq!(q.query("command").as_deref(), Some("ModifyDNSZone"));
+            assert_eq!(
+                q.query("addrr0").as_deref(),
+                Some("@ 600 IN TXT v=spf1 -all")
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
