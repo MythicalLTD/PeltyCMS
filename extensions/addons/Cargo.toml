@@ -41,6 +41,7 @@ members = [
     "crypto",
     "paddle",
     "adyen",
+    "paysafecard",
     "manual",
     "custom",
     "prov-pterodactyl",

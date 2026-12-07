@@ -3176,6 +3176,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-paysafecard"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "pelty-addon-gateway-razorpay"
 version = "0.1.0"
 dependencies = [
@@ -3374,6 +3388,7 @@ dependencies = [
  "pelty-addon-gateway-mollie",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-paysafecard",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-centralnic",
@@ -3675,6 +3690,7 @@ dependencies = [
  "pelty-addon-gateway-mollie",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
+ "pelty-addon-gateway-paysafecard",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
  "pelty-addon-registrar-opensrs",

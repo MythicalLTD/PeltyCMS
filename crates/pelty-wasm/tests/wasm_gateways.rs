@@ -675,6 +675,52 @@ mod adyen {
     }
 }
 
+mod paysafecard {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("paysafecard", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_paysafecard::paysafecard::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn create_and_webhook_capture() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "paysafecard",
+            serde_json::json!({}),
+            &[("api_key", "psc_test_key")],
+            &t,
+        ))
+        .unwrap();
+        t.push(201, r#"{"id":"pay_test_EUR","status":"INITIATED","redirect":{"auth_url":"https://customer.paysafecard.com/pay/pay_test_EUR"}}"#);
+        assert_eq!(
+            gw.create_payment(&req("10", "EUR")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://customer.paysafecard.com/pay/pay_test_EUR".into(),
+                provider_ref: "pay_test_EUR".into()
+            }
+        );
+        let body = b"mtid=pay_test_EUR&eventType=ASSIGN_CARDS";
+        t.push(
+            200,
+            r#"{"id":"pay_test_EUR","status":"AUTHORIZED","customer":{"id":"p1"}}"#,
+        )
+        .push(
+            200,
+            r#"{"id":"pay_test_EUR","status":"SUCCESS","customer":{"id":"p1"}}"#,
+        );
+        let e = gw.handle_webhook(&Headers::new(), body, 0).await.unwrap();
+        assert_eq!(
+            (e.kind, e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("p1"))
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,
