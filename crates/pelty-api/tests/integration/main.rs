@@ -158,6 +158,7 @@ mod security_suite_flow;
 mod server_community_flow;
 mod server_groups_flow;
 mod service_changes_flow;
+mod service_suspend_email_flow;
 mod setup_wizard_flow;
 mod site_flow;
 mod smtp_settings_flow;

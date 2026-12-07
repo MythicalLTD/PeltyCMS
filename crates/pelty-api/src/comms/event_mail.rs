@@ -1,6 +1,7 @@
 //! Customer emails driven by domain events (WHMCS "email on event"):
 //! welcome, order confirmation, payment receipt, refund, service lifecycle
-//! and ticket opened. Each send respects the operator's disabled list.
+//! (provision / suspend / unsuspend / terminate / cancel) and ticket opened.
+//! Each send respects the operator's disabled list.
 use crate::AppState;
 use pelty_extensions::events::DomainEvent;
 use serde_json::Value;
@@ -15,12 +16,22 @@ pub fn template_for(event: &str) -> Option<&'static str> {
         "invoice.paid" => "invoice_payment_confirmation",
         "invoice.refunded" => "invoice_refund_confirmation",
         "service.provisioned" => "new_service_info",
+        "service.suspended" => "service_suspended",
         "service.unsuspended" => "service_unsuspended",
         "service.terminated" => "service_terminated",
         "service.cancelled" => "cancellation_confirmation",
         "ticket.created" => "ticket_opened",
         _ => return None,
     })
+}
+
+/// Human-facing suspend reason for merge fields.
+fn suspend_reason(s: &AppState, locale: &str, raw: &str) -> String {
+    if raw == pelty_database::overdue::REASON {
+        s.i18n.t(locale, "overdue.reason").to_string()
+    } else {
+        raw.to_string()
+    }
 }
 
 fn id(p: &Value, k: &str) -> Option<Uuid> {
@@ -123,12 +134,14 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
                 return Ok(());
             };
             let r = q::service(pool, sid).await?;
+            let reason = p["reason"].as_str().unwrap_or("").to_string();
             r.map(|(c, name, remote, cancel)| {
                 extra = vec![
                     ("service".into(), name),
                     ("username".into(), remote.unwrap_or_default()),
                     ("server".into(), String::new()),
                     ("cancel_date".into(), cancel.unwrap_or_default()),
+                    ("reason".into(), reason),
                     ("link".into(), format!("{base}/client/services/{sid}")),
                 ];
                 c
@@ -144,6 +157,10 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
         .unwrap_or_else(|| s.cfg.default_locale.clone());
     let mut v: crate::mail::Vars = extra.into_iter().collect();
     v.insert("name".into(), name);
+    if tpl == "service_suspended" {
+        let raw = v.get("reason").cloned().unwrap_or_default();
+        v.insert("reason".into(), suspend_reason(s, &locale, &raw));
+    }
     crate::mail::enqueue(s, tpl, &locale, &to, v).await
 }
 
@@ -168,9 +185,16 @@ mod tests {
         );
         assert_eq!(template_for("invoice.overdue"), None);
         assert_eq!(money("49.5000 EUR"), "49.50 EUR");
+        assert_eq!(template_for("service.suspended"), Some("service_suspended"));
+        assert_eq!(
+            template_for("service.unsuspended"),
+            Some("service_unsuspended")
+        );
         for e in [
             "user.registered",
             "order.created",
+            "service.suspended",
+            "service.unsuspended",
             "service.cancelled",
             "ticket.created",
         ] {
