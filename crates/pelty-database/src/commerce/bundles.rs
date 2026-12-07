@@ -202,26 +202,78 @@ pub struct Recommendations {
     pub cross_sell: Vec<Uuid>,
 }
 
+/// Per-product recommendation tallies for the admin catalog list.
+#[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
+pub struct RecommendationCounts {
+    pub product_id: Uuid,
+    pub upsell: i64,
+    pub cross_sell: i64,
+}
+
 /// Recommendations for a product; `public` hides non-active targets.
 pub async fn recommendations(
     pool: &PgPool,
     product: Uuid,
     public: bool,
 ) -> AppResult<Recommendations> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT r.target_id, r.kind FROM product_recommendations r JOIN products p ON p.id = r.target_id
-         WHERE r.product_id = $1 AND ($2 = false OR p.status = 'active') ORDER BY r.kind, r.position",
+    recommendations_for(pool, &[product], public).await
+}
+
+/// Merged recommendations for several products (WHMCS cart / order-form
+/// cross-sells). Upsells stay scoped to the first id (the product being
+/// configured); cross-sells are the ordered union across all sources,
+/// skipping any source product itself.
+pub async fn recommendations_for(
+    pool: &PgPool,
+    products: &[Uuid],
+    public: bool,
+) -> AppResult<Recommendations> {
+    if products.is_empty() {
+        return Ok(Recommendations::default());
+    }
+    let rows: Vec<(Uuid, Uuid, String, i32)> = sqlx::query_as(
+        "SELECT r.product_id, r.target_id, r.kind, r.position
+         FROM product_recommendations r
+         JOIN products p ON p.id = r.target_id
+         WHERE r.product_id = ANY($1) AND ($2 = false OR p.status = 'active')
+         ORDER BY r.kind, r.position, r.product_id, r.target_id",
     )
-    .bind(product).bind(public).fetch_all(pool).await.map_err(db_err)?;
+    .bind(products)
+    .bind(public)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let primary = products[0];
+    let sources: std::collections::HashSet<Uuid> = products.iter().copied().collect();
     let mut out = Recommendations::default();
-    for (id, kind) in rows {
+    let mut seen_cross = std::collections::HashSet::new();
+    for (src, id, kind, _) in rows {
         if kind == "upsell" {
-            out.upsell.push(id)
-        } else {
-            out.cross_sell.push(id)
+            // Upsells stay on the configured product even if the target is
+            // already a cart line (client UI offers a switch).
+            if src == primary && !out.upsell.contains(&id) {
+                out.upsell.push(id);
+            }
+        } else if !sources.contains(&id) && seen_cross.insert(id) {
+            out.cross_sell.push(id);
         }
     }
     Ok(out)
+}
+
+/// How many upsell / cross-sell links each product has (admin list badges).
+pub async fn recommendation_counts(pool: &PgPool) -> AppResult<Vec<RecommendationCounts>> {
+    sqlx::query_as(
+        "SELECT product_id,
+                COUNT(*) FILTER (WHERE kind = 'upsell')::bigint AS upsell,
+                COUNT(*) FILTER (WHERE kind = 'cross_sell')::bigint AS cross_sell
+         FROM product_recommendations
+         GROUP BY product_id
+         ORDER BY product_id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 pub async fn set_recommendations(

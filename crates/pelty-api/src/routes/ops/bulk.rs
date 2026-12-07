@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::invoice_tools::{self, DueReminderSettings};
 use pelty_database::order_approval::{self, ApprovalRules};
+use pelty_database::quotes::{self, ExpiryReminderSettings};
 use pelty_database::{audit, credit, invoices};
 use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
@@ -23,6 +24,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/invoices/bulk", post(invoices_bulk))
         .route("/client/invoices/mass-pay", post(mass_pay))
         .route("/admin/settings/due-reminders", get(due_get).put(due_put))
+        .route(
+            "/admin/settings/quote-expiry-reminders",
+            get(quote_expiry_get).put(quote_expiry_put),
+        )
         .route("/admin/orders/approval-queue", get(queue))
         .route("/admin/orders/bulk", post(orders_bulk))
         .route(
@@ -278,6 +283,33 @@ pub async fn due_put(
     Ok(Json(v))
 }
 
+#[utoipa::path(get, path = "/api/v1/admin/settings/quote-expiry-reminders", responses((status = 200), (status = 403)))]
+pub async fn quote_expiry_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<ExpiryReminderSettings>> {
+    Ok(Json(quotes::expiry_settings(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/quote-expiry-reminders", request_body = ExpiryReminderSettings, responses((status = 200), (status = 422)))]
+pub async fn quote_expiry_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<ExpiryReminderSettings>,
+) -> ApiResult<Json<ExpiryReminderSettings>> {
+    let v = quotes::set_expiry_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.quote_expiry_reminders",
+        None,
+        u.ip.as_deref(),
+        json!(v),
+    )
+    .await?;
+    Ok(Json(v))
+}
+
 #[utoipa::path(get, path = "/api/v1/admin/orders/approval-queue", responses((status = 200), (status = 403)))]
 pub async fn queue(
     State(s): State<AppState>,
@@ -315,7 +347,7 @@ pub async fn orders_bulk(
                 .await
                 .map(|ids| json!({ "services": ids }))
         } else {
-            match s.orders().cancel(id, false).await {
+            match s.orders().cancel(id, false, u.user_id).await {
                 Ok(_) => {
                     audit::record(
                         &s.pool,

@@ -258,6 +258,9 @@ pub fn call_registrar(
         "set_contact" => block_on(Box::pin(async move {
             m.set_contact(d, c).await.map(|_| Value::Null).map_err(e)
         }))?,
+        "get_contact" => block_on(Box::pin(async move {
+            m.get_contact(d).await.map(|c| json!(c)).map_err(e)
+        }))?,
         "info" => block_on(Box::pin(async move {
             m.info(d).await.map(|r| remote_to(&r)).map_err(e)
         }))?,
@@ -276,6 +279,9 @@ pub fn call_registrar(
                 m.set_lock(d, locked).await.map(|_| Value::Null).map_err(e)
             }))?
         }
+        "get_lock" => block_on(Box::pin(async move {
+            m.get_lock(d).await.map(|v| json!(v)).map_err(e)
+        }))?,
         "set_id_protection" => {
             let enabled = input["enabled"].as_bool().unwrap_or(true);
             block_on(Box::pin(async move {
@@ -302,6 +308,19 @@ pub fn call_registrar(
             let enabled = input["enabled"].as_bool().unwrap_or(true);
             block_on(Box::pin(async move {
                 m.set_dnssec(d, enabled)
+                    .await
+                    .map(|_| Value::Null)
+                    .map_err(e)
+            }))?
+        }
+        "get_dnssec" => block_on(Box::pin(async move {
+            m.get_dnssec(d).await.map(|r| json!(r)).map_err(e)
+        }))?,
+        "replace_ds" => {
+            let records: Vec<crate::registrar::DsRecord> =
+                serde_json::from_value(input["records"].clone()).unwrap_or_default();
+            block_on(Box::pin(async move {
+                m.replace_ds(d, &records)
                     .await
                     .map(|_| Value::Null)
                     .map_err(e)

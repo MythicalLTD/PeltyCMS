@@ -27,6 +27,7 @@ pub use clients::affiliate_extras;
 pub use clients::affiliates;
 pub use clients::avatars;
 pub use clients::banned_emails;
+pub use clients::client_documents;
 pub use clients::client_extras;
 pub use clients::client_group_rules;
 pub use clients::client_groups;
@@ -60,6 +61,7 @@ pub use messaging::link_tracking;
 pub use messaging::plugin_webhooks;
 pub use messaging::webhook_endpoints;
 pub mod ops;
+pub use ops::admin_notifications;
 pub use ops::admin_ops;
 pub use ops::admin_tools;
 pub use ops::audit;
@@ -81,6 +83,7 @@ pub use commerce::orders;
 pub use commerce::storefront;
 pub use commerce::OrderService;
 pub mod hosting;
+pub use hosting::cancellation_reasons;
 pub use hosting::module_ext;
 pub use hosting::provisioning;
 pub use hosting::server_import;
@@ -112,6 +115,7 @@ pub use gaming::store_rules;
 pub use gaming::storefront as game_storefront;
 pub use gaming::tiers;
 pub mod helpdesk;
+pub use helpdesk::appointments;
 pub use helpdesk::downloads;
 pub use helpdesk::live_chat;
 #[allow(unused_imports)]
@@ -226,3 +230,4 @@ pub async fn raw_execute(pool: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
         .await
         .map(|r| r.rows_affected())
 }
+pub use helpdesk::client_announcements;
