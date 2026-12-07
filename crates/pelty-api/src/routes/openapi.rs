@@ -240,6 +240,7 @@ use utoipa::OpenApi;
         super::store::login_history,
         super::store::admin_create_order,
         super::store::admin_add_note,
+        super::store::admin_resend_confirmation,
         super::store::admin_refund_order,
         super::billing::client_orders,
         super::billing::client_invoices,

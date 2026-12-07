@@ -5,7 +5,8 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CheckIcon, NoteIcon, PaperPlaneTiltIcon, PlusIcon, ShieldWarningIcon, TrashIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,6 +79,7 @@ export function AdminOrderPage() {
             {o.status === "pending" && <ConfirmAction description={t("admin_orders.cancel_hint")} onConfirm={() => act.mutate({ path: "cancel" })}><Button size="sm" variant="outline"><XIcon aria-hidden />{t("billing.cancel")}</Button></ConfirmAction>}
             {o.status === "pending" && <ConfirmAction description={t("admin_orders.fraud_hint")} onConfirm={() => act.mutate({ path: "cancel", body: { fraud: true } })}><Button size="sm" variant="outline"><ShieldWarningIcon aria-hidden />{t("billing.fraud")}</Button></ConfirmAction>}
             {data.invoice?.status === "paid" && o.status !== "cancelled" && <ConfirmAction description={t("admin_orders.refund_hint")} onConfirm={() => act.mutate({ path: "refund" })}><Button size="sm" variant="outline"><ArrowCounterClockwiseIcon aria-hidden />{t("admin_orders.refund")}</Button></ConfirmAction>}
+            {c && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ path: "resend-confirmation" }, { onSuccess: () => toast.success(t("admin_orders.confirmation_sent")) })}><PaperPlaneTiltIcon aria-hidden />{t("admin_orders.resend_confirmation")}</Button>}
         </>} />
       <FormError message={error} />
       <Replaceable section="summary" ctx={{ order_id: o.id, status: o.status }}>
