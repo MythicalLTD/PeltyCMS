@@ -6521,5 +6521,12 @@
   "content.md_toolbar": "Markdown formatting",
   "content.md_hint": "Markdown is supported: headings, bold, italic, lists, links, and inline code.",
   "content.sort_order": "Sort order",
-  "content.sort_order_hint": "Lower numbers appear first in the knowledge base."
+  "content.sort_order_hint": "Lower numbers appear first in the knowledge base.",
+  "ops.send_email": "Enviar correo",
+  "ops.send_email_hint": "Encolar una plantilla a la dirección de correo principal de este cliente.",
+  "ops.send_email_confirm": "Enviar ahora",
+  "ops.email_sent": "Correo en cola",
+  "ops.choose_template": "Elegir una plantilla",
+  "error.email_template": "Esa plantilla de correo no se puede enviar de esta forma.",
+  "error.email_template_disabled": "Esa plantilla de correo está desactivada."
 }

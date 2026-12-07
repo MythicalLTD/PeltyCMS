@@ -6521,5 +6521,12 @@
   "content.md_toolbar": "Markdown formatting",
   "content.md_hint": "Markdown is supported: headings, bold, italic, lists, links, and inline code.",
   "content.sort_order": "Sort order",
-  "content.sort_order_hint": "Lower numbers appear first in the knowledge base."
+  "content.sort_order_hint": "Lower numbers appear first in the knowledge base.",
+  "ops.send_email": "E-Mail senden",
+  "ops.send_email_hint": "Eine Vorlage an die primäre E-Mail-Adresse dieses Kunden in die Warteschlange stellen.",
+  "ops.send_email_confirm": "Jetzt senden",
+  "ops.email_sent": "E-Mail in die Warteschlange gestellt",
+  "ops.choose_template": "Vorlage wählen",
+  "error.email_template": "Diese E-Mail-Vorlage kann so nicht gesendet werden.",
+  "error.email_template_disabled": "Diese E-Mail-Vorlage ist deaktiviert."
 }

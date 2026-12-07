@@ -6521,5 +6521,12 @@
   "content.md_toolbar": "Formatare Markdown",
   "content.md_hint": "Markdown este suportat: titluri, aldine, cursive, liste, linkuri și cod inline.",
   "content.sort_order": "Ordine de sortare",
-  "content.sort_order_hint": "Numerele mai mici apar primele în baza de cunoștințe."
+  "content.sort_order_hint": "Numerele mai mici apar primele în baza de cunoștințe.",
+  "ops.send_email": "Trimite e-mail",
+  "ops.send_email_hint": "Pune un șablon în coadă către adresa principală de e-mail a acestui client.",
+  "ops.send_email_confirm": "Trimite acum",
+  "ops.email_sent": "E-mail pus în coadă",
+  "ops.choose_template": "Alege un șablon",
+  "error.email_template": "Acel șablon de e-mail nu poate fi trimis în acest fel.",
+  "error.email_template_disabled": "Acel șablon de e-mail este dezactivat."
 }

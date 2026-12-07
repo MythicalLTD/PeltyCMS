@@ -6521,5 +6521,12 @@
   "content.md_toolbar": "Markdown formatting",
   "content.md_hint": "Markdown is supported: headings, bold, italic, lists, links, and inline code.",
   "content.sort_order": "Sort order",
-  "content.sort_order_hint": "Lower numbers appear first in the knowledge base."
+  "content.sort_order_hint": "Lower numbers appear first in the knowledge base.",
+  "ops.send_email": "E-mail verzenden",
+  "ops.send_email_hint": "Zet een sjabloon in de wachtrij naar het primaire e-mailadres van deze klant.",
+  "ops.send_email_confirm": "Nu verzenden",
+  "ops.email_sent": "E-mail in de wachtrij gezet",
+  "ops.choose_template": "Kies een sjabloon",
+  "error.email_template": "Dat e-mailsjabloon kan zo niet worden verzonden.",
+  "error.email_template_disabled": "Dat e-mailsjabloon is uitgeschakeld."
 }
