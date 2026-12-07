@@ -98,3 +98,6 @@ function gw(
     for (const label of ["Checkout", "Webhooks", "Refunds", "Recurring"]) {
       expect(within(card).getByText(label)).toBeTruthy();
     }
+  it("shows GoCardless sandbox maturity and payment capability badges", async () => {
+      gw("gocardless", "GoCardless", "sandbox", {
+    const card = await screen.findByTestId("gateway-gocardless");

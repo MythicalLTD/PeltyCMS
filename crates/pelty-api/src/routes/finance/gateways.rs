@@ -797,3 +797,7 @@ fn method_display_name(config: &Value) -> Option<&'static str> {
 fn gateway_maturity(kind: &str) -> &'static str {
     vendored_gateway_maturity(kind).unwrap_or_else(|| default_maturity(kind))
         "maturity": gateway_maturity(d.id),
+        assert_eq!(vendored_gateway_maturity("paypal"), Some("mock"));
+        assert_eq!(vendored_gateway_maturity("gocardless"), Some("sandbox"));
+    fn gocardless_descriptor_capabilities() {
+        let d = pelty_addon_gateway_gocardless::gocardless::descriptor();
