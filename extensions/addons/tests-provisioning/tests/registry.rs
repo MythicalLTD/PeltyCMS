@@ -18,8 +18,10 @@ fn registry_has_builtins() {
         "enhance",
         "vendor_reseller",
         "solusio",
+        "mailchannels",
+        "spamexperts",
     ] {
         assert!(ids.contains(&id), "{id}");
     }
-    assert_eq!(ids.len(), 28);
+    assert_eq!(ids.len(), 30);
 }

@@ -134,7 +134,7 @@ async fn inactive_tickets_close_and_notify() {
     );
     assert!(
         mails.iter().any(|m| m.subject.contains("How did we do")),
-        "auto-close also requests feedback when enabled: {:?}",
+        "auto-close also requests feedback: {:?}",
         mails.iter().map(|m| &m.subject).collect::<Vec<_>>()
     );
     let _ = call(
@@ -146,3 +146,4 @@ async fn inactive_tickets_close_and_notify() {
     )
     .await;
 }
+        "auto-close also requests feedback when enabled: {:?}",

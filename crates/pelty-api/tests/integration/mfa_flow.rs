@@ -60,11 +60,14 @@ async fn totp_enrol_login_backup_disable() {
     )
     .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Capture the TOTP string once so replay checks do not drift across a
+    // 30s window boundary between enable and the later verify attempt.
+    let enable_code = code(&state, &enc, 0);
     let r = call(
         &app,
         "POST",
         "/api/v1/auth/mfa/enable",
-        Some(json!({"code": code(&state, &enc, 0)})),
+        Some(json!({"code": enable_code.clone()})),
         &s.h(),
     )
     .await;
@@ -76,8 +79,52 @@ async fn totp_enrol_login_backup_disable() {
         .map(|c| c.as_str().unwrap().to_string())
         .collect();
     assert_eq!(codes.len(), 10);
+    assert_eq!(r.body["recovery_codes"], r.body["backup_codes"]);
+    assert_eq!(r.body["download_available"], true);
     let me = call(&app, "GET", "/api/v1/auth/me", None, &s.h()).await;
     assert_eq!(me.body["mfa_enabled"], true);
+    let st = call(&app, "GET", "/api/v1/auth/mfa", None, &s.h()).await;
+    assert_eq!(st.body["backup_download_pending"], true);
+
+    // One-time file download (alias path); second call is gone.
+    {
+        use axum::body::Body;
+        use axum::http::Request;
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/auth/mfa/recovery-codes/download")
+            .header("cookie", s.cookie.as_str())
+            .header("x-csrf-token", s.csrf.as_str())
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(
+            res.headers()
+                .get("content-disposition")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.contains("peltycms-recovery-codes.txt")),
+            "disposition {:?}",
+            res.headers().get("content-disposition")
+        );
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(text.contains(&codes[0]), "{text}");
+        assert!(text.contains("recovery codes"), "{text}");
+    }
+    let again = call(
+        &app,
+        "GET",
+        "/api/v1/auth/mfa/backup-codes/download",
+        None,
+        &s.h(),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+    let st = call(&app, "GET", "/api/v1/auth/mfa", None, &s.h()).await;
+    assert_eq!(st.body["backup_download_pending"], false);
     // Setup cannot overwrite an enabled secret.
     assert_eq!(
         call(&app, "POST", "/api/v1/auth/mfa/setup", None, &s.h())
@@ -106,7 +153,7 @@ async fn totp_enrol_login_backup_disable() {
         &app,
         "POST",
         "/api/v1/auth/mfa/verify",
-        Some(json!({"challenge": ch, "code": code(&state, &enc, 0)})),
+        Some(json!({"challenge": ch, "code": enable_code})),
         &[],
     )
     .await;
@@ -193,11 +240,11 @@ async fn totp_enrol_login_backup_disable() {
     assert_eq!(locked.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(locked.body["error"]["code"], "error.mfa_challenge_expired");
 
-    // Regenerate requires password + code; old codes die.
+    // Regenerate (recovery-codes alias) requires password + code; old codes die.
     let r = call(
         &app,
         "POST",
-        "/api/v1/auth/mfa/backup-codes",
+        "/api/v1/auth/mfa/recovery-codes",
         Some(json!({"password": "wrong", "code": codes[3]})),
         &s.h(),
     )
@@ -206,15 +253,17 @@ async fn totp_enrol_login_backup_disable() {
     let r = call(
         &app,
         "POST",
-        "/api/v1/auth/mfa/backup-codes",
+        "/api/v1/auth/mfa/recovery-codes",
         Some(json!({"password": "Very-Long-Pass-123", "code": codes[3]})),
         &s.h(),
     )
     .await;
     assert_eq!(r.status, StatusCode::OK);
-    let fresh = r.body["backup_codes"][0].as_str().unwrap().to_string();
+    assert_eq!(r.body["download_available"], true);
+    let fresh = r.body["recovery_codes"][0].as_str().unwrap().to_string();
     let st = call(&app, "GET", "/api/v1/auth/mfa", None, &s.h()).await;
     assert_eq!(st.body["backup_codes_remaining"], 10);
+    assert_eq!(st.body["backup_download_pending"], true);
 
     // Disable.
     let r = call(
