@@ -190,7 +190,7 @@ mod export {
             super::describe().to_string()
         }
         fn call(op: String, input: String) -> Result<String, String> {
-            super::call(&op, &input, &pelty_addon_sdk::fetch)
+            super::call(&op, &input, &pelty_addon_sdk::fetch_body)
         }
         fn on_event(_name: String, _payload: String) -> Result<(), String> {
             Ok(())

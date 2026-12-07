@@ -162,12 +162,40 @@ pub async fn permissions(pool: &PgPool, id: Uuid) -> AppResult<Vec<String>> {
 }
 
 pub async fn set_password(pool: &PgPool, id: Uuid, hash: &str) -> AppResult<()> {
-    sqlx::query("UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1")
+    sqlx::query(
+        "UPDATE users SET password_hash = $2, password_changed_at = now(), force_password_change = false WHERE id = $1",
+    )
+    .bind(id)
+    .bind(hash)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// True when staff marked the account to change its password before continuing.
+pub async fn force_password_change(pool: &PgPool, id: Uuid) -> AppResult<bool> {
+    sqlx::query_scalar("SELECT force_password_change FROM users WHERE id = $1")
         .bind(id)
-        .bind(hash)
-        .execute(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(db_err)?;
+        .map(|v: Option<bool>| v.unwrap_or(false))
+        .map_err(db_err)
+}
+
+/// Admin marks (or clears) the must-change-password gate for a user.
+pub async fn set_force_password_change(pool: &PgPool, id: Uuid, force: bool) -> AppResult<()> {
+    let r = sqlx::query(
+        "UPDATE users SET force_password_change = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(force)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(pelty_core::AppError::NotFound);
+    }
     Ok(())
 }
 
