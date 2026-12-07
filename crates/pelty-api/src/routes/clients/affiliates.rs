@@ -1,6 +1,6 @@
 //! Affiliate program: public referral link (sets a tracking cookie), client
-//! dashboard + payout requests, admin management (`affiliates.manage`), and
-//! WHMCS-parity signup custom fields.
+//! dashboard + payout requests, admin management (`affiliates.manage`) with
+//! approve/pay and a configurable minimum payout.
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::ListQuery;
@@ -11,13 +11,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
-use pelty_database::affiliate_fields::{self, FieldInput};
-use pelty_database::affiliates::{self, AffiliateUpdate};
+use pelty_database::affiliates::{self, AffiliateSettings, AffiliateUpdate};
 use pelty_database::audit;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use uuid::Uuid;
 
 pub const REF_COOKIE: &str = "pelty_ref";
@@ -28,21 +26,12 @@ pub fn router() -> Router<AppState> {
         .route("/affiliates/r/{code}", get(track))
         .route("/affiliates/track", post(track_json))
         .route("/client/affiliate", get(client_get).post(client_enroll))
-        .route("/client/affiliate/fields", put(client_set_fields))
         .route("/client/affiliate/payouts", post(client_payout))
-        .route(
-            "/admin/affiliate-fields",
-            get(list_fields).post(create_field),
-        )
-        .route(
-            "/admin/affiliate-fields/{id}",
-            put(update_field).delete(delete_field),
-        )
-        .route(
-            "/admin/affiliates/{id}/fields",
-            get(admin_values).put(admin_set_values),
-        )
         .route("/admin/affiliates", get(admin_list))
+        .route(
+            "/admin/affiliates/settings",
+            get(admin_settings_get).put(admin_settings_put),
+        )
         .route("/admin/affiliates/{id}", put(admin_update))
         .route("/admin/affiliates/payouts", get(admin_payouts))
         .route("/admin/affiliates/payouts/{id}", post(admin_process))
@@ -116,14 +105,12 @@ async fn dashboard(s: &AppState, a: affiliates::Affiliate) -> ApiResult<Json<Val
     let balances = affiliates::balances(&s.pool, a.id).await?;
     let commissions = affiliates::commissions(&s.pool, a.id).await?;
     let payouts = affiliates::payouts(&s.pool, Some(a.id)).await?;
-    let fields = affiliate_fields::fields(&s.pool, false).await?;
-    let mut vals = affiliate_fields::values(&s.pool, a.id).await?;
-    vals.retain(|k, _| fields.iter().any(|f| f.id == *k));
+    let settings = affiliates::settings(&s.pool).await?;
     let link = format!("/r/{}", a.code);
     Ok(Json(json!({
         "enrolled": true, "affiliate": a, "link": link,
         "balances": balances, "commissions": commissions, "payouts": payouts,
-        "fields": fields, "field_values": vals
+        "settings": settings,
     })))
 }
 
@@ -131,63 +118,26 @@ async fn dashboard(s: &AppState, a: affiliates::Affiliate) -> ApiResult<Json<Val
 pub async fn client_get(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     match affiliates::for_user(&s.pool, u.user_id).await? {
         Some(a) => dashboard(&s, a).await,
-        None => {
-            let fields = affiliate_fields::fields(&s.pool, false).await?;
-            Ok(Json(json!({ "enrolled": false, "fields": fields })))
-        }
+        None => Ok(Json(json!({
+            "enrolled": false,
+            "settings": affiliates::settings(&s.pool).await?,
+        }))),
     }
 }
 
-#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct EnrollBody {
-    #[serde(default)]
-    #[schema(value_type = Object)]
-    pub values: HashMap<Uuid, String>,
-}
-
-#[utoipa::path(post, path = "/api/v1/client/affiliate", request_body = EnrollBody, responses((status = 200), (status = 401), (status = 422)))]
-pub async fn client_enroll(
-    State(s): State<AppState>,
-    u: CurrentUser,
-    body: Option<Json<EnrollBody>>,
-) -> ApiResult<Json<Value>> {
-    if let Some(a) = affiliates::for_user(&s.pool, u.user_id).await? {
-        return dashboard(&s, a).await;
-    }
-    let values = body.map(|b| b.0.values).unwrap_or_default();
-    affiliate_fields::validate_signup(&s.pool, &values).await?;
+#[utoipa::path(post, path = "/api/v1/client/affiliate", responses((status = 200), (status = 401)))]
+pub async fn client_enroll(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let a = affiliates::enroll(&s.pool, u.user_id).await?;
-    affiliate_fields::apply_signup(&s.pool, a.id, &values).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "affiliate.enrolled",
         Some(&a.id.to_string()),
         u.ip.as_deref(),
-        json!({ "fields": values.len() }),
+        json!({}),
     )
     .await?;
     dashboard(&s, a).await
-}
-
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-pub struct AffValuesBody {
-    #[schema(value_type = Object)]
-    pub values: HashMap<Uuid, String>,
-}
-
-#[utoipa::path(put, path = "/api/v1/client/affiliate/fields", request_body = AffValuesBody, responses((status = 200), (status = 404), (status = 422)))]
-pub async fn client_set_fields(
-    State(s): State<AppState>,
-    u: CurrentUser,
-    Json(b): Json<AffValuesBody>,
-) -> ApiResult<Json<Value>> {
-    let a = affiliates::for_user(&s.pool, u.user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    affiliate_fields::set_values(&s.pool, a.id, false, &b.values).await?;
-    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -228,110 +178,10 @@ pub async fn client_payout(
     Ok(Json(json!({ "id": id })))
 }
 
-type Aff = RequirePermission<perms::AffiliatesManage>;
-
-#[utoipa::path(get, path = "/api/v1/admin/affiliate-fields", responses((status = 200)))]
-pub async fn list_fields(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "items": affiliate_fields::fields(&s.pool, true).await? }),
-    ))
-}
-
-#[utoipa::path(post, path = "/api/v1/admin/affiliate-fields", request_body = FieldInput, responses((status = 200), (status = 422)))]
-pub async fn create_field(
-    State(s): State<AppState>,
-    RequirePermission(u, _): Aff,
-    Json(b): Json<FieldInput>,
-) -> ApiResult<Json<Value>> {
-    let id = affiliate_fields::create_field(&s.pool, &b).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "affiliate_field.created",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({ "name": b.name }),
-    )
-    .await?;
-    Ok(Json(json!({ "id": id })))
-}
-
-#[utoipa::path(put, path = "/api/v1/admin/affiliate-fields/{id}", request_body = FieldInput, responses((status = 200), (status = 404), (status = 422)))]
-pub async fn update_field(
-    State(s): State<AppState>,
-    RequirePermission(u, _): Aff,
-    Path(id): Path<Uuid>,
-    Json(b): Json<FieldInput>,
-) -> ApiResult<Json<Value>> {
-    affiliate_fields::update_field(&s.pool, id, &b).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "affiliate_field.updated",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({}),
-    )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
-}
-
-#[utoipa::path(delete, path = "/api/v1/admin/affiliate-fields/{id}", responses((status = 200), (status = 404)))]
-pub async fn delete_field(
-    State(s): State<AppState>,
-    RequirePermission(u, _): Aff,
-    Path(id): Path<Uuid>,
-) -> ApiResult<Json<Value>> {
-    affiliate_fields::delete_field(&s.pool, id).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "affiliate_field.deleted",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({}),
-    )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
-}
-
-#[utoipa::path(get, path = "/api/v1/admin/affiliates/{id}/fields", responses((status = 200), (status = 404)))]
-pub async fn admin_values(
-    State(s): State<AppState>,
-    _p: Aff,
-    Path(id): Path<Uuid>,
-) -> ApiResult<Json<Value>> {
-    affiliate_fields::affiliate_exists(&s.pool, id).await?;
-    Ok(Json(json!({
-        "fields": affiliate_fields::fields(&s.pool, true).await?,
-        "values": affiliate_fields::values(&s.pool, id).await?
-    })))
-}
-
-#[utoipa::path(put, path = "/api/v1/admin/affiliates/{id}/fields", request_body = AffValuesBody, responses((status = 200), (status = 404), (status = 422)))]
-pub async fn admin_set_values(
-    State(s): State<AppState>,
-    RequirePermission(u, _): Aff,
-    Path(id): Path<Uuid>,
-    Json(b): Json<AffValuesBody>,
-) -> ApiResult<Json<Value>> {
-    affiliate_fields::set_values(&s.pool, id, true, &b.values).await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "affiliate.fields_updated",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({ "count": b.values.len() }),
-    )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
-}
-
 #[utoipa::path(get, path = "/api/v1/admin/affiliates", responses((status = 200), (status = 403)))]
 pub async fn admin_list(
     State(s): State<AppState>,
-    _p: Aff,
+    _p: RequirePermission<perms::AffiliatesManage>,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
     let (lim, off, page, per) = q.bounds();
@@ -342,7 +192,7 @@ pub async fn admin_list(
 #[utoipa::path(put, path = "/api/v1/admin/affiliates/{id}", request_body = AffiliateUpdate, responses((status = 200), (status = 404), (status = 422)))]
 pub async fn admin_update(
     State(s): State<AppState>,
-    RequirePermission(u, _): Aff,
+    RequirePermission(u, _): RequirePermission<perms::AffiliatesManage>,
     Path(id): Path<Uuid>,
     Json(b): Json<AffiliateUpdate>,
 ) -> ApiResult<Json<Value>> {
@@ -359,8 +209,38 @@ pub async fn admin_update(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[utoipa::path(get, path = "/api/v1/admin/affiliates/settings", responses((status = 200), (status = 403)))]
+pub async fn admin_settings_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::AffiliatesManage>,
+) -> ApiResult<Json<AffiliateSettings>> {
+    Ok(Json(affiliates::settings(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/affiliates/settings", request_body = AffiliateSettings, responses((status = 200), (status = 403), (status = 422)))]
+pub async fn admin_settings_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::AffiliatesManage>,
+    Json(b): Json<AffiliateSettings>,
+) -> ApiResult<Json<Value>> {
+    affiliates::set_settings(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "affiliate.settings_updated",
+        None,
+        u.ip.as_deref(),
+        json!({ "min_payout": b.min_payout }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[utoipa::path(get, path = "/api/v1/admin/affiliates/payouts", responses((status = 200), (status = 403)))]
-pub async fn admin_payouts(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
+pub async fn admin_payouts(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::AffiliatesManage>,
+) -> ApiResult<Json<Value>> {
     Ok(Json(
         json!({ "items": affiliates::payouts(&s.pool, None).await? }),
     ))
@@ -369,6 +249,7 @@ pub async fn admin_payouts(State(s): State<AppState>, _p: Aff) -> ApiResult<Json
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessBody {
+    /// `approved` | `paid` | `rejected`
     pub status: String,
     #[serde(default)]
     pub note: String,
@@ -377,7 +258,7 @@ pub struct ProcessBody {
 #[utoipa::path(post, path = "/api/v1/admin/affiliates/payouts/{id}", request_body = ProcessBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn admin_process(
     State(s): State<AppState>,
-    RequirePermission(u, _): Aff,
+    RequirePermission(u, _): RequirePermission<perms::AffiliatesManage>,
     Path(id): Path<Uuid>,
     Json(b): Json<ProcessBody>,
 ) -> ApiResult<Json<Value>> {
@@ -391,5 +272,87 @@ pub async fn admin_process(
         json!({ "status": b.status }),
     )
     .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "affiliate.payout_processed",
+        json!({ "payout_id": id, "status": b.status }),
+    ));
     Ok(Json(json!({ "ok": true })))
 }
+//! dashboard + payout requests, admin management (`affiliates.manage`), and
+//! WHMCS-parity signup custom fields.
+use pelty_database::affiliate_fields::{self, FieldInput};
+use pelty_database::affiliates::{self, AffiliateUpdate};
+use std::collections::HashMap;
+        .route("/client/affiliate/fields", put(client_set_fields))
+            "/admin/affiliate-fields",
+            get(list_fields).post(create_field),
+            "/admin/affiliate-fields/{id}",
+            put(update_field).delete(delete_field),
+            "/admin/affiliates/{id}/fields",
+            get(admin_values).put(admin_set_values),
+    let fields = affiliate_fields::fields(&s.pool, false).await?;
+    let mut vals = affiliate_fields::values(&s.pool, a.id).await?;
+    vals.retain(|k, _| fields.iter().any(|f| f.id == *k));
+        "fields": fields, "field_values": vals
+        None => {
+            let fields = affiliate_fields::fields(&s.pool, false).await?;
+            Ok(Json(json!({ "enrolled": false, "fields": fields })))
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+pub struct EnrollBody {
+    #[schema(value_type = Object)]
+    pub values: HashMap<Uuid, String>,
+#[utoipa::path(post, path = "/api/v1/client/affiliate", request_body = EnrollBody, responses((status = 200), (status = 401), (status = 422)))]
+pub async fn client_enroll(
+    body: Option<Json<EnrollBody>>,
+    if let Some(a) = affiliates::for_user(&s.pool, u.user_id).await? {
+        return dashboard(&s, a).await;
+    let values = body.map(|b| b.0.values).unwrap_or_default();
+    affiliate_fields::validate_signup(&s.pool, &values).await?;
+    affiliate_fields::apply_signup(&s.pool, a.id, &values).await?;
+        json!({ "fields": values.len() }),
+pub struct AffValuesBody {
+    #[schema(value_type = Object)]
+    pub values: HashMap<Uuid, String>,
+#[utoipa::path(put, path = "/api/v1/client/affiliate/fields", request_body = AffValuesBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn client_set_fields(
+    Json(b): Json<AffValuesBody>,
+    affiliate_fields::set_values(&s.pool, a.id, false, &b.values).await?;
+type Aff = RequirePermission<perms::AffiliatesManage>;
+#[utoipa::path(get, path = "/api/v1/admin/affiliate-fields", responses((status = 200)))]
+pub async fn list_fields(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
+        json!({ "items": affiliate_fields::fields(&s.pool, true).await? }),
+#[utoipa::path(post, path = "/api/v1/admin/affiliate-fields", request_body = FieldInput, responses((status = 200), (status = 422)))]
+pub async fn create_field(
+    RequirePermission(u, _): Aff,
+    Json(b): Json<FieldInput>,
+    let id = affiliate_fields::create_field(&s.pool, &b).await?;
+        "affiliate_field.created",
+        json!({ "name": b.name }),
+#[utoipa::path(put, path = "/api/v1/admin/affiliate-fields/{id}", request_body = FieldInput, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn update_field(
+    RequirePermission(u, _): Aff,
+    Json(b): Json<FieldInput>,
+    affiliate_fields::update_field(&s.pool, id, &b).await?;
+        "affiliate_field.updated",
+#[utoipa::path(delete, path = "/api/v1/admin/affiliate-fields/{id}", responses((status = 200), (status = 404)))]
+pub async fn delete_field(
+    RequirePermission(u, _): Aff,
+    affiliate_fields::delete_field(&s.pool, id).await?;
+        "affiliate_field.deleted",
+#[utoipa::path(get, path = "/api/v1/admin/affiliates/{id}/fields", responses((status = 200), (status = 404)))]
+pub async fn admin_values(
+    _p: Aff,
+    affiliate_fields::affiliate_exists(&s.pool, id).await?;
+        "fields": affiliate_fields::fields(&s.pool, true).await?,
+        "values": affiliate_fields::values(&s.pool, id).await?
+#[utoipa::path(put, path = "/api/v1/admin/affiliates/{id}/fields", request_body = AffValuesBody, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn admin_set_values(
+    RequirePermission(u, _): Aff,
+    Json(b): Json<AffValuesBody>,
+    affiliate_fields::set_values(&s.pool, id, true, &b.values).await?;
+        "affiliate.fields_updated",
+        json!({ "count": b.values.len() }),
+    _p: Aff,
+    RequirePermission(u, _): Aff,
+pub async fn admin_payouts(State(s): State<AppState>, _p: Aff) -> ApiResult<Json<Value>> {
+    RequirePermission(u, _): Aff,
