@@ -49,7 +49,7 @@ fn sections(a: Access) -> Vec<Section> {
 }
 
 async fn customer(conn: &mut PgConnection, id: Uuid) -> AppResult<Value> {
-    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'created_at',created_at) FROM customers WHERE id=$1")
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'vat_number',vat_number,'tax_exempt',tax_exempt,'created_at',created_at) FROM customers WHERE id=$1")
         .bind(id).fetch_optional(conn).await.map_err(db_err)?.ok_or(AppError::NotFound)
 }
 
@@ -243,3 +243,28 @@ pub async fn activity(
     tx.commit().await.map_err(db_err)?;
     Ok(json!({"items":items,"next_cursor":next}))
 }
+        Section { name: "notes", kind: "note", allowed: true, sql: "SELECT n.id,n.body,n.sticky,n.created_at,u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id WHERE n.customer_id=$1", title: "'Customer note'", status: "NULL::text" },
+    // owner_user_id + email_verified_at let staff force-verify from the workspace.
+    sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object(
+            'id',c.id,'email',c.email,'first_name',c.first_name,'last_name',c.last_name,
+            'organization',c.organization,'status',c.status,'currency',c.currency,'phone',c.phone,
+            'address_line1',c.address_line1,'address_line2',c.address_line2,'city',c.city,
+            'region',c.region,'postal_code',c.postal_code,'country',c.country,'tax_id',c.tax_id,
+            'created_at',c.created_at,'owner_user_id',c.owner_user_id,
+            'email_verified_at',u.email_verified_at
+         ) FROM customers c
+         LEFT JOIN users u ON u.id = c.owner_user_id
+         WHERE c.id=$1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db_err)?
+    .ok_or(AppError::NotFound)
+                "sticky DESC,created_at DESC,id DESC",
+                "r.sticky DESC,r.created_at DESC,r.id DESC",
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'marketing_opt_out',marketing_opt_out,'created_at',created_at) FROM customers WHERE id=$1")
+            'created_at',c.created_at,'owner_user_id',c.owner_user_id,'locale',u.locale
+         ) FROM customers c LEFT JOIN users u ON u.id = c.owner_user_id WHERE c.id=$1",
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'vat_number',vat_number,'created_at',created_at) FROM customers WHERE id=$1")

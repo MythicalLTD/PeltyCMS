@@ -4,7 +4,7 @@ use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
 use crate::AppState;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
@@ -25,9 +25,17 @@ pub fn router() -> Router<AppState> {
             "/admin/usage-metrics/{id}",
             put(metric_update).delete(metric_delete),
         )
+        .route(
+            "/admin/services/{id}/usage/series",
+            get(admin_usage_series),
+        )
         .route("/admin/services/{id}/usage", get(admin_usage).post(record))
         .route("/admin/usage/bill", post(bill_now))
         .route("/admin/usage/sample", post(sample_now))
+        .route(
+            "/client/services/{id}/usage/series",
+            get(client_usage_series),
+        )
         .route("/client/services/{id}/usage", get(client_usage))
 }
 
@@ -54,13 +62,19 @@ fn validate(m: &MetricInput) -> ApiResult<()> {
     Ok(())
 }
 
-#[utoipa::path(get, path = "/api/v1/admin/usage-metrics", responses((status = 200)))]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct MetricsQuery {
+    pub product_id: Option<Uuid>,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/usage-metrics", params(MetricsQuery), responses((status = 200)))]
 pub async fn metrics(
     State(s): State<AppState>,
     _p: RequirePermission<perms::CatalogManage>,
+    Query(q): Query<MetricsQuery>,
 ) -> ApiResult<Json<Value>> {
     Ok(Json(
-        json!({ "items": usage::metrics(&s.pool, None).await? }),
+        json!({ "items": usage::metrics(&s.pool, q.product_id).await? }),
     ))
 }
 
@@ -162,17 +176,56 @@ pub async fn record(
     ))
 }
 
+fn line_json(u: &usage::MetricUsage) -> Value {
+    json!({
+        "key": u.key,
+        "name": u.name,
+        "unit": u.unit,
+        "quantity": u.quantity,
+        "included": u.included_quantity,
+        "billable": u.billable(),
+        "unit_price": u.unit_price,
+        "charge": u.charge(),
+    })
+}
+
 async fn history(s: &AppState, service: Uuid) -> ApiResult<Json<Value>> {
+    let product = match s.hosting().get(service).await? {
+        Some(svc) => Some(svc.product_id),
+        None => None,
+    };
+    let catalog = match product {
+        Some(pid) => usage::metrics(&s.pool, Some(pid)).await?,
+        None => Vec::new(),
+    };
+    let active: Vec<_> = catalog.iter().filter(|m| m.active).cloned().collect();
     let mut out = Vec::new();
     for p in usage::periods(&s.pool, service).await? {
-        let lines: Vec<Value> = usage::period_usage(&s.pool, p.id)
-            .await?
-            .into_iter()
-            .map(|u| json!({ "key": u.key, "name": u.name, "unit": u.unit, "quantity": u.quantity, "included": u.included_quantity, "billable": u.billable(), "unit_price": u.unit_price, "charge": u.charge() }))
-            .collect();
-        out.push(json!({ "period": p, "metrics": lines }));
+        let recorded = usage::period_usage(&s.pool, p.id).await?;
+        // Open/closed periods include zero lines for unused active metrics so
+        // clients see included allowances before the first sample lands.
+        let lines = if p.status == "billed" {
+            recorded
+        } else {
+            usage::with_catalog(recorded, &active)
+        };
+        out.push(json!({
+            "period": p,
+            "metrics": lines.iter().map(line_json).collect::<Vec<_>>(),
+        }));
     }
-    Ok(Json(json!({ "items": out })))
+    Ok(Json(json!({
+        "items": out,
+        "catalog": active.iter().map(|m| json!({
+            "key": m.key,
+            "name": m.name,
+            "unit": m.unit,
+            "unit_price": m.unit_price,
+            "included_quantity": m.included_quantity,
+            "aggregate": m.aggregate,
+            "source_key": m.source_key,
+        })).collect::<Vec<_>>(),
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/services/{id}/usage", responses((status = 200)))]
@@ -182,6 +235,61 @@ pub async fn admin_usage(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     history(&s, id).await
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct SeriesQuery {
+    /// Lookback window in days (1–90, default 30).
+    pub days: Option<i32>,
+    /// `hour` or `day` buckets (default `hour` for ≤14 days, else `day`).
+    pub step: Option<String>,
+}
+
+async fn usage_series_json(
+    s: &AppState,
+    service: Uuid,
+    q: SeriesQuery,
+) -> ApiResult<Json<Value>> {
+    let days = q.days.unwrap_or(30);
+    let step = q.step.unwrap_or_default();
+    let step = if step.is_empty() {
+        if days <= 14 {
+            "hour".to_string()
+        } else {
+            "day".to_string()
+        }
+    } else {
+        step
+    };
+    let (days, step, metrics, series) = usage::usage_series(&s.pool, service, days, &step).await?;
+    Ok(Json(json!({ "days": days, "step": step, "metrics": metrics, "series": series })))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/services/{id}/usage/series", params(SeriesQuery), responses((status = 200)))]
+pub async fn admin_usage_series(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<SeriesQuery>,
+) -> ApiResult<Json<Value>> {
+    usage_series_json(&s, id, q).await
+}
+
+#[utoipa::path(get, path = "/api/v1/client/services/{id}/usage/series", params(SeriesQuery), responses((status = 200), (status = 404)))]
+pub async fn client_usage_series(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<SeriesQuery>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_of(&s, &u).await?;
+    let svc = s
+        .hosting()
+        .get(id)
+        .await?
+        .filter(|x| x.customer_id == c)
+        .ok_or(AppError::NotFound)?;
+    usage_series_json(&s, svc.id, q).await
 }
 
 #[utoipa::path(get, path = "/api/v1/client/services/{id}/usage", responses((status = 200), (status = 404)))]
