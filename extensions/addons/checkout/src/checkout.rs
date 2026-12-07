@@ -253,11 +253,7 @@ impl PaymentGateway for CheckoutGateway {
         let id = v["id"]
             .as_str()
             .map(str::to_string)
-            .or_else(|| {
-                provider_ref
-                    .clone()
-                    .map(|r| format!("{r}:{ev}"))
-            })
+            .or_else(|| provider_ref.clone().map(|r| format!("{r}:{ev}")))
             .ok_or(GatewayError::MalformedPayload)?;
         let mut e = WebhookEvent::new(id, ev, kind, provider_ref);
         e.payment_id = data["metadata"]["pelty_payment_id"]
@@ -399,15 +395,24 @@ mod tests {
             GatewayError::InvalidSignature
         );
 
-        t.push(200, r#"{"id":"hpp_1","status":"Payment Received","payment_id":"pay_1"}"#);
+        t.push(
+            200,
+            r#"{"id":"hpp_1","status":"Payment Received","payment_id":"pay_1"}"#,
+        );
         assert_eq!(
             gw.complete_payment("hpp_1", &HashMap::new()).await.unwrap(),
             CompleteStatus::Succeeded
         );
 
-        t.push(200, r#"{"id":"hpp_1","status":"Payment Received","payment_id":"pay_1"}"#);
+        t.push(
+            200,
+            r#"{"id":"hpp_1","status":"Payment Received","payment_id":"pay_1"}"#,
+        );
         t.push(202, r#"{"action_id":"act_1","reference":"rk"}"#);
-        let r = gw.refund("hpp_1", money("4.00", "GBP"), "rk").await.unwrap();
+        let r = gw
+            .refund("hpp_1", money("4.00", "GBP"), "rk")
+            .await
+            .unwrap();
         assert_eq!(r.status, "pending");
         assert_eq!(r.provider_ref.as_deref(), Some("act_1"));
         assert!(t

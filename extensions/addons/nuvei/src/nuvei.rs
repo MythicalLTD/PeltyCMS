@@ -76,7 +76,11 @@ pub fn factory(cfg: &GatewayConfig) -> Result<Box<dyn PaymentGateway>, GatewayEr
         .filter(|s| !s.is_empty())
         .ok_or_else(|| GatewayError::Config("missing merchant_site_id".into()))?
         .to_string();
-    let page_cfg = match cfg.str("page_base").map(str::trim).filter(|s| !s.is_empty()) {
+    let page_cfg = match cfg
+        .str("page_base")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(b) => serde_json::json!({ "api_base": b }),
         None => serde_json::json!({}),
     };
@@ -141,7 +145,13 @@ fn status_kind(status: &str) -> WebhookKind {
 }
 
 impl NuveiGateway {
-    fn open_order_checksum(&self, client_request_id: &str, amount: &str, currency: &str, ts: &str) -> String {
+    fn open_order_checksum(
+        &self,
+        client_request_id: &str,
+        amount: &str,
+        currency: &str,
+        ts: &str,
+    ) -> String {
         checksum(&[
             &self.merchant_id,
             &self.merchant_site_id,
@@ -273,20 +283,13 @@ impl PaymentGateway for NuveiGateway {
             let session = v["sessionToken"]
                 .as_str()
                 .ok_or_else(|| GatewayError::Provider("missing sessionToken".into()))?;
-            let provider_ref = v["orderId"]
-                .as_str()
-                .or(Some(session))
-                .unwrap()
-                .to_string();
+            let provider_ref = v["orderId"].as_str().or(Some(session)).unwrap().to_string();
             let url = format!(
                 "{}/ppp/purchase.do?sessionToken={}",
                 self.page_base,
                 url_encode(session)
             );
-            Ok(PaymentInit::Redirect {
-                url,
-                provider_ref,
-            })
+            Ok(PaymentInit::Redirect { url, provider_ref })
         })
     }
     fn parse_webhook(
@@ -315,7 +318,9 @@ impl PaymentGateway for NuveiGateway {
             form_decode(body).into_iter().collect()
         };
         self.verify_dmn(&fields)?;
-        let status = map_get(&fields, &["Status", "status"]).unwrap_or("").to_string();
+        let status = map_get(&fields, &["Status", "status"])
+            .unwrap_or("")
+            .to_string();
         let kind = status_kind(&status);
         let provider_ref = map_get(
             &fields,
@@ -341,7 +346,12 @@ impl PaymentGateway for NuveiGateway {
         .map(str::to_string);
         let event_id = map_get(
             &fields,
-            &["PPP_TransactionID", "ppp_TransactionID", "TransactionID", "transactionId"],
+            &[
+                "PPP_TransactionID",
+                "ppp_TransactionID",
+                "TransactionID",
+                "transactionId",
+            ],
         )
         .map(|id| format!("{id}:{status}"))
         .or_else(|| provider_ref.clone())
@@ -470,11 +480,7 @@ mod tests {
                 e.provider_ref.as_deref(),
                 e.payment_id.as_deref()
             ),
-            (
-                WebhookKind::PaymentSucceeded,
-                Some("tx_9"),
-                Some("pay_1")
-            )
+            (WebhookKind::PaymentSucceeded, Some("tx_9"), Some("pay_1"))
         );
         assert_eq!(
             gw.parse_webhook(
