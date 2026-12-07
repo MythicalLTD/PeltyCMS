@@ -16,9 +16,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
+import { OrderFormFields } from "@/components/order/OrderFormFields";
+import { formProducts, missingAnswers, type OrderForm } from "@/lib/store/orderForms";
 import { bundleDiscount, crossSells, matchBundle, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
 import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
 
@@ -309,7 +308,7 @@ export function ClientOrderPage() {
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4">
           <FormError message={error} />
-          {form && form.fields.length > 0 && <FormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
+          {form && form.fields.length > 0 && <OrderFormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
           <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) check.mutate(); }}>
             <Label htmlFor="promo">{t("order.promo")}</Label>
             <div className="flex gap-2">
@@ -348,26 +347,3 @@ export function ClientOrderPage() {
   );
 }
 
-function FormFields({ fields, answers, onChange }: { fields: FormField[]; answers: Record<string, unknown>; onChange: (a: Record<string, unknown>) => void }) {
-  const set = (k: string, v: unknown) => onChange({ ...answers, [k]: v });
-  const str = (k: string) => (typeof answers[k] === "string" ? (answers[k] as string) : "");
-  return (
-    <div className="grid gap-3">
-      {fields.map((f) => {
-        const id = `ff-${f.key}`;
-        const label = <Label htmlFor={id}>{f.label}{f.required && " *"}</Label>;
-        if (f.kind === "checkbox") return <label key={f.key} className="flex items-center gap-2 text-sm"><Checkbox id={id} checked={answers[f.key] === true} onCheckedChange={(v) => set(f.key, v === true)} />{f.label}{f.required && " *"}</label>;
-        if (f.kind === "textarea") return <div key={f.key} className="grid gap-2">{label}<Textarea id={id} value={str(f.key)} onChange={(e) => set(f.key, e.target.value)} /></div>;
-        if (f.kind === "select") return (
-          <div key={f.key} className="grid gap-2">{label}
-            <Select value={str(f.key)} onValueChange={(v) => set(f.key, v)}>
-              <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{f.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-        );
-        return <div key={f.key} className="grid gap-2">{label}<Input id={id} type={f.kind === "number" ? "number" : f.kind === "email" ? "email" : "text"} value={str(f.key)} onChange={(e) => set(f.key, f.kind === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} /></div>;
-      })}
-    </div>
-  );
-}

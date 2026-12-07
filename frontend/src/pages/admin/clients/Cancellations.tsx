@@ -1,16 +1,21 @@
 import { useState } from "react";
-import { XCircleIcon } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { TrashIcon, XCircleIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { DataTable } from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormError } from "@/components/Field";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
-import type { CancelRequest } from "@/pages/client/services/ServiceManage";
+import { cancelReasonLabel, type CancelRequest, type CancellationReason } from "@/pages/client/services/ServiceManage";
 
 const STATUSES = ["pending", "approved", "rejected", "withdrawn", "completed"] as const;
 
@@ -42,7 +47,7 @@ export function AdminCancellationsPage() {
           { header: t("billing.product"), cell: (r) => r.product_name },
           { header: t("lifecycle.customer"), cell: (r) => r.customer_email },
           { header: t("lifecycle.when"), cell: (r) => tCode(`lifecycle.cancel_kind.${r.kind}`) },
-          { header: t("lifecycle.reason"), cell: (r) => <span className="line-clamp-2 max-w-xs text-muted-foreground">{r.reason || "-"}</span> },
+          { header: t("lifecycle.reason"), cell: (r) => <span className="line-clamp-2 max-w-xs text-muted-foreground">{cancelReasonLabel(r) || "-"}</span> },
           { header: t("billing.status"), cell: (r) => <Badge variant="secondary">{tCode(`lifecycle.cancel_status.${r.status}`)}</Badge> },
           { header: t("lifecycle.effective"), cell: (r) => (r.effective_date ? formatDate(r.effective_date, lang) : formatDate(r.created_at, lang)) },
           { header: "", cell: (r) => r.status === "pending" ? (
@@ -55,6 +60,76 @@ export function AdminCancellationsPage() {
           ) : null },
         ]}
       />
+      <CancellationReasonsAdminCard />
     </div>
+  );
+}
+
+function CancellationReasonsAdminCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin", "cancellation-reasons"],
+    queryFn: () => api<{ items: CancellationReason[] }>("/admin/cancellation-reasons"),
+  });
+  const [label, setLabel] = useState("");
+  const [requiresNote, setRequiresNote] = useState(false);
+  const done = () => void qc.invalidateQueries({ queryKey: ["admin", "cancellation-reasons"] });
+  const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+  const add = useMutation({
+    mutationFn: () => api("/admin/cancellation-reasons", { method: "POST", body: { label, requires_note: requiresNote } }),
+    onSuccess: () => { setLabel(""); setRequiresNote(false); done(); },
+    onError: fail,
+  });
+  const patch = useMutation({
+    mutationFn: (x: { id: string; enabled?: boolean }) => api(`/admin/cancellation-reasons/${x.id}`, { method: "PATCH", body: { enabled: x.enabled } }),
+    onSuccess: done,
+    onError: fail,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => api(`/admin/cancellation-reasons/${id}`, { method: "DELETE" }),
+    onSuccess: done,
+    onError: fail,
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("lifecycle.cancel_reasons_admin")}</CardTitle>
+        <CardDescription>{t("lifecycle.cancel_reasons_admin_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+          <div className="flex flex-1 flex-col gap-2">
+            <Label htmlFor="cr-label">{t("lifecycle.cancel_reason_label")}</Label>
+            <Input id="cr-label" value={label} maxLength={200} onChange={(e) => setLabel(e.target.value)} placeholder={t("lifecycle.cancel_reason_new")} />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={requiresNote} onCheckedChange={(v) => setRequiresNote(v === true)} />
+            {t("lifecycle.cancel_reason_requires_note")}
+          </label>
+          <Button type="submit" className="min-h-11 sm:min-h-9" disabled={!label.trim() || add.isPending}>{t("common.add")}</Button>
+        </form>
+        <ul className="flex flex-col divide-y rounded-md border">
+          {(q.data?.items ?? []).length === 0 && <li className="p-3 text-sm text-muted-foreground">{t("lifecycle.cancel_reasons_none")}</li>}
+          {q.data?.items.map((x) => (
+            <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+              <span className="break-words">
+                {x.label}
+                {x.requires_note ? <span className="text-muted-foreground"> · {t("lifecycle.cancel_reason_requires_note")}</span> : null}
+                {x.enabled === false ? <Badge variant="secondary" className="ml-2">{t("lifecycle.cancel_reason_inactive")}</Badge> : null}
+              </span>
+              <div className="flex gap-1">
+                <Button size="sm" variant="outline" disabled={patch.isPending} onClick={() => patch.mutate({ id: x.id, enabled: x.enabled === false })}>
+                  {x.enabled !== false ? t("admin.plugins.disable") : t("admin.plugins.enable")}
+                </Button>
+                <ConfirmAction description={t("lifecycle.cancel_reason_delete")} onConfirm={() => del.mutate(x.id)}>
+                  <Button size="sm" variant="ghost" aria-label={t("common.delete")}><TrashIcon aria-hidden /></Button>
+                </ConfirmAction>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }

@@ -29,6 +29,7 @@ pub use commerce::data_feeds;
 pub use commerce::order_forms;
 pub use commerce::store;
 pub mod hosting;
+pub use hosting::cancellation_reasons;
 pub use hosting::modules_ext;
 pub use hosting::provisioning;
 pub use hosting::service_changes;
@@ -189,6 +190,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(provisioning::router())
         .merge(modules_ext::router())
         .merge(service_changes::router())
+        .merge(cancellation_reasons::router())
         .merge(affiliates::router())
         .merge(quotes::router())
         .merge(downloads::router())
