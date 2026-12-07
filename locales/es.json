@@ -1511,7 +1511,7 @@
   "home.unpaid_invoices": "Unpaid invoices",
   "language.name": "Español",
   "lifecycle.admin_confirm": "Change this customer's plan? The customer is notified and provisioning updates the server.",
-  "lifecycle.admin_hint": "Upgrades bill the prorated difference on a new invoice and apply once it is paid; downgrades take effect at the next renewal.",
+  "lifecycle.admin_hint": "Upgrades bill the prorated difference on a new invoice and apply once it is paid; downgrades take effect at the next renewal. Configurable options follow the same rules.",
   "lifecycle.approve": "Approve",
   "lifecycle.approve_confirm": "Approve this cancellation? Immediate requests cancel the service now.",
   "lifecycle.cancel_change": "Cancel this change",
@@ -6746,5 +6746,9 @@
   "quotes.duplicated": "Draft quote created from copy",
   "quotes.force_accept": "Accept & invoice",
   "quotes.force_accept_confirm": "Create a finalized invoice from this quote without waiting for the customer to accept. Expired quotes can still be accepted.",
-  "quotes.accepted_admin": "Quote accepted; invoice created"
+  "quotes.accepted_admin": "Quote accepted; invoice created",
+  "lifecycle.apply_options": "Apply change",
+  "lifecycle.plan_blocked": "Finish or cancel the pending option change before changing plans.",
+  "lifecycle.kind.change": "change",
+  "lifecycle.admin_options_confirm": "Change this service's configurable options? Upgrades bill the prorated difference; downgrades take effect at the next renewal."
 }
