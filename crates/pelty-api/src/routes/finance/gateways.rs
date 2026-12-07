@@ -74,23 +74,29 @@ fn secret_status(d: &GatewayDescriptor, row: Option<&GatewayRow>) -> Value {
         .into()
 }
 
-/// Honest verification level for the admin UI.
-///
-/// Gateways talk to providers only through an injected `HttpTransport`. Until a
-/// gateway has been exercised against the provider's sandbox (or live), operators
-/// should treat it as mock-tested. Manual bank transfer never leaves the panel.
-fn maturity(kind: &str) -> &'static str {
+/// Fallback when no gateway addon manifest is on disk (custom HTTP gateways).
+fn default_maturity(kind: &str) -> &'static str {
     match kind {
         "manual" => "local",
         _ => "mock",
     }
 }
 
-fn item(d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
+/// Honest verification level for the admin UI (`addon.json` `maturity`, else
+/// provider-kind defaults). Manual bank transfer never leaves the panel.
+fn maturity(s: &AppState, kind: &str) -> &'static str {
+    crate::addons::catalog(s)
+        .into_iter()
+        .find(|e| e.manifest.kind == "gateway" && e.manifest.engine_id() == kind)
+        .and_then(|e| e.manifest.effective_maturity())
+        .unwrap_or_else(|| default_maturity(kind))
+}
+
+fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>) -> Value {
     let settings: Vec<_> = COMMON_SETTINGS.iter().chain(d.settings.iter()).collect();
     json!({
         "id": id, "kind": d.id, "name": d.name, "capabilities": d.capabilities,
-        "maturity": maturity(d.id),
+        "maturity": maturity(s, d.id),
         "custom": id.starts_with(CUSTOM_PREFIX),
         "enabled": row.is_some_and(|r| r.enabled),
         "config": row.map(|r| r.config.clone()).unwrap_or(json!({})),
@@ -114,11 +120,11 @@ pub async fn list_gateways(
         .descriptors()
         .into_iter()
         .filter(|d| d.id != pelty_payments::CUSTOM_ID)
-        .map(|d| item(&d, d.id, rows.iter().find(|r| r.id == d.id)))
+        .map(|d| item(&s, &d, d.id, rows.iter().find(|r| r.id == d.id)))
         .collect();
     for r in rows.iter().filter(|r| r.id.starts_with(CUSTOM_PREFIX)) {
         if let Some(d) = s.gateways.descriptor(&r.id) {
-            items.push(item(&d, &r.id, Some(r)));
+            items.push(item(&s, &d, &r.id, Some(r)));
         }
     }
     Ok(Json(json!({ "items": items })))

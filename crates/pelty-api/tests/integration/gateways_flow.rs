@@ -98,6 +98,16 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .iter()
         .any(|s| s["key"] == "min_amount"));
 
+    let mollie = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "mollie")
+        .expect("mollie listed");
+    assert_eq!(mollie["maturity"], "live");
+    assert!(mollie["capabilities"]["refunds"].as_bool().unwrap());
+    assert!(mollie["capabilities"]["webhooks"].as_bool().unwrap());
+
     // ---- Validation.
     let ah = admin.h();
     macro_rules! put {
