@@ -6504,5 +6504,6 @@
   "addons.maturity.mock": "Doar teste mock",
   "addons.maturity.sandbox": "Verificat în sandbox",
   "addons.maturity.live": "Verificat live",
-  "addons.maturity_hint": "Apelurile HTTP ale acestui addon sunt acoperite doar de teste mock offline. Nu îl considera gata de producție până la verificarea în sandbox sau live."
+  "addons.maturity_hint": "Apelurile HTTP ale acestui addon sunt acoperite doar de teste mock offline. Nu îl considera gata de producție până la verificarea în sandbox sau live.",
+  "mass.sync": "Sincronizează cu registrarul"
 }

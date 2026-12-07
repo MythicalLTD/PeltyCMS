@@ -6504,5 +6504,6 @@
   "addons.maturity.mock": "Mock-tested only",
   "addons.maturity.sandbox": "Sandbox-verified",
   "addons.maturity.live": "Live-verified",
-  "addons.maturity_hint": "Die Provider-HTTP-Aufrufe dieses Add-ons sind nur durch Offline-Mock-Tests abgedeckt. Nicht als produktionsreif behandeln, bis Sandbox oder Live geprüft wurde."
+  "addons.maturity_hint": "Die Provider-HTTP-Aufrufe dieses Add-ons sind nur durch Offline-Mock-Tests abgedeckt. Nicht als produktionsreif behandeln, bis Sandbox oder Live geprüft wurde.",
+  "mass.sync": "Sync with registrar"
 }
