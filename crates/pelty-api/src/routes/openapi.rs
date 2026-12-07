@@ -1722,3 +1722,5 @@ mod coverage {
         pelty_database::quotes::ExpiryReminderPreviewItem,
         super::bulk::QuoteExpiryPreviewQuery,
         super::domains::admin_dnssec_sync,
+        super::sms_log::admin_list,
+        super::sms_log::admin_get,

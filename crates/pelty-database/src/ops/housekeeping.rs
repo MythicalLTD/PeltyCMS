@@ -70,8 +70,9 @@ pub struct Report {
 pub const VOTE_IP_DAYS: i32 = 30;
 
 /// Log tables pruned by `log_retention_days`.
-const LOG_TABLES: [&str; 5] = [
+const LOG_TABLES: [&str; 6] = [
     "email_log",
+    "sms_log",
     "module_log",
     "ticket_pipe_log",
     "notification_deliveries",
