@@ -14,7 +14,7 @@ use pelty_core::money::{Currency, Money};
 use pelty_core::AppError;
 use pelty_database::invoices::{self, NewItem};
 use pelty_database::orders::{self, CartItem};
-use pelty_database::{audit, invoice_ops, jobs, services};
+use pelty_database::{audit, fraud, invoice_ops, jobs, services};
 use pelty_extensions::events::DomainEvent;
 use pelty_payments::{PaymentInit, PaymentRequest};
 use rust_decimal::Decimal;
@@ -910,9 +910,11 @@ pub async fn admin_approve(
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema, Default)]
+#[serde(default, deny_unknown_fields)]
 pub struct CancelBody {
-    #[serde(default)]
     pub fraud: bool,
+    /// Internal note stored on an open fraud review when marking as fraud.
+    pub note: String,
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/orders/{id}/cancel", request_body = CancelBody, responses((status = 200), (status = 409)))]
@@ -922,6 +924,10 @@ pub async fn admin_cancel(
     Path(id): Path<Uuid>,
     Json(b): Json<CancelBody>,
 ) -> ApiResult<Json<Value>> {
+    let note = b.note.trim();
+    if note.chars().count() > 2000 {
+        return Err(AppError::Validation("error.validation").into());
+    }
     crate::addon_ext::pre_event(
         &s,
         "order.before_cancel",
@@ -929,43 +935,122 @@ pub async fn admin_cancel(
     )
     .await?;
     let o = s.orders().cancel(id, b.fraud).await?;
+    // Marking fraud from the order page also closes the review queue hold.
+    let check = if b.fraud {
+        fraud::reject_open(
+            &s.pool,
+            id,
+            u.user_id,
+            if note.is_empty() {
+                "marked as fraud"
+            } else {
+                note
+            },
+        )
+        .await?
+    } else {
+        None
+    };
+    if let Some(ref c) = check {
+        audit::record(
+            &s.pool,
+            Some(u.user_id),
+            "fraud.review_rejected",
+            Some(&id.to_string()),
+            u.ip.as_deref(),
+            json!({ "check_id": c.id, "score": c.score, "note": c.review_note }),
+        )
+        .await?;
+        s.emit(DomainEvent::new(
+            "order.fraud_rejected",
+            json!({ "order_id": id, "customer_id": c.customer_id, "score": c.score, "check_id": c.id, "by_staff": true }),
+        ));
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
         "order.cancelled",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "fraud": b.fraud }),
+        json!({ "fraud": b.fraud, "note": note }),
     )
     .await?;
     s.emit(DomainEvent::new(
         "order.cancelled",
         json!({ "order_id": id, "fraud": b.fraud }),
     ));
-    Ok(Json(json!(o)))
+    // Keep order fields at the top level for existing clients.
+    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(c) = check {
+        body["fraud_check"] = json!(c);
+    }
+    Ok(Json(body))
 }
 
-#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/pending", responses((status = 200), (status = 409)))]
+#[derive(Debug, Deserialize, utoipa::ToSchema, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct PendingBody {
+    /// Reason for clearing a fraud hold (WHMCS Set Back to Pending override).
+    pub note: String,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/orders/{id}/pending", request_body = PendingBody, responses((status = 200), (status = 409)))]
 pub async fn admin_pending_order(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::OrdersManage>,
     Path(id): Path<Uuid>,
+    body: Option<Json<PendingBody>>,
 ) -> ApiResult<Json<Value>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    let note = b.note.trim();
+    if note.chars().count() > 2000 {
+        return Err(AppError::Validation("error.validation").into());
+    }
+    let prev = orders::get(&s.pool, id).await?.ok_or(AppError::NotFound)?;
+    let was_fraud = prev.status == "fraud";
+    // Manual override of an automatic/staff fraud mark needs a reason.
+    if was_fraud && note.is_empty() {
+        return Err(AppError::Validation("error.fraud_override_reason").into());
+    }
     let o = s.orders().reopen(id).await?;
+    let check = if was_fraud {
+        fraud::clear_hold(&s.pool, id, u.user_id, note).await?
+    } else {
+        None
+    };
+    if let Some(ref c) = check {
+        audit::record(
+            &s.pool,
+            Some(u.user_id),
+            "fraud.hold_cleared",
+            Some(&id.to_string()),
+            u.ip.as_deref(),
+            json!({ "check_id": c.id, "score": c.score, "verdict": c.verdict, "note": note }),
+        )
+        .await?;
+        s.emit(DomainEvent::new(
+            "order.fraud_approved",
+            json!({ "order_id": id, "customer_id": c.customer_id, "check_id": c.id, "override": true }),
+        ));
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
         "order.reopened",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({}),
+        json!({ "from": prev.status, "note": note, "fraud_override": was_fraud }),
     )
     .await?;
     s.emit(DomainEvent::new(
         "order.reopened",
-        json!({ "order_id": id, "by": u.user_id }),
+        json!({ "order_id": id, "by": u.user_id, "fraud_override": was_fraud }),
     ));
-    Ok(Json(json!(o)))
+    let mut body = serde_json::to_value(&o).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(c) = check {
+        body["fraud_check"] = json!(c);
+    }
+    Ok(Json(body))
 }
 
 #[utoipa::path(delete, path = "/api/v1/admin/orders/{id}", responses((status = 200), (status = 404), (status = 409)))]

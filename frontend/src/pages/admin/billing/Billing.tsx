@@ -161,7 +161,20 @@ export function AdminOrdersPage() {
           { header: t("admin.users.created"), cell: (o) => formatDate(o.created_at, lang) },
           { header: "", cell: (o) => (o.status === "cancelled" || o.status === "fraud") ? (
             <div className="flex gap-1">
-              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/pending`)}>{t("billing.order_set_pending")}</Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={a.pending}
+                onClick={() => {
+                  if (o.status === "fraud") {
+                    const note = window.prompt(t("admin_orders.override_reason"))?.trim() ?? "";
+                    if (!note) return;
+                    a.run(`/admin/orders/${o.id}/pending`, { note });
+                    return;
+                  }
+                  a.run(`/admin/orders/${o.id}/pending`);
+                }}
+              >{t("billing.order_set_pending")}</Button>
               <Button size="sm" variant="destructive" disabled={a.pending} onClick={() => { if (window.confirm(t("billing.order_delete_confirm"))) a.run(`/admin/orders/${o.id}`, undefined, "DELETE"); }}>{t("common.delete")}</Button>
             </div>
           ) : o.status === "pending" && (
