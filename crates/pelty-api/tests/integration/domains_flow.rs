@@ -231,6 +231,7 @@ async fn domains_end_to_end() {
         &cust.h(),
     )
     .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(
         r.body["domain"]["nameservers"],
         json!(["ns1.new.test", "ns2.new.test", "ns3.new.test"])
