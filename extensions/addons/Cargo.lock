@@ -1164,6 +1164,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-klarna"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "pelty-addon-gateway-manual"
 version = "0.1.0"
 dependencies = [
