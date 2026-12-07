@@ -6533,5 +6533,8 @@
   "mass.reason": "Reason (optional)",
   "support.canned_category": "Category",
   "tickets.canned_general": "General",
-  "tickets.merge_confirm": "Merge this ticket into ticket {number} ({subject})? Messages move to the target ticket and this ticket will close."
+  "tickets.merge_confirm": "Merge this ticket into ticket {number} ({subject})? Messages move to the target ticket and this ticket will close.",
+  "options.edit": "Editar opción",
+  "options.move_up": "Subir opción",
+  "options.move_down": "Bajar opción"
 }

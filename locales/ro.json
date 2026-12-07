@@ -6533,5 +6533,8 @@
   "mass.reason": "Motiv (opțional)",
   "support.canned_category": "Categorie",
   "tickets.canned_general": "General",
-  "tickets.merge_confirm": "Îmbinați acest tichet în tichetul {number} ({subject})? Mesajele se mută la tichetul țintă și acest tichet se închide."
+  "tickets.merge_confirm": "Îmbinați acest tichet în tichetul {number} ({subject})? Mesajele se mută la tichetul țintă și acest tichet se închide.",
+  "options.edit": "Editează opțiunea",
+  "options.move_up": "Mută opțiunea în sus",
+  "options.move_down": "Mută opțiunea în jos"
 }
