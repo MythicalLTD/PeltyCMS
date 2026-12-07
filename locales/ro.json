@@ -4138,7 +4138,7 @@
   "banned.add": "Interzice domeniul",
   "banned.empty": "Niciun domeniu interzis",
   "banned.remove": "Elimină",
-  "credit.auto_apply": "Aplică automat creditul disponibil pe facturile noi",
+  "credit.auto_apply": "Automatically apply available credit to new invoices and when paying",
   "housekeeping.title": "Curățenie sistem",
   "housekeeping.prune_attachments_days": "Șterge atașamentele tichetelor închise după (zile)",
   "housekeeping.prune_hint": "0 păstrează atașamentele pentru totdeauna. Rulează la fiecare oră.",
@@ -4701,7 +4701,7 @@
   "macros.name": "Nume",
   "macros.new": "Macro nou",
   "macros.pick_staff": "Alege un membru al echipei",
-  "macros.placeholders": "Variabile (și {{…}}):",
+  "macros.placeholders": "Variabile:",
   "macros.reply": "Răspuns sau notă",
   "macros.run": "Rulează macro",
   "macros.set_status": "Setează statusul",
@@ -7348,5 +7348,9 @@
   "error.macro_variable_exists": "Există deja o variabilă cu această cheie pentru acel departament.",
   "audit.event.ticket.macro_variable_created": "Variabilă macro tichet creată",
   "audit.event.ticket.macro_variable_updated": "Variabilă macro tichet actualizată",
-  "audit.event.ticket.macro_variable_deleted": "Variabilă macro tichet ștearsă"
+  "audit.event.ticket.macro_variable_deleted": "Variabilă macro tichet ștearsă",
+  "credit.auto_apply_pref": "Automatically apply credit",
+  "credit.auto_apply_pref_hint": "Use available credit on new invoices and when you pay. Staff may also enable this globally.",
+  "credit.pay_apply": "Apply available credit",
+  "credit.pay_apply_hint": "Apply {amount} from credit before charging a payment method."
 }

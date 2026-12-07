@@ -4138,7 +4138,7 @@
   "banned.add": "Ban domain",
   "banned.empty": "No banned domains",
   "banned.remove": "Remove",
-  "credit.auto_apply": "Automatically apply available credit to new invoices",
+  "credit.auto_apply": "Automatically apply available credit to new invoices and when paying",
   "housekeeping.title": "System cleanup",
   "housekeeping.prune_attachments_days": "Delete attachments of closed tickets after (days)",
   "housekeeping.prune_hint": "0 keeps attachments forever. Runs hourly.",
@@ -4701,7 +4701,7 @@
   "macros.name": "Name",
   "macros.new": "New macro",
   "macros.pick_staff": "Pick a staff member",
-  "macros.placeholders": "Placeholders (also {{…}}):",
+  "macros.placeholders": "Placeholders:",
   "macros.reply": "Reply or note",
   "macros.run": "Run macro",
   "macros.set_status": "Set status",
@@ -7355,5 +7355,9 @@
   "error.macro_variable_exists": "A variable with this key already exists for that department.",
   "audit.event.ticket.macro_variable_created": "Ticket macro variable created",
   "audit.event.ticket.macro_variable_updated": "Ticket macro variable updated",
-  "audit.event.ticket.macro_variable_deleted": "Ticket macro variable deleted"
+  "audit.event.ticket.macro_variable_deleted": "Ticket macro variable deleted",
+  "credit.auto_apply_pref": "Automatically apply credit",
+  "credit.auto_apply_pref_hint": "Use available credit on new invoices and when you pay. Staff may also enable this globally.",
+  "credit.pay_apply": "Apply available credit",
+  "credit.pay_apply_hint": "Apply {amount} from credit before charging a payment method."
 }

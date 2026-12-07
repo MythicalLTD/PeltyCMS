@@ -82,3 +82,9 @@ describe("credit helpers", () => {
     expect(applyCreditBody("  ")).toEqual({});
     expect(isApplyAmount("20.00", "20")).toBe(true);
     expect(isApplyAmount("1.001", "20")).toBe(false);
+import { applicable, applyCreditDefault, cmpDec, creditIn, isAdjustment, pdfUrl } from "./credit";
+  it("defaults apply-credit from preference and balances", () => {
+    expect(applyCreditDefault("10", "5", true)).toBe(true);
+    expect(applyCreditDefault("10", "5", false)).toBe(false);
+    expect(applyCreditDefault("0", "5", true)).toBe(false);
+    expect(applyCreditDefault("10", "0", true)).toBe(false);

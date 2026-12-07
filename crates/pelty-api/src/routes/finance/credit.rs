@@ -332,3 +332,79 @@ pub async fn put_add_funds(
     .await?;
     Ok(Json(b))
 }
+use axum::routing::{get, post, put};
+        .route("/client/credit/auto-apply", put(client_auto_apply_pref))
+            "/admin/customers/{id}/credit/auto-apply",
+            put(admin_auto_apply_pref),
+        "auto_apply_credit": credit::auto_apply_pref(&s.pool, cid).await?,
+        "auto_apply_effective": credit::should_auto_apply(&s.pool, cid).await?,
+/// Emit payment/invoice events after credit was applied to an invoice.
+pub async fn emit_applied(
+    customer_id: Uuid,
+    invoice_id: Uuid,
+    r: &credit::CreditApplied,
+    auto: bool,
+) {
+        if auto {
+            "credit.auto_applied"
+        } else {
+            "credit.applied"
+        },
+        Some(&invoice_id.to_string()),
+        json!({
+            "customer_id": customer_id,
+            "invoice_id": invoice_id,
+            "amount": r.amount,
+            "payment_id": r.applied.payment_id,
+            "auto": auto,
+        }),
+        json!({
+            "payment_id": r.applied.payment_id,
+            "invoice_id": invoice_id,
+            "gateway": credit::GATEWAY,
+        }),
+            json!({ "invoice_id": invoice_id }),
+        crate::changes::after_payment(s, invoice_id).await;
+/// Apply available credit when the client's preference or the global setting
+/// asks for it. Returns the applied result when something was taken.
+pub async fn maybe_auto_apply(
+    customer_id: Uuid,
+    invoice_id: Uuid,
+    force: Option<bool>,
+) -> Option<credit::CreditApplied> {
+    let want = match force {
+        Some(v) => v,
+        None => credit::should_auto_apply(&s.pool, customer_id)
+            .await
+            .unwrap_or(false),
+    if !want {
+        return None;
+    let Ok(r) = credit::apply_to_invoice(&s.pool, customer_id, invoice_id, None, None).await else {
+        return None;
+    emit_applied(s, customer_id, invoice_id, &r, true).await;
+    Some(r)
+        json!({ "customer_id": cid, "invoice_id": id, "amount": r.amount, "payment_id": r.applied.payment_id, "auto": false }),
+    let _ = maybe_auto_apply(s, inv.customer_id, id, None).await;
+    /// Positive adds credit, negative removes it.
+    let pre = crate::addon_ext::pre_event(&s, "credit.before_adjust", json!({ "customer_id": id, "amount": b.amount, "currency": b.currency, "note": b.note, "by": u.user_id })).await?;
+    let b = AdjustBody { note, ..b };
+    let bal = credit::adjust(&s.pool, id, &b.currency, b.amount, &b.note, Some(u.user_id)).await?;
+        json!({ "amount": b.amount, "currency": b.currency, "note": b.note }),
+        json!({ "customer_id": id, "amount": b.amount, "currency": b.currency, "balance": bal, "by": u.user_id }),
+pub struct AutoApplyPrefBody {
+    pub enabled: bool,
+async fn set_pref(
+    enabled: bool,
+    credit::set_auto_apply_pref(&s.pool, cid, enabled).await?;
+        "customer.auto_apply_credit",
+        Some(&cid.to_string()),
+        json!({ "enabled": enabled }),
+    view(s, cid).await
+#[utoipa::path(put, path = "/api/v1/client/credit/auto-apply", request_body = AutoApplyPrefBody, responses((status = 200), (status = 401)))]
+pub async fn client_auto_apply_pref(
+    Json(b): Json<AutoApplyPrefBody>,
+    set_pref(&s, cid, b.enabled, u.user_id, u.ip.as_deref()).await
+#[utoipa::path(put, path = "/api/v1/admin/customers/{id}/credit/auto-apply", request_body = AutoApplyPrefBody, responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_auto_apply_pref(
+    Json(b): Json<AutoApplyPrefBody>,
+    set_pref(&s, id, b.enabled, u.user_id, u.ip.as_deref()).await

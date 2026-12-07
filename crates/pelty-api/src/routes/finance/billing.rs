@@ -516,6 +516,10 @@ pub async fn client_invoice(
 #[serde(deny_unknown_fields)]
 pub struct PayBody {
     pub gateway: String,
+    /// Apply available credit first. Defaults to the client's Automatic Credit
+    /// Use preference (or the global setting).
+    #[serde(default)]
+    pub apply_credit: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -735,11 +739,21 @@ pub async fn client_pay(
     Json(b): Json<PayBody>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_for(&s, &u, "invoices").await?;
+    let credit_applied = crate::routes::credit::maybe_auto_apply(&s, cid, id, b.apply_credit).await;
     let inv = s
         .invoices()
         .get_owned(id, cid)
         .await?
         .ok_or(AppError::NotFound)?;
+    if let Some(r) = &credit_applied {
+        if r.applied.invoice_paid || inv.balance() <= Decimal::ZERO {
+            return Ok(Json(json!({
+                "paid": true,
+                "credit_applied": r.amount,
+                "invoice": inv,
+            })));
+        }
+    }
     let row = pelty_database::extensions::gateway(&s.pool, &b.gateway)
         .await?
         .filter(|r| r.enabled)
@@ -811,9 +825,12 @@ pub async fn client_pay(
     } else {
         None
     };
-    Ok(Json(
-        json!({ "payment_id": pay.id, "init": init, "bank": bank }),
-    ))
+    Ok(Json(json!({
+        "payment_id": pay.id,
+        "init": init,
+        "bank": bank,
+        "credit_applied": credit_applied.as_ref().map(|r| r.amount).unwrap_or(Decimal::ZERO),
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/services", params(ListQuery), responses((status = 200), (status = 401)))]

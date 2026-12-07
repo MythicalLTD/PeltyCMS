@@ -523,9 +523,22 @@ pub async fn client_invoice_gateways(
     } else {
         vec![]
     };
-    Ok(Json(
-        json!({ "items": items, "currency": inv.currency, "amount": balance, "status": inv.status }),
-    ))
+    let credit_bal: Decimal = pelty_database::credit::balances(&s.pool, cid)
+        .await?
+        .into_iter()
+        .find(|b| b.currency == inv.currency)
+        .map(|b| b.amount)
+        .unwrap_or(Decimal::ZERO)
+        .max(Decimal::ZERO);
+    let apply_default = pelty_database::credit::should_auto_apply(&s.pool, cid).await?;
+    Ok(Json(json!({
+        "items": items,
+        "currency": inv.currency,
+        "amount": balance,
+        "status": inv.status,
+        "credit_available": credit_bal,
+        "apply_credit_default": apply_default && credit_bal > Decimal::ZERO && balance > Decimal::ZERO,
+    })))
 }
 
 #[derive(Deserialize, utoipa::ToSchema, Default)]

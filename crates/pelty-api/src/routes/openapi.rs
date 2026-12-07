@@ -320,6 +320,8 @@ use utoipa::OpenApi;
         super::credit::admin_apply,
         super::credit::admin_credit,
         super::credit::admin_adjust,
+        super::credit::client_auto_apply_pref,
+        super::credit::admin_auto_apply_pref,
         super::credit::client_add_funds_info,
         super::credit::client_add_funds,
         super::credit::get_add_funds,
