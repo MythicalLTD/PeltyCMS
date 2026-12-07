@@ -7,10 +7,15 @@ export function notePinBody(sticky: boolean): { sticky: boolean } {
   return { sticky };
 }
 
-/** Pinned notes first, then newest among each group. */
-export function sortNotesByPin<T extends { sticky: boolean; pinned_at?: string | null; created_at: string; id: string }>(
-  notes: T[],
-): T[] {
+export type CustomerNotePinSort = {
+  sticky: boolean;
+  pinned_at?: string | null;
+  created_at: string;
+  id: string;
+};
+
+/** Pinned notes first, then newest pin time / created_at within each group. */
+export function sortNotesByPin<T extends CustomerNotePinSort>(notes: T[]): T[] {
   return notes.toSorted((a, b) => {
     if (a.sticky !== b.sticky) return a.sticky ? -1 : 1;
     const ap = a.pinned_at ?? "";

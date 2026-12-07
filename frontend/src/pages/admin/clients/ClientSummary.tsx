@@ -27,7 +27,7 @@ import { api } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
-import { notePinBody, notePinPath } from "./clientNotePin";
+import { notePinBody, notePinPath, sortNotesByPin } from "@/lib/admin/clientNotes";
 
 /** A keyed workspace prevents drafts, pagination, and old customer data crossing identities. */
 export function AdminClientSummaryPage() {
@@ -48,11 +48,18 @@ function CustomerWorkspacePage({ id }: { id: string }) {
   useEffect(() => {
     if (access && search.has("tab") && search.get("tab") !== tab) setSearch(tabSearch(search, tab), { replace: true });
   }, [access, tab, search, setSearch]);
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: workspaceKey(id) }), qc.invalidateQueries({ queryKey: activityKey(id) })]);
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: workspaceKey(id) }),
+      qc.invalidateQueries({ queryKey: activityKey(id) }),
+      qc.invalidateQueries({ queryKey: ["admin", "notes", id] }),
+    ]);
   if (me.isError || (me.isSuccess && !canRead)) return <p role="alert">{tCode("workspace.no_access")}</p>;
   if (q.isError && !q.data) return <div role="alert" className="grid gap-3"><p>{tCode("workspace.load_error")}</p><Button variant="outline" className="justify-self-start" onClick={() => void q.refetch()}>{tCode("workspace.retry")}</Button></div>;
   if (!q.data || !access) return <Skeleton className="h-64" />;
   const d = { ...q.data, access };
+  const notesSorted = sortNotesByPin(d.notes);
+  const pinnedNotes = notesSorted.filter((n) => n.sticky);
   const c = d.customer;
   const manage = access.manage_customer;
   const mergeableInvoices = d.invoices.filter((x) => x.status === "unpaid" && Number(x.amount_paid) === 0 && x.kind === "invoice");
@@ -77,7 +84,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           {manage && <VerifySecurityAnswerCard customerId={c.id} />}
           <Card><CardHeader><CardTitle>{t("client.tab.notes")}</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm">
-              {d.notes.filter((n) => n.sticky).length === 0 ? <span className="text-muted-foreground">-</span> : d.notes.filter((n) => n.sticky).map((n) => <p key={n.id} className="whitespace-pre-wrap rounded-md border p-2">{n.body}</p>)}
+              {pinnedNotes.length === 0 ? <span className="text-muted-foreground">-</span> : pinnedNotes.map((n) => <p key={n.id} className="whitespace-pre-wrap rounded-md border p-2">{n.body}</p>)}
             </CardContent>
           </Card>
         </Replaceable></TabsContent>}
@@ -159,7 +166,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         </Replaceable></TabsContent>}
         {tab === "notes" && <TabsContent value="notes" className="grid gap-2 pt-2"><Replaceable section="tab-notes" ctx={{ customer_id: c.id, status: c.status }}>
           {manage && <WorkspaceNotes customerId={c.id} />}
-          {d.notes.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : d.notes.map((n) => (
+          {notesSorted.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : notesSorted.map((n) => (
             <WorkspaceNoteCard key={n.id} customerId={c.id} note={n} manage={manage} lang={lang} onChanged={refresh} />
           ))}
         </Replaceable></TabsContent>}

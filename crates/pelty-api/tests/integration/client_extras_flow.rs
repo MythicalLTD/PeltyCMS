@@ -333,3 +333,47 @@ async fn pinned_notes_float_to_top_via_pin_endpoint() {
     assert_eq!(restored.body["items"][1]["sticky"], false);
     assert!(restored.body["items"][1]["pinned_at"].is_null());
 }
+
+#[tokio::test]
+async fn later_pin_ranks_above_earlier_among_sticky_notes() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let cid = call(&app, "GET", "/api/v1/client/profile", None, &cust.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let np = format!("/api/v1/admin/customers/{cid}/notes");
+    let a = call(&app, "POST", &np, Some(json!({"body": "a"})), &admin.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let b = call(&app, "POST", &np, Some(json!({"body": "b"})), &admin.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for id in [&a, &b] {
+        assert_eq!(
+            call(
+                &app,
+                "PUT",
+                &format!("{np}/{id}/pin"),
+                Some(json!({"sticky": true})),
+                &admin.h()
+            )
+            .await
+            .status,
+            StatusCode::OK
+        );
+    }
+    let items = call(&app, "GET", &np, None, &admin.h()).await.body["items"].clone();
+    assert_eq!(items[0]["id"], b);
+    assert_eq!(items[1]["id"], a);
+    assert!(items[0]["pinned_at"].as_str() >= items[1]["pinned_at"].as_str());
+}

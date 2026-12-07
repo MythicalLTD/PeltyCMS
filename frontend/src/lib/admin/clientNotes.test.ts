@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notePinBody, notePinPath, sortNotesByPin } from "./clientNotePin";
+import { notePinBody, notePinPath, sortNotesByPin } from "./clientNotes";
 
 describe("notePinPath", () => {
   it("encodes ids for the dedicated pin endpoint", () => {

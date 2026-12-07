@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { notePinBody, notePinPath } from "./clientNotePin";
+import { notePinBody, notePinPath, sortNotesByPin } from "@/lib/admin/clientNotes";
 
 export const FIELD_TYPES = ["text", "textarea", "dropdown", "checkbox", "link"] as const;
 export const TODO_STATUSES = ["pending", "in_progress", "done"] as const;
@@ -116,7 +116,7 @@ export function CustomerExtrasDialog({ customerId, label }: { customerId: string
             <FormError message={errMsg(add.error ?? del.error ?? pin.error, tCode)} />
             {notes.isLoading ? <Skeleton className="h-16" /> : (notes.data?.items ?? []).length === 0 ? <p className="text-sm text-muted-foreground">{t("notes.empty")}</p> : (
               <ul className="grid gap-2">
-                {notes.data!.items.map((n) => (
+                {sortNotesByPin(notes.data!.items).map((n) => (
                   <li key={n.id} className={`grid gap-1 rounded-md border p-3 text-sm ${n.sticky ? "border-primary/40 bg-muted/40" : ""}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span className="flex flex-wrap items-center gap-2">
