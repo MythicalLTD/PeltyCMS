@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Charge late fee after (days)",
   "admin.overdue.late_fee_fixed": "Late fee, fixed amount",
   "admin.overdue.late_fee_percent": "Late fee, percent of balance",
-  "admin.overdue.late_fee_percent_hint": "Added to the fixed amount. The fee is billed on a separate invoice.",
+  "admin.overdue.late_fee_percent_hint": "Wordt bij het vaste bedrag opgeteld. De kosten worden als debetnota gekoppeld aan de achterstallige factuur.",
   "admin.overdue.ran": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended.",
   "admin.overdue.reminder_days": "Reminder days",
   "admin.overdue.reminder_days_hint": "Days after the due date, comma separated, e.g. 1, 7, 14",
@@ -6907,5 +6907,7 @@
   "fields.countries_hint": "ISO codes, comma-separated (e.g. RO, DE)",
   "fields.values_hint": "One matching value per line",
   "addons.desc.gateway.checkout": "Checkout.com Hosted Payments Page redirect checkout.",
-  "addons.desc.gateway.nuvei": "Nuvei Payment Page checkout with DMN webhooks and refunds."
+  "addons.desc.gateway.nuvei": "Nuvei Payment Page checkout with DMN webhooks and refunds.",
+  "admin.overdue.late_fee_interval_days": "Terugkerende rente elke (dagen)",
+  "admin.overdue.late_fee_interval_hint": "Na de eerste late fee opnieuw percentage-rente elke N dagen zolang onbetaald. 0 = slechts één keer."
 }

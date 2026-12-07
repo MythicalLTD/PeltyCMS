@@ -25,3 +25,11 @@ describe("overdueNoticeSchedule", () => {
     ]);
   });
 });
+import { lateFeeThresholds, parseDays } from "./Overdue";
+describe("lateFeeThresholds", () => {
+  it("returns only the first fee when interval is off", () => {
+    expect(lateFeeThresholds(3, 0, 90)).toEqual([3]);
+    expect(lateFeeThresholds(3, 0, 2)).toEqual([]);
+  it("schedules recurring interest days after the first fee", () => {
+    expect(lateFeeThresholds(3, 30, 33)).toEqual([3, 33]);
+    expect(lateFeeThresholds(3, 30, 63)).toEqual([3, 33, 63]);

@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Aplică penalitate după (zile)",
   "admin.overdue.late_fee_fixed": "Penalitate, sumă fixă",
   "admin.overdue.late_fee_percent": "Penalitate, procent din sold",
-  "admin.overdue.late_fee_percent_hint": "Se adaugă la suma fixă. Penalitatea se facturează separat.",
+  "admin.overdue.late_fee_percent_hint": "Se adaugă sumei fixe. Taxa este facturată ca notă de debit legată de factura restantă.",
   "admin.overdue.ran": "Gata: {reminders} mementouri, {late_fees} penalități, {suspended} suspendate.",
   "admin.overdue.reminder_days": "Zile pentru mementouri",
   "admin.overdue.reminder_days_hint": "Zile după scadență, separate prin virgulă, ex. 1, 7, 14",
@@ -6907,5 +6907,7 @@
   "fields.countries_hint": "Coduri ISO, separate prin virgulă (ex. RO, DE)",
   "fields.values_hint": "Câte o valoare pe linie",
   "addons.desc.gateway.checkout": "Checkout.com Hosted Payments Page redirect checkout.",
-  "addons.desc.gateway.nuvei": "Nuvei Payment Page checkout with DMN webhooks and refunds."
+  "addons.desc.gateway.nuvei": "Nuvei Payment Page checkout with DMN webhooks and refunds.",
+  "admin.overdue.late_fee_interval_days": "Dobândă recurentă la fiecare (zile)",
+  "admin.overdue.late_fee_interval_hint": "După prima taxă, aplică din nou dobânda procentuală la fiecare N zile cât timp rămâne neplătită. 0 = o singură dată."
 }
