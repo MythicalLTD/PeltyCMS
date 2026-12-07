@@ -181,3 +181,24 @@ pub async fn counts(pool: &PgPool) -> AppResult<(i64, i64, i64)> {
     sqlx::query_as("SELECT count(*) FILTER (WHERE status = 'pending'), count(*) FILTER (WHERE status = 'overdue'), count(*) FILTER (WHERE status = 'verified') FROM registrant_verifications")
         .fetch_one(pool).await.map_err(db_err)
 }
+
+/// Lightweight rows for domain list tables (status badges).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ListSummary {
+    pub domain_id: Uuid,
+    pub status: String,
+    pub pending_suspension: bool,
+}
+
+pub async fn list_summaries(pool: &PgPool, ids: &[Uuid]) -> AppResult<Vec<ListSummary>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    sqlx::query_as(
+        "SELECT domain_id, status, pending_suspension FROM registrant_verifications WHERE domain_id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}

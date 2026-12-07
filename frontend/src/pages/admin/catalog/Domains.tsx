@@ -18,7 +18,7 @@ import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MassBar, selectColumn, useSelection } from "@/components/admin/MassBar";
 import { FormError } from "@/components/Field";
-import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
+import { AdminRegistrantCard, RegistrantBadge, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
@@ -223,6 +223,7 @@ function DomainList() {
           selectColumn<Domain>(sel, (x) => x.name),
           { header: t("domains.name"), primary: true, cell: (x) => <Link className="font-medium break-all hover:underline" to={`/admin/domains/${x.id}`}>{x.name}</Link> },
           { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
+          { header: t("registrant.column"), cell: (x) => <RegistrantBadge v={x.registrant_verification} /> },
           { header: t("domains.order_kind"), cell: (x) => tCode(`domains.kind.${x.kind}`) },
           { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
         ]} />

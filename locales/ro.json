@@ -7703,5 +7703,6 @@
   "provisioning.field.installatron_url": "URL server Installatron",
   "provisioning.field.installatron_key": "Cheie API server Installatron",
   "provisioning.field.installatron_app": "Cheie aplicație SSO Installatron cPanel",
-  "profile.tax_exempt_notice": "Contul tău este marcat scutit de taxe; facturile noi nu vor include taxe."
+  "profile.tax_exempt_notice": "Contul tău este marcat scutit de taxe; facturile noi nu vor include taxe.",
+  "registrant.column": "Verificarea ICANN a e-mailului titularului"
 }

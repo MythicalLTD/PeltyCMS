@@ -77,6 +77,8 @@ export interface Domain {
   premium?: boolean;
   premium_renew_price?: string | null;
   extra_fields?: Record<string, string | boolean>;
+  /** Present on domain list responses when ICANN verification applies. */
+  registrant_verification?: Pick<RegistrantVerification, "status" | "pending_suspension"> | null;
 }
 
 export interface Renewal { id: string; years: number; for_expiry: string; invoice_id: string | null; applied: boolean }

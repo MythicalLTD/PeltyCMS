@@ -26,7 +26,7 @@ import { DnsEditor } from "@/components/domains/DnsEditor";
 import { NsTemplateApply } from "@/components/domains/NsTemplateApply";
 import { effectivePricing, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
 import { Captcha } from "@/components/Captcha";
-import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
+import { RegistrantAlert, RegistrantBadge } from "@/components/domains/RegistrantVerification";
 import { DomainBulkBar } from "@/components/domains/DomainBulkBar";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 
@@ -193,6 +193,7 @@ export function ClientDomainsPage() {
             columns={[
               { header: t("domains.name"), primary: true, cell: (x) => <Link className="font-medium break-all hover:underline" to={`/domains/${x.id}`}>{x.name}</Link> },
               { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
+              { header: t("registrant.column"), cell: (x) => <RegistrantBadge v={x.registrant_verification} /> },
               { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
               { header: t("ssl.title"), cell: (x) => <Link className="inline-flex" to="/ssl" title={t("nav.ssl")}><SslBadge check={ssl.get(x.id)} /></Link> },
               { header: t("domains.auto_renew"), cell: (x) => (x.auto_renew ? t("domains.on") : t("domains.off")) },
