@@ -29,4 +29,11 @@ describe("invoice tax display", () => {
     render(<I18nProvider><InvoiceLines d={d} /></I18nProvider>);
     expect(screen.getByTestId("tax-notes").textContent).toContain("DE123456789");
   });
+  it("shows tax id and VAT from the snapshot without reverse charge", () => {
+    const d = { ...base, invoice: { ...base.invoice, customer_snapshot: { vat_number: "RO12345678", tax_id: "J40/1/2020" } } };
+    render(<I18nProvider><InvoiceLines d={d} /></I18nProvider>);
+    const notes = screen.getByTestId("tax-notes").textContent ?? "";
+    expect(notes).toContain("RO12345678");
+    expect(notes).toContain("J40/1/2020");
+  });
 });
