@@ -4,7 +4,9 @@
 
 ## Tickets
 
-Clients open tickets from the client area (or by email, see below). Staff work them in Admin → Support → **Tickets**: reply, add internal notes that clients never see, change status, assign and close. Ticket statuses and departments are configured in **Support settings**. Clients can rate a closed ticket.
+Clients open tickets from the client area (or by email, see below). Staff work them in Admin → Support → **Tickets**: reply, add internal notes that clients never see, change status, assign and close. Ticket statuses, departments and tags are configured in **Support settings**. Filter the ticket list by tag. Clients can rate a closed ticket and never see staff tags.
+
+API: `GET/POST /api/v1/admin/ticket-tags`, `PUT/DELETE /api/v1/admin/ticket-tags/{tag}`, `PUT /api/v1/admin/tickets/{id}/tags`, and `GET /api/v1/admin/tickets?tag=…`.
 
 The `tickets.escalate` task (every 5 minutes) applies escalation rules and per-department auto-escalation. Each department can set a timeout and a target department and/or staff group (role); unanswered tickets awaiting staff are moved or reassigned once, with an internal audit note on the ticket. Tickets that wait for a client reply can be closed automatically after the configured time.
 
@@ -51,17 +53,27 @@ API: `GET/POST /api/v1/admin/ticket-sla/policies`, `PUT/DELETE /api/v1/admin/tic
 
 Support settings → **Macros** bundles the steps you repeat. A macro can post a reply or an internal note and then set the status, priority, assignee (whoever runs it, a fixed staff member, or nobody) and department, and add tags. Limit a macro to one department or offer it everywhere; inactive macros are hidden.
 
-On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders: `{customer_name}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`. Each run is audited and counted.
+On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders use `{name}` or `{{name}}`. Built-ins include `{customer_name}` / `{{client_name}}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`, and `{{service_domain}}` (from the ticket's linked service). Each run is audited and counted.
 
-API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-macros/{id}`, `GET /api/v1/admin/tickets/{id}/macros` (offered macros with the rendered reply) and `POST /api/v1/admin/tickets/{id}/macros/{macro_id}` (optional `{"body": "..."}` to send edited text).
+**Macro variables** (same Macros settings tab) are department-scoped custom `{{key}}` values. A department-specific key overrides a global one with the same name. Variable values may themselves use built-in placeholders. Reserved keys (`client_name`, `service_domain`, …) cannot be redefined.
+
+API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-macros/{id}`, `GET/POST /api/v1/admin/ticket-macro-variables`, `PUT/DELETE /api/v1/admin/ticket-macro-variables/{id}`, `GET /api/v1/admin/tickets/{id}/macros` (offered macros with the rendered reply) and `POST /api/v1/admin/tickets/{id}/macros/{macro_id}` (optional `{"body": "..."}` to send edited text).
 
 ## Email piping
 
 The `support.pipe` task (every 5 minutes) imports mail from the configured mailbox into tickets.
 
-## Knowledge base, announcements and network status
+## Knowledge base, announcements, client banners and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Client banners** (`/admin/client-banners`) pin scheduled, dismissible alerts across the signed-in client area (separate from news announcements). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+
+## Client area announcement banners
+
+Admin → Support → **Client banners** (`/admin/client-announcements`) schedules timed banners that signed-in clients see in the client shell (dashboard and account pages). These are separate from public news announcements.
+
+Each banner has a title, message, tone (`info` / `success` / `warning` / `danger`), optional link, start/end window, sort order, enabled flag, and whether clients may dismiss it. Dismissals are stored in the browser (`localStorage`); editing a banner clears prior dismissals for that announcement. Only enabled banners whose window includes now appear on `GET /api/v1/client/announcements/active`.
+
+API (permission `content.manage` for admin routes): `GET/POST /api/v1/admin/client-announcements`, `PUT/DELETE /api/v1/admin/client-announcements/{id}`, `GET /api/v1/client/announcements/active`. Migration **0427_client_announcements.sql**.
 
 ## Live chat
 

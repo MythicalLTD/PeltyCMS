@@ -1,5 +1,5 @@
-//! Discord roles (module `discord_roles`): product → role rules and the
-//! add/remove queue. HTTP calls live in the API crate.
+//! Discord roles (module `discord_roles`): product and product-group → role
+//! rules and the add/remove queue. HTTP calls live in the API crate.
 use crate::db_err;
 use pelty_core::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
@@ -114,8 +114,63 @@ pub async fn delete_rule(pool: &PgPool, product: Uuid) -> AppResult<bool> {
     Ok(n > 0)
 }
 
-/// Queue role changes for a service's product rules. `expiry` honours the
-/// rule's `remove_on_expiry`. Returns how many jobs were added.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct DiscordRoleGroupRule {
+    pub group_id: Uuid,
+    pub group_name: String,
+    pub role_ids: Vec<String>,
+    pub remove_on_expiry: bool,
+}
+
+pub async fn group_rules(pool: &PgPool) -> AppResult<Vec<DiscordRoleGroupRule>> {
+    sqlx::query_as(
+        "SELECT r.group_id, g.name AS group_name, r.role_ids, r.remove_on_expiry
+           FROM discord_role_group_rules r
+           JOIN product_groups g ON g.id = r.group_id
+          ORDER BY g.sort_order, g.name",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub async fn set_group_rule(pool: &PgPool, group: Uuid, i: &DiscordRoleRuleInput) -> AppResult<()> {
+    let mut roles: Vec<String> = i.role_ids.iter().map(|r| r.trim().to_string()).collect();
+    roles.sort();
+    roles.dedup();
+    if roles.is_empty() || roles.len() > 10 || !roles.iter().all(|r| is_snowflake(r)) {
+        return Err(AppError::Validation("error.discord_id_invalid"));
+    }
+    let r = sqlx::query(
+        "INSERT INTO discord_role_group_rules (group_id, role_ids, remove_on_expiry) VALUES ($1, $2, $3)
+         ON CONFLICT (group_id) DO UPDATE SET role_ids = EXCLUDED.role_ids,
+             remove_on_expiry = EXCLUDED.remove_on_expiry, updated_at = now()",
+    )
+    .bind(group)
+    .bind(&roles)
+    .bind(i.remove_on_expiry)
+    .execute(pool)
+    .await;
+    match r {
+        Ok(_) => Ok(()),
+        Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => Err(AppError::NotFound),
+        Err(e) => Err(db_err(e)),
+    }
+}
+
+pub async fn delete_group_rule(pool: &PgPool, group: Uuid) -> AppResult<bool> {
+    let n = sqlx::query("DELETE FROM discord_role_group_rules WHERE group_id = $1")
+        .bind(group)
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+    Ok(n > 0)
+}
+
+/// Queue role changes for a service's product or group rules. Product rules
+/// override group defaults. `expiry` honours `remove_on_expiry`. Returns how
+/// many jobs were added.
 pub async fn enqueue(
     pool: &PgPool,
     service: Uuid,
@@ -127,10 +182,13 @@ pub async fn enqueue(
         "INSERT INTO discord_role_jobs (service_id, user_id, role_id, action, occurrence)
          SELECT s.id, c.owner_user_id, role, $2, $3
            FROM services s
+           JOIN products p ON p.id = s.product_id
            JOIN customers c ON c.id = s.customer_id AND c.owner_user_id IS NOT NULL
-           JOIN discord_role_rules r ON r.product_id = s.product_id
-           CROSS JOIN LATERAL unnest(r.role_ids) AS role
-          WHERE s.id = $1 AND (NOT $4 OR r.remove_on_expiry)
+           LEFT JOIN discord_role_rules pr ON pr.product_id = s.product_id
+           LEFT JOIN discord_role_group_rules gr ON gr.group_id = p.group_id
+           CROSS JOIN LATERAL unnest(COALESCE(pr.role_ids, gr.role_ids)) AS role
+          WHERE s.id = $1 AND COALESCE(pr.role_ids, gr.role_ids) IS NOT NULL
+            AND (NOT $4 OR COALESCE(pr.remove_on_expiry, gr.remove_on_expiry))
          ON CONFLICT (service_id, role_id, action, occurrence) DO NOTHING",
     )
     .bind(service)
@@ -183,9 +241,12 @@ pub async fn still_granted(pool: &PgPool, j: &Claimed) -> AppResult<bool> {
         "SELECT EXISTS (
             SELECT 1 FROM services s
               JOIN customers c ON c.id = s.customer_id
-              JOIN discord_role_rules r ON r.product_id = s.product_id
+              JOIN products p ON p.id = s.product_id
+              LEFT JOIN discord_role_rules pr ON pr.product_id = s.product_id
+              LEFT JOIN discord_role_group_rules gr ON gr.group_id = p.group_id
              WHERE c.owner_user_id = $1 AND s.status = 'active'
-               AND s.id IS DISTINCT FROM $2 AND $3 = ANY(r.role_ids))",
+               AND s.id IS DISTINCT FROM $2
+               AND $3 = ANY(COALESCE(pr.role_ids, gr.role_ids)))",
     )
     .bind(j.user_id)
     .bind(j.service_id)

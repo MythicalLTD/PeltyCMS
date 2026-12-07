@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeValid, splitValid } from "./InvoiceOps";
+import { creditNotePayload, mergeValid, splitValid } from "./InvoiceOps";
 import { giftPayload, normalizeCode } from "@/pages/admin/billing/GiftCards";
 import { currencyPayload, markupValid } from "@/pages/admin/billing/Currencies";
 
@@ -16,6 +16,15 @@ describe("invoice ops", () => {
     expect(mergeValid(["a"], rows)).toBe(false);
     expect(mergeValid(["a", "b"], rows)).toBe(true);
     expect(mergeValid(["a", "x"], rows)).toBe(false);
+  });
+  it("credit note payload: full, lines, or amount", () => {
+    expect(creditNotePayload("full", [], "")).toEqual({});
+    expect(creditNotePayload("lines", [], "")).toBeNull();
+    expect(creditNotePayload("lines", ["a"], "")).toEqual({ item_ids: ["a"] });
+    expect(creditNotePayload("amount", [], "")).toBeNull();
+    expect(creditNotePayload("amount", [], "-1")).toBeNull();
+    expect(creditNotePayload("amount", [], "0")).toBeNull();
+    expect(creditNotePayload("amount", [], "12.50")).toEqual({ amount: "12.50" });
   });
 });
 
@@ -51,3 +60,13 @@ describe("transactions filters", () => {
     expect(txQuery({ q: " INV-1 ", status: "", gateway: "", currency: "", from: "2026-01-01", to: "" }, 2)).toBe("/admin/transactions?q=INV-1&from=2026-01-01&page=2");
   });
 });
+import { mergeValid, splitValid } from "./InvoiceOps";
+import { itemNotesPayload } from "./invoiceItemNotes";
+  it("validates per-line description and client-visible notes", () => {
+    expect(itemNotesPayload("  Hosting  ", "  vip  ")).toEqual({
+      description: "Hosting",
+      notes: "vip",
+    });
+    expect(itemNotesPayload(" ", "")).toBeNull();
+    expect(itemNotesPayload("x".repeat(501), "")).toBeNull();
+    expect(itemNotesPayload("ok", "n".repeat(5001))).toBeNull();

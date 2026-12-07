@@ -314,6 +314,64 @@ async fn endpoints_filter_sign_retry_redeliver() {
         StatusCode::FORBIDDEN
     );
 
+    // One retryable attempt leaves the delivery pending with next_retry_at.
+    s2.notify_transport = Arc::new(MemoryNotify {
+        status: 503,
+        ..Default::default()
+    });
+    let t = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/webhook-endpoints/{aid}/test"),
+        None,
+        &ah,
+    )
+    .await;
+    let d5 = t.body["delivery_id"].as_str().unwrap().to_string();
+    let claimed: Vec<pelty_database::jobs::Job> = sqlx::query_as(
+        "UPDATE jobs SET status = 'running', locked_at = now(), locked_by = 'drain-test', attempts = attempts + 1
+         WHERE id IN (SELECT id FROM jobs WHERE kind = $1 AND status = 'queued' AND strpos(payload::text, $2) > 0 ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
+         RETURNING id, kind, payload, status, attempts, max_attempts, run_at, locked_by, last_error, idempotency_key, result, created_at, finished_at",
+    )
+    .bind(pelty_api::webhooks_out::JOB_KIND)
+    .bind(&d5)
+    .fetch_all(&s2.pool)
+    .await
+    .unwrap();
+    assert_eq!(claimed.len(), 1);
+    pelty_api::worker::run_claimed(&s2, &claimed).await.unwrap();
+    let retrying = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/webhook-deliveries/{d5}"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(
+        retrying.body["delivery"]["status"], "pending",
+        "{:?}",
+        retrying.body
+    );
+    assert!(
+        retrying.body["next_retry_at"].is_string(),
+        "{:?}",
+        retrying.body
+    );
+
+    // Bulk redeliver previously failed deliveries (d3/d4).
+    s2.notify_transport = mem.clone();
+    let bulk = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/webhook-endpoints/{aid}/redeliver-failed"),
+        Some(json!({ "limit": 10 })),
+        &ah,
+    )
+    .await;
+    assert_eq!(bulk.status, StatusCode::OK, "{:?}", bulk.body);
+    assert!(bulk.body["count"].as_u64().unwrap() >= 2, "{:?}", bulk.body);
+
     // Audit trail + cleanup (deleting cascades deliveries).
     let au = call(
         &app,
