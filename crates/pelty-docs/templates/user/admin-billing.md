@@ -32,7 +32,7 @@ Deschide clientul din **Clienți**. Prezentarea generală reunește facturile ne
 
 ## Invoices
 
-Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply credit and void unpaid invoices that have no payment yet. After issue, line **descriptions** and client-visible **per-line notes** can still be edited (`PATCH /admin/invoices/{id}/items/{item_id}`); amounts stay locked. Line notes appear on the client invoice view and PDF. Clients download a PDF (and a UBL e-invoice) from the client area.
+Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply credit and void unpaid invoices that have no payment yet. After issue, line **descriptions** and optional **per-line notes** can still be edited (`PATCH /admin/invoices/{id}/items/{item_id}`); amounts stay locked. Line notes always appear in the admin area and on staff PDF downloads; under **Tax → Invoice branding** you can hide them from the client area and client PDF while keeping them for staff. Clients download a PDF (and a UBL e-invoice) from the client area.
 
 ## Overdue invoices and dunning
 

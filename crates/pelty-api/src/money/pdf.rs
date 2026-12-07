@@ -8,7 +8,7 @@ use subsetter::GlyphRemapper;
 
 pub struct Line {
     pub description: String,
-    /// Optional client-visible note drawn under the description.
+    /// Optional line note drawn under the description (omitted on client PDF when disabled).
     pub notes: String,
     pub quantity: String,
     pub unit_price: String,

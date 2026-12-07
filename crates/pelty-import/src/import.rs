@@ -497,9 +497,10 @@ pub async fn run_with(
             } else {
                 None
             };
-            sqlx::query("INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount, service_id, sort_order) \
-                         VALUES ($1,$2,$3,1,$4,$5,$4,0,$6,$7)")
-                .bind(Uuid::new_v4()).bind(id).bind(desc).bind(it.amount).bind(rate).bind(svc).bind(n as i32)
+            let notes = map::clip(it.notes.trim(), 5000);
+            sqlx::query("INSERT INTO invoice_items (id, invoice_id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, service_id, sort_order) \
+                         VALUES ($1,$2,$3,$4,1,$5,$6,$5,0,$7,$8)")
+                .bind(Uuid::new_v4()).bind(id).bind(desc).bind(notes).bind(it.amount).bind(rate).bind(svc).bind(n as i32)
                 .execute(&mut *tx).await?;
             rep.created("invoice_items");
         }

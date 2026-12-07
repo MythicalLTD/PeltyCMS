@@ -14,7 +14,7 @@ use pelty_core::money::{Currency, Money};
 use pelty_core::AppError;
 use pelty_database::invoices::{self, NewItem};
 use pelty_database::orders::{self, CartItem};
-use pelty_database::{audit, invoice_ops, jobs, services};
+use pelty_database::{audit, branding, invoice_ops, jobs, services};
 use pelty_extensions::events::DomainEvent;
 use pelty_payments::{PaymentInit, PaymentRequest};
 use rust_decimal::Decimal;
@@ -92,8 +92,17 @@ fn status_filter<'a>(q: &'a ListQuery, allowed: &[&str]) -> ApiResult<Option<&'a
 const INVOICE_STATUSES: &[&str] = &["draft", "unpaid", "paid", "void", "refunded"];
 const ORDER_STATUSES: &[&str] = &["pending", "active", "cancelled", "fraud"];
 
-async fn invoice_detail(s: &AppState, inv: invoices::Invoice) -> ApiResult<Value> {
-    let items = s.invoices().items(inv.id).await?;
+async fn invoice_detail(
+    s: &AppState,
+    inv: invoices::Invoice,
+    client_view: bool,
+) -> ApiResult<Value> {
+    let mut items = s.invoices().items(inv.id).await?;
+    if client_view && !branding::get(&s.pool).await?.show_line_notes_client {
+        for it in &mut items {
+            it.notes.clear();
+        }
+    }
     let payments = s.invoices().payments(inv.id).await?;
     let debit_notes = if inv.kind == "invoice" {
         s.invoices().debit_notes_for(inv.id).await?
@@ -459,7 +468,7 @@ pub async fn client_invoice(
         .get_owned(id, cid)
         .await?
         .ok_or(AppError::NotFound)?;
-    let detail = invoice_detail(&s, inv).await?;
+    let detail = invoice_detail(&s, inv, true).await?;
     if !crate::addon_filters::has(&s, "invoice.view") {
         return Ok(Json(detail));
     }
@@ -1022,7 +1031,7 @@ pub async fn admin_invoice(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(invoice_detail(&s, inv).await?))
+    Ok(Json(invoice_detail(&s, inv, false).await?))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -1153,7 +1162,7 @@ pub async fn admin_create_invoice(
         ));
     }
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(invoice_detail(&s, inv).await?))
+    Ok(Json(invoice_detail(&s, inv, false).await?))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/finalize", responses((status = 200), (status = 409)))]

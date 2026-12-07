@@ -360,6 +360,54 @@ async fn merge_split_duplicate_notes_and_client_merge() {
         "Hosting (corrected)"
     );
     assert_eq!(client.body["items"][0]["notes"], "Includes backup");
+
+    let br = "/api/v1/admin/settings/invoice-branding";
+    let r = call(
+        &app,
+        "PUT",
+        br,
+        Some(json!({
+            "company_name": "Acme",
+            "address": "",
+            "tax_id": "",
+            "footer": "",
+            "accent": "",
+            "show_line_notes_client": false
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let client_hidden = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/invoices/{fin}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(client_hidden.body["items"][0]["notes"], "");
+    let staff_visible = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{fin}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(staff_visible.body["items"][0]["notes"], "Includes backup");
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/invoices/{fin}/items/{item_id}"),
+            Some(json!({"description": "Hosting (corrected)", "notes": "secret"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
 }
 
 #[tokio::test]

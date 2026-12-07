@@ -55,7 +55,7 @@ impl Invoice {
 pub struct Item {
     pub id: Uuid,
     pub description: String,
-    /// Client-visible line note (PDF + client invoice view).
+    /// Staff line note (admin + staff PDF; client when branding allows).
     pub notes: String,
     pub quantity: Decimal,
     pub unit_price: Decimal,

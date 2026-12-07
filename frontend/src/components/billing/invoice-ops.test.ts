@@ -18,7 +18,7 @@ describe("invoice ops", () => {
     expect(mergeValid(["a", "b"], rows)).toBe(true);
     expect(mergeValid(["a", "x"], rows)).toBe(false);
   });
-  it("validates per-line description and client-visible notes", () => {
+  it("validates per-line description and staff notes", () => {
     expect(itemNotesPayload("  Hosting  ", "  vip  ")).toEqual({
       description: "Hosting",
       notes: "vip",

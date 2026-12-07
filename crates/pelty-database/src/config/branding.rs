@@ -19,6 +19,13 @@ pub struct InvoiceBranding {
     pub footer: String,
     /// Accent colour as `#rrggbb`; empty = neutral.
     pub accent: String,
+    /// When false, line notes stay on admin/PDF for staff but are hidden from the client area and client PDF.
+    #[serde(default = "default_true")]
+    pub show_line_notes_client: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl InvoiceBranding {

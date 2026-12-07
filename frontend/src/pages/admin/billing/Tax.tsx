@@ -121,17 +121,29 @@ function RuleDialog({ rule, open, onOpenChange }: { rule: TaxRule | null; open: 
   );
 }
 
-export interface InvoiceBranding { company_name: string; address: string; tax_id: string; footer: string; accent: string }
+export interface InvoiceBranding {
+  company_name: string;
+  address: string;
+  tax_id: string;
+  footer: string;
+  accent: string;
+  /** When false, line notes are staff/admin only (hidden from client area + client PDF). */
+  show_line_notes_client: boolean;
+}
 export const isHexColor = (s: string) => /^#[0-9a-fA-F]{6}$/.test(s);
 
 function BrandingCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "invoice-branding"], queryFn: () => api<InvoiceBranding>("/admin/settings/invoice-branding") });
-  const [form, setForm] = useState<InvoiceBranding>(data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827" });
+  const [form, setForm] = useState<InvoiceBranding>(
+    data ?? { company_name: "", address: "", tax_id: "", footer: "", accent: "#111827", show_line_notes_client: true },
+  );
   const [seen, setSeen] = useState(data);
   if (data !== seen) {
     setSeen(data);
-    if (data !== undefined) setForm(data);
+    if (data !== undefined) {
+      setForm({ ...data, show_line_notes_client: data.show_line_notes_client ?? true });
+    }
   }
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
@@ -155,6 +167,13 @@ function BrandingCard() {
             <div className="max-w-40"><Field id="br-accent" label={t("admin.branding.accent")} maxLength={7} value={form.accent} onChange={(e) => setForm({ ...form, accent: e.target.value })} /></div>
             <span aria-hidden className="mb-1 size-8 rounded-md border" style={{ backgroundColor: isHexColor(form.accent) ? form.accent : undefined }} />
           </div>
+          <SwitchRow
+            id="br-line-notes"
+            label={t("admin.branding.show_line_notes_client")}
+            hint={t("admin.branding.show_line_notes_client_help")}
+            checked={form.show_line_notes_client}
+            onChange={(show_line_notes_client) => setForm({ ...form, show_line_notes_client })}
+          />
           <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
         </form>
       </CardContent>

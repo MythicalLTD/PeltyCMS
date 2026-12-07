@@ -165,7 +165,12 @@ fn clamp_lines(v: &serde_json::Value, max: usize) -> Option<Vec<String>> {
     )
 }
 
-pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiResult<Vec<u8>> {
+pub async fn build(
+    s: &AppState,
+    inv: &invoices::Invoice,
+    locale: &str,
+    show_line_notes: bool,
+) -> ApiResult<Vec<u8>> {
     let t = |k: &str| s.i18n.t(locale, k).to_string();
     let b = branding::get(&s.pool).await?;
     let exp = branding::exponent(&s.pool, &inv.currency).await?;
@@ -251,7 +256,11 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         .iter()
         .map(|i| Line {
             description: i.description.clone(),
-            notes: i.notes.clone(),
+            notes: if show_line_notes {
+                i.notes.clone()
+            } else {
+                String::new()
+            },
             quantity: i.quantity.normalize().to_string(),
             unit_price: i.unit_price.round_dp(exp).to_string(),
             tax: format!("{}%", i.tax_rate.normalize()),
@@ -382,7 +391,8 @@ pub async fn client_pdf(
         .and_then(|r| r.2)
         .filter(|l| s.i18n.has(l))
         .unwrap_or_else(|| s.cfg.default_locale.clone());
-    let bytes = build(&s, &inv, &locale).await?;
+    let show_notes = branding::get(&s.pool).await?.show_line_notes_client;
+    let bytes = build(&s, &inv, &locale, show_notes).await?;
     Ok(respond(&inv, bytes))
 }
 
@@ -398,7 +408,7 @@ pub async fn admin_pdf(
         .and_then(|r| r.2)
         .filter(|l| s.i18n.has(l))
         .unwrap_or_else(|| s.cfg.default_locale.clone());
-    let bytes = build(&s, &inv, &locale).await?;
+    let bytes = build(&s, &inv, &locale, true).await?;
     Ok(respond(&inv, bytes))
 }
 
