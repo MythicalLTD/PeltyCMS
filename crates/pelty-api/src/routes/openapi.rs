@@ -900,6 +900,7 @@ use utoipa::OpenApi;
         super::coupons::admin_update,
         super::coupons::admin_delete,
         super::coupons::client_check,
+        super::coupons::client_auto,
         super::service_changes::client_lifecycle,
         super::service_changes::client_change,
         super::service_changes::client_cancel_change,

@@ -4,6 +4,7 @@ use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
 use crate::AppState;
 use axum::extract::{Path, State};
+use axum::extract::Query;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_database::audit;
@@ -20,6 +21,7 @@ pub fn router() -> Router<AppState> {
             put(admin_update).delete(admin_delete),
         )
         .route("/client/coupons/check", post(client_check))
+        .route("/client/coupons/auto", get(client_auto))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/coupons", responses((status = 200), (status = 403)))]
@@ -120,7 +122,30 @@ pub async fn client_check(
         return Err(pelty_core::AppError::RateLimited.into());
     }
     let c = coupons::check(&s.pool, &b.code, cid, &b.currency).await?;
-    Ok(Json(
-        json!({ "code": c.code, "kind": c.kind, "value": c.value, "currency": c.currency, "recurring": c.recurring, "product_ids": c.product_ids }),
-    ))
+    Ok(Json(coupon_client_json(&c)))
+}
+
+fn coupon_client_json(c: &coupons::Coupon) -> Value {
+    json!({ "code": c.code, "kind": c.kind, "value": c.value, "currency": c.currency, "recurring": c.recurring, "product_ids": c.product_ids })
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoQuery {
+    pub currency: String,
+}
+
+/// Running auto-apply promo for the signed-in customer (order-form estimate).
+#[utoipa::path(get, path = "/api/v1/client/coupons/auto", params(("currency" = String, Query)), responses((status = 200), (status = 422)))]
+pub async fn client_auto(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Query(q): Query<AutoQuery>,
+) -> ApiResult<Json<Value>> {
+    let cid = customer_of(&s, &u).await?;
+    let c = coupons::best_auto_apply(&s.pool, cid, &q.currency).await?;
+    Ok(Json(match c {
+        Some(c) => coupon_client_json(&c),
+        None => Value::Null,
+    }))
 }
