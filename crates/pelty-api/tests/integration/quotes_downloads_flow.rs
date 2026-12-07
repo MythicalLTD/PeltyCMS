@@ -648,3 +648,43 @@ async fn quote_expiry_reminders_once_per_threshold() {
             }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(pay_link_ok, "quote_accepted email with pay link for {iid}");
+async fn quote_expiry_reminders_schedule_preview_and_once() {
+            Some(json!({
+                "enabled": true,
+                "first_notice_days": 61,
+                "second_notice_days": 0,
+                "third_notice_days": 0,
+                "days_before": []
+            })),
+            "enabled": true,
+            "first_notice_days": 7,
+            "second_notice_days": 3,
+            "third_notice_days": 3,
+            "days_before": [7, 3]
+    assert_eq!(r.body["first_notice_days"], 7);
+    assert_eq!(r.body["second_notice_days"], 3);
+    assert_eq!(r.body["third_notice_days"], 0);
+    // Legacy days_before-only PUT still hydrates notices.
+    let legacy = call(
+        Some(json!({"enabled": true, "days_before": [7, 3, 1]})),
+    assert_eq!(legacy.status, StatusCode::OK, "{:?}", legacy.body);
+    assert_eq!(legacy.body["first_notice_days"], 7);
+    assert_eq!(legacy.body["second_notice_days"], 3);
+    assert_eq!(legacy.body["third_notice_days"], 1);
+    let preview = call(
+        "/api/v1/admin/quotes/expiry-reminder-preview?days=7",
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["enabled"], true);
+    let items = preview.body["items"].as_array().unwrap();
+        items.iter().any(|i| i["quote_id"] == qid),
+        "preview should list the sent quote: {items:?}"
+    let out = call(
+        "/api/v1/admin/quotes/expiry-reminders/run",
+        Some(json!({})),
+    assert_eq!(out.status, StatusCode::OK, "{:?}", out.body);
+    assert!(out.body["sent"].as_u64().unwrap() >= 1, "{:?}", out.body);
+            "enabled": false,
+            "first_notice_days": 7,
+            "second_notice_days": 3,
+            "third_notice_days": 1,
+            "days_before": [1, 3, 7]

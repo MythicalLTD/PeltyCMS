@@ -1704,3 +1704,8 @@ mod coverage {
         super::support::DepartmentEscalationBody,
         crate::security::get_password_expiry_reminders,
         crate::security::put_password_expiry_reminders,
+        super::bulk::quote_expiry_preview,
+        super::bulk::quote_expiry_run,
+        pelty_database::quotes::ExpiryReminderPreview,
+        pelty_database::quotes::ExpiryReminderPreviewItem,
+        super::bulk::QuoteExpiryPreviewQuery,

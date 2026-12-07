@@ -594,3 +594,167 @@ pub async fn conversion_stats(pool: &PgPool) -> AppResult<ConversionStats> {
         let rate =
             (Decimal::from(accepted) * Decimal::ONE_HUNDRED / Decimal::from(decided)).round_dp(2);
         assert_eq!(rate, "25".parse::<Decimal>().unwrap());
+/// Serde placeholder when a notice field was absent from stored/legacy JSON.
+fn missing_notice() -> i32 {
+    -1
+#[serde(default, deny_unknown_fields)]
+    /// Derived list of days-before-expiry thresholds (from first/second/third, or legacy PUT).
+    /// WHMCS-style first notice: days before `valid_until` (0 = off).
+    #[serde(default = "missing_notice")]
+    pub first_notice_days: i32,
+    /// Second notice: days before expiry (0 = off).
+    #[serde(default = "missing_notice")]
+    pub second_notice_days: i32,
+    /// Third notice: days before expiry (0 = off).
+    #[serde(default = "missing_notice")]
+    pub third_notice_days: i32,
+            days_before: vec![1, 3, 7],
+            first_notice_days: 7,
+            second_notice_days: 3,
+            third_notice_days: 1,
+    /// Fill first/second/third from a legacy `days_before` list (or rebuild the list).
+    pub fn hydrate(mut self) -> Self {
+        let missing = |d: i32| d < 0;
+        if missing(self.first_notice_days)
+            && missing(self.second_notice_days)
+            && missing(self.third_notice_days)
+            let mut days = self.days_before.clone();
+            days.sort_unstable_by(|a, b| b.cmp(a));
+            days.dedup();
+            self.first_notice_days = days.first().copied().unwrap_or(0);
+            self.second_notice_days = days.get(1).copied().unwrap_or(0);
+            self.third_notice_days = days.get(2).copied().unwrap_or(0);
+            self.first_notice_days = self.first_notice_days.max(0);
+            self.second_notice_days = self.second_notice_days.max(0);
+            self.third_notice_days = self.third_notice_days.max(0);
+            // Later steps that repeat an earlier day are turned off.
+            let mut seen = std::collections::HashSet::new();
+            for d in [
+                &mut self.first_notice_days,
+                &mut self.second_notice_days,
+                &mut self.third_notice_days,
+            ] {
+                if *d > 0 && !seen.insert(*d) {
+                    *d = 0;
+                }
+        let mut days: Vec<i32> = [
+            self.first_notice_days,
+            self.second_notice_days,
+            self.third_notice_days,
+        ]
+        .filter(|&d| d > 0)
+        days.sort_unstable();
+        days.dedup();
+        self.days_before = days;
+        self
+    /// WHMCS notice levels that are enabled: `(notice 1..=3, days before expiry)`.
+    pub fn notices(&self) -> Vec<(u8, i32)> {
+        [
+            (1, self.first_notice_days),
+            (2, self.second_notice_days),
+            (3, self.third_notice_days),
+        ]
+        .filter(|(_, d)| *d > 0)
+        .collect()
+    pub fn normalized(self) -> AppResult<Self> {
+        let s = self.hydrate();
+        if s.days_before.len() > 3
+            || s.days_before.iter().any(|d| !(1..=60).contains(d))
+            || [
+                s.first_notice_days,
+                s.second_notice_days,
+                s.third_notice_days,
+            ]
+            .into_iter()
+            .any(|d| d < 0 || d > 60)
+            || (s.enabled && s.days_before.is_empty())
+        Ok(s)
+        .and_then(|v| serde_json::from_value::<ExpiryReminderSettings>(v).ok())
+        .unwrap_or_default()
+        .hydrate())
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, utoipa::ToSchema)]
+pub struct ExpiryReminderPreviewItem {
+    pub notice: u8,
+    pub threshold_days: i32,
+    pub run_date: Date,
+pub struct ExpiryReminderPreview {
+    pub as_of: Date,
+    pub horizon_days: i32,
+    pub items: Vec<ExpiryReminderPreviewItem>,
+/// Dry-run: sent quotes that would receive an expiry reminder on each day in
+/// `[today, today + horizon_days)`. Simulates claim marks so a threshold
+/// appears only on the first day it would fire.
+pub async fn preview_expiry_reminders(
+    today: Date,
+    horizon_days: i32,
+) -> AppResult<ExpiryReminderPreview> {
+    let horizon = horizon_days.clamp(1, 90);
+    let mut out = ExpiryReminderPreview {
+        enabled: cfg.enabled,
+        as_of: today,
+        horizon_days: horizon,
+        days_before: cfg.days_before.clone(),
+        items: Vec::new(),
+        return Ok(out);
+    let end = today + time::Duration::days(i64::from(horizon + max));
+    type PreviewRow = (Uuid, Uuid, String, String, String, String, Date);
+    let rows: Vec<PreviewRow> = sqlx::query_as(
+        "SELECT q.id, q.customer_id, c.email::text, q.number, q.subject, q.currency::text, q.valid_until \
+         FROM quotes q JOIN customers c ON c.id = q.customer_id \
+         WHERE q.status = 'sent' AND q.valid_until BETWEEN $1 + 1 AND $2 \
+         ORDER BY q.valid_until, q.id LIMIT 5000",
+    .bind(end)
+    let mut claimed: std::collections::HashSet<(Uuid, i32)> = std::collections::HashSet::new();
+    for offset in 0..horizon {
+        let run_date = today + time::Duration::days(i64::from(offset));
+        for (id, customer_id, email, number, subject, currency, valid_until) in &rows {
+            if *valid_until <= run_date {
+                continue;
+            let days_left = (*valid_until - run_date).whole_days() as i32;
+            for (notice, threshold) in cfg.notices() {
+                if days_left > threshold {
+                    continue;
+                }
+                if !claimed.insert((*id, threshold)) {
+                    continue;
+                }
+                out.items.push(ExpiryReminderPreviewItem {
+                    quote_id: *id,
+                    customer_id: *customer_id,
+                    customer_email: email.clone(),
+                    number: number.clone(),
+                    subject: subject.clone(),
+                    currency: currency.clone(),
+                    valid_until: *valid_until,
+                    days_left,
+                    notice,
+                    threshold_days: threshold,
+                    run_date,
+                });
+mod expiry_reminder_tests {
+    fn expiry_settings_hydrate_and_normalize() {
+            days_before: vec![],
+            first_notice_days: 7,
+            second_notice_days: 3,
+            third_notice_days: 7,
+        assert_eq!(s.notices(), vec![(1, 7), (2, 3)]);
+        let legacy = ExpiryReminderSettings {
+            days_before: vec![3, 7, 3],
+            first_notice_days: -1,
+            second_notice_days: -1,
+            third_notice_days: -1,
+        assert_eq!(legacy.first_notice_days, 7);
+        assert_eq!(legacy.second_notice_days, 3);
+        assert_eq!(legacy.days_before, vec![3, 7]);
+            days_before: vec![],
+            first_notice_days: 0,
+            second_notice_days: 0,
+            third_notice_days: 0,
+            days_before: vec![],
+            first_notice_days: 0,
+            second_notice_days: 0,
+            third_notice_days: 0,
+            days_before: vec![],
+            first_notice_days: 61,
+            second_notice_days: 0,
+            third_notice_days: 0,
