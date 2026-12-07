@@ -34,10 +34,6 @@
 	path = extensions/addons/mollie
 	url = https://github.com/PeltyCMS/addon-gateway-mollie.git
 	branch = main
-[submodule "extensions/addons/paddle"]
-	path = extensions/addons/paddle
-	url = https://github.com/PeltyCMS/addon-gateway-paddle.git
-	branch = main
 [submodule "extensions/addons/prov-amp"]
 	path = extensions/addons/prov-amp
 	url = https://github.com/PeltyCMS/addon-provisioning-amp.git

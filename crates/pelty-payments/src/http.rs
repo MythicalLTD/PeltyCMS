@@ -249,6 +249,17 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
     m.finalize().into_bytes().to_vec()
 }
 
+/// HMAC-SHA512 (Authorize.net `X-ANET-Signature: sha512=…`).
+pub fn hmac_sha512(key: &[u8], msg: &[u8]) -> Vec<u8> {
+    use hmac::{digest::KeyInit, Hmac, Mac};
+    let mut m = match Hmac::<sha2::Sha512>::new_from_slice(key) {
+        Ok(m) => m,
+        Err(_) => return Vec::new(),
+    };
+    m.update(msg);
+    m.finalize().into_bytes().to_vec()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +282,15 @@ mod tests {
             "http://127.0.0.1:9"
         );
         assert!(api_base(&serde_json::json!({"api_base":"http://evil.example"}), d).is_err());
+    }
+    #[test]
+    fn hmac_sha512_known_vector() {
+        // echo -n abc | openssl dgst -sha512 -hmac key
+        let mac = hmac_sha512(b"key", b"abc");
+        assert_eq!(
+            hex::encode(&mac),
+            "3926a207c8c42b0c41792cbd3e1a1aaaf5f7a25704f62dfc939c4987dd7ce060009c5bb1c2447355b3216f10b537e9afa7b64a4e5391b0d631172d07939e087a"
+        );
     }
     #[test]
     fn hmac_rfc4231_case2() {
