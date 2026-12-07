@@ -386,9 +386,7 @@ pub async fn preview(
                 Err(e) => return Err(e),
             }
         }
-        None => {
-            coupons::best_auto_apply(pool, customer.unwrap_or(Uuid::nil()), &currency).await?
-        }
+        None => coupons::best_auto_apply(pool, customer.unwrap_or(Uuid::nil()), &currency).await?,
     };
     let mut creator_error = None;
     let creator = match creator.map(str::trim).filter(|c| !c.is_empty()) {
