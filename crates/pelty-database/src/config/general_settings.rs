@@ -100,6 +100,12 @@ pub struct Support {
     pub attachments_per_message: u32,
     /// Show the public live-chat widget.
     pub live_chat: bool,
+    /// WHMCS-style virus/malware scan before accepting ticket uploads.
+    pub attachment_scan_enabled: bool,
+    /// Optional HTTPS/HTTP webhook; POSTs the raw file bytes (see attachment_scan).
+    pub attachment_scan_webhook: String,
+    /// Optional local scanner command (e.g. clamscan). Use `{file}` or append the path.
+    pub attachment_scan_command: String,
 }
 
 impl Default for Support {
@@ -108,6 +114,9 @@ impl Default for Support {
             attachment_max_mb: 5,
             attachments_per_message: 5,
             live_chat: false,
+            attachment_scan_enabled: false,
+            attachment_scan_webhook: String::new(),
+            attachment_scan_command: String::new(),
         }
     }
 }
@@ -140,6 +149,25 @@ pub struct CustomCode {
 fn url_ok(u: &str) -> bool {
     u.is_empty()
         || (u.starts_with("https://") && u.len() <= 300 && !u.contains(char::is_whitespace))
+}
+
+/// Hook URLs may be http (local scanners) or https; empty is fine.
+fn hook_url_ok(u: &str) -> bool {
+    u.is_empty()
+        || ((u.starts_with("https://") || u.starts_with("http://"))
+            && u.len() <= 500
+            && !u.contains(char::is_whitespace))
+}
+
+/// Local scanner argv template: no shell metacharacters.
+fn scan_command_ok(c: &str) -> bool {
+    c.len() <= 500
+        && !c.chars().any(|ch| {
+            matches!(
+                ch,
+                ';' | '|' | '&' | '`' | '$' | '<' | '>' | '\n' | '\r' | '\0'
+            )
+        })
 }
 
 /// Logos may be absolute HTTPS or a same-origin media upload path.
@@ -187,7 +215,9 @@ pub fn validate(s: &GeneralSettings) -> AppResult<()> {
         && ORDER_FORMS.contains(&s.ordering.default_order_form.as_str())
         && s.ordering.grace_days <= 365
         && (1..=ATTACHMENT_HARD_MAX_MB).contains(&s.support.attachment_max_mb)
-        && (1..=20).contains(&s.support.attachments_per_message);
+        && (1..=20).contains(&s.support.attachments_per_message)
+        && hook_url_ok(&s.support.attachment_scan_webhook)
+        && scan_command_ok(&s.support.attachment_scan_command);
     if ok {
         Ok(())
     } else {
@@ -214,11 +244,14 @@ pub async fn load(pool: &PgPool) -> AppResult<GeneralSettings> {
 }
 
 pub async fn save(pool: &PgPool, s: &GeneralSettings) -> AppResult<()> {
-    validate(s)?;
+    let mut s = s.clone();
+    s.support.attachment_scan_webhook = s.support.attachment_scan_webhook.trim().to_string();
+    s.support.attachment_scan_command = s.support.attachment_scan_command.trim().to_string();
+    validate(&s)?;
     crate::settings::set(
         pool,
         KEY,
-        serde_json::to_value(s).map_err(|e| AppError::Internal(e.to_string()))?,
+        serde_json::to_value(&s).map_err(|e| AppError::Internal(e.to_string()))?,
     )
     .await
 }
@@ -272,8 +305,15 @@ mod tests {
         assert!(s.maintenance.enabled);
         assert_eq!(s.localisation.date_format, "DD/MM/YYYY");
         assert_eq!(s.support.max_bytes(), 5 * 1024 * 1024);
+        assert!(!s.support.attachment_scan_enabled);
+        assert!(s.support.attachment_scan_webhook.is_empty());
         let mut s = s;
         s.support.attachment_max_mb = 51;
+        assert!(validate(&s).is_err());
+        s.support.attachment_max_mb = 5;
+        s.support.attachment_scan_webhook = "http://scanner.test/scan".into();
+        assert!(validate(&s).is_ok());
+        s.support.attachment_scan_command = "clamscan; rm -rf /".into();
         assert!(validate(&s).is_err());
     }
 }

@@ -4,6 +4,7 @@
 //! `crate::routes::<module>` keep working through re-exports in `routes/mod.rs`.
 //! Covered by the pelty-api integration tests for these domains and by pelty-docs route inventory tests.
 
+pub mod attachment_scan;
 pub mod content;
 pub mod downloads;
 pub mod live_chat;

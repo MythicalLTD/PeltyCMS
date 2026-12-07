@@ -8,7 +8,14 @@ export interface GeneralSettings {
   maintenance: { enabled: boolean; message: string; redirect_url: string };
   localisation: { default_language: string; allow_language_choice: boolean; date_format: string; client_date_format: string; timezone: string; default_country: string };
   ordering: { default_order_form: string; tos_required: boolean; allow_domain_only: boolean; show_cart_after_add: boolean; grace_days: number; enable_promo_field: boolean };
-  support: { attachment_max_mb: number; attachments_per_message: number; live_chat?: boolean };
+  support: {
+    attachment_max_mb: number;
+    attachments_per_message: number;
+    live_chat?: boolean;
+    attachment_scan_enabled?: boolean;
+    attachment_scan_webhook?: string;
+    attachment_scan_command?: string;
+  };
 }
 export interface CustomCode { css: string; head_js: string; footer_js: string }
 export interface PublicGeneral {

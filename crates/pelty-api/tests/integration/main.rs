@@ -45,6 +45,7 @@ mod affiliates_flow;
 mod api_gaps_flow;
 mod api_keys_flow;
 mod attachment_limit_flow;
+mod attachment_scan_flow;
 mod audit_log_flow;
 mod auth_flow;
 mod automation_flow;
