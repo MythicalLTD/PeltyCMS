@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarBlankIcon, EnvelopeSimpleIcon, NotePencilIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, XCircleIcon } from "@phosphor-icons/react";
+import { EmailBlockEditor } from "@/components/admin/EmailBlockEditor";
 import { FormError } from "@/components/Field";
 import { ListPage } from "@/components/ListPage";
 import { Badge } from "@/components/ui/badge";
@@ -13,13 +14,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { defaultDesign, fromHtml, toHtml, toText, type EmailDesign } from "@/lib/admin/emailBlocks";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
 export interface Segment { statuses: string[]; client_group_id: string | null; product_ids: string[]; country: string | null; currency: string | null; with_active_service: boolean; customer_ids?: string[] }
-export interface Campaign { id: string; name: string; subject: string; body: string; segment: Partial<Segment>; status: "draft" | "scheduled" | "sending" | "sent" | "cancelled"; created_at: string; scheduled_at?: string | null; queued_at: string | null; finished_at: string | null; total: number; sent: number; failed: number; skipped: number }
+export interface Campaign { id: string; name: string; subject: string; body: string; html?: string | null; segment: Partial<Segment>; status: "draft" | "scheduled" | "sending" | "sent" | "cancelled"; created_at: string; scheduled_at?: string | null; queued_at: string | null; finished_at: string | null; total: number; sent: number; failed: number; skipped: number }
+
+/** Merge fields available in campaign HTML and plain-text bodies. */
+export const CAMPAIGN_VARS = ["first_name", "last_name", "name", "email", "company_name", "city", "country", "company", "unsubscribe_url"] as const;
 
 export const emptySegment = (): Segment => ({ statuses: ["active"], client_group_id: null, product_ids: [], country: null, currency: null, with_active_service: false });
 
@@ -28,6 +34,13 @@ const segmentCodeOrNull = (v: string | null) => (v && v.trim() ? v.trim().toUppe
 /** Normalise a segment for the API: blank strings → null, upper-cased codes. */
 export function cleanSegment(s: Segment): Segment {
   return { ...s, country: segmentCodeOrNull(s.country), currency: segmentCodeOrNull(s.currency) };
+}
+
+/** Build create/update payload: prefer design → html + text body. */
+export function campaignPayload(input: { name: string; subject: string; body: string; html: string; design: EmailDesign | null; segment: Segment }) {
+  const html = (input.design ? toHtml(input.design) : input.html).trim();
+  const body = (input.design ? toText(input.design) : input.body).trim() || input.body.trim();
+  return { name: input.name, subject: input.subject, body, html: html || null, segment: cleanSegment(input.segment) };
 }
 
 /** Percentage of recipients processed (sent+failed+skipped). */
@@ -89,24 +102,68 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [html, setHtml] = useState("");
+  const [mode, setMode] = useState<"visual" | "code">("visual");
+  // Mail-merge opens immediately; seed a design so the visual editor is ready.
+  const [design, setDesign] = useState<EmailDesign | null>(() => (mergeIds?.length ? defaultDesign([...CAMPAIGN_VARS]) : null));
   const [seg, setSeg] = useState<Segment>(mergeIds?.length ? { ...emptySegment(), statuses: [], customer_ids: mergeIds } : emptySegment());
   const groups = useQuery({ queryKey: ["admin", "client-groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/client-groups"), enabled: open });
   const count = useMutation({ mutationFn: (s: Segment) => api<{ recipients: number }>("/admin/campaigns/preview", { method: "POST", body: cleanSegment(s) }) });
   const { mutate: recount } = count;
   useEffect(() => { if (open) recount(seg); }, [open, seg, recount]);
+  const editDesign = (d: EmailDesign) => { setDesign(d); setHtml(toHtml(d)); };
+  const resetEditor = () => {
+    setName(c?.name ?? "");
+    setSubject(c?.subject ?? "");
+    setBody(c?.body ?? "");
+    const h = c?.html ?? "";
+    setHtml(h);
+    const d = fromHtml(h);
+    setDesign(d ?? (h.trim() ? null : defaultDesign([...CAMPAIGN_VARS])));
+    setMode(d || !h.trim() ? "visual" : "code");
+    setSeg({ ...emptySegment(), ...c?.segment, ...(mergeIds?.length ? { statuses: [], customer_ids: mergeIds } : {}) });
+  };
   const save = useMutation({
-    mutationFn: () => api(c ? `/admin/campaigns/${c.id}` : "/admin/campaigns", { method: c ? "PUT" : "POST", body: { name, subject, body, segment: cleanSegment(seg) } }),
+    mutationFn: () => api(c ? `/admin/campaigns/${c.id}` : "/admin/campaigns", { method: c ? "PUT" : "POST", body: campaignPayload({ name, subject, body, html, design, segment: seg }) }),
     onSuccess: () => { setOpen(false); onDone?.(); void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
   });
+  const canSave = Boolean(name.trim() && subject.trim() && (design || body.trim() || html.trim()) && (seg.statuses.length > 0 || seg.customer_ids?.length));
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone?.(); if (o) { setName(c?.name ?? ""); setSubject(c?.subject ?? ""); setBody(c?.body ?? ""); setSeg({ ...emptySegment(), ...c?.segment }); save.reset(); } }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone?.(); if (o) { resetEditor(); save.reset(); } }}>
       {!mergeIds?.length && <DialogTrigger asChild>{c ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><NotePencilIcon aria-hidden /></Button> : <Button><PlusIcon aria-hidden />{t("campaign.new")}</Button>}</DialogTrigger>}
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader><DialogTitle>{c ? c.name : t("campaign.new")}</DialogTitle><DialogDescription>{t("campaign.vars_help")}</DialogDescription></DialogHeader>
         <div className="grid gap-3">
           <div className="grid gap-1.5"><Label htmlFor="cmp-name">{t("campaign.name")}</Label><Input id="cmp-name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div className="grid gap-1.5"><Label htmlFor="cmp-subj">{t("campaign.subject")}</Label><Input id="cmp-subj" maxLength={300} value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="cmp-body">{t("campaign.body")}</Label><Textarea id="cmp-body" rows={8} value={body} onChange={(e) => setBody(e.target.value)} /></div>
+          <Tabs value={mode} onValueChange={(v) => setMode(v as "visual" | "code")}>
+            <TabsList>
+              <TabsTrigger value="visual" data-testid="campaign-mode-visual">{t("campaign.visual")}</TabsTrigger>
+              <TabsTrigger value="code" data-testid="campaign-mode-code">{t("campaign.html_code")}</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {mode === "visual" ? (
+            design ? (
+              <EmailBlockEditor design={design} vars={[...CAMPAIGN_VARS]} onChange={editDesign} />
+            ) : (
+              <div className="flex flex-col items-start gap-2 rounded-md border border-dashed p-4">
+                <p className="text-sm text-muted-foreground">{html.trim() ? t("email_editor.custom_html_warning") : t("email_editor.start_hint")}</p>
+                <Button type="button" data-testid="campaign-start-visual" onClick={() => editDesign(defaultDesign([...CAMPAIGN_VARS]))}>{t("email_editor.start")}</Button>
+              </div>
+            )
+          ) : (
+            <div className="grid gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="cmp-html">{t("campaign.html_code")}</Label>
+                <Textarea id="cmp-html" rows={14} maxLength={100000} className="font-mono text-xs" value={html} onChange={(e) => setHtml(e.target.value)} spellCheck={false} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="cmp-body">{t("campaign.body")}</Label>
+                <Textarea id="cmp-body" rows={6} maxLength={50000} className="font-mono" value={body} onChange={(e) => setBody(e.target.value)} />
+                {design && <Button type="button" size="sm" variant="ghost" className="w-fit" onClick={() => setBody(toText(design))}>{t("email_editor.text_from_blocks")}</Button>}
+              </div>
+            </div>
+          )}
           <fieldset className="grid gap-3 rounded-md border p-3">
             <legend className="px-1 text-sm font-medium">{t("campaign.segment")}</legend>
             {(seg.customer_ids?.length ?? 0) > 0 && (
@@ -136,7 +193,7 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
           </fieldset>
         </div>
         <FormError message={errMsg(save.error ?? count.error, tCode)} />
-        <DialogFooter><Button disabled={!name.trim() || !subject.trim() || !body.trim() || (seg.statuses.length === 0 && !seg.customer_ids?.length) || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></DialogFooter>
+        <DialogFooter><Button disabled={!canSave || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
