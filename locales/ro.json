@@ -6760,5 +6760,13 @@
   "content.total_views": "Vizualizări totale",
   "content.total_yes": "Util da",
   "content.total_no": "Util nu",
-  "error.invalid_meta_description": "Meta descrierea trebuie să aibă cel mult 300 de caractere."
+  "error.invalid_meta_description": "Meta descrierea trebuie să aibă cel mult 300 de caractere.",
+  "mfa.download": "Descarcă codurile",
+  "mfa.downloaded": "Codurile de recuperare au fost descărcate",
+  "mfa.saved_confirm": "Am salvat aceste coduri de recuperare într-un loc sigur",
+  "mfa.continue": "Continuă",
+  "mfa.low_remaining": "Au mai rămas puține coduri de rezervă. Generează un set nou în curând.",
+  "mfa.download_pending": "Un fișier cu coduri de recuperare este încă disponibil pentru o singură descărcare.",
+  "mfa.download_pending_action": "Descarcă codurile de recuperare",
+  "audit.event.auth.mfa_backup_downloaded": "Coduri de rezervă descărcate"
 }

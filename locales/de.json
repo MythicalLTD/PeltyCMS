@@ -6760,5 +6760,13 @@
   "content.total_views": "Aufrufe gesamt",
   "content.total_yes": "Hilfreich ja",
   "content.total_no": "Hilfreich nein",
-  "error.invalid_meta_description": "Die Meta-Beschreibung darf höchstens 300 Zeichen haben."
+  "error.invalid_meta_description": "Die Meta-Beschreibung darf höchstens 300 Zeichen haben.",
+  "mfa.download": "Download codes",
+  "mfa.downloaded": "Recovery codes downloaded",
+  "mfa.saved_confirm": "I have saved these recovery codes somewhere safe",
+  "mfa.continue": "Continue",
+  "mfa.low_remaining": "You are running low on backup codes. Generate a new set soon.",
+  "mfa.download_pending": "A recovery-code file is still available to download once.",
+  "mfa.download_pending_action": "Download recovery codes",
+  "audit.event.auth.mfa_backup_downloaded": "Backup codes downloaded"
 }

@@ -6760,5 +6760,13 @@
   "content.total_views": "Vistas totales",
   "content.total_yes": "Útil sí",
   "content.total_no": "Útil no",
-  "error.invalid_meta_description": "La meta descripción debe tener como máximo 300 caracteres."
+  "error.invalid_meta_description": "La meta descripción debe tener como máximo 300 caracteres.",
+  "mfa.download": "Download codes",
+  "mfa.downloaded": "Recovery codes downloaded",
+  "mfa.saved_confirm": "I have saved these recovery codes somewhere safe",
+  "mfa.continue": "Continue",
+  "mfa.low_remaining": "You are running low on backup codes. Generate a new set soon.",
+  "mfa.download_pending": "A recovery-code file is still available to download once.",
+  "mfa.download_pending_action": "Download recovery codes",
+  "audit.event.auth.mfa_backup_downloaded": "Backup codes downloaded"
 }
