@@ -62,7 +62,8 @@ function OrderForm({ check, onDone }: { check: CheckResult & { pricing: Tld }; o
   const [contact, setContact] = useState<Partial<Contact>>({});
   const [extra, setExtra] = useState<Record<string, string | boolean>>({});
   const [error, setError] = useState<string | null>(null);
-  const p = kind === "register" ? effectivePricing(check.pricing, check.premium) : check.pricing;
+  const premium = kind === "register" && !!check.premium;
+  const p = premium ? effectivePricing(check.pricing, check.premium) : check.pricing;
   const { data: fields = [] } = useQuery({ queryKey: ["domain-fields", check.tld], queryFn: () => api<TldField[]>(`/client/domains/fields?tld=${encodeURIComponent(check.tld)}`) });
   const order = useMutation({
     mutationFn: () => api<{ domain: Domain; invoice_id: string }>("/client/domains", { method: "POST", body: { name: check.name, kind, years, nameservers: parseNameservers(ns), contact, privacy, dns_management: dns, auth_code: auth, extra_fields: extra } }),
@@ -74,7 +75,7 @@ function OrderForm({ check, onDone }: { check: CheckResult & { pricing: Tld }; o
       <CardHeader>
         <CardTitle className="break-all">{check.name}</CardTitle>
         <CardDescription>{check.available ? t("domains.available") : t("domains.unavailable_transfer")}{check.premium_error && ` (${tCode(check.premium_error)})`}</CardDescription>
-        {check.premium && kind === "register" && <Badge variant="secondary" className="w-fit">{t("domains.premium_badge", { price: formatMoney(check.premium.register_price, p.currency, lang), renew: formatMoney(check.premium.renew_price, p.currency, lang) })}</Badge>}
+        {premium && <Badge variant="secondary" className="w-fit" data-testid="domain-premium-badge">{t("domains.premium_badge", { price: formatMoney(check.premium!.register_price, p.currency, lang), renew: formatMoney(check.premium!.renew_price, p.currency, lang) })}</Badge>}
       </CardHeader>
       <CardContent>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); order.mutate(); }}>
@@ -122,7 +123,7 @@ function OrderForm({ check, onDone }: { check: CheckResult & { pricing: Tld }; o
           <div className="flex items-center gap-2"><Switch id="o-priv" checked={privacy} onCheckedChange={setPrivacy} /><Label htmlFor="o-priv">{t("domains.privacy")}{Number(p.id_protection_price) > 0 && ` (+${formatMoney(p.id_protection_price, p.currency, lang)}/${t("domains.year")})`}</Label></div>
           <div className="flex items-center gap-2"><Switch id="o-dns" checked={dns} onCheckedChange={setDns} /><Label htmlFor="o-dns">{t("domains.dns_management")}{Number(p.dns_management_price) > 0 && ` (+${formatMoney(p.dns_management_price, p.currency, lang)}/${t("domains.year")})`}</Label></div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm">{t("domains.price_total")}: <span className="font-semibold">{formatMoney(orderTotal(p, kind, years, privacy, dns), p.currency, lang)}</span></p>
+            <p className="text-sm">{t("domains.price_total")}: <span className="font-semibold" data-testid="domain-order-total">{formatMoney(orderTotal(p, kind, years, privacy, dns, premium), p.currency, lang)}</span></p>
             <Button type="submit" disabled={order.isPending || missingFields(fields, extra).length > 0}>{t("domains.order")}</Button>
           </div>
         </form>

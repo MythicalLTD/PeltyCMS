@@ -226,3 +226,28 @@ export const TLD_DEFAULTS = { grace_days: 30, grace_fee: "0.00", redemption_days
 /** True when the domain page should show inbound transfer progress. */
 export function showTransferStatus(d: Pick<Domain, "kind" | "status" | "transfer_status">): boolean {
   return d.kind === "transfer" && (d.status === "transferring" || d.transfer_status === "pending" || d.transfer_status === "failed");
+export interface PublicCheck {
+  supported: boolean;
+  available: boolean;
+  pricing?: Tld | null;
+  premium?: { register_price: string; renew_price: string } | null;
+  premium_error?: string | null;
+/**
+ * Order price: transfers are a flat one-year fee.
+ * Standard registrations are register × years.
+ * Premium registrations (WHMCS): year 1 at register, remaining years at renew
+ * (`t` should already carry premium register/renew via `effectivePricing`).
+ */
+export function orderPrice(t: Tld, kind: "register" | "transfer", years: number, premium = false): string {
+  if (kind === "transfer") return t.transfer_price;
+  if (premium) {
+    const extra = Math.max(0, Math.trunc(years) - 1);
+    return extra > 0 ? addDecimal(t.register_price, mulDecimal(t.renew_price, extra)) : t.register_price;
+  return mulDecimal(t.register_price, years);
+export function orderTotal(t: Tld, kind: "register" | "transfer", years: number, privacy: boolean, dns: boolean, premium = false): string {
+  let total = orderPrice(t, kind, years, premium);
+/** Display unit for public/client lookup: premium sell prices when present. */
+export function displayRegisterPrice(r: Pick<PublicCheck, "available" | "pricing" | "premium">): { amount: string; currency: string } | null {
+  if (!r.pricing) return null;
+  const p = r.available ? effectivePricing(r.pricing, r.premium) : r.pricing;
+  return { amount: r.available ? p.register_price : p.transfer_price, currency: p.currency };

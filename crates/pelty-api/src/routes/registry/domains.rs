@@ -1593,7 +1593,7 @@ pub struct PublicCheckQuery {
 }
 
 /// Guest domain search for the storefront: availability (via the TLD's
-/// registrar addon) plus pricing; rate limited per IP.
+/// registrar addon) plus standard and premium pricing; rate limited per IP.
 #[utoipa::path(get, path = "/api/v1/public/domains/check", params(PublicCheckQuery), responses((status = 200), (status = 422), (status = 429)))]
 pub async fn public_check(
     State(s): State<AppState>,
@@ -1629,13 +1629,31 @@ pub async fn public_check(
     }
     let mut results = vec![];
     for (n, t) in targets {
-        let available = match crate::addons::registrar(&s, &t.registrar).await? {
-            Some(reg) => {
-                !s.domains().name_taken(&n).await? && reg.available(&n).await.unwrap_or(false)
-            }
-            None => false,
-        };
-        results.push(json!({ "name": n, "tld": t.tld, "available": available, "pricing": t }));
+        let (available, premium, premium_error) =
+            match crate::addons::registrar(&s, &t.registrar).await? {
+                Some(reg) => {
+                    let open = !s.domains().name_taken(&n).await?
+                        && reg.available(&n).await.unwrap_or(false);
+                    if !open {
+                        (false, None, None)
+                    } else {
+                        match premium_for(&s, reg.as_ref(), &n, &cur).await {
+                            Ok(p) => (true, p, None),
+                            Err(AppError::Validation(k)) => (false, None, Some(k)),
+                            Err(e) => return Err(e.into()),
+                        }
+                    }
+                }
+                None => (false, None, None),
+            };
+        results.push(json!({
+            "name": n,
+            "tld": t.tld,
+            "available": available,
+            "pricing": t,
+            "premium": premium.map(|(r, n)| json!({ "register_price": r, "renew_price": n })),
+            "premium_error": premium_error,
+        }));
     }
     let supported = results.first().is_some_and(|r| r["tld"] == tld.as_str());
     Ok(Json(

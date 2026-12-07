@@ -89,3 +89,14 @@ describe("domainSyncFreshness", () => {
     expect(domainSyncFreshnessVariant("ok")).toBe("default");
     expect(domainSyncFreshnessVariant("due")).toBe("secondary");
     expect(domainSyncFreshnessVariant("never")).toBe("outline");
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, displayRegisterPrice, missingFields, type TldField } from "./domains";
+  it("bills premium multi-year as register + (n-1)*renew", () => {
+    expect(orderPrice(p, "register", 1, true)).toBe("275.00");
+    expect(orderPrice(p, "register", 3, true)).toBe("341.00");
+    expect(orderTotal(p, "register", 3, false, false, true)).toBe("341.00");
+    expect(orderTotal(p, "register", 2, true, false, true)).toBe(addDecimal("308.00", mulDecimal(p.id_protection_price, 2)));
+  it("shows premium sell price on public lookup rows", () => {
+    const row = { available: true, pricing: base, premium: { register_price: "275.00", renew_price: "33.00" } };
+    expect(displayRegisterPrice(row)).toEqual({ amount: "275.00", currency: "EUR" });
+    expect(displayRegisterPrice({ available: false, pricing: base, premium: null })).toEqual({ amount: "8.00", currency: "EUR" });
+    expect(displayRegisterPrice({ available: true, pricing: null })).toBeNull();

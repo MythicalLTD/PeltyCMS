@@ -370,11 +370,19 @@ pub async fn create_order(
     .await
     .map_err(db_err)?;
     let inv = invoices::create_draft(&mut tx, o.customer_id, &o.tld.currency, None).await?;
+    let premium = o.premium_renew.is_some();
     let (desc, qty, unit) = if o.kind == "transfer" {
         (
             format!("Domain transfer: {} (+1 year)", o.name),
             Decimal::ONE,
             o.tld.transfer_price,
+        )
+    } else if let Some(renew) = o.premium_renew {
+        // WHMCS: year 1 at premium register, remaining years at premium renew.
+        (
+            format!("Premium domain registration: {} ({} yr)", o.name, years),
+            Decimal::ONE,
+            crate::domain_pricing::premium_registration_total(o.tld.register_price, renew, years),
         )
     } else {
         (
@@ -419,8 +427,13 @@ pub async fn create_order(
     } else {
         o.tld.register_price
     };
+    let registration_total = unit * qty;
     let mut free = false;
     if o.free_service.is_some() || o.free_order_item.is_some() {
+        // WHMCS: premium names cannot be claimed as a product free domain.
+        if premium {
+            return Err(AppError::Validation("error.domain_premium_not_free"));
+        }
         let (rule, tlds, cycles, cyc) =
             free_rule(&mut tx, o.customer_id, o.free_service, o.free_order_item)
                 .await?
@@ -462,7 +475,7 @@ pub async fn create_order(
             return Err(AppError::Validation("error.coupon_not_applicable"));
         }
         let exp = invoices::exponent(&mut tx, &o.tld.currency).await?;
-        let base = first_year * qty - if free { first_year } else { Decimal::ZERO };
+        let base = registration_total - if free { first_year } else { Decimal::ZERO };
         let d = crate::coupons::line_discount(&c.kind, c.value, base, exp);
         if d <= Decimal::ZERO {
             return Err(AppError::Validation("error.coupon_not_applicable"));

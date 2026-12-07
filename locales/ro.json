@@ -7431,5 +7431,6 @@
   "sticky_notes.color_purple": "Mov",
   "sticky_notes.manage": "Gestionează notele",
   "my_notes.scratchpad": "Ciornă privată",
-  "my_notes.scratchpad_hint": "Note private mai lungi, vizibile doar ție."
+  "my_notes.scratchpad_hint": "Note private mai lungi, vizibile doar ție.",
+  "error.domain_premium_not_free": "Domeniile premium nu pot fi revendicate ca domeniu gratuit cu un produs."
 }

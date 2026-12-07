@@ -7431,5 +7431,6 @@
   "sticky_notes.color_purple": "Purple",
   "sticky_notes.manage": "Manage notes",
   "my_notes.scratchpad": "Private scratchpad",
-  "my_notes.scratchpad_hint": "Longer private notes only you can see."
+  "my_notes.scratchpad_hint": "Longer private notes only you can see.",
+  "error.domain_premium_not_free": "Premium domains cannot be claimed as a free domain with a product."
 }
