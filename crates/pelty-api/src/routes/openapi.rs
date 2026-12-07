@@ -239,6 +239,7 @@ use utoipa::OpenApi;
         super::store::reset_layout,
         super::store::login_history,
         super::store::admin_create_order,
+        super::store::admin_list_notes,
         super::store::admin_add_note,
         super::store::admin_refund_order,
         super::billing::client_orders,

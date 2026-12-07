@@ -862,10 +862,11 @@ pub struct OrderNote {
     pub created_at: OffsetDateTime,
 }
 
+/// Chronological staff notes for an order (oldest first; never for clients).
 pub async fn order_notes(pool: &PgPool, order: Uuid) -> AppResult<Vec<OrderNote>> {
     sqlx::query_as(
         "SELECT n.id, n.author_id, u.display_name AS author, n.body, n.created_at FROM order_notes n
-         LEFT JOIN users u ON u.id = n.author_id WHERE n.order_id = $1 ORDER BY n.created_at, n.id",
+         LEFT JOIN users u ON u.id = n.author_id WHERE n.order_id = $1 ORDER BY n.created_at ASC, n.id ASC",
     )
     .bind(order)
     .fetch_all(pool)
