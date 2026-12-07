@@ -6500,11 +6500,11 @@
   "gateways.maturity.sandbox": "Sandbox-verified",
   "gateways.maturity.live": "Live-verified",
   "gateways.maturity_hint": "Provider calls are covered by offline mock HTTP tests only. Do not treat this gateway as production-ready until it has been verified against the provider sandbox or live account.",
-  "addons.maturity.local": "Panel-only",
-  "addons.maturity.mock": "Mock-tested only",
-  "addons.maturity.sandbox": "Sandbox-verified",
-  "addons.maturity.live": "Live-verified",
-  "addons.maturity_hint": "Die Provider-HTTP-Aufrufe dieses Add-ons sind nur durch Offline-Mock-Tests abgedeckt. Nicht als produktionsreif behandeln, bis Sandbox oder Live geprüft wurde.",
+  "addons.maturity.local": "Nur Panel",
+  "addons.maturity.mock": "Nur Mock-getestet",
+  "addons.maturity.sandbox": "Sandbox-verifiziert",
+  "addons.maturity.live": "Live-verifiziert",
+  "addons.maturity_hint": "Provider-HTTP für dieses Addon ist nur durch Offline-Mock-Tests abgedeckt. Nicht als produktionsreif behandeln, bis Sandbox- oder Live-Verifikation vorliegt.",
   "mass.sync": "Sync with registrar",
   "quotes.edit": "Angebot bearbeiten",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
@@ -6672,5 +6672,9 @@
   "mail_http.active": "Active mailer",
   "mail_http.test": "Send a test message",
   "mail_http.test_hint": "Uses the saved HTTP provider settings.",
-  "mail_http.bounce_url": "Bounce webhook URL"
+  "mail_http.bounce_url": "Bounce webhook URL",
+  "domains.dns_sync": "Vom Registrar synchronisieren",
+  "domains.dns_sync_hint": "Lokale Zone durch die beim Registrar oder DNS-Host veröffentlichten Einträge ersetzen.",
+  "domains.dns_cloudflare_hint": "Cloudflare DNS unterstützt A, AAAA, CNAME, MX, TXT, SRV, CAA und NS. URL/FRAME-Weiterleitungen werden nicht an Cloudflare veröffentlicht.",
+  "domains.dns_host_hint": "Dieser Anbieter ist ein DNS-Host: Verlängerung, Transfer, Sperre und WHOIS-Privatsphäre übernimmt Ihr Domain-Registrar."
 }

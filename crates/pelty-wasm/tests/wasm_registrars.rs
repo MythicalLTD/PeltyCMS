@@ -467,6 +467,77 @@ mod registrars {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn cloudflare_dns_flow() {
+        let (r, t) = reg(
+            "cloudflare",
+            json!({"api_token": "tok", "account_id": "acc"}),
+        );
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        assert!(!r.available("pelty.dev").await.unwrap());
+        t.push(200, r#"{"success":true,"result":[]}"#);
+        assert!(r.available("fresh.dev").await.unwrap());
+        t.push(200, r#"{"success":true,"result":{"id":"zid2"}}"#);
+        r.register("fresh.dev", 1, "", &contact(), &[])
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_str(&t.requests()[2].body).unwrap();
+        assert_eq!(body["account"]["id"], "acc");
+        assert!(matches!(
+            r.renew("fresh.dev", 1, "").await,
+            Err(RegistrarError::Unsupported)
+        ));
+        assert!(matches!(
+            r.transfer("fresh.dev", "epp", "").await,
+            Err(RegistrarError::Unsupported)
+        ));
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"r1","type":"A","name":"pelty.dev","content":"9.9.9.9","ttl":300}],"result_info":{"total_pages":1}}"#,
+        );
+        assert_eq!(r.get_dns("pelty.dev").await.unwrap()[0].value, "9.9.9.9");
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"old","type":"A","name":"pelty.dev","content":"1.1.1.1","ttl":300}],"result_info":{"total_pages":1}}"#,
+        );
+        t.push(200, r#"{"success":true,"result":{}}"#);
+        r.replace_dns(
+            "pelty.dev",
+            &[pelty_provisioning::registrar::DnsZoneRecord {
+                rtype: "TXT".into(),
+                host: "@".into(),
+                value: "v=spf1 -all".into(),
+                ttl: 600,
+                priority: None,
+            }],
+        )
+        .await
+        .unwrap();
+        assert!(t
+            .requests()
+            .last()
+            .unwrap()
+            .url
+            .contains("/dns_records/batch"));
+        t.push(
+            200,
+            r#"{"success":true,"result":[{"id":"zid1","name":"pelty.dev"}]}"#,
+        );
+        t.push(200, r#"{"success":true,"result":{"status":"active"}}"#);
+        r.set_dnssec("pelty.dev", true).await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn centralnic_flow() {
         let (r, t) = reg(
             "centralnic",

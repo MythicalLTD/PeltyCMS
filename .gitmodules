@@ -226,3 +226,11 @@
 	path = extensions/addons/reg-opensrs
 	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
 	branch = main
+[submodule "extensions/addons/prov-cyberpanel"]
+	path = extensions/addons/prov-cyberpanel
+	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
+	branch = main
+[submodule "extensions/addons/prov-plesk"]
+	path = extensions/addons/prov-plesk
+	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
+	branch = main

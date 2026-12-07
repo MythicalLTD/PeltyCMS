@@ -6500,11 +6500,11 @@
   "gateways.maturity.sandbox": "Verificat în sandbox",
   "gateways.maturity.live": "Verificat live",
   "gateways.maturity_hint": "Apelurile către furnizor sunt acoperite doar de teste HTTP mock offline. Nu considera acest gateway gata de producție până nu este verificat în sandbox-ul sau contul live al furnizorului.",
-  "addons.maturity.local": "Doar în panou",
+  "addons.maturity.local": "Doar panou",
   "addons.maturity.mock": "Doar teste mock",
   "addons.maturity.sandbox": "Verificat în sandbox",
   "addons.maturity.live": "Verificat live",
-  "addons.maturity_hint": "Apelurile HTTP ale acestui addon sunt acoperite doar de teste mock offline. Nu îl considera gata de producție până la verificarea în sandbox sau live.",
+  "addons.maturity_hint": "HTTP-ul către provider pentru acest addon e acoperit doar de teste mock offline. Nu îl trata ca gata de producție până la verificare sandbox sau live.",
   "mass.sync": "Sincronizează cu registrarul",
   "quotes.edit": "Editează oferta",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
@@ -6672,5 +6672,9 @@
   "mail_http.active": "Active mailer",
   "mail_http.test": "Send a test message",
   "mail_http.test_hint": "Uses the saved HTTP provider settings.",
-  "mail_http.bounce_url": "Bounce webhook URL"
+  "mail_http.bounce_url": "Bounce webhook URL",
+  "domains.dns_sync": "Sincronizează de la registrar",
+  "domains.dns_sync_hint": "Înlocuiește zona locală cu înregistrările publicate acum la registrar sau gazda DNS.",
+  "domains.dns_cloudflare_hint": "Cloudflare DNS acceptă A, AAAA, CNAME, MX, TXT, SRV, CAA și NS. Redirectările URL/FRAME nu sunt publicate la Cloudflare.",
+  "domains.dns_host_hint": "Acest provider este gazdă DNS: reînnoirea, transferul, lock-ul și confidențialitatea WHOIS le face registrarul de domenii."
 }

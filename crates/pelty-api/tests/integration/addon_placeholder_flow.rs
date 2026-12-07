@@ -226,3 +226,9 @@ async fn upload_replaces_builtin_placeholder() {
         }
     }
 }
+    // An installation with products keeps its addon ids untouched.
+    // Ignore source/hash/enabled: parallel suites may upload zips or flip toggles
+    // on the shared pool while this migration re-seeds builtins.
+    let before: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
+        .fetch_all(&s.pool)
+        let after: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
