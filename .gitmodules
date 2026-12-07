@@ -58,10 +58,6 @@
 	path = extensions/addons/prov-cpanel
 	url = https://github.com/PeltyCMS/addon-provisioning-cpanel.git
 	branch = main
-[submodule "extensions/addons/prov-cyberpanel"]
-	path = extensions/addons/prov-cyberpanel
-	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
-	branch = main
 [submodule "extensions/addons/prov-digitalocean"]
 	path = extensions/addons/prov-digitalocean
 	url = https://github.com/PeltyCMS/addon-provisioning-digitalocean.git
