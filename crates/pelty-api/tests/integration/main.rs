@@ -234,3 +234,4 @@ mod marketing_opt_out_flow;
 mod client_language_flow;
 mod ticket_tags_flow;
 mod client_vat_taxid_flow;
+mod client_login_alerts_flow;

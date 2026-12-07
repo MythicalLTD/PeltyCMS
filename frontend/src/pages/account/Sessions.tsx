@@ -4,6 +4,8 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { ListCard } from "@/components/ListPage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ConsentCard } from "@/components/account/ConsentCard";
 import { PrivacyCard } from "@/components/account/PrivacyCard";
 import { SecurityQuestionCard } from "@/components/account/SecurityQuestions";
@@ -13,6 +15,7 @@ import { PasswordChangeCard } from "@/components/account/PasswordChangeCard";
 import { LinkedAccountsCard } from "@/components/account/LinkedAccountsCard";
 import { ProfilePictureCard } from "@/components/account/ProfilePictureCard";
 import { api } from "@/lib/api";
+import { isStaff, useMe } from "@/lib/auth";
 import { formatDateTime, parseUserAgent } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -35,6 +38,7 @@ export function groupSessions(items: Session[]): SessionGroup[] {
 
 export function SessionsPage() {
   const { t, lang } = useI18n();
+  const { data: me } = useMe();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["sessions"], queryFn: () => api<{ items: Session[] }>("/auth/sessions") });
   const revoke = useMutation({
@@ -59,6 +63,7 @@ export function SessionsPage() {
     <TwoFactorCard />
     <PasskeysCard />
     <SecurityQuestionCard />
+    {!isStaff(me) && <LoginAlertsCard />}
     <LinkedAccountsCard />
     <ConsentCard />
     <PrivacyCard />
@@ -109,5 +114,36 @@ function LoginHistoryCard() {
         ]}
       />
     </div>
+  );
+}
+
+function LoginAlertsCard() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["account", "login-alerts"],
+    queryFn: () => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts"),
+  });
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts", { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => qc.setQueryData(["account", "login-alerts"], r),
+  });
+  const on = !!data && (data.forced || data.enabled);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("sessions.login_alerts")}</CardTitle>
+        <CardDescription>{data?.forced ? t("sessions.login_alerts_forced") : t("sessions.login_alerts_hint")}</CardDescription>
+      </CardHeader>
+      <div className="flex min-h-11 items-center justify-between gap-3 px-6 pb-6">
+        <Label htmlFor="login-alerts">{t("sessions.login_alerts")}</Label>
+        <Switch
+          id="login-alerts"
+          disabled={!data || save.isPending || data.forced}
+          checked={on}
+          onCheckedChange={(v) => save.mutate(v)}
+        />
+      </div>
+    </Card>
   );
 }

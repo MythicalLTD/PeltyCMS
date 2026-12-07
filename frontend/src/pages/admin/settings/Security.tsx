@@ -376,3 +376,5 @@ function TrustedProxiesCard() {
     </Card>
   );
 }
+interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean; client_login_alerts: boolean }
+            {(["require_upper", "require_lower", "require_digit", "require_symbol", "login_alerts", "client_login_alerts"] as const).map((k) => (

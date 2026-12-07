@@ -7545,5 +7545,14 @@
   "audit.event.ticket.tag_deleted": "Ticket tag deleted",
   "profile.tax_id_hint": "Local tax / company registration number (shown on invoices).",
   "profile.tax_edit": "Edit tax IDs",
-  "profile.tax_edit_help": "Tax ID and EU VAT number appear on invoices when set."
+  "profile.tax_edit_help": "Tax ID and EU VAT number appear on invoices when set.",
+  "security.client_login_alerts": "Alertă la fiecare autentificare client de pe un IP nou",
+  "sessions.login_alerts": "Alerte de autentificare",
+  "sessions.login_alerts_hint": "Trimite-mi un email când contul meu se autentifică de pe o adresă IP nouă.",
+  "sessions.login_alerts_forced": "Furnizorul tău te anunță prin email la fiecare autentificare de pe un IP nou.",
+  "email.name.client_login_alert": "Autentificare client de pe un IP nou",
+  "email.client_login_alert.subject": "Autentificare nouă în contul tău",
+  "email.client_login_alert.body": "Salut,\n\nContul {{email}} tocmai s-a autentificat de pe o adresă IP nouă: {{ip}}\nLocație: {{location}}\nBrowser: {{user_agent}}\nOra (UTC): {{time}}\n\nDacă nu ai fost tu, schimbă parola și revocă sesiunea din Sesiuni imediat.\n\n{{company}}",
+  "audit.event.account.login_alerts_updated": "Preferința pentru alerte de autentificare actualizată",
+  "audit.event.auth.login_new_ip": "Autentificare de pe un IP nou"
 }

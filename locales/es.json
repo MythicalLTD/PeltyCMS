@@ -7545,5 +7545,14 @@
   "audit.event.ticket.tag_deleted": "Ticket tag deleted",
   "profile.tax_id_hint": "Local tax / company registration number (shown on invoices).",
   "profile.tax_edit": "Edit tax IDs",
-  "profile.tax_edit_help": "Tax ID and EU VAT number appear on invoices when set."
+  "profile.tax_edit_help": "Tax ID and EU VAT number appear on invoices when set.",
+  "security.client_login_alerts": "Alert on every client sign-in from a new IP",
+  "sessions.login_alerts": "Login alerts",
+  "sessions.login_alerts_hint": "Email me when my account signs in from a new IP address.",
+  "sessions.login_alerts_forced": "Your provider emails you on every sign-in from a new IP address.",
+  "email.name.client_login_alert": "Client sign-in from a new IP",
+  "email.client_login_alert.subject": "New sign-in to your account",
+  "email.client_login_alert.body": "Hi,\n\nYour account {{email}} just signed in from a new IP address: {{ip}}\nLocation: {{location}}\nBrowser: {{user_agent}}\nTime (UTC): {{time}}\n\nIf this was not you, change your password and revoke the session under Sessions right away.\n\n{{company}}",
+  "audit.event.account.login_alerts_updated": "Login alerts preference updated",
+  "audit.event.auth.login_new_ip": "Sign-in from a new IP"
 }

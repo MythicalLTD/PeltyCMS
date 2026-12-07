@@ -29,6 +29,21 @@ pub const TEMPLATES: &[TemplateDef] = &[
         ],
     },
     TemplateDef {
+        name: "client_login_alert",
+        vars: &[
+            "email",
+            "ip",
+            "location",
+            "city",
+            "region",
+            "country",
+            "country_name",
+            "user_agent",
+            "time",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "password_reset",
         vars: &["name", "link", "expires_minutes", "company"],
     },

@@ -23,15 +23,9 @@ The client secret is stored encrypted and never returned. Duo redirects back to 
 
 ## Security policy
 
-Admin → Security → **Security** sets the staff policy below. Empty values mean "off". Password min length and complexity here apply to **staff** accounts; client passwords use the separate client policy.
+Admin → Security → **Security** sets the policy below. Empty values mean "off".
 
 {{fields:crates/pelty-auth/src/policy.rs:SecurityPolicy}}
-
-## Client password policy
-
-Admin → Security → **Security** also sets client password rules (registration, password reset, sub-accounts, and passwords staff set when creating a client). These are independent of the staff policy so you can require stronger staff passwords without the same rules for every customer.
-
-{{fields:crates/pelty-auth/src/policy.rs:ClientPasswordPolicy}}
 
 ## Step-up (sudo mode)
 
@@ -52,27 +46,17 @@ Behind a reverse proxy, make sure the real client address reaches PeltyCMS, or e
 
 ## Sessions, sign-in history and audit
 
-**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified.
+**Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. With `client_login_alerts` on, every client gets the same alert; otherwise each client can opt in under **Sessions**. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
 
-### Login as client
-
-From a customer workspace (or a sub-account row), staff with `customers.manage` / `users.manage` can **Sign in as client**. PeltyCMS:
-
-- Starts a short-lived client session and keeps the staff session in a return cookie.
-- Writes `admin.impersonation_started` (and `admin.impersonation_denied` when refused).
-- Shows a sticky banner in the client area and on the public site while impersonating, with **Return to admin**.
-- On exit, revokes the client session, writes `admin.impersonation_ended` (including whether the staff session was restored), and returns to that customer's workspace when known.
-
-The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined (WHMCS-style admin activity log):
+The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
 
 - **Search**: free text over the action, target and details (metadata).
 - **Action**: a prefix such as `invoice.` or `auth.`, or one exact action; the picker lists the actions that occur, with their counts.
-- **Admin**: pick a staff member (`admin_id`). Clicking an actor in the list sets this filter. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
-- **Client**: customer UUID, or e-mail / organization / last-name prefix (`client` / `client_id`). Matches the customer row, their owner acting, `metadata.customer_id`, and invoices, services, tickets and domains they own.
+- **Actor**: e-mail substring, or click an actor in the list. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
 - **IP**: a full address or a prefix (`10.0.`). **Target**: an exact id. Click either in the list to filter by it.
 - **From / To**: whole days in UTC, both inclusive. The API also accepts RFC 3339 timestamps.
 
-Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` and on `GET /api/v1/admin/audit-logs/export.csv`. Staff names for the Admin picker come from `GET /api/v1/admin/audit-logs/admins` (also `audit.read` only).
+Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` (`action`, `actor`, `actor_id`, `target`, `ip`, `q`, `from`, `to`, `system`) and on `GET /api/v1/admin/audit-logs/export.csv`.
 
 ## Single sign-on
 
@@ -130,13 +114,7 @@ Set any heuristic's score to 0 to switch it off. The connection country comes fr
 
 ### HTTP fraud network (optional)
 
-Choose an **HTTP fraud provider** under Admin → Fraud:
-
-- **Custom JSON endpoint** — POST order context as JSON; the response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Send an optional Bearer API key.
-- **MaxMind minFraud** — posts to the Score API (public URL when the hook URL is empty) with `accountId:licenseKey` Basic auth and maps `risk_score` into the order score.
-- **FraudLabs Pro** — posts form-encoded Screen Order fields (WHMCS-compatible) to the public Screen API when the URL is empty, maps `fraudlabspro_score` into the order score, and treats the same API error codes WHMCS fails on as hook errors.
-
-Failures are ignored (fail-open) so an outage never blocks sales.
+Set **HTTP fraud hook URL** (and optional API key) to POST each screened order as JSON to MaxMind minFraud, FraudLabs Pro, or any custom scorer. The response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Failures are ignored (fail-open) so an outage never blocks sales.
 
 ### Review queue
 

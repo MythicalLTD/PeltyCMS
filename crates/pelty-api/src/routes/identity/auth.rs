@@ -29,6 +29,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/auth/sessions/{id}", delete(revoke_session))
         .route("/auth/locale", put(set_locale))
+        .route(
+            "/account/login-alerts",
+            get(get_login_alerts).put(put_login_alerts),
+        )
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -484,21 +488,28 @@ pub async fn set_locale(
     Ok(r)
 }
 
-/// Staff sign-in from an IP never used before: audit + `user.login_alert`
-/// event (mail templates / addons can react). Best effort, never blocks login.
+/// Sign-in from an IP never used before: audit + `user.login_alert` event
+/// (mail templates / addons can react). Staff when `login_alerts` is on;
+/// clients when they opted in or `client_login_alerts` forces it. Best
+/// effort, never blocks login.
 async fn login_alert(s: &AppState, user: Uuid, session: Uuid, ip: Option<&str>, ua: Option<&str>) {
     let Some(ip) = ip else { return };
     let Ok(pol) = pelty_auth::policy::load(&s.pool).await else {
         return;
     };
-    if !pol.login_alerts {
-        return;
-    }
     let staff = pelty_database::users::permissions(&s.pool, user)
         .await
         .map(|p| p.iter().any(|x| x == "admin.access"))
         .unwrap_or(false);
-    if !staff
+    let enabled = if staff {
+        pol.login_alerts
+    } else {
+        pol.client_login_alerts
+            || pelty_database::users::login_alerts(&s.pool, user)
+                .await
+                .unwrap_or(false)
+    };
+    if !enabled
         || pelty_database::sessions::seen_ip(&s.pool, user, ip, session)
             .await
             .unwrap_or(true)
@@ -559,9 +570,14 @@ async fn login_alert(s: &AppState, user: Uuid, session: Uuid, ip: Option<&str>, 
             "country_name".into(),
             geo.country_name.clone().unwrap_or_else(|| "-".into()),
         );
+        let template = if staff {
+            "admin_login_alert"
+        } else {
+            "client_login_alert"
+        };
         if let Err(e) = crate::mail::enqueue(
             s,
-            "admin_login_alert",
+            template,
             u.locale.as_deref().unwrap_or("en"),
             &u.email,
             v,
@@ -571,4 +587,42 @@ async fn login_alert(s: &AppState, user: Uuid, session: Uuid, ip: Option<&str>, 
             tracing::error!(error = %e, "could not queue login alert");
         }
     }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct LoginAlertsBody {
+    pub enabled: bool,
+}
+
+#[utoipa::path(get, path = "/api/v1/account/login-alerts", responses((status = 200), (status = 401)))]
+pub async fn get_login_alerts(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
+    let enabled = pelty_database::users::login_alerts(&s.pool, u.user_id).await?;
+    let forced = pelty_auth::policy::load(&s.pool)
+        .await
+        .map(|p| p.client_login_alerts)
+        .unwrap_or(false);
+    Ok(Json(json!({ "enabled": enabled, "forced": forced })))
+}
+
+#[utoipa::path(put, path = "/api/v1/account/login-alerts", request_body = LoginAlertsBody, responses((status = 200), (status = 401)))]
+pub async fn put_login_alerts(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Json(b): Json<LoginAlertsBody>,
+) -> ApiResult<Json<Value>> {
+    pelty_database::users::set_login_alerts(&s.pool, u.user_id, b.enabled).await?;
+    let _ = pelty_database::audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "account.login_alerts_updated",
+        None,
+        u.ip.as_deref(),
+        json!({ "enabled": b.enabled }),
+    )
+    .await;
+    let forced = pelty_auth::policy::load(&s.pool)
+        .await
+        .map(|p| p.client_login_alerts)
+        .unwrap_or(false);
+    Ok(Json(json!({ "enabled": b.enabled, "forced": forced })))
 }

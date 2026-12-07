@@ -35,6 +35,8 @@ pub struct SecurityPolicy {
     pub password_max_age_days: Option<i64>,
     /// Audit + notify on staff sign-ins from a new IP address.
     pub login_alerts: bool,
+    /// Force login alerts for every client (overrides per-user opt-in).
+    pub client_login_alerts: bool,
 }
 
 impl Default for SecurityPolicy {
@@ -51,6 +53,7 @@ impl Default for SecurityPolicy {
             admin_reauth_minutes: None,
             password_max_age_days: None,
             login_alerts: true,
+            client_login_alerts: false,
         }
     }
 }
@@ -99,6 +102,7 @@ impl SecurityPolicy {
             admin_reauth_minutes: reauth,
             password_max_age_days: max_age,
             login_alerts: b("login_alerts", d.login_alerts),
+            client_login_alerts: b("client_login_alerts", d.client_login_alerts),
         })
     }
 
@@ -115,6 +119,7 @@ impl SecurityPolicy {
             "admin_reauth_minutes": self.admin_reauth_minutes,
             "password_max_age_days": self.password_max_age_days,
             "login_alerts": self.login_alerts,
+            "client_login_alerts": self.client_login_alerts,
         })
     }
 
@@ -330,14 +335,15 @@ mod tests {
         assert!(p.check_password("Zebra-Quartz-Pine", "a@b.c").is_err()); // no digit
         assert!(p.check_password("Zebra-Quartz-9", "a@b.c").is_ok());
         assert!(p.check_password("Zebra9Quar", "a@b.c").is_err()); // no symbol
-        let a = SecurityPolicy::from_value(&json!({"admin_reauth_minutes": 15, "password_max_age_days": 90, "login_alerts": false})).unwrap();
+        let a = SecurityPolicy::from_value(&json!({"admin_reauth_minutes": 15, "password_max_age_days": 90, "login_alerts": false, "client_login_alerts": true})).unwrap();
         assert_eq!(
             (
                 a.admin_reauth_minutes,
                 a.password_max_age_days,
-                a.login_alerts
+                a.login_alerts,
+                a.client_login_alerts
             ),
-            (Some(15), Some(90), false)
+            (Some(15), Some(90), false, true)
         );
         assert_eq!(SecurityPolicy::from_value(&a.to_value()).unwrap(), a);
         assert!(SecurityPolicy::from_value(&json!({"admin_reauth_minutes": 0})).is_err());
