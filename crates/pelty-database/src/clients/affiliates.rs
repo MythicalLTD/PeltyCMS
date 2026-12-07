@@ -18,12 +18,15 @@ pub struct AffiliateSettings {
     /// Smallest amount an affiliate may request per payout. `0` disables the floor.
     #[schema(value_type = String)]
     pub min_payout: Decimal,
+    /// When true, marking a payout paid also credits the affiliate's client account.
+    pub pay_to_credit: bool,
 }
 
 impl Default for AffiliateSettings {
     fn default() -> Self {
         Self {
             min_payout: Decimal::ZERO,
+            pay_to_credit: false,
         }
     }
 }
@@ -208,6 +211,16 @@ pub async fn commissions(pool: &PgPool, affiliate_id: Uuid) -> AppResult<Vec<Com
 
 const PCOLS: &str = "p.id, p.affiliate_id, u.email::text AS email, p.currency::text AS currency, p.amount, p.status, p.note, p.created_at";
 
+pub async fn payout_by_id(pool: &PgPool, id: Uuid) -> AppResult<Option<Payout>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {PCOLS} FROM affiliate_payouts p JOIN affiliates a ON a.id = p.affiliate_id JOIN users u ON u.id = a.user_id WHERE p.id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn payouts(pool: &PgPool, affiliate_id: Option<Uuid>) -> AppResult<Vec<Payout>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {PCOLS} FROM affiliate_payouts p JOIN affiliates a ON a.id = p.affiliate_id JOIN users u ON u.id = a.user_id
@@ -286,7 +299,12 @@ pub async fn request_payout(
 /// Transitions: `requested` → `approved` | `paid` | `rejected`;
 /// `approved` → `paid` | `rejected`. Direct `requested` → `paid` remains
 /// allowed so staff can pay in one step.
-pub async fn process_payout(pool: &PgPool, id: Uuid, status: &str, note: &str) -> AppResult<()> {
+pub async fn process_payout(
+    pool: &PgPool,
+    id: Uuid,
+    status: &str,
+    note: &str,
+) -> AppResult<Payout> {
     if !matches!(status, "approved" | "paid" | "rejected") || note.len() > 1000 {
         return Err(AppError::Validation("error.validation"));
     }
@@ -320,7 +338,23 @@ pub async fn process_payout(pool: &PgPool, id: Uuid, status: &str, note: &str) -
             None => AppError::NotFound,
         });
     }
-    Ok(())
+    payout_by_id(pool, id)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+/// Affiliate owner contact for mail and credit.
+pub async fn affiliate_contact(
+    pool: &PgPool,
+    affiliate_id: Uuid,
+) -> AppResult<Option<(Uuid, String, Option<String>)>> {
+    sqlx::query_as(
+        "SELECT a.user_id, u.email::text, u.locale FROM affiliates a JOIN users u ON u.id = a.user_id WHERE a.id = $1",
+    )
+    .bind(affiliate_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// (email, locale) of active users that hold `perm` through a role.

@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Aplică penalitate după (zile)",
   "admin.overdue.late_fee_fixed": "Penalitate, sumă fixă",
   "admin.overdue.late_fee_percent": "Penalitate, procent din sold",
-  "admin.overdue.late_fee_percent_hint": "Se adaugă sumei fixe. Taxa este facturată ca notă de debit legată de factura restantă.",
+  "admin.overdue.late_fee_percent_hint": "Se adaugă la suma fixă. Penalitatea se facturează separat.",
   "admin.overdue.ran": "Gata: {reminders} mementouri, {late_fees} penalități, {suspended} suspendate.",
   "admin.overdue.reminder_days": "Zile pentru mementouri",
   "admin.overdue.reminder_days_hint": "Zile după scadență, separate prin virgulă, ex. 1, 7, 14",
@@ -7771,5 +7771,7 @@
   "fraud.rule.http:fraudlabspro_score": "FraudLabs score",
   "fraud.rule.http:fraudlabspro_status": "FraudLabs status",
   "fraud.rule.http:risk_score": "MaxMind risk score",
-  "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided."
+  "admin.overdue.ran_extended": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended, {terminated} terminated, {voided} voided.",
+  "affiliate.pay_to_credit": "Credit account on payout",
+  "affiliate.pay_to_credit_help": "When enabled, marking a payout paid adds the amount to the affiliate's client account credit."
 }

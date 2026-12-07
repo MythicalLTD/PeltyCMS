@@ -237,6 +237,14 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["affiliate", "amount", "link", "company"],
     },
     TemplateDef {
+        name: "affiliate_payout_paid",
+        vars: &["affiliate", "amount", "link", "company"],
+    },
+    TemplateDef {
+        name: "affiliate_payout_rejected",
+        vars: &["affiliate", "amount", "reason", "link", "company"],
+    },
+    TemplateDef {
         name: "client_signup",
         vars: &["name", "email", "link", "company"],
     },
