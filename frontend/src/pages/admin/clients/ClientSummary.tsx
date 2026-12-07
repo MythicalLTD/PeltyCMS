@@ -27,6 +27,7 @@ import { api } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
+import { TaxExemptBadge, TaxExemptToggle } from "@/components/billing/TaxExemptToggle";
 
 /** A keyed workspace prevents drafts, pagination, and old customer data crossing identities. */
 export function AdminClientSummaryPage() {
@@ -58,7 +59,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="sticky top-0 z-10 rounded-xl border bg-background/95 p-4 shadow-sm backdrop-blur">
-        <PageHeader title={displayName(c)} description={<span className="flex flex-wrap items-center gap-2"><span className="break-all">{c.email}</span><StatusBadge status={c.status} />{!manage && <Badge variant="secondary">{tCode("workspace.read_only")}</Badge>}</span>} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={q.isFetching} onClick={() => void refresh()}><ArrowClockwiseIcon className={q.isFetching ? "animate-spin" : ""} />{tCode("workspace.refresh")}</Button>{manage && <><ClientAccountActions customerId={c.id} closed={c.status === "closed"} /><CustomerKycDialog customerId={c.id} label={tCode("workspace.kyc")} /></>}{access.finance && access.manage_customer && <CreditDialog customerId={c.id} currency={c.currency} />}</div>} />
+        <PageHeader title={displayName(c)} description={<span className="flex flex-wrap items-center gap-2"><span className="break-all">{c.email}</span><StatusBadge status={c.status} /><TaxExemptBadge exempt={c.tax_exempt} />{!manage && <Badge variant="secondary">{tCode("workspace.read_only")}</Badge>}</span>} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={q.isFetching} onClick={() => void refresh()}><ArrowClockwiseIcon className={q.isFetching ? "animate-spin" : ""} />{tCode("workspace.refresh")}</Button>{manage && <><ClientAccountActions customerId={c.id} closed={c.status === "closed"} /><CustomerKycDialog customerId={c.id} label={tCode("workspace.kyc")} /></>}{access.finance && access.manage_customer && <CreditDialog customerId={c.id} currency={c.currency} />}</div>} />
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">{c.organization && <span>{c.organization}</span>}{c.phone && <span>{c.phone}</span>}<span>{c.country}</span><span>{tCode("workspace.customer_since")} {formatDate(c.created_at, lang)}</span>{access.services && <span>{d.counts.services_active} / {d.counts.services_total} {tCode("workspace.active_services")}</span>}{access.support && <span>{d.counts.tickets_open} {tCode("workspace.open_tickets")}</span>}</div>
       </div>
       {q.isError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive">{tCode("workspace.refresh_error")}<Button variant="outline" size="sm" onClick={() => void refresh()}>{tCode("workspace.retry")}</Button></div>}
@@ -68,9 +69,18 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         {tab !== "overview" && <BoundedListNotice meta={d.meta[tab === "operations" ? "failures" : tab]} />}
         {tab === "summary" && <TabsContent value="summary" className="grid gap-4 pt-2 lg:grid-cols-2"><Replaceable section="tab-summary" ctx={{ customer_id: c.id, status: c.status }}>
           <Card><CardHeader><CardTitle>{t("client.tab.profile")}</CardTitle></CardHeader>
-            <CardContent className="grid gap-1 text-sm">
-              {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone, c.tax_id].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
-              <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
+            <CardContent className="grid gap-3 text-sm">
+              <div className="grid gap-1">
+                {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone, c.tax_id].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
+                {c.vat_number ? <div><span className="text-muted-foreground">{t("billing.vat_number")}: </span><span className="font-mono text-xs">{c.vat_number}</span></div> : null}
+                <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
+              </div>
+              {manage ? <TaxExemptToggle customerId={c.id} exempt={!!c.tax_exempt} /> : (
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground">{t("billing.tax_exempt")}</span>
+                  {c.tax_exempt ? <TaxExemptBadge exempt /> : <span>{t("content.no")}</span>}
+                </div>
+              )}
             </CardContent>
           </Card>
           {manage && <VerifySecurityAnswerCard customerId={c.id} />}

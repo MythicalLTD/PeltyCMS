@@ -15,8 +15,6 @@ import { ProductOptionsDialog } from "@/pages/admin/catalog/ConfigOptions";
 import { ProductCheckoutFieldsDialog } from "@/pages/admin/catalog/CheckoutFields";
 import { ProductModuleDialog, ServiceProvisioningDialog } from "@/pages/admin/infra/Servers";
 import { AdminPlanChangeDialog } from "@/pages/admin/catalog/ServicePlan";
-import { Badge } from "@/components/ui/badge";
-import { toast } from "sonner";
 import { UserAvatar } from "@/components/account/UserAvatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCrumb } from "@/lib/crumb";
@@ -52,6 +50,7 @@ import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { ManualOrderDialog } from "../catalog/OrderDetail";
 import { InvoiceActions, InvoiceNotesCard, VatVerifyButton } from "@/components/billing/InvoiceOps";
+import { TaxExemptToggle } from "@/components/billing/TaxExemptToggle";
 
 /** Mutation helper: POST, then refresh the given cache prefix; errors are translated. */
 function useAction(prefix: string[]) {
@@ -87,13 +86,7 @@ function StatusFilter({ value, onChange, options }: { value: string; onChange: (
 
 export function AdminCustomersPage() {
   const { t, tCode, lang } = useI18n();
-  const qc = useQueryClient();
   const [q, setQ] = useState("");
-  const exempt = useMutation({
-    mutationFn: (c: Customer) => api<Customer>(`/admin/customers/${c.id}`, { method: "PATCH", body: { tax_exempt: !c.tax_exempt } }),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["admin", "customers"] }); },
-    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
-  });
   const path = `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ""}`;
   const sel = useSelection();
   const nav = useNavigate();
@@ -115,11 +108,12 @@ export function AdminCustomersPage() {
         { header: t("admin.users.email"), cell: (c) => <span className="flex min-w-0 items-center gap-2.5"><UserAvatar size="sm" className="size-8" userId={c.owner_user_id} version={c.owner_avatar_version} name={`${c.first_name} ${c.last_name}`.trim() || c.organization} email={c.email} /><Link className="truncate hover:underline" to={`/admin/customers/${c.id}`}>{c.email}</Link></span>, primary: true },
         { header: t("billing.name"), cell: (c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.organization || "-" },
         { header: t("billing.country"), cell: (c) => c.country || "-" },
-        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}</span> },
+        { header: t("billing.tax_exempt"), cell: (c) => <TaxExemptToggle customerId={c.id} exempt={!!c.tax_exempt} compact /> },
         { header: t("billing.currency"), cell: (c) => c.currency },
         { header: t("billing.status"), cell: (c) => <StatusBadge status={c.status} /> },
         { header: t("admin.users.created"), cell: (c) => formatDate(c.created_at, lang) },
-        { header: "", cell: (c) => <div className="flex flex-wrap justify-end gap-2"><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /><Button size="sm" variant="outline" disabled={exempt.isPending} onClick={() => exempt.mutate(c)}>{c.tax_exempt ? t("admin.tax.remove_exempt") : t("admin.tax.make_exempt")}</Button></div> },
+        { header: "", cell: (c) => <div className="flex flex-wrap justify-end gap-2"><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /></div> },
       ]}
     />
     </div>

@@ -487,12 +487,12 @@ pub async fn admin_update(
         "customer.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status }),
+        json!({ "status": b.status, "tax_exempt": b.tax_exempt }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "customer.updated",
-        json!({ "customer_id": id, "by_staff": true, "status": b.status }),
+        json!({ "customer_id": id, "by_staff": true, "status": b.status, "tax_exempt": b.tax_exempt }),
     ));
     Ok(Json(json!(c)))
 }
