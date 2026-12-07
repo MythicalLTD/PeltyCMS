@@ -7014,5 +7014,12 @@
   "ops.widget.expiring_domains": "Domenii pe cale să expire",
   "support.canned_sort": "Ordine",
   "notes.pinned": "Fixat",
-  "notes.unpin": "Anulează fixarea"
+  "notes.unpin": "Anulează fixarea",
+  "recs.move_up": "Mută în sus",
+  "recs.move_down": "Mută în jos",
+  "recs.search": "Caută produse…",
+  "recs.count_upsell": "{n} upsell",
+  "recs.count_cross": "{n} cross-sell",
+  "recs.section_hint": "Leagă produse aferente pentru formularul de comandă, pagina pachetului și coș.",
+  "recs.links": "Legături"
 }

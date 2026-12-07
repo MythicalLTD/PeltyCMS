@@ -230,3 +230,13 @@ async fn bundles_and_recommendations() {
         StatusCode::OK
     );
 }
+    // Admin list badges: tallies per source product.
+        "/api/v1/admin/catalog/recommendation-counts",
+    let counts = r.body["items"].as_array().unwrap();
+    let row = counts
+        .find(|x| x["product_id"] == a)
+        .expect("counts for a");
+    assert_eq!(row["upsell"], 1);
+    assert_eq!(row["cross_sell"], 2);
+            "GET",
+            "/api/v1/admin/catalog/recommendation-counts",

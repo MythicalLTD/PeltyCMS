@@ -25,6 +25,10 @@ pub fn router() -> Router<AppState> {
             put(admin_update).delete(admin_delete),
         )
         .route(
+            "/admin/catalog/recommendation-counts",
+            get(admin_rec_counts),
+        )
+        .route(
             "/admin/catalog/products/{id}/recommendations",
             get(admin_recs).put(admin_set_recs),
         )
@@ -219,6 +223,16 @@ pub async fn admin_delete(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/catalog/recommendation-counts", responses((status = 200), (status = 403)))]
+pub async fn admin_rec_counts(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        json!({ "items": bundles::recommendation_counts(&s.pool).await? }),
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/catalog/products/{id}/recommendations", responses((status = 200)))]

@@ -7014,5 +7014,12 @@
   "ops.widget.expiring_domains": "Expiring domains",
   "support.canned_sort": "Sort order",
   "notes.pinned": "Pinned",
-  "notes.unpin": "Unpin"
+  "notes.unpin": "Unpin",
+  "recs.move_up": "Move up",
+  "recs.move_down": "Move down",
+  "recs.search": "Search products…",
+  "recs.count_upsell": "{n} upsell",
+  "recs.count_cross": "{n} cross-sell",
+  "recs.section_hint": "Link related products for the order form, package page, and cart.",
+  "recs.links": "Links"
 }

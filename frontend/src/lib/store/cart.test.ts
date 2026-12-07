@@ -23,3 +23,14 @@ describe("cart", () => {
     expect(recommendationSources([], "x")).toEqual(["x"]);
   });
 });
+import { bundleDiscount, crossSells, matchBundle, mergeCrossSells, moveRec, type Bundle } from "./cart";
+  it("reorders recommendation ids", () => {
+    expect(moveRec(["a", "b", "c"], 1, -1)).toEqual(["b", "a", "c"]);
+    expect(moveRec(["a", "b", "c"], 0, -1)).toEqual(["a", "b", "c"]);
+    expect(moveRec(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
+  it("merges cross-sells across products", () => {
+    expect(mergeCrossSells(
+      [{ upsell: ["x"], cross_sell: ["b", "c"] }, { upsell: [], cross_sell: ["c", "d", "a"] }],
+      ["a"],
+      3,
+    )).toEqual(["b", "c", "d"]);

@@ -451,3 +451,5 @@ import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bu
     enabled: wantRecs,
   const upsells = wantRecs && pid ? (recs?.upsell ?? []).map(byId).filter((p): p is CatalogProduct => !!p).slice(0, Math.min(2, recsMax)) : [];
   const cross = wantRecs ? crossSells(recs, cart, pid, recsMax).map(byId).filter((p): p is CatalogProduct => !!p) : [];
+import { RelatedProducts } from "@/components/store/RelatedProducts";
+        <RelatedProducts title={t("cross_sell.title")} products={cross} currency={currency} onAdd={(p) => addProduct(p, cycle)} />
