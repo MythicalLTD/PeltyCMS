@@ -1,22 +1,41 @@
-/** Public password policy returned by `GET /auth/password/requirements`. */
+import { api } from "@/lib/api";
+import type { TranslationKey } from "@/lib/i18n-core";
+
 export type PasswordRequirements = {
-  password_min_length: number;
+  min_length: number;
   require_upper: boolean;
   require_lower: boolean;
   require_digit: boolean;
   require_symbol: boolean;
 };
 
+export async function fetchPasswordRequirements(): Promise<PasswordRequirements> {
+  return api<PasswordRequirements>("/auth/password-requirements");
+}
+
+/** Build a short human hint from live policy (falls back to static copy). */
+export function passwordRequirementsHint(
+  r: PasswordRequirements | undefined,
+  fallback: string,
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+): string {
+  if (!r) return fallback;
+  const parts = [t("field.password_min_len", { n: r.min_length })];
+  if (r.require_upper) parts.push(t("field.password_need_upper"));
+  if (r.require_lower) parts.push(t("field.password_need_lower"));
+  if (r.require_digit) parts.push(t("field.password_need_digit"));
+  if (r.require_symbol) parts.push(t("field.password_need_symbol"));
+  return parts.join(" · ");
+}
+/** Public password policy returned by `GET /auth/password/requirements`. */
+  password_min_length: number;
 export const DEFAULT_PASSWORD_REQUIREMENTS: PasswordRequirements = {
   password_min_length: 12,
   require_upper: false,
   require_lower: false,
   require_digit: false,
   require_symbol: false,
-};
-
 export type PasswordStrength = "weak" | "fair" | "good" | "strong";
-
 /** Rough strength label (matches setup wizard heuristics). */
 export function passwordStrength(pw: string): PasswordStrength {
   const classes = [
@@ -30,12 +49,8 @@ export function passwordStrength(pw: string): PasswordStrength {
   if (n >= 14 && classes >= 3) return "good";
   if (n >= 12 && classes >= 2) return "fair";
   return "weak";
-}
-
 export type PasswordRuleId = "length" | "upper" | "lower" | "digit" | "symbol";
-
 export type PasswordRuleCheck = { id: PasswordRuleId; ok: boolean; required: boolean };
-
 /** Live checklist against the configured policy (required rules first). */
 export function passwordRuleChecks(pw: string, req: PasswordRequirements): PasswordRuleCheck[] {
   const hasUpper = [...pw].some((c) => c >= "A" && c <= "Z");
@@ -50,12 +65,7 @@ export function passwordRuleChecks(pw: string, req: PasswordRequirements): Passw
     { id: "symbol", ok: hasSymbol, required: req.require_symbol },
   ];
   return checks.filter((c) => c.required || c.id === "length");
-}
-
 export function passwordMeetsRequirements(pw: string, req: PasswordRequirements): boolean {
   return passwordRuleChecks(pw, req).every((c) => !c.required || c.ok);
-}
-
 export function strengthPercent(level: PasswordStrength): number {
   return { weak: 25, fair: 50, good: 75, strong: 100 }[level];
-}

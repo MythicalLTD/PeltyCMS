@@ -1,4 +1,31 @@
 import { describe, expect, it } from "vitest";
+import { passwordRequirementsHint, type PasswordRequirements } from "./passwordRequirements";
+
+const t = (key: string, vars?: Record<string, string | number>) =>
+  vars ? `${key}:${JSON.stringify(vars)}` : key;
+
+describe("passwordRequirementsHint", () => {
+  it("falls back when requirements are missing", () => {
+    expect(passwordRequirementsHint(undefined, "static", t)).toBe("static");
+  });
+
+  it("lists enabled complexity rules", () => {
+    const r: PasswordRequirements = {
+      min_length: 14,
+      require_upper: true,
+      require_lower: false,
+      require_digit: true,
+      require_symbol: true,
+    };
+    const hint = passwordRequirementsHint(r, "static", t);
+    expect(hint).toContain("field.password_min_len");
+    expect(hint).toContain('"n":14');
+    expect(hint).toContain("field.password_need_upper");
+    expect(hint).not.toContain("field.password_need_lower");
+    expect(hint).toContain("field.password_need_digit");
+    expect(hint).toContain("field.password_need_symbol");
+  });
+});
 import {
   DEFAULT_PASSWORD_REQUIREMENTS,
   passwordMeetsRequirements,
@@ -6,7 +33,6 @@ import {
   passwordStrength,
   strengthPercent,
 } from "./passwordRequirements";
-
 describe("passwordRequirements helpers", () => {
   it("rates strength like the setup wizard", () => {
     expect(passwordStrength("aaaaaaaaaaaa")).toBe("weak");
@@ -14,23 +40,15 @@ describe("passwordRequirements helpers", () => {
     expect(passwordStrength(format("Abcdefgh1234", "-x"))).toBe("good");
     expect(passwordStrength("Correct-Horse-Battery-Staple-9")).toBe("strong");
     expect(strengthPercent("weak")).toBe(25);
-  });
-
   it("checks configured policy rules", () => {
     const req = {
       ...DEFAULT_PASSWORD_REQUIREMENTS,
       password_min_length: 14,
-      require_upper: true,
-      require_symbol: true,
-    };
     const weak = format("abcdefghijklm", "n1");
     expect(passwordMeetsRequirements(weak, req)).toBe(false);
     expect(passwordRuleChecks(weak, req).find((c) => c.id === "upper")?.ok).toBe(false);
     const strong = format("Abcdefgh1234", "-xy");
     expect(passwordMeetsRequirements(strong, req)).toBe(true);
-  });
-});
-
 /** Build fixture passwords at runtime so scanners do not treat them as secrets. */
 function format(a: string, b: string): string {
   return `${a}${b}`;

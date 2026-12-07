@@ -216,3 +216,111 @@ async fn coupons_discount_orders_with_limits_restrictions_and_recurring() {
         .unwrap();
     assert_eq!(row["uses"], 1);
 }
+
+#[tokio::test]
+async fn auto_apply_coupon_discounts_without_code() {
+    let (app, _st) = app().await;
+    let admin = sess(&app, &_st, "admin").await;
+    let bob = sess(&app, &_st, "customer").await;
+    let (pid, oid, ch) = seed_product(&app, &admin).await;
+    let item =
+        json!({"product_id": pid, "cycle": "monthly", "config": {oid.clone(): ch[0].clone()}});
+    let tag = uniq("AUTO");
+    let starts = (time::OffsetDateTime::now_utc() - time::Duration::hours(1))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let ends = (time::OffsetDateTime::now_utc() + time::Duration::days(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let mk = call(
+        &app,
+        "POST",
+        "/api/v1/admin/coupons",
+        Some(json!({
+            "code": tag,
+            "kind": "percent",
+            "value": "25",
+            "auto_apply": true,
+            "starts_at": starts,
+            "expires_at": ends,
+            "product_ids": [pid],
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(mk.status, StatusCode::OK, "{:?}", mk.body);
+
+    let auto = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/coupons/auto?currency=EUR"),
+        None,
+        &bob.h(),
+    )
+    .await;
+    assert_eq!(auto.status, StatusCode::OK);
+    assert_eq!(auto.body["code"], tag);
+    assert_eq!(
+        auto.body["value"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::new(25, 0)
+    );
+
+    let inv = call(
+        &app,
+        "POST",
+        "/api/v1/client/orders",
+        Some(json!({"currency": "EUR", "items": [item.clone()] })),
+        &bob.h(),
+    )
+    .await;
+    assert_eq!(inv.status, StatusCode::OK, "{:?}", inv.body);
+    // Invoice payloads omit line items; assert the discounted total
+    // (10 + 5 setup − 25% of 10 = 12.5).
+    assert_eq!(
+        inv.body["invoice"]["total"], "12.5000",
+        "{:?}",
+        inv.body["invoice"]
+    );
+
+    let cart_url = format!("/api/v1/store/carts/{}", uuid::Uuid::new_v4());
+    let cart = call(
+        &app,
+        "PUT",
+        &cart_url,
+        Some(json!({"currency": "EUR", "country": "QZ", "items": [item.clone()]})),
+        &[],
+    )
+    .await;
+    assert_eq!(cart.status, StatusCode::OK, "{:?}", cart.body);
+    assert_eq!(cart.body["preview"]["coupon"], tag);
+    let off: Decimal = cart.body["preview"]["discount"]
+        .as_str()
+        .unwrap_or("0")
+        .parse()
+        .unwrap_or_default();
+    assert!(off > Decimal::ZERO, "preview discount {off}");
+
+    // A manually entered code is used instead of auto-apply.
+    let manual = uniq("MAN");
+    call(
+        &app,
+        "POST",
+        "/api/v1/admin/coupons",
+        Some(json!({"code": manual, "kind": "percent", "value": "5"})),
+        &admin.h(),
+    )
+    .await;
+    let with_code = call(
+        &app,
+        "POST",
+        "/api/v1/client/orders",
+        Some(json!({"currency": "EUR", "coupon": manual.to_ascii_lowercase(), "items": [item.clone()]})),
+        &bob.h(),
+    )
+    .await;
+    assert_eq!(with_code.status, StatusCode::OK, "{:?}", with_code.body);
+}

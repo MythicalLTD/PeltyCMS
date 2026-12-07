@@ -5,15 +5,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Field, FormError } from "@/components/Field";
-import { PasswordPolicyHints } from "@/components/account/PasswordPolicyHints";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Captcha } from "@/components/Captcha";
-import {
-  DEFAULT_PASSWORD_REQUIREMENTS,
-  passwordMeetsRequirements,
-  type PasswordRequirements,
-} from "@/lib/passwordRequirements";
+import { fetchPasswordRequirements, passwordRequirementsHint } from "@/lib/passwordRequirements";
 
 function useErr() {
   const { t, tCode } = useI18n();
@@ -75,21 +70,12 @@ export function ResetPasswordPage() {
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reqs = useQuery({ queryKey: ["auth", "password-requirements"], queryFn: fetchPasswordRequirements, staleTime: 60_000 });
+  const hint = passwordRequirementsHint(reqs.data, t("field.password_rules"), t);
   const mismatch = pw2.length > 0 && pw !== pw2;
-  const reqQuery = useQuery({
-    queryKey: ["auth", "password-requirements"],
-    queryFn: async () => {
-      const r = await api<{ requirements: PasswordRequirements }>("/auth/password/requirements");
-      return r.requirements ?? DEFAULT_PASSWORD_REQUIREMENTS;
-    },
-    staleTime: 60_000,
-    retry: false,
-  });
-  const requirements = reqQuery.data ?? DEFAULT_PASSWORD_REQUIREMENTS;
-  const policyOk = passwordMeetsRequirements(pw, requirements);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (pw !== pw2 || !policyOk) return;
+    if (pw !== pw2) return;
     setBusy(true);
     setError(null);
     try {
@@ -113,10 +99,9 @@ export function ResetPasswordPage() {
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
             <FormError message={error} />
-            <Field id="password" type="password" autoComplete="new-password" label={t("auth.reset.new_password")} value={pw} onChange={(e) => setPw(e.target.value)} />
-            <PasswordPolicyHints password={pw} requirements={requirements} />
+            <Field id="password" type="password" autoComplete="new-password" label={t("auth.reset.new_password")} hint={hint} value={pw} onChange={(e) => setPw(e.target.value)} />
             <Field id="password2" type="password" autoComplete="new-password" label={t("auth.reset.confirm")} value={pw2} onChange={(e) => setPw2(e.target.value)} error={mismatch ? t("auth.reset.mismatch") : undefined} />
-            <Button type="submit" disabled={busy || pw.length === 0 || pw !== pw2 || !policyOk}>{t("auth.reset.submit")}</Button>
+            <Button type="submit" disabled={busy || pw.length === 0 || pw !== pw2}>{t("auth.reset.submit")}</Button>
           </form>
         )}
         <p className="mt-4 text-center text-sm">
@@ -160,3 +145,20 @@ export function VerifyEmailPage() {
     </Card>
   );
 }
+import { PasswordPolicyHints } from "@/components/account/PasswordPolicyHints";
+import {
+  DEFAULT_PASSWORD_REQUIREMENTS,
+  passwordMeetsRequirements,
+  type PasswordRequirements,
+} from "@/lib/passwordRequirements";
+  const reqQuery = useQuery({
+    queryKey: ["auth", "password-requirements"],
+      const r = await api<{ requirements: PasswordRequirements }>("/auth/password/requirements");
+      return r.requirements ?? DEFAULT_PASSWORD_REQUIREMENTS;
+    staleTime: 60_000,
+  const requirements = reqQuery.data ?? DEFAULT_PASSWORD_REQUIREMENTS;
+  const policyOk = passwordMeetsRequirements(pw, requirements);
+    if (pw !== pw2 || !policyOk) return;
+            <Field id="password" type="password" autoComplete="new-password" label={t("auth.reset.new_password")} value={pw} onChange={(e) => setPw(e.target.value)} />
+            <PasswordPolicyHints password={pw} requirements={requirements} />
+            <Button type="submit" disabled={busy || pw.length === 0 || pw !== pw2 || !policyOk}>{t("auth.reset.submit")}</Button>
