@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billablePayload, linesNet, linesPayload, type BillableDraft } from "./BillableItems";
+import { billablePayload, linesNet, linesPayload, welcomeSelectBody, welcomeSelectValue, type BillableDraft } from "./BillableItems";
 
 const base: BillableDraft = { customer_id: "c1", description: " Setup ", quantity: "1", unit_price: "12.50", invoice_action: "hold", recur_cycle: "monthly", next_due_date: "", recur_times: "" };
 
@@ -32,5 +32,16 @@ describe("linesNet", () => {
   it("sums quantity × unit price", () => {
     expect(linesNet([{ description: "A", quantity: "2", unit_price: "10" }, { description: "B", quantity: "1", unit_price: "3.5" }])).toBe(23.5);
     expect(linesNet([{ description: "A", quantity: "x", unit_price: "10" }])).toBe(0);
+  });
+});
+
+describe("welcomeSelect", () => {
+  it("maps inherit / none / template", () => {
+    expect(welcomeSelectValue(null)).toBe("__inherit");
+    expect(welcomeSelectValue("")).toBe("__none");
+    expect(welcomeSelectValue("new_service_info")).toBe("new_service_info");
+    expect(welcomeSelectBody("__inherit")).toBeNull();
+    expect(welcomeSelectBody("__none")).toBe("");
+    expect(welcomeSelectBody("new_service_info")).toBe("new_service_info");
   });
 });

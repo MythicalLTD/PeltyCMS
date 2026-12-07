@@ -20,7 +20,7 @@ import { FormError } from "@/components/Field";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { formatDate, formatMoney, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
+import { formatDate, formatMoney, isInvoiceOverdue, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 
 interface Bank { beneficiary: string; iban: string; bic: string; bank_name: string; note: string }
@@ -89,10 +89,11 @@ export function InvoiceLines({
   );
   return (
     <>
-      {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
+      {(d.invoice.reverse_charge || d.invoice.tax_inclusive || d.invoice.customer_snapshot?.tax_exempt === true) && (
         <div className="flex flex-col gap-1 border-b px-4 py-3 text-sm text-muted-foreground" data-testid="tax-notes">
           {d.invoice.reverse_charge && <p>{t("billing.reverse_charge")}</p>}
           {d.invoice.tax_inclusive && <p>{t("billing.tax_inclusive")}</p>}
+          {d.invoice.customer_snapshot?.tax_exempt === true && <p>{t("profile.tax_exempt_notice")}</p>}
           {typeof d.invoice.customer_snapshot?.vat_number === "string" && d.invoice.customer_snapshot.vat_number && <p>{t("billing.vat_number")}: <span className="font-mono">{d.invoice.customer_snapshot.vat_number}</span></p>}
         </div>
       )}
@@ -144,8 +145,10 @@ export function ClientInvoicePage() {
   if (!data) return <PageSkeleton />;
   const inv = data.invoice;
   const m = (v: string) => formatMoney(v, inv.currency, lang);
-  const usable = applicable(creditIn(credit.data, inv.currency), data.balance);
+  const creditBal = creditIn(credit.data, inv.currency);
+  const usable = applicable(creditBal, data.balance);
   const facts: [string, string][] = [
+    [t("billing.currency"), inv.currency],
     [t("billing.issued"), formatDate(inv.issued_at, lang)],
     [t("billing.due"), formatDate(inv.due_at, lang)],
     [t("billing.paid_at"), formatDate(inv.paid_at, lang)],
@@ -167,6 +170,35 @@ export function ClientInvoicePage() {
         <AlertTitle>{t("invoice_ops.split_notice")}</AlertTitle>
         <AlertDescription>
           <Link className="underline underline-offset-2" to={`/invoices/${data.split_from}`}>{t("invoice_ops.open_split_parent")}</Link>
+        </AlertDescription>
+      </Alert>
+    )}
+    {isInvoiceOverdue(inv) && (
+      <Alert variant="destructive" data-testid="invoice-overdue">
+        <AlertTitle>{t("billing.overdue_title")}</AlertTitle>
+        <AlertDescription>{t("billing.overdue_hint")}</AlertDescription>
+      </Alert>
+    )}
+    {data.late_fee && (
+      <Alert data-testid="invoice-late-fee">
+        <AlertTitle>{t("billing.late_fee_applied")}</AlertTitle>
+        <AlertDescription>
+          <Link className="underline underline-offset-2" to={`/invoices/${data.late_fee.id}`}>
+            {t("billing.late_fee_open", { number: data.late_fee.number ?? data.late_fee.id.slice(0, 8) })}
+          </Link>
+          {data.late_fee.total && data.late_fee.currency && (
+            <span className="ml-2 tabular-nums text-muted-foreground">{formatMoney(data.late_fee.total, data.late_fee.currency, lang)}</span>
+          )}
+        </AlertDescription>
+      </Alert>
+    )}
+    {data.late_fee_for && (
+      <Alert data-testid="invoice-late-fee-for">
+        <AlertTitle>{t("billing.late_fee_for_title")}</AlertTitle>
+        <AlertDescription>
+          <Link className="underline underline-offset-2" to={`/invoices/${data.late_fee_for.id}`}>
+            {t("billing.late_fee_for_open", { number: data.late_fee_for.number ?? data.late_fee_for.id.slice(0, 8) })}
+          </Link>
         </AlertDescription>
       </Alert>
     )}
@@ -201,6 +233,11 @@ export function ClientInvoicePage() {
           <CardHeader><CardTitle>{t("billing.pay")}</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3">
             <FormError message={error} />
+            {creditBal !== "0" && (
+              <p className="text-sm text-muted-foreground" data-testid="credit-available">
+                {t("credit.available")}: <span className="tabular-nums text-foreground">{m(creditBal)}</span>
+              </p>
+            )}
             <div className="flex flex-col gap-2 [&_button]:min-h-11 sm:[&_button]:min-h-9">
               {usable !== "0" && (
                 <Button variant="secondary" data-testid="apply-credit" disabled={applyCredit.isPending} onClick={() => applyCredit.mutate()}>
@@ -245,3 +282,31 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
     </Card>
   );
 }
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { formatDate, formatMoney, type InvoiceDetail, type Payment } from "@/lib/billing/billing";
+export function InvoiceLines({ d, showBalance = true }: { d: InvoiceDetail; showBalance?: boolean }) {
+              <TableRow key={i.id}><Td>{i.description}</Td><Td className="text-right tabular-nums">{qty(i.quantity)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.unit_price)}</Td><Td className="whitespace-nowrap text-right tabular-nums">{m(i.amount)}</Td></TableRow>
+              <span className="break-words">{i.description}</span>
+      {inv.status === "unpaid" && inv.kind === "invoice" && (
+                <ApplyCreditDialog
+                  scope="client"
+                  invoiceId={inv.id}
+                  currency={inv.currency}
+                  balance={data.balance}
+                  trigger={
+                    <Button variant="secondary" data-testid="apply-credit">
+                      <CoinsIcon aria-hidden />{t("credit.apply", { amount: m(usable) })}
+                    </Button>
+                  }
+                />
+import { useState } from "react";
+  const snap = d.invoice.customer_snapshot;
+  const snapVat = typeof snap?.vat_number === "string" ? snap.vat_number.trim() : "";
+  const snapTax = typeof snap?.tax_id === "string" ? snap.tax_id.trim() : "";
+  const showTaxNotes = !!(d.invoice.reverse_charge || d.invoice.tax_inclusive || snapVat || snapTax);
+      {showTaxNotes && (
+          {snapVat ? <p>{t("billing.vat_number")}: <span className="font-mono">{snapVat}</span></p> : null}
+          {snapTax ? <p>{t("profile.tax_id")}: <span className="font-mono">{snapTax}</span></p> : null}
+  const usable = applicable(creditIn(credit.data, inv.currency), data.balance);

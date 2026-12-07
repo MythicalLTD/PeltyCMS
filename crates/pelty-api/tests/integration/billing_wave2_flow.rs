@@ -796,3 +796,164 @@ async fn transactions_list_filters_and_totals() {
         StatusCode::FORBIDDEN
     );
 }
+
+#[tokio::test]
+async fn partial_credit_notes_by_line_and_amount() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let (_c, cid) = customer(&app, &st, "DE").await;
+    let inv = invoice(
+        &app,
+        &admin,
+        &cid,
+        &[("Hosting", "10.00"), ("Domain", "5.00"), ("SSL", "2.50")],
+    )
+    .await;
+    let iid = inv["id"].as_str().unwrap().to_string();
+    assert_eq!(n(&inv["total"]), "17.5");
+    let pay = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{iid}/payments"),
+        Some(json!({
+            "amount": "17.50",
+            "reference": "CN-PARTIAL",
+            "idempotency_key": format!("cn-partial-{}", uuid::Uuid::new_v4())
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pay.status, StatusCode::OK, "{:?}", pay.body);
+
+    let detail = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{iid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(detail.status, StatusCode::OK, "{:?}", detail.body);
+    let items = detail.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    let host = items
+        .iter()
+        .find(|i| i["description"] == "Hosting")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let domain = items.iter().find(|i| i["description"] == "Domain").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Line picker: credit Hosting only; invoice stays paid.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{iid}/credit-note"),
+        Some(json!({"item_ids": [host], "reason": "partial hosting"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["number"].as_str().unwrap().starts_with("CN-"));
+    assert_eq!(n(&r.body["total"]), "10");
+    let st_after = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{iid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(st_after.body["invoice"]["status"], "paid");
+
+    // Amount mode for the Domain line's gross.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{iid}/credit-note"),
+        Some(json!({"amount": "5.00", "reason": "domain credit"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(n(&r.body["total"]), "5");
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/invoices/{iid}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .body["invoice"]["status"],
+        "paid"
+    );
+
+    // Reject over-credit and mixed mode.
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/invoices/{iid}/credit-note"),
+            Some(json!({"amount": "10.00"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/invoices/{iid}/credit-note"),
+            Some(json!({"item_ids": [domain], "amount": "1.00"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Remaining SSL line (or empty body for remainder via full lines would overshoot —
+    // credit remaining 2.50 by amount) then invoice becomes refunded.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/invoices/{iid}/credit-note"),
+        Some(json!({"amount": "2.50"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(n(&r.body["total"]), "2.5");
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/invoices/{iid}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .body["invoice"]["status"],
+        "refunded"
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/invoices/{iid}/credit-note"),
+            Some(json!({})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
+}

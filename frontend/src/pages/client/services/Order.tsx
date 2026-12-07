@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowCircleUpIcon, CheckCircleIcon, PackageIcon, PercentIcon, PlusIcon, ShoppingCartIcon, TagIcon, XIcon } from "@phosphor-icons/react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,10 +16,10 @@ import { EmptyState } from "@/components/EmptyState";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
+import { OrderFormFields } from "@/components/order/OrderFormFields";
+import { formProducts, missingAnswers, type OrderForm } from "@/lib/store/orderForms";
 import { bundleDiscount, crossSells, matchBundle, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
+import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
 
 interface Choice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface CatalogProduct {
@@ -28,6 +28,7 @@ export interface CatalogProduct {
   options: ConfigOption[];
   stock_enabled?: boolean; stock_qty?: number; allow_backorder?: boolean;
   image_url?: string;
+  featured?: boolean;
 }
 export type StockState = "out" | "backorder" | "low" | "in" | null;
 /** Storefront stock badge: null when the product doesn't track stock. */
@@ -125,12 +126,24 @@ export function OptionField({ o, value, onChange, currency, cycle }: { o: Config
 export function ClientOrderPage() {
   const { t, tCode, lang } = useI18n();
   const nav = useNavigate();
-  const { data: catalog } = useQuery({ queryKey: ["catalog"], queryFn: () => api<{ products: CatalogProduct[] }>("/catalog") });
   const { data: bundles } = useQuery({ queryKey: ["catalog", "bundles"], queryFn: () => api<{ items: Bundle[] }>("/catalog/bundles") });
   const { data: profile } = useQuery({ queryKey: ["client", "profile"], queryFn: () => api<{ currency: string }>("/client/profile") });
-  const { data: currencies } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
-  const [picked, setPicked] = useState<string | null>(null);
-  const currency = picked ?? profile?.currency ?? "EUR";
+  const { data: currencies } = useCurrencies();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<string | null>(() => readStoredCurrency());
+  const currency = picked ?? currencies?.preferred ?? profile?.currency ?? currencies?.items.find((c) => c.is_default)?.code ?? "EUR";
+  const { data: catalog } = useQuery({
+    queryKey: ["catalog", currency],
+    queryFn: () => api<{ products: CatalogProduct[] }>(`/catalog?currency=${encodeURIComponent(currency)}`),
+  });
+  const pickCurrency = (c: string) => {
+    setPicked(c);
+    setPid(null);
+    setCoupon(null);
+    setCart([]);
+    setBundleId(null);
+    void persistCurrency(c).then(() => { void qc.invalidateQueries({ queryKey: ["catalog"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); });
+  };
   const [pid, setPid] = useState<string | null>(null);
   const [params] = useSearchParams();
   const slug = params.get("form");
@@ -143,6 +156,13 @@ export function ClientOrderPage() {
   const [bundleId, setBundleId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [coupon, setCoupon] = useState<CouponInfo | null>(null);
+  const { data: autoCoupon } = useQuery({
+    queryKey: ["client", "coupons", "auto", currency],
+    queryFn: () => api<CouponInfo | null>(`/client/coupons/auto?currency=${encodeURIComponent(currency)}`),
+    enabled: !coupon && !code.trim(),
+    staleTime: 60_000,
+  });
+  const promo = coupon ?? autoCoupon ?? null;
   const [error, setError] = useState<string | null>(null);
   const errText = (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const { data: recs } = useQuery({ queryKey: ["catalog", "recs", pid], queryFn: () => api<Recommendations>(`/catalog/products/${pid}/recommendations`), enabled: !!pid });
@@ -178,8 +198,8 @@ export function ClientOrderPage() {
     onSuccess: (c) => { setCoupon(c); setError(null); },
     onError: (e) => { setCoupon(null); setError(errText(e)); },
   });
-  const current = product && cycle ? estimate(product, cycle, currency, config, coupon) : null;
-  const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, coupon) : null }; });
+  const current = product && cycle ? estimate(product, cycle, currency, config, promo) : null;
+  const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, promo) : null }; });
   const items = cart.length > 0 ? cart : product && cycle ? [{ product_id: product.id, cycle, config }] : [];
   const activeBundle = bundle && matchBundle(bundle, cart) ? bundle : null;
   const bundleOff = activeBundle ? bundleDiscount(activeBundle, cart, lines.map((x) => (x.est ? x.est.recurring - x.est.discount : 0))) : 0;
@@ -225,7 +245,7 @@ export function ClientOrderPage() {
             <CardTitle>{t("order.choose_product")}</CardTitle>
             {(currencies?.items.length ?? 0) > 1 && (
               <CardAction>
-                <Select value={currency} onValueChange={(c) => { setPicked(c); setPid(null); setCoupon(null); setCart([]); setBundleId(null); }}>
+                <Select value={currency} onValueChange={pickCurrency}>
                   <SelectTrigger className="w-28" aria-label={t("billing.currency")}><SelectValue /></SelectTrigger>
                   <SelectContent>{currencies!.items.map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}</SelectContent>
                 </Select>
@@ -296,14 +316,14 @@ export function ClientOrderPage() {
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4">
           <FormError message={error} />
-          {form && form.fields.length > 0 && <FormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
+          {form && form.fields.length > 0 && <OrderFormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
           <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) check.mutate(); }}>
             <Label htmlFor="promo">{t("order.promo")}</Label>
             <div className="flex gap-2">
               <Input id="promo" className="font-mono uppercase" value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setCoupon(null); }} />
               <Button type="submit" variant="outline" disabled={check.isPending || !code.trim()}>{t("order.apply")}</Button>
             </div>
-            {coupon && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon.code} · {coupon.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
+            {promo && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon ? promo.code : t("order.promo_auto", { code: promo.code })} · {promo.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
           </form>
           <Separator />
           {cart.length > 0 ? (
@@ -335,10 +355,72 @@ export function ClientOrderPage() {
   );
 }
 
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowCircleUpIcon, CheckCircleIcon, PackageIcon, PercentIcon, PlusIcon, ShoppingCartIcon, TagIcon, UserCircleIcon, XIcon } from "@phosphor-icons/react";
+import { useModules } from "@/lib/modules";
+import { normalizeCreatorCode } from "@/lib/creatorCodes";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
+  const { data: catalog } = useQuery({ queryKey: ["catalog"], queryFn: () => api<{ products: CatalogProduct[] }>("/catalog") });
+  const { data: currencies } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
+  const [picked, setPicked] = useState<string | null>(null);
+  const currency = picked ?? profile?.currency ?? "EUR";
+  const { enabled } = useModules();
+  const creatorFromUrl = params.get("creator_code") ?? params.get("ref") ?? "";
+  const [creatorCode, setCreatorCode] = useState(() => normalizeCreatorCode(creatorFromUrl) ?? "");
+  const [creatorApplied, setCreatorApplied] = useState<string | null>(() => normalizeCreatorCode(creatorFromUrl));
+  const [creatorError, setCreatorError] = useState<string | null>(null);
+  const checkCreator = useMutation({
+    mutationFn: (raw: string) => api<{ code: string }>(`/public/creator-codes/${encodeURIComponent(raw)}`),
+    onSuccess: (r) => { setCreatorApplied(r.code); setCreatorError(null); },
+    onError: () => { setCreatorApplied(null); setCreatorError("error.creator_code_invalid"); },
+  useEffect(() => {
+    if (!enabled.has("creator_codes")) return;
+    const n = normalizeCreatorCode(creatorFromUrl);
+    if (n) void checkCreator.mutate(n);
+  }, [creatorFromUrl, enabled, checkCreator]);
+  const current = product && cycle ? estimate(product, cycle, currency, config, coupon) : null;
+  const lines = cart.map((l) => { const p = byId(l.product_id); return { l, p, est: p ? estimate(p, l.cycle, currency, l.config, coupon) : null }; });
+    mutationFn: () => api<{ invoice: { id: string }; redirect_url?: string | null }>("/client/orders", {
+      method: "POST",
+      body: {
+        currency,
+        coupon: coupon?.code ?? null,
+        creator_code: creatorApplied,
+        items,
+        ...(activeBundle ? { bundle_id: activeBundle.id } : {}),
+        ...(form ? { order_form_id: form.id, form_answers: answers } : {}),
+      },
+    }),
+                <Select value={currency} onValueChange={(c) => { setPicked(c); setPid(null); setCoupon(null); setCart([]); setBundleId(null); }}>
+          {form && form.fields.length > 0 && <FormFields fields={form.fields} answers={answers} onChange={setAnswers} />}
+            {coupon && <Badge variant="secondary" className="w-fit"><TagIcon aria-hidden />{coupon.code} · {coupon.recurring ? t("coupons.recurring") : t("coupons.first_only")}</Badge>}
+          {enabled.has("creator_codes") && (
+            <form className="grid gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              const n = normalizeCreatorCode(creatorCode);
+              if (n) void checkCreator.mutate(n);
+            }}>
+              <Label htmlFor="order-creator-code">{t("creator_code.checkout_label")}</Label>
+              <div className="flex gap-2">
+                <Input id="order-creator-code" className="font-mono" maxLength={24} value={creatorCode} onChange={(e) => { setCreatorCode(e.target.value); setCreatorApplied(null); setCreatorError(null); }} />
+                <Button type="submit" variant="outline" disabled={checkCreator.isPending || !normalizeCreatorCode(creatorCode)}>{t("order.apply")}</Button>
+              </div>
+              {creatorApplied && !creatorError && (
+                <Badge variant="secondary" className="w-fit">
+                  <UserCircleIcon aria-hidden />{creatorApplied}
+                  <button type="button" className="ml-1 underline" onClick={() => { setCreatorApplied(null); setCreatorCode(""); setCreatorError(null); }}>{t("cart.remove")}</button>
+                </Badge>
+              )}
+              {creatorError && <p className="text-sm text-destructive">{tCode(creatorError)}</p>}
+              <p className="text-xs text-muted-foreground">{t("creator_code.checkout_hint")}</p>
+            </form>
+          )}
 function FormFields({ fields, answers, onChange }: { fields: FormField[]; answers: Record<string, unknown>; onChange: (a: Record<string, unknown>) => void }) {
   const set = (k: string, v: unknown) => onChange({ ...answers, [k]: v });
   const str = (k: string) => (typeof answers[k] === "string" ? (answers[k] as string) : "");
-  return (
     <div className="grid gap-3">
       {fields.map((f) => {
         const id = `ff-${f.key}`;
@@ -355,6 +437,31 @@ function FormFields({ fields, answers, onChange }: { fields: FormField[]; answer
         );
         return <div key={f.key} className="grid gap-2">{label}<Input id={id} type={f.kind === "number" ? "number" : f.kind === "email" ? "email" : "text"} value={str(f.key)} onChange={(e) => set(f.key, f.kind === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} /></div>;
       })}
-    </div>
-  );
-}
+import { usePublicGeneral } from "@/lib/admin/general";
+import { bundleDiscount, crossSells, matchBundle, recommendationSources, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
+  const general = usePublicGeneral();
+  const ordering = general.data?.ordering;
+  const recsOn = ordering?.product_cross_selling !== false;
+  const recsMax = Math.min(10, Math.max(1, ordering?.cross_sell_max ?? 3));
+  const recsInCart = ordering?.cross_sell_in_cart !== false;
+  const recSources = useMemo(() => recommendationSources(cart, pid), [cart, pid]);
+  const wantRecs = recsOn && recSources.length > 0 && (pid !== null || (recsInCart && cart.length > 0));
+  const { data: recs } = useQuery({
+    queryKey: ["catalog", "recs", recSources.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(recSources.join(","))}`),
+    enabled: wantRecs,
+  const upsells = wantRecs && pid ? (recs?.upsell ?? []).map(byId).filter((p): p is CatalogProduct => !!p).slice(0, Math.min(2, recsMax)) : [];
+  const cross = wantRecs ? crossSells(recs, cart, pid, recsMax).map(byId).filter((p): p is CatalogProduct => !!p) : [];
+import { RelatedProducts } from "@/components/store/RelatedProducts";
+        <RelatedProducts title={t("cross_sell.title")} products={cross} currency={currency} onAdd={(p) => addProduct(p, cycle)} />
+import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/account/VerifyBanner";
+  const emailGate = useEmailVerifyBlocksOrder();
+          <EmailVerifyOrderGate />
+        <CardFooter><Button className="w-full" disabled={emailGate || items.length === 0 || place.isPending || (!!form && missingAnswers(form.fields, answers).length > 0)} onClick={() => place.mutate()}><ShoppingCartIcon aria-hidden />{t("order.place")}</Button></CardFooter>
+import { autoCouponPath } from "@/pages/admin/billing/Coupons";
+  const autoProductIds = useMemo(() => {
+    if (cart.length > 0) return cart.map((l) => l.product_id);
+    return pid ? [pid] : [];
+  }, [cart, pid]);
+    queryKey: ["client", "coupons", "auto", currency, autoProductIds.join(",")],
+    queryFn: () => api<CouponInfo | null>(autoCouponPath(currency, autoProductIds)),

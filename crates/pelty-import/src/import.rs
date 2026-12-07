@@ -715,15 +715,53 @@ async fn import_extras(
         rep.created("service_addons");
     }
 
-    // ---- custom fields (product fields only; PeltyCMS has no client fields yet)
+    // ---- custom fields: products → product_custom_fields; affiliates →
+    // affiliate_fields. Client/support types are skipped (no importer path yet).
     let mut fields: HashMap<i64, (Uuid, &'static str)> = HashMap::new();
-    let mut client_fields = 0usize;
+    let mut skipped_other = 0usize;
     for f in &data.custom_fields {
-        if !f.type_.eq_ignore_ascii_case("product") {
-            client_fields += 1;
+        let sid = f.id.to_string();
+        let name = if f.fieldname.trim().is_empty() {
+            format!("Field {}", f.id)
+        } else {
+            map::clip(f.fieldname.trim(), 120)
+        };
+        if f.type_.eq_ignore_ascii_case("affiliate") {
+            if lookup(tx, "affiliate_field", &sid).await?.is_some() {
+                rep.skipped("affiliate_fields");
+                continue;
+            }
+            let (kind, choices) = map::field_kind(&f.fieldtype, &f.fieldoptions);
+            let field_type = match kind {
+                "select" => "dropdown",
+                "checkbox" => "checkbox",
+                "textarea" => "textarea",
+                _ if f.fieldtype.eq_ignore_ascii_case("link") => "link",
+                _ => "text",
+            };
+            let id = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO affiliate_fields (id, name, description, field_type, options, required, admin_only, sort_order) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            )
+            .bind(id)
+            .bind(name)
+            .bind(map::clip(&f.description, 500))
+            .bind(field_type)
+            .bind(&choices)
+            .bind(f.required)
+            .bind(f.adminonly)
+            .bind(f.sortorder)
+            .execute(&mut **tx)
+            .await?;
+            remember(tx, "affiliate_field", &sid, id).await?;
+            rep.created("affiliate_fields");
             continue;
         }
-        let sid = f.id.to_string();
+        if !f.type_.eq_ignore_ascii_case("product") {
+            skipped_other += 1;
+            continue;
+        }
         let (kind, choices) = map::field_kind(&f.fieldtype, &f.fieldoptions);
         if let Some(id) = lookup(tx, "custom_field", &sid).await? {
             fields.insert(f.id, (id, kind));
@@ -738,11 +776,6 @@ async fn import_extras(
             continue;
         };
         let id = Uuid::new_v4();
-        let name = if f.fieldname.trim().is_empty() {
-            format!("Field {}", f.id)
-        } else {
-            map::clip(f.fieldname.trim(), 120)
-        };
         // WHMCS regexes are PHP/PCRE-delimited; keep them only when they fit.
         let pattern = if f.regexpr.chars().count() <= 200 {
             f.regexpr.clone()
@@ -758,8 +791,10 @@ async fn import_extras(
         rep.created("custom_fields");
         fields.insert(f.id, (id, kind));
     }
-    if client_fields > 0 {
-        rep.warnings.push(format!("{client_fields} client-level custom field(s) not imported (no client custom fields in PeltyCMS yet)"));
+    if skipped_other > 0 {
+        rep.warnings.push(format!(
+            "{skipped_other} non-product/affiliate custom field(s) not imported"
+        ));
     }
     // Values -> services.custom_fields (field uuid -> value). Merged with
     // `||`, so re-runs are idempotent and don't drop existing keys.

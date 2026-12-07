@@ -55,8 +55,6 @@ impl Invoice {
 pub struct Item {
     pub id: Uuid,
     pub description: String,
-    /// Staff line note (admin + staff PDF; client when branding allows).
-    pub notes: String,
     pub quantity: Decimal,
     pub unit_price: Decimal,
     pub tax_rate: Decimal,
@@ -318,8 +316,7 @@ pub async fn get_owned(pool: &PgPool, id: Uuid, customer_id: Uuid) -> AppResult<
 
 pub async fn items(pool: &PgPool, invoice_id: Uuid) -> AppResult<Vec<Item>> {
     sqlx::query_as(
-        "SELECT id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount,
-                service_id, period_start, period_end
+        "SELECT id, description, quantity, unit_price, tax_rate, amount, tax_amount, service_id, period_start, period_end
          FROM invoice_items WHERE invoice_id = $1 ORDER BY sort_order, id",
     )
     .bind(invoice_id)
@@ -370,55 +367,293 @@ pub async fn void(pool: &PgPool, id: Uuid) -> AppResult<Invoice> {
     .ok_or(AppError::Conflict("error.invoice_not_voidable"))
 }
 
-/// Credit-note groundwork: a finalized credit note mirroring a paid invoice's
-/// lines; the original is marked refunded. Money movement (gateway refund)
-/// is a separate step.
-pub async fn credit_note(pool: &PgPool, invoice_id: Uuid) -> AppResult<Invoice> {
+/// Optional body for a (partial) credit note: selected lines and/or a gross amount.
+/// Empty opts credit the full remaining balance (all lines when nothing is credited yet).
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditNoteOpts {
+    /// Invoice line IDs to credit in full. Mutually exclusive with [`Self::amount`].
+    #[serde(default)]
+    pub item_ids: Vec<Uuid>,
+    /// Gross amount to credit as one synthetic line. Mutually exclusive with [`Self::item_ids`].
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub amount: Option<Decimal>,
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// Net/tax split of a gross credit using the invoice's effective tax rate,
+/// rounded to `exp` decimals; net + tax == gross exactly.
+pub fn split_gross(
+    gross: Decimal,
+    subtotal: Decimal,
+    tax_total: Decimal,
+    exp: u32,
+) -> (Decimal, Decimal, Decimal) {
+    let total = subtotal + tax_total;
+    if total.is_zero() || tax_total.is_zero() {
+        return (gross, Decimal::ZERO, Decimal::ZERO);
+    }
+    let net = (gross * subtotal / total)
+        .round_dp_with_strategy(exp, rust_decimal::RoundingStrategy::MidpointAwayFromZero);
+    let rate = if subtotal.is_zero() {
+        Decimal::ZERO
+    } else {
+        (tax_total * Decimal::from(100) / subtotal).round_dp(4)
+    };
+    (net, gross - net, rate)
+}
+
+fn credit_opts_ok(opts: &CreditNoteOpts) -> AppResult<()> {
+    let reason = opts.reason.trim();
+    if reason.len() > 2000 || opts.item_ids.len() > 200 {
+        return Err(AppError::Validation("error.validation"));
+    }
+    if !opts.item_ids.is_empty() && opts.amount.is_some() {
+        return Err(AppError::Validation("error.credit_note_mode"));
+    }
+    if opts.item_ids.len()
+        != opts
+            .item_ids
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    {
+        return Err(AppError::Validation("error.credit_note_lines"));
+    }
+    if let Some(a) = opts.amount {
+        if a <= Decimal::ZERO {
+            return Err(AppError::Validation("error.credit_note_amount"));
+        }
+    }
+    Ok(())
+}
+
+/// Issue a finalized credit note against a paid invoice. Empty opts clone every
+/// line (full CN). `item_ids` credits those lines; `amount` credits a gross sum
+/// as one synthetic line. The original is marked refunded only when credited
+/// totals cover the invoice. Money movement (gateway refund) is separate.
+pub async fn credit_note(
+    pool: &PgPool,
+    invoice_id: Uuid,
+    opts: &CreditNoteOpts,
+) -> AppResult<Invoice> {
+    credit_opts_ok(opts)?;
+    let reason = opts.reason.trim();
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let orig: Option<(Uuid, String, String, String)> = sqlx::query_as(
-        "SELECT customer_id, currency::text, status, kind FROM invoices WHERE id = $1 FOR UPDATE",
+    let orig: Option<(
+        Uuid,
+        String,
+        String,
+        String,
+        Decimal,
+        Decimal,
+        Decimal,
+        bool,
+        bool,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT customer_id, currency::text, status, kind, total, subtotal, tax_total, tax_inclusive, reverse_charge, number
+         FROM invoices WHERE id = $1 FOR UPDATE",
     )
     .bind(invoice_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_err)?;
-    let (customer, currency, status, kind) = orig.ok_or(AppError::NotFound)?;
+    let (customer, currency, status, kind, total, subtotal, tax_total, inclusive, rc, number) =
+        orig.ok_or(AppError::NotFound)?;
     if status != "paid" || kind != "invoice" {
         return Err(AppError::Conflict("error.invoice_not_creditable"));
     }
+    let credited: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(sum(total), 0) FROM invoices
+         WHERE credit_for = $1 AND kind = 'credit_note' AND number IS NOT NULL AND status <> 'void'",
+    )
+    .bind(invoice_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let remaining = total - credited;
+    if remaining <= Decimal::ZERO {
+        return Err(AppError::Conflict("error.invoice_fully_credited"));
+    }
+
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO invoices (id, kind, credit_for, customer_id, currency) VALUES ($1, 'credit_note', $2, $3, $4)")
+    sqlx::query(
+        "INSERT INTO invoices (id, kind, credit_for, customer_id, currency, note_reason)
+         VALUES ($1, 'credit_note', $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(invoice_id)
+    .bind(customer)
+    .bind(&currency)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+
+    if let Some(gross) = opts.amount {
+        if gross > remaining {
+            return Err(AppError::Validation("error.credit_note_amount"));
+        }
+        let exp = exponent(&mut tx, &currency).await?;
+        let (net, tax, rate) = split_gross(gross, subtotal, tax_total, exp);
+        let desc = format!(
+            "Credit, {}{}",
+            number.unwrap_or_default(),
+            if reason.is_empty() {
+                String::new()
+            } else {
+                format!(" ({reason})")
+            }
+        );
+        sqlx::query(
+            "INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+             VALUES ($1,$2,$3,1,$4,$5,$4,$6,0)",
+        )
+        .bind(Uuid::new_v4())
         .bind(id)
-        .bind(invoice_id)
-        .bind(customer)
-        .bind(&currency)
+        .bind(desc.chars().take(500).collect::<String>())
+        .bind(net)
+        .bind(rate)
+        .bind(tax)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+        recompute(&mut tx, id).await?;
+        sqlx::query(
+            "UPDATE invoices c SET tax_inclusive = $3, reverse_charge = $4, customer_snapshot = o.customer_snapshot,
+                tax_breakdown = CASE WHEN $5::numeric = 0 THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('name', 'Tax', 'rate', $6::text, 'compound', false, 'amount', $5::text)) END
+             FROM invoices o WHERE c.id = $1 AND o.id = $2",
+        )
+        .bind(id)
+        .bind(invoice_id)
+        .bind(inclusive)
+        .bind(rc)
+        .bind(tax)
+        .bind(rate.normalize().to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    } else {
+        let filter = !opts.item_ids.is_empty();
+        let inserted: i64 = if filter {
+            sqlx::query_scalar(
+                "WITH moved AS (
+                    INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+                    SELECT gen_random_uuid(), $1, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
+                    FROM invoice_items WHERE invoice_id = $2 AND id = ANY($3)
+                    RETURNING 1
+                 ) SELECT count(*)::bigint FROM moved",
+            )
+            .bind(id)
+            .bind(invoice_id)
+            .bind(&opts.item_ids)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?
+        } else {
+            sqlx::query_scalar(
+                "WITH moved AS (
+                    INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+                    SELECT gen_random_uuid(), $1, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
+                    FROM invoice_items WHERE invoice_id = $2
+                    RETURNING 1
+                 ) SELECT count(*)::bigint FROM moved",
+            )
+            .bind(id)
+            .bind(invoice_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?
+        };
+        if filter && inserted as usize != opts.item_ids.len() {
+            return Err(AppError::Validation("error.credit_note_lines"));
+        }
+        if inserted == 0 {
+            return Err(AppError::Validation("error.invoice_empty"));
+        }
+        recompute(&mut tx, id).await?;
+        sqlx::query(
+            "UPDATE invoices c SET tax_inclusive = o.tax_inclusive, reverse_charge = o.reverse_charge, tax_breakdown = o.tax_breakdown,
+                customer_snapshot = o.customer_snapshot FROM invoices o WHERE c.id = $1 AND o.id = $2",
+        )
+        .bind(id)
+        .bind(invoice_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let cn_total: Decimal = sqlx::query_scalar("SELECT total FROM invoices WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        if cn_total > remaining {
+            // Selected lines must fit. Empty opts means "full remaining" — when
+            // line clones exceed remaining (e.g. store credit reduced total),
+            // fall back to an amount credit of the remainder.
+            if filter {
+                return Err(AppError::Validation("error.credit_note_amount"));
+            }
+            sqlx::query("DELETE FROM invoice_items WHERE invoice_id = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            let exp = exponent(&mut tx, &currency).await?;
+            let (net, tax, rate) = split_gross(remaining, subtotal, tax_total, exp);
+            let desc = format!(
+                "Credit, {}{}",
+                number.clone().unwrap_or_default(),
+                if reason.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({reason})")
+                }
+            );
+            sqlx::query(
+                "INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+                 VALUES ($1,$2,$3,1,$4,$5,$4,$6,0)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .bind(desc.chars().take(500).collect::<String>())
+            .bind(net)
+            .bind(rate)
+            .bind(tax)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            recompute(&mut tx, id).await?;
+            sqlx::query(
+                "UPDATE invoices c SET tax_inclusive = $3, reverse_charge = $4, customer_snapshot = o.customer_snapshot,
+                    tax_breakdown = CASE WHEN $5::numeric = 0 THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('name', 'Tax', 'rate', $6::text, 'compound', false, 'amount', $5::text)) END
+                 FROM invoices o WHERE c.id = $1 AND o.id = $2",
+            )
+            .bind(id)
+            .bind(invoice_id)
+            .bind(inclusive)
+            .bind(rc)
+            .bind(tax)
+            .bind(rate.normalize().to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        }
+    }
+
+    let cn = finalize(&mut tx, id, 0).await?;
+    // Mark refunded only once credit notes cover the invoice total.
     sqlx::query(
-        "INSERT INTO invoice_items (id, invoice_id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
-         SELECT gen_random_uuid(), $1, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
-         FROM invoice_items WHERE invoice_id = $2",
+        "UPDATE invoices i SET status = 'refunded' WHERE i.id = $1 AND i.status = 'paid'
+         AND (SELECT COALESCE(sum(total), 0) FROM invoices
+              WHERE credit_for = i.id AND kind = 'credit_note' AND number IS NOT NULL AND status <> 'void') >= i.total",
     )
-    .bind(id)
     .bind(invoice_id)
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
-    recompute(&mut tx, id).await?;
-    sqlx::query("UPDATE invoices c SET tax_inclusive = o.tax_inclusive, reverse_charge = o.reverse_charge, tax_breakdown = o.tax_breakdown,
-            customer_snapshot = o.customer_snapshot FROM invoices o WHERE c.id = $1 AND o.id = $2")
-        .bind(id)
-        .bind(invoice_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    let cn = finalize(&mut tx, id, 0).await?;
-    sqlx::query("UPDATE invoices SET status = 'refunded' WHERE id = $1")
-        .bind(invoice_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(cn)
 }
@@ -585,11 +820,26 @@ pub async fn set_provider_ref(
 #[derive(Debug, Clone, Serialize)]
 pub struct Applied {
     pub payment_id: Uuid,
+    /// Primary invoice (`payments.invoice_id`); for multi-pay this is the first target.
     pub invoice_id: Uuid,
     /// True if this call was a replay and changed nothing.
     pub duplicate: bool,
-    /// True if this call moved the invoice to `paid`.
+    /// True if this call moved at least one invoice to `paid`.
     pub invoice_paid: bool,
+    /// Invoices newly moved to `paid` by this apply (empty on replay).
+    #[serde(default)]
+    pub paid_invoice_ids: Vec<Uuid>,
+}
+
+/// Invoice ids covered by a multi-pay checkout (`payment_targets`), ordered.
+pub async fn payment_target_ids(pool: &PgPool, payment_id: Uuid) -> AppResult<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT invoice_id FROM payment_targets WHERE payment_id = $1 ORDER BY invoice_id",
+    )
+    .bind(payment_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// Credit a payment exactly once. Single-invoice payments use `payments.invoice_id`;
@@ -611,6 +861,7 @@ pub(crate) async fn apply_locked(tx: &mut Tx<'_>, payment_id: Uuid) -> AppResult
             invoice_id: primary_id,
             duplicate: true,
             invoice_paid: false,
+            paid_invoice_ids: vec![],
         });
     }
     let mut targets: Vec<(Uuid, Decimal)> = sqlx::query_as(
@@ -633,7 +884,7 @@ pub(crate) async fn apply_locked(tx: &mut Tx<'_>, payment_id: Uuid) -> AppResult
         .execute(&mut **tx)
         .await
         .map_err(db_err)?;
-    let mut any_newly_paid = false;
+    let mut paid_invoice_ids = Vec::new();
     for (invoice_id, amount) in &targets {
         let inv: (String, String) =
             sqlx::query_as("SELECT status, currency::text FROM invoices WHERE id = $1 FOR UPDATE")
@@ -661,14 +912,15 @@ pub(crate) async fn apply_locked(tx: &mut Tx<'_>, payment_id: Uuid) -> AppResult
         .map_err(db_err)?;
         if now_paid {
             number_if_proforma(tx, *invoice_id).await?;
-            any_newly_paid = true;
+            paid_invoice_ids.push(*invoice_id);
         }
     }
     Ok(Applied {
         payment_id,
         invoice_id: primary_id,
         duplicate: false,
-        invoice_paid: any_newly_paid,
+        invoice_paid: !paid_invoice_ids.is_empty(),
+        paid_invoice_ids,
     })
 }
 
@@ -733,6 +985,7 @@ pub async fn record_payment(
                     invoice_id,
                     duplicate: true,
                     invoice_paid: false,
+                    paid_invoice_ids: vec![],
                 },
                 _ => return Err(AppError::Conflict("error.idempotency_conflict")),
             }
@@ -877,3 +1130,59 @@ mod display_number_tests {
         assert_eq!(super::display_number(Some("INV-1".into()), id), "INV-1");
     }
 }
+
+#[cfg(test)]
+mod credit_note_opts_tests {
+    use super::{credit_opts_ok, split_gross, CreditNoteOpts};
+    use rust_decimal::Decimal;
+    use uuid::Uuid;
+
+    fn dec(s: &str) -> Decimal {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn split_is_exact() {
+        assert_eq!(
+            split_gross(dec("10"), dec("100"), dec("19"), 2),
+            (dec("8.40"), dec("1.60"), dec("19"))
+        );
+    }
+
+    #[test]
+    fn rejects_mixed_mode_and_non_positive_amount() {
+        let mixed = CreditNoteOpts {
+            item_ids: vec![Uuid::new_v4()],
+            amount: Some(dec("1")),
+            reason: String::new(),
+        };
+        assert!(credit_opts_ok(&mixed).is_err());
+        let bad = CreditNoteOpts {
+            amount: Some(Decimal::ZERO),
+            ..Default::default()
+        };
+        assert!(credit_opts_ok(&bad).is_err());
+        assert!(credit_opts_ok(&CreditNoteOpts::default()).is_ok());
+    }
+}
+    /// Client-visible line note (PDF + client invoice view).
+    pub notes: String,
+        "SELECT id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount,
+                service_id, period_start, period_end
+/// Credit-note groundwork: a finalized credit note mirroring a paid invoice's
+/// lines; the original is marked refunded. Money movement (gateway refund)
+/// is a separate step.
+pub async fn credit_note(pool: &PgPool, invoice_id: Uuid) -> AppResult<Invoice> {
+    sqlx::query("INSERT INTO invoices (id, kind, credit_for, customer_id, currency) VALUES ($1, 'credit_note', $2, $3, $4)")
+        "INSERT INTO invoice_items (id, invoice_id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+         SELECT gen_random_uuid(), $1, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
+         FROM invoice_items WHERE invoice_id = $2",
+    recompute(&mut tx, id).await?;
+    sqlx::query("UPDATE invoices c SET tax_inclusive = o.tax_inclusive, reverse_charge = o.reverse_charge, tax_breakdown = o.tax_breakdown,
+            customer_snapshot = o.customer_snapshot FROM invoices o WHERE c.id = $1 AND o.id = $2")
+    sqlx::query("UPDATE invoices SET status = 'refunded' WHERE id = $1")
+    /// Staff line note (admin + staff PDF; client when branding allows).
+    /// True if this call moved the invoice to `paid`.
+    let mut any_newly_paid = false;
+            any_newly_paid = true;
+        invoice_paid: any_newly_paid,

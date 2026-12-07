@@ -32,6 +32,10 @@ pub fn router() -> Router<AppState> {
             "/admin/discord-roles/rules/{product_id}",
             put(rule_put).delete(rule_delete),
         )
+        .route(
+            "/admin/discord-roles/group-rules/{group_id}",
+            put(group_rule_put).delete(group_rule_delete),
+        )
         .route("/admin/discord-roles/jobs", get(jobs_list))
         .route("/admin/discord-roles/jobs/{id}/retry", post(job_retry))
         .route("/admin/discord-roles/run", post(run_now))
@@ -50,12 +54,20 @@ async fn handle_event(s: &AppState, e: &DomainEvent) -> pelty_core::AppResult<()
     let id = |k: &str| e.payload[k].as_str().and_then(|v| v.parse::<Uuid>().ok());
     // (action, services, occurrence, is_expiry)
     let (action, services, occurrence, expiry): (&str, Vec<Uuid>, String, bool) = match e.name {
-        "service.created" => (
+        "service.created" | "service.activated" => (
             "add",
             id("service_id").into_iter().collect(),
-            "initial".into(),
+            if e.name == "service.activated" {
+                format!("activated:{}", Uuid::new_v4())
+            } else {
+                "initial".into()
+            },
             false,
         ),
+        "user.identity_linked" if e.payload["provider"].as_str() == Some("discord") => {
+            kick(s);
+            return Ok(());
+        }
         "service.unsuspended" => (
             "add",
             id("service_id").into_iter().collect(),
@@ -248,6 +260,7 @@ async fn view(s: &AppState) -> ApiResult<Json<Value>> {
         "guild_id": guild,
         "token_set": sealed.is_some(),
         "rules": dr::rules(&s.pool).await?,
+        "group_rules": dr::group_rules(&s.pool).await?,
     })))
 }
 
@@ -313,6 +326,47 @@ pub async fn rule_put(
     )
     .await?;
     Ok(Json(dr::rules(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/discord-roles/group-rules/{group_id}", request_body = DiscordRoleRuleInput, params(("group_id" = Uuid, Path)), responses((status = 200), (status = 404), (status = 422)))]
+pub async fn group_rule_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): Perm,
+    Path(group): Path<Uuid>,
+    Json(i): Json<DiscordRoleRuleInput>,
+) -> ApiResult<Json<Vec<dr::DiscordRoleGroupRule>>> {
+    dr::set_group_rule(&s.pool, group, &i).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "discord_roles.group_rule_set",
+        Some(&group.to_string()),
+        u.ip.as_deref(),
+        json!({ "role_ids": i.role_ids, "remove_on_expiry": i.remove_on_expiry }),
+    )
+    .await?;
+    Ok(Json(dr::group_rules(&s.pool).await?))
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/discord-roles/group-rules/{group_id}", params(("group_id" = Uuid, Path)), responses((status = 200), (status = 404)))]
+pub async fn group_rule_delete(
+    State(s): State<AppState>,
+    RequirePermission(u, _): Perm,
+    Path(group): Path<Uuid>,
+) -> ApiResult<Json<Vec<dr::DiscordRoleGroupRule>>> {
+    if !dr::delete_group_rule(&s.pool, group).await? {
+        return Err(AppError::NotFound.into());
+    }
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "discord_roles.group_rule_deleted",
+        Some(&group.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(dr::group_rules(&s.pool).await?))
 }
 
 #[utoipa::path(delete, path = "/api/v1/admin/discord-roles/rules/{product_id}", params(("product_id" = Uuid, Path)), responses((status = 200), (status = 404)))]
