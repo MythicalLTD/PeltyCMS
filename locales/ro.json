@@ -7552,7 +7552,7 @@
   "sessions.login_alerts_forced": "Furnizorul tău te anunță prin email la fiecare autentificare de pe un IP nou.",
   "email.name.client_login_alert": "Autentificare client de pe un IP nou",
   "email.client_login_alert.subject": "Autentificare nouă în contul tău",
-  "email.client_login_alert.body": "Salut,\n\nContul {{email}} tocmai s-a autentificat de pe o adresă IP nouă: {{ip}}\nLocație: {{location}}\nBrowser: {{user_agent}}\nOra (UTC): {{time}}\n\nDacă nu ai fost tu, schimbă parola și revocă sesiunea din Sesiuni imediat.\n\n{{company}}",
+  "email.client_login_alert.body": "Salut,\n\nContul {{email}} tocmai s-a autentificat de pe o adresă IP nouă: {{ip}}\nLocație: {{location}}\nBrowser: {{user_agent}}\nOră: {{time}}\n\nDacă nu ai fost tu, schimbă parola și revocă celelalte sesiuni.\n\n— {{company}}",
   "audit.event.account.login_alerts_updated": "Preferința pentru alerte de autentificare actualizată",
   "audit.event.auth.login_new_ip": "Autentificare de pe un IP nou",
   "domains.dns_unsupported": "Acest registrar nu publică și nu sincronizează zone DNS. Înregistrările sunt stocate doar în PeltyCMS.",
@@ -7791,5 +7791,6 @@
   "lifecycle.quote_lines": "Linii factură",
   "audit.event.fraud.hold_cleared": "Reținere pentru fraudă ridicată (suprascriere manuală)",
   "notify.event.order.fraud_approved": "Fraudă: reținere ridicată",
-  "audit.event.order.reopened": "Comandă readusă în așteptare"
+  "audit.event.order.reopened": "Comandă readusă în așteptare",
+  "account.pref_login_alerts": "Alerte de autentificare pentru IP-uri noi"
 }

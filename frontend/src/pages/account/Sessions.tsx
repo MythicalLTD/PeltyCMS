@@ -14,10 +14,11 @@ import { PasskeysCard } from "@/components/account/PasskeysCard";
 import { PasswordChangeCard } from "@/components/account/PasswordChangeCard";
 import { LinkedAccountsCard } from "@/components/account/LinkedAccountsCard";
 import { ProfilePictureCard } from "@/components/account/ProfilePictureCard";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { isStaff, useMe } from "@/lib/auth";
 import { formatDateTime, parseUserAgent } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { toast } from "sonner";
 
 interface Session { id: string; ip: string | null; user_agent: string | null; last_seen_at: string; current: boolean }
 interface SessionGroup extends Session { ids: string[] }
@@ -118,7 +119,7 @@ function LoginHistoryCard() {
 }
 
 function LoginAlertsCard() {
-  const { t } = useI18n();
+  const { t, tCode } = useI18n();
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ["account", "login-alerts"],
@@ -126,7 +127,11 @@ function LoginAlertsCard() {
   });
   const save = useMutation({
     mutationFn: (enabled: boolean) => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts", { method: "PUT", body: { enabled } }),
-    onSuccess: (r) => qc.setQueryData(["account", "login-alerts"], r),
+    onSuccess: (r) => {
+      qc.setQueryData(["account", "login-alerts"], r);
+      void qc.invalidateQueries({ queryKey: ["client", "email-prefs"] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const on = !!data && (data.forced || data.enabled);
   return (
@@ -136,7 +141,7 @@ function LoginAlertsCard() {
         <CardDescription>{data?.forced ? t("sessions.login_alerts_forced") : t("sessions.login_alerts_hint")}</CardDescription>
       </CardHeader>
       <div className="flex min-h-11 items-center justify-between gap-3 px-6 pb-6">
-        <Label htmlFor="login-alerts">{t("sessions.login_alerts")}</Label>
+        <Label htmlFor="login-alerts">{t("account.pref_login_alerts")}</Label>
         <Switch
           id="login-alerts"
           disabled={!data || save.isPending || data.forced}

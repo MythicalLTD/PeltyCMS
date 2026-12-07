@@ -203,3 +203,30 @@ export function AccountPage() {
     </div>
   );
 }
+import { ClockCounterClockwiseIcon, EnvelopeSimpleIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { api, ApiError } from "@/lib/api";
+interface LoginEvent { action: string; ip: string | null; user_agent: string | null; created_at: string }
+  const save = useMutation({ mutationFn: (p: Prefs) => api<Prefs>("/client/email-preferences", { method: "PUT", body: p }), onSuccess: (p) => qc.setQueryData(["client", "email-prefs"], p) });
+  const { data: alerts } = useQuery({
+    queryKey: ["account", "login-alerts"],
+    queryFn: () => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts"),
+  const saveAlerts = useMutation({
+    mutationFn: (enabled: boolean) => api<{ enabled: boolean; forced: boolean }>("/account/login-alerts", { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => qc.setQueryData(["account", "login-alerts"], r),
+  const alertsOn = !!alerts && (alerts.forced || alerts.enabled);
+        <div className="flex min-h-11 items-center justify-between gap-3 rounded-md border px-3">
+          <div className="min-w-0">
+            <Label htmlFor="pref-login-alerts">{t("account.pref_login_alerts")}</Label>
+            <p className="text-xs text-muted-foreground">{alerts?.forced ? t("sessions.login_alerts_forced") : t("sessions.login_alerts_hint")}</p>
+          <Switch
+            id="pref-login-alerts"
+            disabled={!alerts || saveAlerts.isPending || alerts.forced}
+            checked={alertsOn}
+            onCheckedChange={(on) => saveAlerts.mutate(on)}
+          />
+        </div>
+  const { t, tCode, lang } = useI18n();
+        <CardHeader><CardTitle className="flex items-center gap-2"><ClockCounterClockwiseIcon weight="duotone" className="size-5 text-primary" aria-hidden />{t("account.login_history")}</CardTitle></CardHeader>
+      <ListCard<LoginEvent> rows={data?.items} rowKey={(e) => `${e.created_at}-${e.action}`} loading={isLoading} columns={[
+        { header: t("account.event"), cell: (e) => <Badge variant={e.action.includes("fail") ? "destructive" : "secondary"}>{tCode(`account.ev_${e.action.replace("auth.", "")}`)}</Badge> },
+/** Client profile: sub-accounts (owner only), email preferences, login history. */

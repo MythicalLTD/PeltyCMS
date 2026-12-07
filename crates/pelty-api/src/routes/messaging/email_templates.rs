@@ -87,6 +87,7 @@ fn sample(d: &pelty_notifications::TemplateDef, s: &AppState) -> mail::Vars {
             let val = match *v {
                 "link" => format!("{}/example", s.cfg.public_url),
                 "name" => "Ana Popescu".into(),
+                "email" => "ana@example.com".into(),
                 "invoice_number" => "INV-000123".into(),
                 "order_number" => "1001".into(),
                 "items" => {
@@ -100,6 +101,15 @@ fn sample(d: &pelty_notifications::TemplateDef, s: &AppState) -> mail::Vars {
                 "ticket_number" => "T-1042".into(),
                 "reason" => "insufficient_funds".into(),
                 "next_retry" => "2026-12-03".into(),
+                // Login-alert merge fields (admin_login_alert / client_login_alert).
+                "ip" => "203.0.113.42".into(),
+                "location" => "Bucharest, Romania".into(),
+                "city" => "Bucharest".into(),
+                "region" => "B".into(),
+                "country" => "RO".into(),
+                "country_name" => "Romania".into(),
+                "user_agent" => "Mozilla/5.0 (example browser)".into(),
+                "time" => "2026-12-07T12:00:00Z".into(),
                 other => format!("[{other}]"),
             };
             (v.to_string(), val)

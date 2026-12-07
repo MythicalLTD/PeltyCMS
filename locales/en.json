@@ -7559,7 +7559,7 @@
   "sessions.login_alerts_forced": "Your provider emails you on every sign-in from a new IP address.",
   "email.name.client_login_alert": "Client sign-in from a new IP",
   "email.client_login_alert.subject": "New sign-in to your account",
-  "email.client_login_alert.body": "Hi,\n\nYour account {{email}} just signed in from a new IP address: {{ip}}\nLocation: {{location}}\nBrowser: {{user_agent}}\nTime (UTC): {{time}}\n\nIf this was not you, change your password and revoke the session under Sessions right away.\n\n{{company}}",
+  "email.client_login_alert.body": "Hi,\n\nYour account {{email}} just signed in from a new IP address: {{ip}}\nLocation: {{location}}\nBrowser: {{user_agent}}\nTime: {{time}}\n\nIf this was not you, change your password and revoke other sessions.\n\n— {{company}}",
   "audit.event.account.login_alerts_updated": "Login alerts preference updated",
   "audit.event.auth.login_new_ip": "Sign-in from a new IP",
   "domains.dns_unsupported": "This registrar does not publish or sync DNS zones. Records are stored in PeltyCMS only.",
@@ -7798,5 +7798,6 @@
   "lifecycle.quote_lines": "Invoice lines",
   "audit.event.fraud.hold_cleared": "Fraud hold cleared (manual override)",
   "notify.event.order.fraud_approved": "Fraud: hold cleared",
-  "audit.event.order.reopened": "Order set back to pending"
+  "audit.event.order.reopened": "Order set back to pending",
+  "account.pref_login_alerts": "Login alerts for new IP addresses"
 }
