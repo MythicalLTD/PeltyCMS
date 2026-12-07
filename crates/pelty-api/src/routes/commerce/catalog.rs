@@ -7,7 +7,8 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::addons::{self, AddonInput, FieldInput};
-use pelty_database::catalog::{self, OptionInput, Price, ProductInput};
+use pelty_database::audit;
+use pelty_database::catalog::{self, OptionInput, Price, ProductInput, StockAlertSettings};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx;
@@ -58,6 +59,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/catalog/products/{id}/fields/order",
             put(reorder_fields),
+        )
+        .route(
+            "/admin/settings/stock-alerts",
+            get(stock_alerts_get).put(stock_alerts_put),
         )
 }
 
@@ -552,4 +557,31 @@ pub async fn delete_option(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/stock-alerts", responses((status = 200), (status = 403)))]
+pub async fn stock_alerts_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<StockAlertSettings>> {
+    Ok(Json(catalog::stock_alert_settings(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/stock-alerts", request_body = StockAlertSettings, responses((status = 200), (status = 422)))]
+pub async fn stock_alerts_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<StockAlertSettings>,
+) -> ApiResult<Json<StockAlertSettings>> {
+    let v = catalog::set_stock_alert_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.stock_alerts",
+        None,
+        u.ip.as_deref(),
+        json!(v),
+    )
+    .await?;
+    Ok(Json(v))
 }

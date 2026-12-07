@@ -57,6 +57,7 @@ pub use platform::dev_docs;
 pub use platform::extract;
 pub use platform::premium;
 pub use platform::static_files;
+pub use platform::stock_alerts;
 pub use platform::translations;
 pub use platform::updates;
 pub use platform::whmcs_api;

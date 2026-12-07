@@ -83,6 +83,9 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
                 .await
                 .map_err(|e| e.to_string())?)
         }
+        crate::stock_alerts::JOB => Ok(crate::stock_alerts::run(s)
+            .await
+            .map_err(|e| e.to_string())?),
         crate::overdue::JOB_KIND => {
             let today = job.payload["date"]
                 .as_str()
@@ -364,6 +367,9 @@ pub async fn schedule_tick(s: &AppState) {
     }
     if let Err(e) = crate::approval::schedule_due(s).await {
         tracing::error!(error = %e, "schedule due reminders failed");
+    }
+    if let Err(e) = crate::stock_alerts::schedule(s).await {
+        tracing::error!(error = %e, "schedule stock alerts failed");
     }
     if !ok(crate::overdue::JOB_KIND) {
     } else if let Err(e) = crate::overdue::schedule(s).await {

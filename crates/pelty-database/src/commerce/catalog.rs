@@ -104,15 +104,146 @@ pub async fn set_stock(
     Ok(())
 }
 
+pub const STOCK_ALERTS_KEY: &str = "catalog.stock_alerts";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct StockAlertSettings {
+    pub enabled: bool,
+    /// Alert when `stock_qty` is at or below this value (0..=1_000_000).
+    pub threshold: i32,
+}
+
+impl Default for StockAlertSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            threshold: 5,
+        }
+    }
+}
+
+impl StockAlertSettings {
+    pub fn normalized(self) -> AppResult<Self> {
+        if !(0..=1_000_000).contains(&self.threshold) {
+            return Err(AppError::Validation("error.invalid_stock_threshold"));
+        }
+        Ok(self)
+    }
+}
+
+pub async fn stock_alert_settings(pool: &PgPool) -> AppResult<StockAlertSettings> {
+    Ok(crate::settings::get(pool, STOCK_ALERTS_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_stock_alert_settings(
+    pool: &PgPool,
+    s: StockAlertSettings,
+) -> AppResult<StockAlertSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        STOCK_ALERTS_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct LowStockProduct {
+    pub product_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub stock_qty: i32,
+    pub threshold: i32,
+}
+
+/// Products with stock tracking at or below the configured threshold that
+/// have not been alerted yet for this low-stock episode. Clears claims when
+/// stock rises above the threshold (or tracking is turned off) so a later
+/// dip can alert again.
+pub async fn run_stock_alerts(pool: &PgPool) -> AppResult<Vec<LowStockProduct>> {
+    let cfg = stock_alert_settings(pool).await?;
+    if !cfg.enabled {
+        return Ok(vec![]);
+    }
+    sqlx::query(
+        "DELETE FROM product_stock_alerts a USING products p
+         WHERE a.product_id = p.id AND (NOT p.stock_enabled OR p.stock_qty > $1)",
+    )
+    .bind(cfg.threshold)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    let rows: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
+        "SELECT id, name, slug, stock_qty FROM products
+         WHERE stock_enabled AND stock_qty <= $1
+         ORDER BY stock_qty, name LIMIT 2000",
+    )
+    .bind(cfg.threshold)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let mut out = Vec::new();
+    for (id, name, slug, qty) in rows {
+        let n = sqlx::query(
+            "INSERT INTO product_stock_alerts (product_id, qty_at_alert) VALUES ($1,$2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(qty)
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+        if n > 0 {
+            out.push(LowStockProduct {
+                product_id: id,
+                name,
+                slug,
+                stock_qty: qty,
+                threshold: cfg.threshold,
+            });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod stock_tests {
-    use super::stock_allows;
+    use super::{stock_allows, StockAlertSettings};
     #[test]
     fn rules() {
         assert!(stock_allows(false, 0, false));
         assert!(stock_allows(true, 1, false));
         assert!(!stock_allows(true, 0, false));
         assert!(stock_allows(true, -3, true));
+    }
+
+    #[test]
+    fn stock_alert_settings_normalize() {
+        let s = StockAlertSettings {
+            enabled: true,
+            threshold: 5,
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(s.threshold, 5);
+        assert!(StockAlertSettings {
+            enabled: true,
+            threshold: -1,
+        }
+        .normalized()
+        .is_err());
+        assert!(StockAlertSettings {
+            enabled: false,
+            threshold: 1_000_001,
+        }
+        .normalized()
+        .is_err());
     }
 }
 

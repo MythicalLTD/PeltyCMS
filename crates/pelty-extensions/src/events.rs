@@ -120,6 +120,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("user.login_alert", "Sign-in from a new IP for an account with login alerts on.", &[f("user_id", "uuid", "User"), f("ip", "string", "Client IP"), f("user_agent", "string", "Browser user agent"), f("location", "string", "Resolved place, or a placeholder when GeoIP has none"), o("country", "string", "ISO country code"), o("city", "string", "City"), o("region", "string", "Region")]),
     domain("customer.closed", "A customer account was closed (GDPR erasure or admin close).", &[f("customer_id", "uuid", "Customer")]),
     // ---- orders ----
+    domain("product.low_stock", "Tracked product stock fell at or below the admin alert threshold.", &[f("product_id", "uuid", "Product"), f("qty", "int", "Units left"), f("threshold", "int", "Configured alert threshold")]),
     domain("order.created", "A customer placed an order.", &[f("order_id", "uuid", "Order"), f("customer_id", "uuid", "Customer"), f("total", "decimal", "Order total"), f("currency", "string", "ISO 4217 code")]),
     domain("order.approved", "An order was accepted and its services created.", &[f("order_id", "uuid", "Order"), f("services", "array", "Created service ids"), o("auto", "bool", "Approved automatically on payment")]),
     domain("order.cancelled", "An order was cancelled.", &[f("order_id", "uuid", "Order"), o("fraud", "bool", "Cancelled by the fraud check")]),
