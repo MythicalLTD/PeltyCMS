@@ -125,6 +125,7 @@ mod mfa_flow;
 mod module_checkout_fields_flow;
 mod modules_ext_flow;
 mod network_status_flow;
+mod appointments_flow;
 mod noticeboard_flow;
 mod notify_channels_flow;
 mod notify_flow;
