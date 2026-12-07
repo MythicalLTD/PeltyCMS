@@ -121,9 +121,9 @@ function SettingsTab() {
             const on = c.client_dashboard_widgets.includes(id);
             const toggle = (v: boolean) => {
               const next = v
-                ? [...HOME_WIDGETS.filter((w) => w === id || c.client_dashboard_widgets.includes(w))]
+                ? HOME_WIDGETS.filter((w) => w === id || c.client_dashboard_widgets.includes(w))
                 : c.client_dashboard_widgets.filter((w) => w !== id);
-              set("client_dashboard_widgets", next.length ? next : [...HOME_WIDGETS]);
+              set("client_dashboard_widgets", next.length ? next : HOME_WIDGETS.slice());
             };
             return (
               <div key={id} className="flex items-center gap-3">
