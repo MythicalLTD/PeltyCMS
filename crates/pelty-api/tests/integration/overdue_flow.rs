@@ -51,6 +51,9 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
     })), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["reminder_days"], json!([1, 7]));
+    assert_eq!(r.body["first_overdue_days"], 1);
+    assert_eq!(r.body["second_overdue_days"], 7);
+    assert_eq!(r.body["third_overdue_days"], 0);
 
     // An order: unpaid invoice linked to an (activated) service.
     let (pid, oid, ch) = seed_product(&app, &admin).await;
@@ -129,10 +132,19 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
     let r = run(0).await.unwrap();
     assert!(!r.reminders.iter().any(|m| m.invoice_id == inv));
 
-    // Day 1: one reminder, exactly once.
+    // Day 1: first overdue notice, exactly once.
     let r = run(1).await.unwrap();
     let m: Vec<_> = r.reminders.iter().filter(|m| m.invoice_id == inv).collect();
-    assert_eq!((m.len(), m[0].days_overdue, m[0].balance), (1, 1, total));
+    assert_eq!(
+        (
+            m.len(),
+            m[0].days_overdue,
+            m[0].balance,
+            m[0].notice,
+            m[0].threshold_days
+        ),
+        (1, 1, total, 1, 1)
+    );
     assert!(!run(1)
         .await
         .unwrap()
@@ -177,7 +189,7 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         .any(|f| f.invoice_id == inv));
     assert_eq!(status().await.0, "active");
 
-    // Day 10 (via the job + side effects): 7-day reminder and suspension.
+    // Day 10 (via the job + side effects): second overdue notice and suspension.
     let res = pelty_api::overdue::run(&st, due + Duration::days(10))
         .await
         .unwrap();
@@ -188,7 +200,15 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         .iter()
         .filter(|m| m.subject.contains("overdue"))
         .count();
-    assert_eq!(reminders, 1, "only the job run mails (the day-7 reminder)");
+    assert_eq!(
+        reminders, 1,
+        "only the job run mails (the day-7 second notice)"
+    );
+    assert!(
+        mails.iter().any(|m| m.subject.contains("Second notice")),
+        "second overdue template: {:?}",
+        mails.iter().map(|m| &m.subject).collect::<Vec<_>>()
+    );
     assert!(
         mails
             .iter()

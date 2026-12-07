@@ -235,6 +235,13 @@ function RemindersTab() {
         <div className="space-y-1">
           <Label htmlFor="d-days">{t("reminders.days_before")}</Label>
           <Input id="d-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7, 3, 1" />
+          {parseDays(days).length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1" data-testid="reminder-schedule-preview">
+              {parseDays(days).map((d) => (
+                <Badge key={d} variant="secondary">{t("reminders.schedule_day", { days: d })}</Badge>
+              ))}
+            </div>
+          )}
         </div>
         <FormError message={errMsg(m.error, tCode)} />
         <Button disabled={m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button>
