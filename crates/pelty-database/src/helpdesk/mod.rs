@@ -2,7 +2,7 @@
 //!
 //! Re-exported at the crate root. Covered by the support/tickets integration tests.
 
-pub mod client_banners;
+pub mod appointments;
 pub mod downloads;
 pub mod live_chat;
 pub(crate) mod live_chat_ext;
@@ -19,3 +19,7 @@ pub mod ticket_statuses;
 pub mod tickets;
 pub mod tickets_service;
 pub use tickets_service::TicketService;
+//! Support repositories: tickets and their statuses/SLA/macros/attachments, live chat, satisfaction, network status, client announcements, downloads and projects.
+pub mod client_announcements;
+pub mod department_hours;
+pub mod client_banners;

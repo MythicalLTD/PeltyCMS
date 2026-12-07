@@ -3,6 +3,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { lazy, Suspense, type ReactNode } from "react";
 import { isStaff, useMe } from "@/lib/auth";
+import type { Me } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { ClientLayout } from "@/layouts/ClientLayout";
@@ -101,6 +102,7 @@ const AdminTicketPage = lazy(() => import("@/pages/admin/support/Tickets").then(
 const AdminSupportSettingsPage = lazy(() => import("@/pages/admin/support/SupportSettings").then((m) => ({ default: m.AdminSupportSettingsPage })));
 const AdminJobsPage = lazy(() => import("@/pages/admin/billing/Billing").then((m) => ({ default: m.AdminJobsPage })));
 const AdminMailSettingsPage = lazy(() => import("@/pages/admin/messaging/MailSettings").then((m) => ({ default: m.AdminMailSettingsPage })));
+const AdminSmsSettingsPage = lazy(() => import("@/pages/admin/messaging/SmsSettings").then((m) => ({ default: m.AdminSmsSettingsPage })));
 const AdminTranslationsPage = lazy(() => import("@/pages/admin/settings/Translations").then((m) => ({ default: m.AdminTranslationsPage })));
 const AdminSystemHealthPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminSystemHealthPage })));
 const AdminClientSummaryPage = lazy(() => import("@/pages/admin/clients/ClientSummary").then((m) => ({ default: m.AdminClientSummaryPage })));
@@ -128,9 +130,10 @@ const CreatorPage = lazy(() => import("@/pages/client/Creator").then((m) => ({ d
 const GameAccountsPage = lazy(() => import("@/pages/client/GameAccounts").then((m) => ({ default: m.GameAccountsPage })));
 const AdminModulesPage = lazy(() => import("@/pages/admin/gaming/Modules").then((m) => ({ default: m.AdminModulesPage })));
 const AdminNoticeboardPage = lazy(() => import("@/pages/admin/support/Noticeboard").then((m) => ({ default: m.AdminNoticeboardPage })));
-const AdminClientBannersPage = lazy(() => import("@/pages/admin/support/ClientBanners").then((m) => ({ default: m.AdminClientBannersPage })));
+const AdminAppointmentsPage = lazy(() => import("@/pages/admin/support/Appointments").then((m) => ({ default: m.AdminAppointmentsPage })));
 const AdminKycPage = lazy(() => import("@/pages/admin/clients/Kyc").then((m) => ({ default: m.AdminKycPage })));
 const ClientVerificationPage = lazy(() => import("@/pages/client/account/Verification").then((m) => ({ default: m.ClientVerificationPage })));
+const ClientDocumentsPage = lazy(() => import("@/pages/client/account/Documents").then((m) => ({ default: m.ClientDocumentsPage })));
 const AdminPremiumPage = lazy(() => import("@/pages/admin/premium/Premium").then((m) => ({ default: m.AdminPremiumPage })));
 const AdminMarketplacePage = lazy(() => import("@/pages/admin/extensions/Marketplace").then((m) => ({ default: m.AdminMarketplacePage })));
 const AdminMarketplaceFinishPage = lazy(() => import("@/pages/admin/extensions/Marketplace").then((m) => ({ default: m.AdminMarketplaceFinishPage })));
@@ -143,6 +146,7 @@ const AdminGettingStartedPage = lazy(() => import("@/pages/admin/settings/Gettin
 const AdminTrackedLinksPage = lazy(() => import("@/pages/admin/messaging/TrackedLinks").then((m) => ({ default: m.AdminTrackedLinksPage })));
 const AdminMyNotesPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminMyNotesPage })));
 const AdminNotificationsPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminNotificationsPage })));
+const AdminNotificationCenterPage = lazy(() => import("@/pages/admin/ops/NotificationCenter").then((m) => ({ default: m.AdminNotificationCenterPage })));
 const AdminNetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.AdminNetworkStatusPage })));
 const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminClientFieldsPage })));
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
@@ -207,19 +211,30 @@ function GuestPad() {
   return me ? <Outlet /> : <StoreContent />;
 }
 
+function passwordChangePath(me: Me) {
+  return isStaff(me) ? "/admin/sessions" : "/sessions";
+}
+
 function RequireAuth({ children, staff }: { children: ReactNode; staff?: boolean }) {
   const { data: me, isLoading } = useMe();
   const loc = useLocation();
   if (isLoading) return <Loading />;
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (staff && !isStaff(me)) return <Navigate to="/" replace />;
+  if (me.must_change_password) {
+    const dest = passwordChangePath(me);
+    if (loc.pathname !== dest) return <Navigate to={dest} replace />;
+  }
   return <>{children}</>;
 }
 
 function GuestOnly({ children }: { children: ReactNode }) {
   const { data: me, isLoading } = useMe();
   if (isLoading) return <Loading />;
-  if (me) return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+  if (me) {
+    if (me.must_change_password) return <Navigate to={passwordChangePath(me)} replace />;
+    return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+  }
   return <>{children}</>;
 }
 
@@ -316,6 +331,7 @@ export function App() {
           <Route path="/tickets/:id" element={<ClientTicketPage />} />
           <Route path="/projects" element={<ClientProjectsPage />} />
           <Route path="/verification" element={<ClientVerificationPage />} />
+          <Route path="/documents" element={<ClientDocumentsPage />} />
           <Route path="/projects/:id" element={<ClientProjectDetailPage />} />
           <Route path="/quotes" element={<ClientQuotesPage />} />
           <Route path="/quotes/:id" element={<ClientQuotePage />} />
@@ -385,6 +401,7 @@ export function App() {
         <Route path="gdpr" element={<AdminGdprPage />} />
         <Route path="reports" element={<AdminReportsPage />} />
         <Route path="mail-settings" element={<AdminMailSettingsPage />} />
+        <Route path="sms-settings" element={<AdminSmsSettingsPage />} />
         <Route path="sessions" element={<SessionsPage />} />
         <Route path="api-keys" element={<AdminApiKeysPage />} />
         <Route path="webhooks" element={<AdminWebhooksPage />} />
@@ -395,7 +412,7 @@ export function App() {
         <Route path="customers/:id" element={<AdminClientSummaryPage />} />
         <Route path="my-notes" element={<AdminMyNotesPage />} />
         <Route path="noticeboard" element={<AdminNoticeboardPage />} />
-        <Route path="client-banners" element={<AdminClientBannersPage />} />
+        <Route path="appointments" element={<AdminAppointmentsPage />} />
         <Route path="modules" element={<AdminModulesPage />} />
         <Route path="game-servers" element={<RequireModule id="game_profiles"><AdminGameServersPage /></RequireModule>} />
         <Route path="game-delivery" element={<RequireModule id="game_delivery"><AdminGameDeliveryPage /></RequireModule>} />
@@ -414,6 +431,7 @@ export function App() {
         <Route path="login-history" element={<AdminLoginHistoryPage />} />
         <Route path="backups" element={<AdminBackupsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />
+        <Route path="notification-center" element={<AdminNotificationCenterPage />} />
         <Route path="client-fields" element={<AdminClientFieldsPage />} />
         <Route path="todos" element={<AdminTodosPage />} />
         <Route path="projects" element={<AdminProjectsPage />} />
@@ -444,3 +462,8 @@ export function App() {
     </>
   );
 }
+const AdminClientAnnouncementsPage = lazy(() => import("@/pages/admin/support/ClientAnnouncements").then((m) => ({ default: m.AdminClientAnnouncementsPage })));
+        <Route path="client-announcements" element={<AdminClientAnnouncementsPage />} />
+const AdminClientBannersPage = lazy(() => import("@/pages/admin/support/ClientBanners").then((m) => ({ default: m.AdminClientBannersPage })));
+  if (me) return <Navigate to={isStaff(me) ? "/admin" : "/"} replace />;
+        <Route path="client-banners" element={<AdminClientBannersPage />} />
