@@ -591,7 +591,7 @@ async fn older_pinned_notes_survive_snapshot_limit_without_reordering_activity()
         .bind(customer).fetch_all(&state.pool).await.unwrap();
     let mut pinned = Vec::new();
     for date in ["2024-01-01T00:00:00Z", "2023-01-01T00:00:00Z"] {
-        let id: String = sqlx::query_scalar("INSERT INTO customer_notes(customer_id,body,sticky,created_at) VALUES($1,'Older pinned note',true,$2::text::timestamptz) RETURNING id::text")
+        let id: String = sqlx::query_scalar("INSERT INTO customer_notes(customer_id,body,sticky,pinned_at,created_at) VALUES($1,'Older pinned note',true,$2::text::timestamptz,$2::text::timestamptz) RETURNING id::text")
             .bind(customer).bind(date).fetch_one(&state.pool).await.unwrap();
         pinned.push(id);
     }

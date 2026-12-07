@@ -32,6 +32,10 @@ pub struct ClientDashboard {
     pub active_services: i64,
     pub unpaid_invoices: i64,
     pub overdue_invoices: i64,
+    /// Open (non-closed) support tickets for this customer.
+    pub open_tickets: i64,
+    /// Active domains expiring within the next 60 days (WHMCS-style panel).
+    pub domains_expiring: i64,
     /// Balance due per currency (total - paid of unpaid invoices).
     pub due: Vec<CurrencyTotal>,
     pub upcoming: Vec<UpcomingService>,
@@ -40,15 +44,20 @@ pub struct ClientDashboard {
 }
 
 pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboard> {
-    let (active, unpaid, overdue): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
+    let (active, unpaid, overdue, open_tickets, domains_expiring): (i64, i64, i64, i64, i64) =
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
                 (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid'),
-                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now())",
-    )
-    .bind(customer_id)
-    .fetch_one(pool)
-    .await
-    .map_err(db_err)?;
+                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now()),
+                (SELECT count(*) FROM tickets WHERE customer_id = $1 AND status <> 'closed'),
+                (SELECT count(*) FROM domains WHERE customer_id = $1 AND status = 'active'
+                   AND expires_on IS NOT NULL AND expires_on >= CURRENT_DATE
+                   AND expires_on <= CURRENT_DATE + 60)",
+        )
+        .bind(customer_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
     let due = sqlx::query_as(
         "SELECT currency, sum(total - amount_paid) AS amount, count(*) AS count FROM invoices
          WHERE customer_id = $1 AND status = 'unpaid' GROUP BY currency ORDER BY currency",
@@ -86,10 +95,56 @@ pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboa
         active_services: active,
         unpaid_invoices: unpaid,
         overdue_invoices: overdue,
+        open_tickets,
+        domains_expiring,
         due,
         upcoming,
         spend_series,
     })
+}
+
+/// Days ahead for the "expiring domains" WHMCS-style home widget.
+pub const EXPIRING_DOMAIN_DAYS: i32 = 30;
+
+#[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
+pub struct DashboardOrder {
+    pub id: Uuid,
+    pub number: i64,
+    pub status: String,
+    pub currency: String,
+    #[schema(value_type = String)]
+    pub total: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
+pub struct DashboardInvoice {
+    pub id: Uuid,
+    pub number: Option<String>,
+    pub currency: String,
+    #[schema(value_type = String)]
+    pub total: Decimal,
+    #[schema(value_type = String)]
+    pub amount_paid: Decimal,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String)]
+    pub due_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
+pub struct DashboardTicket {
+    pub id: Uuid,
+    pub number: i64,
+    pub subject: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
+pub struct DashboardDomain {
+    pub id: Uuid,
+    pub name: String,
+    #[schema(value_type = String)]
+    pub expires_on: Date,
+    pub customer_id: Uuid,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -104,6 +159,20 @@ pub struct AdminDashboard {
     pub active_services: i64,
     pub pending_orders: i64,
     pub failed_jobs: i64,
+    /// Orders created since 00:00 UTC today.
+    pub orders_today: i64,
+    /// Tickets that are not closed.
+    pub open_tickets: i64,
+    /// Active domains expiring within [`EXPIRING_DOMAIN_DAYS`] days (inclusive).
+    pub expiring_domains: i64,
+    /// Newest orders from today (for the home list widget).
+    pub orders_today_items: Vec<DashboardOrder>,
+    /// Soonest overdue unpaid invoices (for the home list widget).
+    pub overdue_invoice_items: Vec<DashboardInvoice>,
+    /// Most recently active open tickets (for the home list widget).
+    pub open_ticket_items: Vec<DashboardTicket>,
+    /// Soonest expiring domains (for the home list widget).
+    pub expiring_domain_items: Vec<DashboardDomain>,
     /// Succeeded payments for the last 6 calendar months (UTC), oldest first.
     pub revenue_series: Vec<MonthRevenue>,
 }
@@ -160,12 +229,62 @@ pub async fn admin(pool: &PgPool) -> AppResult<AdminDashboard> {
             });
         }
     }
-    let (active_services, pending_orders, failed_jobs): (i64, i64, i64) = sqlx::query_as(
+    let day_start = now.replace_time(time::Time::MIDNIGHT);
+    let today = now.date();
+    let (
+        active_services,
+        pending_orders,
+        failed_jobs,
+        orders_today,
+        open_tickets,
+        expiring_domains,
+    ): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM services WHERE status = 'active'),
                 (SELECT count(*) FROM orders WHERE status = 'pending'),
-                (SELECT count(*) FROM jobs WHERE status IN ('failed','dead'))",
+                (SELECT count(*) FROM jobs WHERE status IN ('failed','dead')),
+                (SELECT count(*) FROM orders WHERE created_at >= $1),
+                (SELECT count(*) FROM tickets WHERE status <> 'closed'),
+                (SELECT count(*) FROM domains WHERE status = 'active' AND expires_on IS NOT NULL
+                    AND expires_on >= $2 AND expires_on <= $2::date + $3::int)",
     )
+    .bind(day_start)
+    .bind(today)
+    .bind(EXPIRING_DOMAIN_DAYS)
     .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    let orders_today_items = sqlx::query_as(
+        "SELECT id, number, status, currency, total FROM orders
+         WHERE created_at >= $1 ORDER BY created_at DESC LIMIT 8",
+    )
+    .bind(day_start)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let overdue_invoice_items = sqlx::query_as(
+        "SELECT id, number, currency, total, amount_paid, due_at FROM invoices
+         WHERE status = 'unpaid' AND due_at < now()
+         ORDER BY due_at ASC NULLS LAST LIMIT 8",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let open_ticket_items = sqlx::query_as(
+        "SELECT id, number, subject, status FROM tickets
+         WHERE status <> 'closed' ORDER BY last_reply_at DESC LIMIT 8",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    let expiring_domain_items = sqlx::query_as(
+        "SELECT id, name, expires_on, customer_id FROM domains
+         WHERE status = 'active' AND expires_on IS NOT NULL
+           AND expires_on >= $1 AND expires_on <= $1::date + $2::int
+         ORDER BY expires_on ASC LIMIT 8",
+    )
+    .bind(today)
+    .bind(EXPIRING_DOMAIN_DAYS)
+    .fetch_all(pool)
     .await
     .map_err(db_err)?;
     let revenue_series = sqlx::query_as(
@@ -185,6 +304,13 @@ pub async fn admin(pool: &PgPool) -> AppResult<AdminDashboard> {
         active_services,
         pending_orders,
         failed_jobs,
+        orders_today,
+        open_tickets,
+        expiring_domains,
+        orders_today_items,
+        overdue_invoice_items,
+        open_ticket_items,
+        expiring_domain_items,
         revenue_series,
     })
 }

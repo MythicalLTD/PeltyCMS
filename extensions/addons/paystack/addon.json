@@ -1,0 +1,27 @@
+{
+  "id": "gateway-paystack",
+  "name": "Paystack",
+  "version": "0.1.0",
+  "kind": "gateway",
+  "engine": "wasm",
+  "provides": "paystack",
+  "abi": "0.2.0",
+  "wasm": "addon.wasm",
+  "description": "addons.desc.gateway.paystack",
+  "author": "MythicalSystems",
+  "permissions": [
+    "payments.process",
+    "network.outbound"
+  ],
+  "capabilities": {
+    "http": [
+      "api.paystack.co",
+      "$setting:api_base"
+    ],
+    "secrets": [
+      "secret_key"
+    ]
+  },
+  "settings": [],
+  "maturity": "sandbox"
+}
