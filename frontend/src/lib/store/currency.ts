@@ -57,13 +57,14 @@ export function formatWithCurrency(amount: string, c: CurrencyInfo | undefined, 
     const exp = Math.max(0, c.exponent ?? 2);
     const neg = n < 0;
     const fixed = Math.abs(n).toFixed(exp);
-    const [int, frac = ""] = fixed.split(".");
+    const [rawInt, frac = ""] = fixed.split(".");
+    const int = rawInt ?? "0";
     const thou = c.thousands_sep ?? ",";
     const dec = c.decimal_sep ?? ".";
     let grouped = "";
     for (let i = 0; i < int.length; i++) {
       if (i > 0 && (int.length - i) % 3 === 0) grouped += thou;
-      grouped += int[i];
+      grouped += int[i]!;
     }
     const num = frac ? `${grouped}${dec}${frac}` : grouped;
     return `${neg ? "-" : ""}${c.prefix}${num}${c.suffix}`;
