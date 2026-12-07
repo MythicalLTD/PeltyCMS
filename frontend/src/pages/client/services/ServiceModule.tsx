@@ -16,6 +16,7 @@ import { api, ApiError } from "@/lib/api";
 import type { Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n-core";
+import { ServiceUsageCharts } from "@/components/billing/ServiceUsageCharts";
 import { UsageList } from "@/pages/admin/infra/ModuleExtras";
 
 interface ActionField { key: string; label: string; kind: string; required: boolean; choices: string[] }
@@ -196,7 +197,12 @@ function ModuleBody({ service, enabled }: { service: Service; enabled: boolean }
             </div>
           )}
           {tab.kind === "data" && <DataList data={data.data} initial_password={data.initial_password} t={t} tCode={tCode} copy={copy} />}
-          {tab.kind === "usage" && (data.usage ? <UsageList usage={data.usage} /> : <p className="text-sm text-muted-foreground">{t("modx.no_usage")}</p>)}
+          {tab.kind === "usage" && (
+            <div className="grid gap-4">
+              {data.usage ? <UsageList usage={data.usage} /> : <p className="text-sm text-muted-foreground">{t("modx.no_usage")}</p>}
+              <ServiceUsageCharts serviceId={service.id} enabled={enabled} compact />
+            </div>
+          )}
           {tab.kind === "actions" && <ActionForms meta={meta} forms={forms} setField={setField} run={run} t={t} tCode={tCode} />}
           {tab.kind === "view" && <CustomView view={tab.view} />}
         </TabsContent>

@@ -15,6 +15,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Product, type Service } from "@/lib/billing/billing";
 import { newUuid } from "@/lib/ids";
 import { useI18n } from "@/lib/i18n";
+import { ServiceUsageCharts } from "@/components/billing/ServiceUsageCharts";
 import { metricPayload, periodVariant, trimDecimal, validQuantity, type MetricDraft, type UsageMetric, type UsagePeriod } from "@/lib/billing/usage";
 
 const EMPTY: MetricDraft = { product_id: "", key: "", name: "", unit: "", unit_price: "", included_quantity: "0", active: true, source_key: "", source_divisor: "1", aggregate: "sum" };
@@ -182,7 +183,7 @@ export function ServiceUsageDialog({ service, admin }: { service: Service; admin
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost"><ChartBarIcon aria-hidden />{t("usage.usage")}</Button></DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{t("usage.usage")} · {service.product_name}</DialogTitle><DialogDescription>{t("usage.billed_at_end")}</DialogDescription></DialogHeader>
         <FormError message={e.error} />
         {admin && mine.length > 0 && (
@@ -197,6 +198,7 @@ export function ServiceUsageDialog({ service, admin }: { service: Service; admin
             <Button disabled={!metric || !validQuantity(qty) || rec.isPending} onClick={() => rec.mutate()}><PlusIcon aria-hidden />{t("usage.record")}</Button>
           </div>
         )}
+        <ServiceUsageCharts serviceId={service.id} admin={admin} enabled={open} compact />
         <UsageHistory items={data?.items ?? []} currency={service.currency} />
       </DialogContent>
     </Dialog>

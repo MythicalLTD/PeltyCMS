@@ -231,3 +231,73 @@ async fn metered_usage_billed_once_at_cycle_end() {
     assert_eq!(r.body["period"]["period_end"], next.to_string());
     assert_eq!(r.body["period"]["status"], "open");
 }
+
+#[tokio::test]
+async fn usage_series_returns_hourly_buckets() {
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let cust = sess(&app, &state, "customer").await;
+    let (pid, _, _) = seed_product(&app, &admin).await;
+    let due = time::OffsetDateTime::now_utc().date() + time::Duration::days(30);
+    let sid: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO services (id, customer_id, product_id, status, cycle, currency, recurring_amount, next_due_date)
+         SELECT gen_random_uuid(), c.id, $2::uuid, 'active', 'monthly', c.currency, 0, $3 FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1 RETURNING id",
+    )
+    .bind(&cust.email)
+    .bind(uuid::Uuid::parse_str(&pid).unwrap())
+    .bind(due)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+
+    call(
+        &app,
+        "POST",
+        "/api/v1/admin/usage-metrics",
+        Some(json!({"product_id": pid, "key": "bw", "name": "Bandwidth", "unit": "GB", "unit_price": "0.01", "aggregate": "sum"})),
+        &admin.h(),
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        "/api/v1/admin/usage-metrics",
+        Some(json!({"product_id": pid, "key": "disk", "name": "Disk", "unit": "GB", "unit_price": "0.02", "aggregate": "max"})),
+        &admin.h(),
+    )
+    .await;
+
+    let url = format!("/api/v1/admin/services/{sid}/usage");
+    let rec = |metric: &str, q: &str, key: &str| json!({"metric": metric, "quantity": q, "idempotency_key": key});
+    call(&app, "POST", &url, Some(rec("bw", "1.25", "s1")), &admin.h()).await;
+    call(&app, "POST", &url, Some(rec("disk", "10", "s2")), &admin.h()).await;
+  sqlx::query(
+        "UPDATE usage_records SET recorded_at = recorded_at - interval '2 hours', idempotency_key = idempotency_key || '-h2' WHERE service_id = $1 AND idempotency_key LIKE 's1%'",
+    )
+    .bind(sid)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    call(&app, "POST", &url, Some(rec("bw", "2", "s1b")), &admin.h()).await;
+
+    let series_url = format!("/api/v1/client/services/{sid}/usage/series?days=7&step=hour");
+    let r = call(&app, "GET", &series_url, None, &cust.h()).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["step"], "hour");
+    let metrics = r.body["metrics"].as_array().unwrap();
+    assert!(metrics.iter().any(|m| m["key"] == "bw"));
+    let series = r.body["series"].as_array().unwrap();
+    assert!(series.len() >= 1, "{:?}", series);
+    assert!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/services/{sid}/usage/series"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status
+            == StatusCode::OK
+    );
+}

@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/billing/billing";
 import { usageRows, usageTone, type UsageRow } from "@/lib/admin/moduleUsage";
+import { ServiceUsageCharts } from "@/components/billing/ServiceUsageCharts";
 import { useI18n } from "@/lib/i18n";
 
 interface Health { server: { id: string; name: string; module: string; enabled: boolean; max_services: number | null; active: number; suspended: number; failed: number; last_check_ok: boolean | null; last_check_error: string; last_checked_at: string | null }; usage_percent: number | null }
@@ -134,21 +135,35 @@ export function ServiceCustomActions({ serviceId }: { serviceId: string }) {
     },
     onError: (e) => setMsg({ ok: false, text: errOf(e) }),
   });
-  if (!data || data.actions.length === 0) return null;
+  if (!data) return null;
+  const hasActions = data.actions.length > 0;
+  const hasUsage = !!data.usage;
+  if (!hasActions && !hasUsage) {
+    return (
+      <CardContent className="grid gap-3 px-0">
+        <ServiceUsageCharts serviceId={serviceId} admin compact />
+      </CardContent>
+    );
+  }
   return (
     <CardContent className="grid gap-2 px-0">
-      <p className="text-sm font-medium">{t("modx.custom_actions")}</p>
-      {msg && (msg.ok ? <output className="block break-all text-sm text-muted-foreground">{msg.text}</output> : <FormError message={msg.text} />)}
-      {data.actions.includes("change_password") && <Input type="password" autoComplete="new-password" placeholder={t("modx.new_password_optional")} value={pw} onChange={(e) => setPw(e.target.value)} />}
-      <div className="flex flex-wrap gap-1">
-        {data.actions.map((a) => <Button key={a} size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate(a)}>{tCode(`modx.action.${a}`)}</Button>)}
-      </div>
-      {data.usage && (
+      {hasActions && (
+        <>
+          <p className="text-sm font-medium">{t("modx.custom_actions")}</p>
+          {msg && (msg.ok ? <output className="block break-all text-sm text-muted-foreground">{msg.text}</output> : <FormError message={msg.text} />)}
+          {data.actions.includes("change_password") && <Input type="password" autoComplete="new-password" placeholder={t("modx.new_password_optional")} value={pw} onChange={(e) => setPw(e.target.value)} />}
+          <div className="flex flex-wrap gap-1">
+            {data.actions.map((a) => <Button key={a} size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate(a)}>{tCode(`modx.action.${a}`)}</Button>)}
+          </div>
+        </>
+      )}
+      {hasUsage && (
         <div className="grid gap-2">
           <p className="text-sm font-medium">{t("modx.usage")}</p>
-          <UsageList usage={data.usage} />
+          <UsageList usage={data.usage!} />
         </div>
       )}
+      <ServiceUsageCharts serviceId={serviceId} admin compact />
     </CardContent>
   );
 }
