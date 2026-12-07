@@ -51,9 +51,11 @@ API: `GET/POST /api/v1/admin/ticket-sla/policies`, `PUT/DELETE /api/v1/admin/tic
 
 Support settings → **Macros** bundles the steps you repeat. A macro can post a reply or an internal note and then set the status, priority, assignee (whoever runs it, a fixed staff member, or nobody) and department, and add tags. Limit a macro to one department or offer it everywhere; inactive macros are hidden.
 
-On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders: `{customer_name}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`. Each run is audited and counted.
+On a ticket, **Run macro** shows what the macro will do and the reply with its placeholders filled in. Edit the text if needed, then **Apply**. The reply goes out first, so "reply and close" ends closed. Placeholders use `{name}` or `{{name}}`. Built-ins include `{customer_name}` / `{{client_name}}`, `{customer_first_name}`, `{customer_email}`, `{ticket_number}`, `{ticket_subject}`, `{department}`, `{staff_name}`, and `{{service_domain}}` (from the ticket's linked service). Each run is audited and counted.
 
-API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-macros/{id}`, `GET /api/v1/admin/tickets/{id}/macros` (offered macros with the rendered reply) and `POST /api/v1/admin/tickets/{id}/macros/{macro_id}` (optional `{"body": "..."}` to send edited text).
+**Macro variables** (same Macros settings tab) are department-scoped custom `{{key}}` values. A department-specific key overrides a global one with the same name. Variable values may themselves use built-in placeholders. Reserved keys (`client_name`, `service_domain`, …) cannot be redefined.
+
+API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-macros/{id}`, `GET/POST /api/v1/admin/ticket-macro-variables`, `PUT/DELETE /api/v1/admin/ticket-macro-variables/{id}`, `GET /api/v1/admin/tickets/{id}/macros` (offered macros with the rendered reply) and `POST /api/v1/admin/tickets/{id}/macros/{macro_id}` (optional `{"body": "..."}` to send edited text).
 
 ## Email piping
 

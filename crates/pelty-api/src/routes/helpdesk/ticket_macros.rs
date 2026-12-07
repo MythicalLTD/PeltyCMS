@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
-use pelty_database::ticket_macros::{self, Macro, MacroInput};
+use pelty_database::ticket_macros::{self, Macro, MacroInput, MacroVariable, MacroVariableInput};
 use pelty_database::{audit, tickets, users};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -23,6 +23,14 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/ticket-macros", get(list).post(create))
         .route("/admin/ticket-macros/{id}", put(update).delete(remove))
+        .route(
+            "/admin/ticket-macro-variables",
+            get(variables_list).post(variables_create),
+        )
+        .route(
+            "/admin/ticket-macro-variables/{id}",
+            put(variables_update).delete(variables_remove),
+        )
         .route("/admin/tickets/{id}/macros", get(for_ticket))
         .route("/admin/tickets/{id}/macros/{macro_id}", post(apply))
 }
@@ -148,7 +156,9 @@ async fn rendered(s: &AppState, t: &tickets::Ticket, staff: Uuid, body: &str) ->
             }
         })
         .unwrap_or("");
-    Ok(ticket_macros::render(
+    let service_domain = ticket_macros::service_domain(&s.pool, t.service_id).await?;
+    let extras = ticket_macros::variables_for_department(&s.pool, t.department_id).await?;
+    Ok(ticket_macros::render_with(
         body,
         &ticket_macros::Vars {
             customer_name: &t.customer_name,
@@ -157,8 +167,82 @@ async fn rendered(s: &AppState, t: &tickets::Ticket, staff: Uuid, body: &str) ->
             ticket_subject: &t.subject,
             department: &t.department_name,
             staff_name,
+            service_domain: &service_domain,
         },
+        &extras,
     ))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/ticket-macro-variables", params(ListQuery), responses((status = 200), (status = 403)))]
+pub async fn variables_list(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::TicketsManage>,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({
+        "items": ticket_macros::list_variables(&s.pool, q.department_id).await?,
+        "builtins": ticket_macros::DOUBLE_BRACE_PLACEHOLDERS,
+    })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/ticket-macro-variables", request_body = MacroVariableInput, responses((status = 200, body = MacroVariable), (status = 409), (status = 422)))]
+pub async fn variables_create(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Json(b): Json<MacroVariableInput>,
+) -> ApiResult<Json<MacroVariable>> {
+    let b = b.normalize().map_err(AppError::Validation)?;
+    let v = ticket_macros::create_variable(&s.pool, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.macro_variable_created",
+        Some(&v.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "key": v.key }),
+    )
+    .await?;
+    Ok(Json(v))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/ticket-macro-variables/{id}", request_body = MacroVariableInput, responses((status = 200, body = MacroVariable), (status = 404), (status = 409), (status = 422)))]
+pub async fn variables_update(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MacroVariableInput>,
+) -> ApiResult<Json<MacroVariable>> {
+    let b = b.normalize().map_err(AppError::Validation)?;
+    let v = ticket_macros::update_variable(&s.pool, id, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.macro_variable_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "key": v.key }),
+    )
+    .await?;
+    Ok(Json(v))
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/ticket-macro-variables/{id}", responses((status = 200), (status = 404)))]
+pub async fn variables_remove(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    ticket_macros::delete_variable(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.macro_variable_deleted",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/tickets/{id}/macros", responses((status = 200), (status = 404)))]
