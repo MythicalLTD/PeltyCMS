@@ -6508,5 +6508,18 @@
   "mass.sync": "Sincronizează cu registrarul",
   "quotes.edit": "Editează oferta",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
-  "provisioning.field.sso_path": "Panel SSO plugin path (default /sso)"
+  "provisioning.field.sso_path": "Panel SSO plugin path (default /sso)",
+  "content.md_bold": "Aldin",
+  "content.md_italic": "Cursiv",
+  "content.md_heading": "Titlu",
+  "content.md_list": "Listă cu puncte",
+  "content.md_link": "Link",
+  "content.md_code": "Cod inline",
+  "content.md_write": "Scrie",
+  "content.md_preview": "Previzualizare",
+  "content.md_preview_empty": "Nimic de previzualizat încă.",
+  "content.md_toolbar": "Formatare Markdown",
+  "content.md_hint": "Markdown este suportat: titluri, aldine, cursive, liste, linkuri și cod inline.",
+  "content.sort_order": "Ordine de sortare",
+  "content.sort_order_hint": "Numerele mai mici apar primele în baza de cunoștințe."
 }

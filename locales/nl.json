@@ -6508,5 +6508,18 @@
   "mass.sync": "Sync with registrar",
   "quotes.edit": "Offerte bewerken",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
-  "provisioning.field.sso_path": "Panel SSO plugin path (default /sso)"
+  "provisioning.field.sso_path": "Panel SSO plugin path (default /sso)",
+  "content.md_bold": "Bold",
+  "content.md_italic": "Italic",
+  "content.md_heading": "Heading",
+  "content.md_list": "Bullet list",
+  "content.md_link": "Link",
+  "content.md_code": "Inline code",
+  "content.md_write": "Write",
+  "content.md_preview": "Preview",
+  "content.md_preview_empty": "Nothing to preview yet.",
+  "content.md_toolbar": "Markdown formatting",
+  "content.md_hint": "Markdown is supported: headings, bold, italic, lists, links, and inline code.",
+  "content.sort_order": "Sort order",
+  "content.sort_order_hint": "Lower numbers appear first in the knowledge base."
 }
