@@ -208,6 +208,27 @@ pub async fn suggest(
     .map_err(db_err)
 }
 
+/// Most-viewed published articles for the KB home strip and empty-search suggestions.
+pub async fn popular_articles(
+    pool: &PgPool,
+    locale: Option<&str>,
+    category: Option<Uuid>,
+    limit: i64,
+) -> AppResult<Vec<Article>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ART} FROM kb_articles
+         WHERE is_published AND ($1::text IS NULL OR locale IS NULL OR locale = $1)
+           AND ($2::uuid IS NULL OR category_id = $2) AND views > 0
+         ORDER BY views DESC, title LIMIT $3"
+    )))
+    .bind(locale)
+    .bind(category)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn article(pool: &PgPool, id: Uuid) -> AppResult<Option<Article>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ART} FROM kb_articles WHERE id=$1"

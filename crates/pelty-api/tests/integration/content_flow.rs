@@ -163,11 +163,42 @@ async fn kb_publish_search_votes_and_permissions() {
     .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.body["articles"][0]["slug"], slug.as_str());
+    assert_eq!(r.body["q"], &tag[..5]);
     assert!(r.body["categories"]
         .as_array()
         .unwrap()
         .iter()
         .any(|c| c["id"] == cat.as_str()));
+    // Category filter scopes the public list (WHMCS-style browse).
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/kb?category={cat}&q={}", &tag[..5]),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body["articles"].as_array().unwrap().len(), 1);
+    let other = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/categories",
+        Some(json!({"slug": format!("other-{tag}"), "name": "Other"})),
+        &admin.h(),
+    )
+    .await;
+    let other_cat = other.body["id"].as_str().unwrap().to_string();
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/kb?category={other_cat}&q={}", &tag[..5]),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(r.body["articles"].as_array().unwrap().len(), 0);
+    // Empty search still returns the popular strip (views > 0 after a public view).
     let r = call(
         &app,
         "GET",
@@ -182,6 +213,30 @@ async fn kb_publish_search_votes_and_permissions() {
         format!("How to reset your password {tag}")
     );
     assert_eq!(r.body["article"]["views"], 1);
+    let r = call(&app, "GET", "/api/v1/public/kb", None, &[]).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.body["popular"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["slug"] == slug.as_str()),
+        "popular missing after a view: {:?}",
+        r.body["popular"]
+    );
+    // Clean up the spare empty category before the non-empty-delete assertions.
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/admin/kb/categories/{other_cat}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
     assert_eq!(
         call(
             &app,

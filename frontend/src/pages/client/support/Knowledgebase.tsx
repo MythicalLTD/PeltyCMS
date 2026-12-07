@@ -216,3 +216,99 @@ import type { Announcement, KbArticle, KbCategory, KbListItem, KbRelatedArticle 
             </section>
           )}
         </>
+import { useEffect, useState, type ReactNode } from "react";
+import { BookOpenTextIcon, FireIcon, MagnifyingGlassIcon, ThumbsDownIcon, ThumbsUpIcon, ArrowLeftIcon, MegaphoneIcon } from "@phosphor-icons/react";
+import {
+  articlesForGrid,
+  categoryFromSearch,
+  emptySearchSuggestions,
+  highlightMatches,
+  kbSearchPath,
+  showPopularHome,
+  type Announcement,
+  type KbArticle,
+  type KbCategory,
+  type KbListItem,
+} from "@/lib/support/content";
+function Highlighted({ text, q }: { text: string; q: string }) {
+  if (!q.trim()) return <>{text}</>;
+    <>
+      {highlightMatches(text, q).map((p, i) =>
+        p.match ? (
+          <mark key={i} className="rounded-sm bg-primary/15 text-foreground">
+            {p.text}
+          </mark>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+    </>
+function ArticleCard({ a, q }: { a: KbListItem; q?: string }) {
+  const query = q?.trim() ?? "";
+          <CardTitle className="text-base">
+            <Highlighted text={a.title} q={query} />
+          </CardTitle>
+          <CardDescription className="line-clamp-2">
+            <Highlighted text={a.excerpt} q={query} />
+          </CardDescription>
+        <CardContent className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>{t("content.updated_on", { date: formatDate(a.updated_at, lang) })}</span>
+          {a.views > 0 && <span>{t("content.views")}: {a.views}</span>}
+        </CardContent>
+function ArticleSection({ id, title, icon, articles, q }: { id: string; title: string; icon?: ReactNode; articles: KbListItem[]; q?: string }) {
+  if (!articles.length) return null;
+    <section className="flex flex-col gap-3" aria-labelledby={id}>
+      <div className="flex items-center gap-2">
+        {icon}
+        <h2 id={id} className="text-lg font-semibold tracking-tight">{title}</h2>
+      <div className="grid gap-4 *:min-w-0 md:grid-cols-2">
+        {articles.map((a) => (
+          <ArticleCard key={a.id} a={a} q={q} />
+        ))}
+    </section>
+  // `/kb?q=…` (the support page search) and `?category=` pre-fill the controls.
+  const [cat, setCat] = useState<string | null>(() => (typeof location === "undefined" ? null : categoryFromSearch(location.search)));
+    const next = kbSearchPath(q, cat);
+    if (typeof location !== "undefined" && `${location.pathname}${location.search}` !== next) {
+      window.history.replaceState(null, "", next);
+    }
+  }, [q, cat]);
+    queryFn: () => api<{ categories: KbCategory[]; articles: KbListItem[]; popular: KbListItem[] }>(`/public/kb?${params}`),
+  const popular = data?.popular ?? [];
+  const showPopular = showPopularHome(q, popular);
+  const gridArticles = articlesForGrid(data?.articles, popular, showPopular);
+  const suggestions = emptySearchSuggestions(q, cat, data?.articles, popular);
+  const searching = !!q.trim();
+        <Input className="h-11 pl-9" maxLength={200} placeholder={t("content.kb_search")} aria-label={t("content.kb_search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <fieldset className="flex flex-wrap gap-2 border-0 p-0">
+          <legend className="sr-only">{t("content.categories")}</legend>
+        </fieldset>
+      {showPopular && (
+        <ArticleSection
+          id="kb-popular-heading"
+          title={t("content.popular_articles")}
+          icon={<FireIcon aria-hidden className="size-4 text-muted-foreground" weight="fill" />}
+          articles={popular}
+        />
+            <EmptyState
+              icon={BookOpenTextIcon}
+              title={searching || cat ? t("content.no_results") : t("content.no_articles")}
+              description={searching || cat ? t("content.no_results_hint") : undefined}
+              action={(searching || cat) ? (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {searching && <Button size="sm" variant="outline" onClick={() => setQ("")}>{t("content.clear_search")}</Button>}
+                  {cat && <Button size="sm" variant="outline" onClick={() => setCat(null)}>{t("content.clear_category")}</Button>}
+                </div>
+              ) : undefined}
+            />
+          <ArticleSection
+            id="kb-suggest-heading"
+            title={t("content.suggested_articles")}
+            articles={suggestions}
+          />
+        <ArticleSection
+          id="kb-results-heading"
+          title={searching ? t("content.search_results") : t("content.articles")}
+          articles={gridArticles}
+          q={q}
+        />
+            <CardTitle className="text-2xl">{data.article.title}</CardTitle>

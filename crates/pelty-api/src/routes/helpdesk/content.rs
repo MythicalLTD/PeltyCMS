@@ -634,3 +634,9 @@ fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String
     let related_ids = content::related_ids(&s.pool, id).await?;
         json!({ "published": a.is_published, "related": related_ids.len() }),
     Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+    // Popular-by-views strip for home browsing and empty-search suggestions
+    // (WHMCS "Most Popular Articles"). Filtered by the active category when set.
+    let popular = content::popular_articles(&s.pool, loc, q.category, 8)
+        "popular": popular,
+        "q": search.unwrap_or_default(),
+        json!({ "published": a.is_published }),
