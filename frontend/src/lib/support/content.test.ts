@@ -161,3 +161,33 @@ describe("categoryFromSearch / kbSearchPath", () => {
     expect(categoryFromSearch("?category=not-a-uuid")).toBeNull();
     expect(kbSearchPath(" dns ", id)).toBe(`/kb?q=dns&category=${id}`);
     expect(kbSearchPath("", null)).toBe("/kb");
+  applyKbSeo,
+  articlePayload,
+  cleanupKbSeo,
+  feedbackSummary,
+  hasKbVote,
+  helpfulRate,
+  kbMetaDescription,
+  kbVoteStorageKey,
+  markKbVote,
+  META_DESCRIPTION_MAX,
+describe("kbMetaDescription", () => {
+  it("falls back to a trimmed body excerpt when meta is blank", () => {
+    const body = "Hello   world ".repeat(40);
+    expect(kbMetaDescription({ meta_description: "", body })).toMatch(/…$/);
+    expect(kbMetaDescription({ meta_description: "Custom", body })).toBe("Custom");
+    cleanupKbSeo();
+  it("sets title, meta description, og tags, and json-ld", () => {
+    applyKbSeo({
+      description: "How to reset",
+      siteName: "Acme",
+      url: "https://example.test/kb/reset",
+      dateModified: "2024-01-01T00:00:00Z",
+    expect(document.querySelector('meta[property="og:description"]')?.getAttribute("content")).toBe("How to reset");
+    expect(document.getElementById("kb-article-jsonld")?.textContent).toContain("Reset password");
+describe("kb vote session", () => {
+    sessionStorage.removeItem(kbVoteStorageKey("demo"));
+  it("remembers a vote for the session", () => {
+    expect(hasKbVote("demo")).toBe(false);
+    markKbVote("demo");
+    expect(hasKbVote("demo")).toBe(true);

@@ -312,3 +312,34 @@ function ArticleSection({ id, title, icon, articles, q }: { id: string; title: s
           q={q}
         />
             <CardTitle className="text-2xl">{data.article.title}</CardTitle>
+import { useEffect, useRef, useState } from "react";
+import { BookOpenTextIcon, MagnifyingGlassIcon, ThumbsDownIcon, ThumbsUpIcon, ArrowLeftIcon, MegaphoneIcon } from "@phosphor-icons/react";
+import { applyKbSeo, cleanupKbSeo, hasKbVote, kbMetaDescription, markKbVote, type Announcement, type KbArticle, type KbCategory, type KbListItem } from "@/lib/support/content";
+  const { data, isLoading } = useQuery({ queryKey: ["kb", lang, q.trim(), cat], queryFn: () => api<{ categories: KbCategory[]; articles: KbListItem[] }>(`/public/kb?${params}`) });
+        <Card><EmptyState icon={BookOpenTextIcon} title={t("content.no_articles")} description={q ? t("content.no_results") : undefined} /></Card>
+          {data.articles.map((a) => (
+            <Link key={a.id} to={`/kb/${a.slug}`} className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+              <Card className="h-full transition-colors hover:bg-muted/40">
+                <CardHeader>
+                  <CardTitle className="text-base">{a.title}</CardTitle>
+                  <CardDescription className="line-clamp-2">{a.excerpt}</CardDescription>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground">{t("content.updated_on", { date: formatDate(a.updated_at, lang) })}</CardContent>
+              </Card>
+            </Link>
+  const prevTitle = useRef(typeof document === "undefined" ? "" : document.title);
+    queryKey: ["kb", "article", slug],
+    queryFn: () => api<{ article: KbArticle; seo_description: string }>(`/public/kb/articles/${encodeURIComponent(slug)}`),
+  const voted = hasKbVote(slug);
+  const vote = useMutation({
+    mutationFn: (helpful: boolean) => api(`/public/kb/articles/${encodeURIComponent(slug)}/vote`, { method: "POST", body: { helpful } }),
+    onSuccess: () => markKbVote(slug),
+    const description = data.seo_description || kbMetaDescription(data.article);
+    const url = typeof location === "undefined" ? undefined : `${location.origin}${location.pathname}`;
+      description,
+      url,
+      dateModified: data.article.updated_at,
+  }, [data?.article, data?.seo_description, site.data?.config.site_name]);
+  useEffect(() => () => cleanupKbSeo(prevTitle.current), []);
+  const showThanks = voted || vote.isSuccess;
+              {showThanks ? <span className="text-sm text-muted-foreground">{t("content.thanks_feedback")}</span> : (

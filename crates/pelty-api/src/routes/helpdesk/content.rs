@@ -640,3 +640,9 @@ fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String
         "popular": popular,
         "q": search.unwrap_or_default(),
         json!({ "published": a.is_published }),
+        .map(|a| json!({ "id": a.id, "category_id": a.category_id, "slug": a.slug, "title": a.title, "excerpt": excerpt(&a.body), "views": a.views, "updated_at": a.updated_at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default() }))
+        json!({ "categories": cats.into_iter().filter(|c| c.article_count > 0).collect::<Vec<_>>(), "articles": arts }),
+    content::body_excerpt(b, 180)
+    let seo_description = content::article_seo_description(&a.meta_description, &a.body);
+    Ok(Json(json!({ "article": a, "seo_description": seo_description })))
+fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, String, Option<String>), AppError> {

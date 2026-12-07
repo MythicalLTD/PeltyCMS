@@ -347,3 +347,10 @@ import { articlePayload, type Announcement, type KbArticle, type KbCategory } fr
               <div className="flex items-center gap-3">
                 <Switch id="content-featured" checked={Boolean(art.d.is_featured)} onCheckedChange={(v) => setA("is_featured", v)} />
                 <Label htmlFor="content-featured">{t("content.featured")}</Label>
+import { articlePayload, feedbackSummary, helpfulRate, kbMetaDescription, META_DESCRIPTION_MAX, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
+                <div className="flex items-baseline justify-between gap-2">
+                  <Label htmlFor="art-meta">{t("content.meta_description")}</Label>
+                  <span className="text-xs text-muted-foreground tabular-nums">{String(art.d.meta_description ?? "").trim().length}/{META_DESCRIPTION_MAX}</span>
+                <Textarea id="art-meta" rows={3} maxLength={META_DESCRIPTION_MAX} value={String(art.d.meta_description ?? "")} onChange={(e) => setA("meta_description", e.target.value)} data-testid="art-meta-description" />
+                {!String(art.d.meta_description ?? "").trim() && String(art.d.body).trim() && (
+                  <p className="text-xs text-muted-foreground" data-testid="meta-preview">{t("content.meta_preview", { preview: kbMetaDescription({ meta_description: "", body: String(art.d.body) }) })}</p>

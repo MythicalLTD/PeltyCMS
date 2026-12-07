@@ -548,6 +548,25 @@ pub async fn delete_announcement(pool: &PgPool, id: Uuid) -> AppResult<bool> {
     Ok(r.rows_affected() == 1)
 }
 
+/// Collapse whitespace and cap length (used for list excerpts and SEO fallback).
+pub fn body_excerpt(body: &str, max_chars: usize) -> String {
+    let one: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() <= max_chars {
+        one
+    } else {
+        format!("{}…", one.chars().take(max_chars).collect::<String>())
+    }
+}
+
+/// Meta description for search / social: explicit meta, else body excerpt.
+pub fn article_seo_description(meta_description: &str, body: &str) -> String {
+    let trimmed = meta_description.trim();
+    if !trimmed.is_empty() {
+        return trimmed.chars().take(300).collect();
+    }
+    body_excerpt(body, 300)
+}
+
 #[cfg(test)]
 mod suggest_tests {
     #[test]
@@ -561,6 +580,18 @@ mod suggest_tests {
             super::suggest_query("o'reilly & co"),
             Some("reilly:*".into())
         );
+    }
+
+    #[test]
+    fn seo_description_prefers_meta_then_body() {
+        assert_eq!(
+            super::article_seo_description("  Custom meta  ", "long body text"),
+            "Custom meta"
+        );
+        let body = "word ".repeat(80);
+        let desc = super::article_seo_description("", &body);
+        assert!(desc.chars().count() <= 301);
+        assert!(desc.ends_with('…'));
     }
 }
 

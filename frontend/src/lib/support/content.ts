@@ -176,3 +176,69 @@ export function kbSearchPath(q: string, category: string | null): string {
   if (category) p.set("category", category);
   const s = p.toString();
   return s ? `/kb?${s}` : "/kb";
+export const KB_LIST_EXCERPT_MAX = 180;
+const KB_SEO_ATTR = "data-kb-seo";
+const KB_JSONLD_ID = "kb-article-jsonld";
+const KB_VOTE_PREFIX = "pelty.kb.vote:";
+/** Collapse whitespace and cap length (matches public list excerpts). */
+export function kbBodyExcerpt(body: string, max = KB_LIST_EXCERPT_MAX): string {
+  const one = body.split(/\s+/).filter(Boolean).join(" ");
+  if (one.length <= max) return one;
+  return `${one.slice(0, max)}…`;
+/** Meta description for document head: explicit meta, else body excerpt. */
+export function kbMetaDescription(article: { meta_description: string; body: string }): string {
+  const explicit = article.meta_description.trim();
+  if (explicit) return explicit.slice(0, META_DESCRIPTION_MAX);
+  return kbBodyExcerpt(article.body, META_DESCRIPTION_MAX);
+function upsertSeoMeta(attr: "name" | "property", key: string, content: string) {
+  const sel = `meta[${attr}="${key}"][${KB_SEO_ATTR}]`;
+  let el = document.querySelector<HTMLMetaElement>(sel);
+    el.setAttribute(attr, key);
+    el.setAttribute(KB_SEO_ATTR, "1");
+  el.setAttribute("content", content);
+/** Remove tags managed by {@link applyKbSeo} (e.g. on route leave). */
+export function cleanupKbSeo(previousTitle?: string) {
+  document.querySelectorAll(`meta[${KB_SEO_ATTR}]`).forEach((n) => n.remove());
+  document.getElementById(KB_JSONLD_ID)?.remove();
+  if (previousTitle) document.title = previousTitle;
+/** Apply document title, meta / Open Graph tags, and JSON-LD for a published KB article. */
+export function applyKbSeo(opts: {
+  description: string;
+  siteName?: string;
+  url?: string;
+  dateModified?: string;
+  const desc = opts.description.trim().slice(0, META_DESCRIPTION_MAX);
+    document.querySelectorAll(`meta[${KB_SEO_ATTR}]`).forEach((n) => n.remove());
+    document.getElementById(KB_JSONLD_ID)?.remove();
+  upsertSeoMeta("name", "description", desc);
+  upsertSeoMeta("property", "og:title", `${opts.title} · ${site}`);
+  upsertSeoMeta("property", "og:description", desc);
+  upsertSeoMeta("property", "og:type", "article");
+  if (opts.url) upsertSeoMeta("property", "og:url", opts.url);
+  let ld = document.getElementById(KB_JSONLD_ID) as HTMLScriptElement | null;
+  if (!ld) {
+    ld = document.createElement("script");
+    ld.id = KB_JSONLD_ID;
+    ld.type = "application/ld+json";
+    ld.setAttribute(KB_SEO_ATTR, "1");
+    document.head.appendChild(ld);
+  ld.textContent = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline: opts.title,
+    description: desc,
+    ...(opts.url ? { url: opts.url } : {}),
+    ...(opts.dateModified ? { dateModified: opts.dateModified } : {}),
+  });
+export function kbVoteStorageKey(slug: string): string {
+  return `${KB_VOTE_PREFIX}${slug}`;
+export function hasKbVote(slug: string): boolean {
+  try {
+    return sessionStorage.getItem(kbVoteStorageKey(slug)) === "1";
+  } catch {
+    return false;
+export function markKbVote(slug: string): void {
+  try {
+    sessionStorage.setItem(kbVoteStorageKey(slug), "1");
+  } catch {
+    /* private mode / quota */

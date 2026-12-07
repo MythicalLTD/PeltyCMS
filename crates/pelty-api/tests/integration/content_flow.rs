@@ -707,3 +707,4 @@ async fn announcements_publish_schedule_and_locale() {
     assert_eq!(miss.body["articles"].as_array().unwrap().len(), 0);
         miss.body["featured"]
         miss.body["featured"]
+        r.body["seo_description"],

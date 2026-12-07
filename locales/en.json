@@ -6753,7 +6753,7 @@
   "lifecycle.admin_options_confirm": "Change this service's configurable options? Upgrades bill the prorated difference; downgrades take effect at the next renewal.",
   "admin_orders.notes_internal": "Internal",
   "content.meta_description": "Meta description",
-  "content.meta_description_hint": "Short summary for search engines (up to 300 characters). Leave blank to omit.",
+  "content.meta_description_hint": "Short summary for search engines (up to 300 characters). Leave blank to use an excerpt of the body.",
   "content.feedback_stats": "Feedback",
   "content.feedback_rate": "{rate}% helpful",
   "content.feedback_none": "No votes yet",
@@ -7691,5 +7691,6 @@
   "email.status_issue_update.body": "{{title}}\nComponent: {{component}}\nKind: {{kind}}\nStatus: {{status}}\n\n{{message}}\n\nView status: {{link}}\nUnsubscribe: {{unsubscribe_url}}\n\n— {{company}}",
   "gateways.setting.merchant_entity": "Worldpay merchant entity (Access portal)",
   "gateways.setting.merchant_code": "2Checkout merchant code",
-  "gateways.setting.billing_country": "Default billing country (ISO 3166-1 alpha-2)"
+  "gateways.setting.billing_country": "Default billing country (ISO 3166-1 alpha-2)",
+  "content.meta_preview": "Search preview: {preview}"
 }
