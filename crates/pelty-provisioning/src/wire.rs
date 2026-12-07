@@ -307,6 +307,19 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "get_dnssec" => block_on(Box::pin(async move {
+            m.get_dnssec(d).await.map(|r| json!(r)).map_err(e)
+        }))?,
+        "replace_ds" => {
+            let records: Vec<crate::registrar::DsRecord> =
+                serde_json::from_value(input["records"].clone()).unwrap_or_default();
+            block_on(Box::pin(async move {
+                m.replace_ds(d, &records)
+                    .await
+                    .map(|_| Value::Null)
+                    .map_err(e)
+            }))?
+        }
         other => return Err(format!("remote:unknown op {other}")),
     };
     Ok(out.to_string())

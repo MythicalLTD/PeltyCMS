@@ -23,6 +23,7 @@ import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
+import { DnssecEditor } from "@/components/domains/DnssecEditor";
 import { effectivePricing, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
 import { Captcha } from "@/components/Captcha";
 import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
@@ -282,6 +283,10 @@ export function ClientDomainPage() {
       <Replaceable section="dns" ctx={{ domain_id: d.id, status: d.status }}><Card>
         <CardHeader><CardTitle>{t("domains.dns")}</CardTitle></CardHeader>
         <CardContent><DnsEditor base={`/client/domains/${id}`} disabled={!d.dns_management} /></CardContent>
+      </Card></Replaceable>
+      <Replaceable section="dnssec" ctx={{ domain_id: d.id, status: d.status }}><Card>
+        <CardHeader><CardTitle>{t("domains.dnssec")}</CardTitle><CardDescription>{t("domains.dnssec_hint")}</CardDescription></CardHeader>
+        <CardContent><DnssecEditor base={`/client/domains/${id}`} disabled={!editable} /></CardContent>
       </Card></Replaceable>
       <Replaceable section="whois" ctx={{ domain_id: d.id, status: d.status }}><Card>
         <CardHeader><CardTitle>{t("domains.whois")}</CardTitle></CardHeader>

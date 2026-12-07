@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
 use pelty_database::domains::{self as db, Domain, NewOrder, Tld};
-use pelty_provisioning::registrar::{Contact, DnsZoneRecord, RegistrarError};
+use pelty_provisioning::registrar::{Contact, DnsZoneRecord, DsRecord as RegDs, RegistrarError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -64,6 +64,44 @@ async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiRes
     reg_ok(reg.replace_dns(&d.name, &zone).await).await
 }
 
+async fn push_dnssec(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> {
+    if d.status != "active" {
+        return Ok(());
+    }
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(());
+    };
+    reg_ok(reg.set_dnssec(&d.name, enabled).await).await
+}
+
+async fn push_ds(s: &AppState, d: &Domain, records: &[db::DsRecord]) -> ApiResult<()> {
+    if d.status != "active" {
+        return Ok(());
+    }
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(());
+    };
+    let ds: Vec<RegDs> = records
+        .iter()
+        .map(|r| RegDs {
+            key_tag: r.key_tag.clamp(0, 65_535) as u16,
+            algorithm: r.algorithm.clamp(0, 255) as u8,
+            digest_type: r.digest_type.clamp(0, 255) as u8,
+            digest: r.digest.clone(),
+        })
+        .collect();
+    reg_ok(reg.replace_ds(&d.name, &ds).await).await
+}
+
+fn dnssec_json(enabled: bool, items: Vec<db::DsRecord>) -> Value {
+    json!({
+        "enabled": enabled,
+        "items": items,
+        "algorithms": db::DS_ALGORITHMS.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
+        "digest_types": db::DS_DIGEST_TYPES.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
+    })
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/client/domains/tlds", get(client_tlds))
@@ -94,9 +132,17 @@ pub fn router() -> Router<AppState> {
             "/client/domains/{id}/dns",
             get(client_dns).put(client_dns_put),
         )
+        .route(
+            "/client/domains/{id}/dnssec",
+            get(client_dnssec).put(client_dnssec_put),
+        )
         .route("/client/domains/{id}/addons", put(client_addons))
         .route("/client/domains/bulk", post(client_bulk))
         .route("/admin/domains/{id}/dns", get(admin_dns).put(admin_dns_put))
+        .route(
+            "/admin/domains/{id}/dnssec",
+            get(admin_dnssec).put(admin_dnssec_put),
+        )
         .route("/admin/domains/bulk", post(admin_bulk))
         .route("/admin/tlds/bulk-adjust", post(admin_tld_adjust))
         .route("/admin/tlds/copy-currency", post(admin_tld_copy))
@@ -761,6 +807,7 @@ pub struct AdminUpdate {
     pub dns_management: Option<bool>,
     pub registrar_lock: Option<bool>,
     pub privacy: Option<bool>,
+    pub dnssec: Option<bool>,
     pub admin_notes: Option<String>,
 }
 
@@ -785,6 +832,14 @@ pub async fn admin_update(
         s.domains()
             .set_flags(id, b.dns_management, b.registrar_lock, b.privacy)
             .await?;
+    }
+    if let Some(enabled) = b.dnssec {
+        push_dnssec(&s, &d, enabled).await?;
+        if !enabled {
+            s.domains().replace_ds(id, &[]).await?;
+            push_ds(&s, &d, &[]).await?;
+        }
+        s.domains().set_dnssec(id, enabled).await?;
     }
     if let Some(n) = &b.admin_notes {
         s.domains().set_admin_notes(id, n).await?;
@@ -953,6 +1008,149 @@ pub async fn admin_dns_put(
         json!({ "domain_id": id, "records": items.len(), "by_staff": true }),
     ));
     Ok(Json(json!({ "items": items })))
+}
+
+// ---- DNSSEC / DS records ----
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct DnssecBody {
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    #[schema(value_type = Option<Vec<Object>>)]
+    pub records: Option<Vec<db::DsRecord>>,
+}
+
+#[utoipa::path(get, path = "/api/v1/client/domains/{id}/dnssec", responses((status = 200), (status = 404)))]
+pub async fn client_dnssec(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    Ok(Json(dnssec_json(
+        d.dnssec,
+        s.domains().ds_records(id).await?,
+    )))
+}
+
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/dnssec", request_body = DnssecBody, responses((status = 200), (status = 422)))]
+pub async fn client_dnssec_put(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DnssecBody>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    if !matches!(d.status.as_str(), "active" | "grace") {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    apply_dnssec(&s, &d, &b, false, u.user_id, u.ip.as_deref()).await
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/domains/{id}/dnssec", responses((status = 200), (status = 404)))]
+pub async fn admin_dnssec(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    Ok(Json(dnssec_json(
+        d.dnssec,
+        s.domains().ds_records(id).await?,
+    )))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/dnssec", request_body = DnssecBody, responses((status = 200), (status = 422)))]
+pub async fn admin_dnssec_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DnssecBody>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    apply_dnssec(&s, &d, &b, true, u.user_id, u.ip.as_deref()).await
+}
+
+async fn pull_remote_ds(s: &AppState, d: &Domain) -> ApiResult<Option<Vec<db::DsRecord>>> {
+    if d.status != "active" {
+        return Ok(None);
+    }
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Ok(None);
+    };
+    match reg.get_dnssec(&d.name).await {
+        Ok(info) if !info.ds_records.is_empty() => {
+            let mapped: Vec<db::DsRecord> = info
+                .ds_records
+                .into_iter()
+                .map(|r| db::DsRecord {
+                    id: Uuid::nil(),
+                    key_tag: i32::from(r.key_tag),
+                    algorithm: i32::from(r.algorithm),
+                    digest_type: i32::from(r.digest_type),
+                    digest: r.digest,
+                })
+                .collect();
+            Ok(Some(s.domains().replace_ds(d.id, &mapped).await?))
+        }
+        Ok(_) | Err(RegistrarError::Unsupported) => Ok(None),
+        Err(_) => Err(AppError::Validation("error.registrar_rejected").into()),
+    }
+}
+
+async fn apply_dnssec(
+    s: &AppState,
+    d: &Domain,
+    b: &DnssecBody,
+    by_staff: bool,
+    user_id: Uuid,
+    ip: Option<&str>,
+) -> ApiResult<Json<Value>> {
+    let mut enabled = d.dnssec;
+    if let Some(v) = b.enabled {
+        push_dnssec(s, d, v).await?;
+        if !v {
+            s.domains().replace_ds(d.id, &[]).await?;
+            push_ds(s, d, &[]).await?;
+        }
+        s.domains().set_dnssec(d.id, v).await?;
+        enabled = v;
+    }
+    let items = if let Some(recs) = &b.records {
+        if !enabled && !recs.is_empty() {
+            // Publishing DS implies enabling DNSSEC.
+            push_dnssec(s, d, true).await?;
+            s.domains().set_dnssec(d.id, true).await?;
+            enabled = true;
+        }
+        let items = s.domains().replace_ds(d.id, recs).await?;
+        push_ds(s, d, &items).await?;
+        items
+    } else if enabled && b.enabled == Some(true) {
+        // After enabling, adopt DS from the registrar/DNS host when available.
+        match pull_remote_ds(s, d).await? {
+            Some(items) => items,
+            None => s.domains().ds_records(d.id).await?,
+        }
+    } else {
+        s.domains().ds_records(d.id).await?
+    };
+    audit::record(
+        &s.pool,
+        Some(user_id),
+        "domain.dnssec_changed",
+        Some(&d.id.to_string()),
+        ip,
+        json!({ "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.dnssec_changed",
+        json!({ "domain_id": d.id, "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
+    ));
+    Ok(Json(dnssec_json(enabled, items)))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

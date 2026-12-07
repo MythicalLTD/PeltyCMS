@@ -615,6 +615,32 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_dnssec<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<registrar::DnssecInfo>> {
+        Box::pin(async move {
+            match optional(self.op("get_dnssec", json!({ "domain": domain })).await)? {
+                Some(v) => Ok(v),
+                None => Err(registrar::RegistrarError::Unsupported),
+            }
+        })
+    }
+    fn replace_ds<'a>(
+        &'a self,
+        domain: &'a str,
+        records: &'a [registrar::DsRecord],
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async move {
+            optional_unit(
+                self.op(
+                    "replace_ds",
+                    json!({ "domain": domain, "records": records }),
+                )
+                .await,
+            )
+        })
+    }
 }
 
 /// Optional registrar ops: older addons answer "unknown op" (= unsupported).

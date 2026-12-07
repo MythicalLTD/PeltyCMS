@@ -1,6 +1,7 @@
 //! In-memory registrar for tests and demos.
 use pelty_provisioning::registrar::{
-    Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
+    Contact, DnssecInfo, DsRecord, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult,
+    RemoteDomain, TldCost,
 };
 use pelty_provisioning::BoxFuture;
 use std::collections::HashMap;
@@ -20,6 +21,8 @@ struct MockEntry {
     dnssec: bool,
     #[serde(default)]
     dns: Vec<pelty_provisioning::registrar::DnsZoneRecord>,
+    #[serde(default)]
+    ds: Vec<DsRecord>,
 }
 
 /// In-memory registrar: names starting with `taken` are unavailable and the
@@ -135,6 +138,7 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    ds: vec![],
                 },
             );
             Ok(())
@@ -178,6 +182,7 @@ impl RegistrarModule for MockRegistrar {
                     privacy: false,
                     dnssec: false,
                     dns: vec![],
+                    ds: vec![],
                 },
             );
             Ok(())
@@ -291,9 +296,35 @@ impl RegistrarModule for MockRegistrar {
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         self.log(format!("dnssec {domain} {enabled}"));
         let r = self.with(|m| {
-            m.get_mut(domain)
-                .ok_or(RegistrarError::UnknownDomain)?
-                .dnssec = enabled;
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            e.dnssec = enabled;
+            if !enabled {
+                e.ds.clear();
+            }
+            Ok(())
+        });
+        Box::pin(async move { r })
+    }
+    fn get_dnssec<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<DnssecInfo>> {
+        let r = self.with(|m| {
+            let e = m.get(domain).ok_or(RegistrarError::UnknownDomain)?;
+            Ok(DnssecInfo {
+                enabled: e.dnssec,
+                ds_records: e.ds.clone(),
+            })
+        });
+        Box::pin(async move { r })
+    }
+    fn replace_ds<'a>(
+        &'a self,
+        domain: &'a str,
+        records: &'a [DsRecord],
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        self.log(format!("ds {domain} {}", records.len()));
+        let r = self.with(|m| {
+            let e = m.get_mut(domain).ok_or(RegistrarError::UnknownDomain)?;
+            e.ds = records.to_vec();
+            e.dnssec = !records.is_empty() || e.dnssec;
             Ok(())
         });
         Box::pin(async move { r })
@@ -333,5 +364,22 @@ mod tests {
             m.renew("nope.com", 1, "2027-01-01").await,
             Err(RegistrarError::UnknownDomain)
         ));
+        m.set_dnssec("example.com", true).await.unwrap();
+        m.replace_ds(
+            "example.com",
+            &[DsRecord {
+                key_tag: 1001,
+                algorithm: 13,
+                digest_type: 2,
+                digest: "AA".repeat(32),
+            }],
+        )
+        .await
+        .unwrap();
+        let info = m.get_dnssec("example.com").await.unwrap();
+        assert!(info.enabled);
+        assert_eq!(info.ds_records.len(), 1);
+        m.set_dnssec("example.com", false).await.unwrap();
+        assert!(m.get_dnssec("example.com").await.unwrap().ds_records.is_empty());
     }
 }
