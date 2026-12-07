@@ -686,12 +686,19 @@ pub async fn configure_from_setup(s: &AppState, g: &SetupGateway) -> Result<Stri
 #[cfg(test)]
 mod tests {
     use super::maturity;
+    use pelty_payments::save_method_token_max;
 
     #[test]
     fn gateway_maturity_labels() {
         assert_eq!(maturity("manual"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
+    }
+
+    #[test]
+    fn save_method_token_limits() {
+        assert_eq!(save_method_token_max("stripe"), 255);
+        assert_eq!(save_method_token_max("authorizenet"), 8192);
     }
 }
 fn default_maturity(kind: &str) -> &'static str {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expiry, isExpired, tokenError } from "./autopay";
+import { expiry, isExpired, saveMethodTokenMax, tokenError } from "./autopay";
 
 describe("autopay", () => {
   it("detects expiry by month", () => {
@@ -16,5 +16,8 @@ describe("autopay", () => {
     expect(tokenError("stripe", "pm_../x")).toBe("error.invalid_token");
     expect(tokenError("other", " ")).toBe("error.invalid_token");
     expect(tokenError("other", "abc")).toBeNull();
+    expect(saveMethodTokenMax("authorizenet")).toBe(8192);
+    expect(tokenError("authorizenet", "COMMON.ACCEPT.INAPP.PAYMENT|" + "x".repeat(300))).toBeNull();
+    expect(tokenError("stripe", "pm_" + "x".repeat(300))).toBe("error.invalid_token");
   });
 });
