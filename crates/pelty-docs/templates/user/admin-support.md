@@ -69,7 +69,7 @@ Admin → Support → **Client banners** (`/admin/client-announcements`) schedul
 
 Each banner has a title, message, tone (`info` / `success` / `warning` / `danger`), optional link, start/end window, sort order, enabled flag, and whether clients may dismiss it. Dismissals are stored in the browser (`localStorage`); editing a banner clears prior dismissals for that announcement. Only enabled banners whose window includes now appear on `GET /api/v1/client/announcements/active`.
 
-API (permission `content.manage` for admin routes): `GET/POST /api/v1/admin/client-announcements`, `PUT/DELETE /api/v1/admin/client-announcements/{id}`, `GET /api/v1/client/announcements/active`. Migration **0426_client_announcements.sql**.
+API (permission `content.manage` for admin routes): `GET/POST /api/v1/admin/client-announcements`, `PUT/DELETE /api/v1/admin/client-announcements/{id}`, `GET /api/v1/client/announcements/active`. Migration **0427_client_announcements.sql**.
 
 ## Live chat
 
