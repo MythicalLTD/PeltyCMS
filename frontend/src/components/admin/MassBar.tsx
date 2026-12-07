@@ -9,7 +9,7 @@ import type { Column } from "@/components/ResponsiveTable";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-export interface MassResult { ok: number; failed: number; results: { id: string; ok: boolean; error?: string }[] }
+export interface MassResult { ok: number; failed: number; results: { id: string; ok: boolean; error?: string; result?: { invoice_id?: string } }[] }
 
 /** Selected row ids (kept across pages so a filter + page walk can build a set). */
 export function useSelection() {
@@ -41,6 +41,8 @@ export interface MassAction {
   body?: (ids: string[], value: string | null) => unknown;
   /** Overrides the action name sent to the API. */
   action?: string;
+  /** Overrides the MassBar endpoint for this action only. */
+  endpoint?: string;
 }
 
 /** Pure helper: the request body for one mass action. */
@@ -48,6 +50,11 @@ export function massBody(a: MassAction, ids: string[], value: string | null): un
   if (a.body) return a.body(ids, value);
   const v = value === "__none" ? null : value;
   return { ids, action: a.action ?? a.key, ...(a.options ? { value: v } : {}) };
+}
+
+/** Pure helper: which path a mass action posts to. */
+export function massEndpoint(a: MassAction, fallback: string): string {
+  return a.endpoint ?? fallback;
 }
 
 /** "With selected…" bar shown when at least one row is ticked. */
@@ -60,11 +67,14 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
   const [value, setValue] = useState<string | null>(null);
   const act = actions.find((a) => a.key === key);
   const run = useMutation({
-    mutationFn: () => api<MassResult>(endpoint, { method: "POST", body: massBody(act!, sel.ids, value) }),
+    mutationFn: () => api<MassResult>(massEndpoint(act!, endpoint), { method: "POST", body: massBody(act!, sel.ids, value) }),
     onSuccess: (r) => {
       const msg = t("mass.done").replace("{ok}", String(r.ok)).replace("{failed}", String(r.failed));
       if (r.failed > 0) toast.warning(msg, { description: [...new Set(r.results.filter((x) => !x.ok).map((x) => tCode(x.error ?? "error.internal")))].join(", ") });
       else toast.success(msg);
+      if (r.results.some((x) => x.ok && x.result?.invoice_id)) {
+        toast.message(t("domains.bulk_renew_invoice"));
+      }
       sel.clear(); setKey(""); setValue(null);
       void qc.invalidateQueries({ queryKey: invalidate });
     },
