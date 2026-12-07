@@ -23,6 +23,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/webhook-endpoints/{id}", put(update).delete(remove))
         .route("/admin/webhook-endpoints/{id}/secret", post(rotate_secret))
         .route("/admin/webhook-endpoints/{id}/test", post(test))
+        .route(
+            "/admin/webhook-endpoints/{id}/redeliver-failed",
+            post(redeliver_failed),
+        )
         .route("/admin/webhook-deliveries", get(deliveries))
         .route("/admin/webhook-deliveries/{id}", get(delivery))
         .route("/admin/webhook-deliveries/{id}/redeliver", post(redeliver))
@@ -262,9 +266,18 @@ pub async fn delivery(
     _p: RequirePermission<perms::WebhooksManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "delivery": db::delivery(&s.pool, id).await?.ok_or(AppError::NotFound)? }),
-    ))
+    let d = db::delivery(&s.pool, id).await?.ok_or(AppError::NotFound)?;
+    let next_retry_at = if d.status == "pending" {
+        db::next_retry_at(&s.pool, id).await?
+    } else {
+        None
+    };
+    // RFC3339 string keeps the admin UI timezone-agnostic.
+    let next = next_retry_at.map(|t| {
+        t.format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_else(|_| t.to_string())
+    });
+    Ok(Json(json!({ "delivery": d, "next_retry_at": next })))
 }
 
 /// Send the same event and payload again as a new delivery.
@@ -285,6 +298,42 @@ pub async fn redeliver(
     )
     .await?;
     Ok(Json(json!({ "delivery_id": new_id })))
+}
+
+/// Re-queue the most recent failed deliveries for one endpoint (up to 50).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct RedeliverFailedBody {
+    /// How many failed deliveries to re-send (default 25, max 50).
+    pub limit: Option<i64>,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/webhook-endpoints/{id}/redeliver-failed", request_body = RedeliverFailedBody, responses((status = 200), (status = 404)))]
+pub async fn redeliver_failed(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::WebhooksManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RedeliverFailedBody>,
+) -> ApiResult<Json<Value>> {
+    db::get(&s.pool, id).await?.ok_or(AppError::NotFound)?;
+    let limit = b.limit.unwrap_or(25).clamp(1, 50);
+    let failed = db::failed_for_endpoint(&s.pool, id, limit).await?;
+    let mut delivery_ids = Vec::with_capacity(failed.len());
+    for did in failed {
+        let new_id = webhooks_out::redeliver(&s, did).await?;
+        delivery_ids.push(new_id);
+        audit::record(
+            &s.pool,
+            Some(u.user_id),
+            "webhook_delivery.redelivered",
+            Some(&did.to_string()),
+            u.ip.as_deref(),
+            json!({ "new_delivery": new_id, "bulk": true }),
+        )
+        .await?;
+    }
+    Ok(Json(
+        json!({ "count": delivery_ids.len(), "delivery_ids": delivery_ids }),
+    ))
 }
 
 #[cfg(test)]

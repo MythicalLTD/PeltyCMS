@@ -64,6 +64,46 @@ async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiRes
     reg_ok(reg.replace_dns(&d.name, &zone).await).await
 }
 
+/// DNS types the registrar/DNS host can publish. Cloudflare rejects URL/FRAME.
+fn dns_types_for(registrar: &str) -> &'static [&'static str] {
+    match registrar {
+        "cloudflare" => &["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"],
+        _ => db::DNS_TYPES,
+    }
+}
+
+fn is_dns_host(registrar: &str) -> bool {
+    matches!(registrar, "cloudflare")
+}
+
+/// Pull remote zone into the local `domain_dns_records` table.
+async fn pull_dns(s: &AppState, d: &Domain) -> ApiResult<Vec<db::DnsRecord>> {
+    let Some(reg) = crate::addons::registrar(s, &d.registrar).await? else {
+        return Err(AppError::Validation("error.registrar_rejected").into());
+    };
+    let remote = match reg.get_dns(&d.name).await {
+        Ok(v) => v,
+        Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Validation("error.registrar_rejected").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    };
+    let allowed = dns_types_for(&d.registrar);
+    let mapped: Vec<db::DnsRecord> = remote
+        .into_iter()
+        .filter(|r| allowed.iter().any(|t| t.eq_ignore_ascii_case(&r.rtype)))
+        .map(|r| db::DnsRecord {
+            id: Uuid::nil(),
+            rtype: r.rtype,
+            host: r.host,
+            value: r.value,
+            ttl: r.ttl as i32,
+            priority: r.priority.map(|p| p as i32),
+        })
+        .collect();
+    Ok(s.domains().replace_dns(d.id, &mapped).await?)
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/client/domains/tlds", get(client_tlds))
@@ -71,11 +111,19 @@ pub fn router() -> Router<AppState> {
             "/admin/settings/domain-defaults",
             get(get_defaults).put(put_defaults),
         )
+        .route(
+            "/admin/settings/domain-renewal-reminders",
+            get(get_renewal_reminders).put(put_renewal_reminders),
+        )
         .route("/client/domains/check", get(client_check))
         .route("/client/domains", get(client_list).post(client_order))
         .route("/client/domains/{id}", get(client_get))
         .route("/client/domains/{id}/nameservers", put(client_ns))
         .route("/client/domains/{id}/contact", put(client_contact))
+        .route(
+            "/client/domains/{id}/contact/sync",
+            post(client_contact_sync),
+        )
         .route("/client/domains/{id}/auto-renew", put(client_auto_renew))
         .route("/client/domains/{id}/renew", post(client_renew))
         .route("/client/domains/{id}/epp", post(client_epp))
@@ -89,16 +137,20 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
+        .route("/admin/domains/{id}/contact/sync", post(admin_contact_sync))
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
             "/client/domains/{id}/dns",
             get(client_dns).put(client_dns_put),
         )
+        .route("/client/domains/{id}/dns/sync", post(client_dns_sync))
         .route("/client/domains/{id}/addons", put(client_addons))
         .route("/client/domains/bulk", post(client_bulk))
         .route("/admin/domains/{id}/dns", get(admin_dns).put(admin_dns_put))
+        .route("/admin/domains/{id}/dns/sync", post(admin_dns_sync))
         .route("/admin/domains/bulk", post(admin_bulk))
         .route("/admin/tlds/bulk-adjust", post(admin_tld_adjust))
+        .route("/admin/tlds/bulk-edit", post(admin_tld_bulk_edit))
         .route("/admin/tlds/copy-currency", post(admin_tld_copy))
         .route("/public/domains/tlds", get(public_tlds))
         .route("/public/domains/check", get(public_check))
@@ -196,7 +248,7 @@ pub async fn client_check(
             .await
             .map_err(|_| AppError::Validation("error.registrar_unavailable"))?;
     let premium = if available {
-        premium_for(&s, reg.as_ref(), &name, &cur).await
+        premium_for(&s, reg.as_ref(), &name, &cur, t.allow_premium).await
     } else {
         Ok(None)
     };
@@ -211,17 +263,22 @@ pub async fn client_check(
     ))
 }
 
-/// Premium sell prices (register, renew) for `name`, per the premium settings.
+/// Premium sell prices (register, renew) for `name`, per the premium settings
+/// and the TLD's `allow_premium` flag.
 async fn premium_for(
     s: &AppState,
     reg: &dyn pelty_provisioning::registrar::RegistrarModule,
     name: &str,
     cur: &str,
+    allow_premium: bool,
 ) -> Result<Option<(rust_decimal::Decimal, rust_decimal::Decimal)>, AppError> {
     let q = reg
         .premium_price(name)
         .await
         .map_err(|_| AppError::Validation("error.registrar_unavailable"))?;
+    if q.is_some() && !allow_premium {
+        return Err(AppError::Validation("error.domain_premium_disabled"));
+    }
     let p = pelty_database::domain_pricing::premium_settings(&s.pool).await?;
     pelty_database::domain_pricing::premium_quote(
         &p,
@@ -275,6 +332,7 @@ pub async fn client_order(
 ) -> ApiResult<Json<Value>> {
     let c = customer_for(&s, &u, "domains").await?;
     pelty_database::kyc::ensure_can_order(&s.pool, c).await?;
+    pelty_database::users::ensure_verified_for_order(&s.pool, c).await?;
     if b.kind != "register" && b.kind != "transfer" {
         return Err(AppError::Validation("error.validation").into());
     }
@@ -322,9 +380,10 @@ pub async fn client_order(
         &pelty_database::domain_pricing::tld_fields(&s.pool, &tld).await?,
         &b.extra_fields,
     )?;
+    let allow_premium = t.allow_premium;
     let mut t = t;
     let premium_renew = if b.kind == "register" {
-        match premium_for(&s, reg.as_ref(), &name, &cur).await? {
+        match premium_for(&s, reg.as_ref(), &name, &cur, allow_premium).await? {
             Some((r, n)) => {
                 t.register_price = r;
                 t.renew_price = n;
@@ -517,6 +576,32 @@ pub async fn client_contact(
     Ok(out)
 }
 
+/// Pull the registrar's WHOIS / registrant contact into the local domain row.
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/contact/sync", responses((status = 200), (status = 422)))]
+pub async fn client_contact_sync(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    sync_contact_one(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.contact_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.contact_synced",
+        json!({ "domain_id": id, "by_staff": false }),
+    ));
+    detail(&s, s.domains().get_owned(id, c).await?).await
+}
+
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct AutoRenewBody {
     pub auto_renew: bool,
@@ -549,70 +634,132 @@ pub async fn client_auto_renew(
     Ok(out)
 }
 
-/// Reveal the transfer-out (EPP) code. Audited; owner only, active domains.
-#[utoipa::path(post, path = "/api/v1/client/domains/{id}/epp", responses((status = 200), (status = 409), (status = 422)))]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct EppBody {
+    /// Email the code to the domain owner (WHMCS DomainRequestEPPCode parity).
+    /// Defaults to true when the body is omitted or the field is absent.
+    #[serde(default = "epp_email_default")]
+    pub email: bool,
+}
+
+impl Default for EppBody {
+    fn default() -> Self {
+        Self { email: true }
+    }
+}
+
+fn epp_email_default() -> bool {
+    true
+}
+
+/// Pull the transfer-out (EPP) auth code from the registrar. Active unlocked
+/// domains only — a registrar lock must be cleared first (transfer-out flow).
+async fn fetch_epp(s: &AppState, d: &Domain) -> ApiResult<String> {
+    if d.status != "active" {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    if d.registrar_lock {
+        return Err(AppError::Conflict("error.epp_locked").into());
+    }
+    let reg = crate::addons::registrar(s, &d.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    let code = reg
+        .epp_code(&d.name)
+        .await
+        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
+    code.ok_or(AppError::Conflict("error.epp_unsupported").into())
+}
+
+/// Queue the sensitive EPP email when a recipient is available.
+async fn email_epp(s: &AppState, d: &Domain, code: &str) -> ApiResult<bool> {
+    let Some((to, locale, name)) = crate::domains::recipient_pub(s, d).await? else {
+        return Ok(false);
+    };
+    let link = format!(
+        "{}/domains/{}",
+        s.cfg.public_url.trim_end_matches('/'),
+        d.id
+    );
+    crate::mail::enqueue(
+        s,
+        "domain_epp_code",
+        &locale,
+        &to,
+        crate::mail::vars(&[
+            ("name", &name),
+            ("domain", &d.name),
+            ("code", code),
+            ("link", &link),
+        ]),
+    )
+    .await?;
+    Ok(true)
+}
+
+/// Reveal the transfer-out (EPP) code. Audited; owner only, active unlocked domains.
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/epp", request_body = EppBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn client_epp(
     State(s): State<AppState>,
     u: CurrentUser,
     Path(id): Path<Uuid>,
+    body: Option<Json<EppBody>>,
 ) -> ApiResult<Json<Value>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
     let c = customer_for(&s, &u, "domains").await?;
     let d = s.domains().get_owned(id, c).await?;
-    if d.status != "active" {
-        return Err(AppError::Validation("error.domain_not_active").into());
-    }
-    let reg = crate::addons::registrar(&s, &d.registrar)
-        .await?
-        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
-    let code = reg
-        .epp_code(&d.name)
-        .await
-        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let code = code.ok_or(AppError::Conflict("error.epp_unsupported"))?;
+    let code = fetch_epp(&s, &d).await?;
+    let emailed = if b.email {
+        email_epp(&s, &d, &code).await?
+    } else {
+        false
+    };
     audit::record(
         &s.pool,
         Some(u.user_id),
         "domain.epp_revealed",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({}),
+        json!({ "emailed": emailed }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "domain.epp_revealed",
-        json!({ "domain_id": id, "by": u.user_id }),
+        json!({ "domain_id": id, "by": u.user_id, "emailed": emailed }),
     ));
-    Ok(Json(json!({ "code": code })))
+    Ok(Json(json!({ "code": code, "emailed": emailed })))
 }
 
-#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/epp", responses((status = 200), (status = 409), (status = 422)))]
+/// Staff reveal of the transfer-out (EPP) code. Audited; emails the owner by default.
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/epp", request_body = EppBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn admin_epp(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
     Path(id): Path<Uuid>,
+    body: Option<Json<EppBody>>,
 ) -> ApiResult<Json<Value>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    if d.status != "active" {
-        return Err(AppError::Validation("error.domain_not_active").into());
-    }
-    let reg = crate::addons::registrar(&s, &d.registrar)
-        .await?
-        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
-    let code = reg
-        .epp_code(&d.name)
-        .await
-        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let code = code.ok_or(AppError::Conflict("error.epp_unsupported"))?;
+    let code = fetch_epp(&s, &d).await?;
+    let emailed = if b.email {
+        email_epp(&s, &d, &code).await?
+    } else {
+        false
+    };
     audit::record(
         &s.pool,
         Some(u.user_id),
         "domain.epp_revealed",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "by_staff": true }),
+        json!({ "by_staff": true, "emailed": emailed }),
     )
     .await?;
-    Ok(Json(json!({ "code": code })))
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.epp_revealed",
+        json!({ "domain_id": id, "by": u.user_id, "by_staff": true, "emailed": emailed }),
+    ));
+    Ok(Json(json!({ "code": code, "emailed": emailed })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -723,7 +870,13 @@ pub async fn admin_registrars(
     let mut items = vec![];
     for r in s.registrars.list() {
         let enabled = crate::addons::registrar(&s, r.id).await?.is_some();
-        items.push(json!({ "id": r.id, "name": r.name, "enabled": enabled, "addon_id": crate::addons::builtin_id("registrar", r.id) }));
+        items.push(json!({
+            "id": r.id,
+            "name": r.name,
+            "enabled": enabled,
+            "addon_id": crate::addons::builtin_id("registrar", r.id),
+            "dns_host": is_dns_host(r.id),
+        }));
     }
     Ok(Json(json!({ "items": items })))
 }
@@ -834,6 +987,9 @@ pub async fn admin_sync(
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(id, &info.nameservers).await?;
     }
+    if let Ok(c) = reg.get_contact(&d.name).await {
+        let _ = apply_remote_contact(&s, &d, &c, false).await;
+    }
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -846,6 +1002,31 @@ pub async fn admin_sync(
     s.emit(pelty_extensions::events::DomainEvent::new(
         "domain.synced",
         json!({ "domain_id": id }),
+    ));
+    detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
+}
+
+/// Refresh WHOIS / registrant contact from the registrar (staff).
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/contact/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_contact_sync(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    sync_contact_one(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.contact_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "by": "admin" }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.contact_synced",
+        json!({ "domain_id": id, "by_staff": true }),
     ));
     detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
@@ -879,9 +1060,12 @@ pub async fn client_dns(
     if !d.dns_management {
         return Err(AppError::Conflict("error.dns_management_disabled").into());
     }
-    Ok(Json(
-        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
-    ))
+    Ok(Json(json!({
+        "items": s.domains().dns_records(id).await?,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
 }
 
 #[utoipa::path(put, path = "/api/v1/client/domains/{id}/dns", request_body = DnsBody, responses((status = 200), (status = 409), (status = 422)))]
@@ -923,10 +1107,13 @@ pub async fn admin_dns(
     _p: RequirePermission<perms::ServicesManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    Ok(Json(
-        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
-    ))
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    Ok(Json(json!({
+        "items": s.domains().dns_records(id).await?,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/domains/{id}/dns", request_body = DnsBody, responses((status = 200), (status = 422)))]
@@ -953,6 +1140,63 @@ pub async fn admin_dns_put(
         json!({ "domain_id": id, "records": items.len(), "by_staff": true }),
     ));
     Ok(Json(json!({ "items": items })))
+}
+
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/dns/sync", responses((status = 200), (status = 409), (status = 422)))]
+pub async fn client_dns_sync(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    if !d.dns_management {
+        return Err(AppError::Conflict("error.dns_management_disabled").into());
+    }
+    if !matches!(d.status.as_str(), "active" | "grace") {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    let items = pull_dns(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.dns_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "records": items.len() }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "items": items,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/dns/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_dns_sync(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    let items = pull_dns(&s, &d).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.dns_synced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "records": items.len(), "by": "admin" }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "items": items,
+        "types": dns_types_for(&d.registrar),
+        "dns_host": is_dns_host(&d.registrar),
+        "syncable": true,
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -994,7 +1238,8 @@ pub async fn client_addons(
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct BulkBody {
     pub ids: Vec<Uuid>,
-    /// `nameservers` | `auto_renew` | `lock` | `renew` (client); admin also `status`, `sync`.
+    /// `nameservers` | `auto_renew` | `lock` | `renew` | `sync_contacts` (client);
+    /// admin also `status`, `sync`.
     pub action: String,
     #[serde(default)]
     pub nameservers: Vec<String>,
@@ -1057,6 +1302,7 @@ async fn bulk_one(
                 "premium": d.premium,
             }))
         }
+        "sync_contacts" => sync_contact_one(s, d).await.map(|_| json!(null)),
         "status" if admin => s
             .domains()
             .admin_update(d.id, b.status.as_deref(), None, None)
@@ -1147,7 +1393,48 @@ pub async fn admin_bulk(
     Ok(out)
 }
 
-/// Pull the registrar's view (expiry, status, nameservers) into the database.
+/// Apply a registrar WHOIS contact locally. When `strict`, invalid contacts
+/// fail; otherwise they are skipped (used by full domain sync).
+async fn apply_remote_contact(
+    s: &AppState,
+    d: &Domain,
+    contact: &Contact,
+    strict: bool,
+) -> ApiResult<()> {
+    let v = match validate_contact(contact) {
+        Ok(v) => v,
+        Err(e) if strict => return Err(e),
+        Err(_) => return Ok(()),
+    };
+    let before = d.clone();
+    s.domains().set_contact(d.id, &v, d.privacy).await?;
+    let after = s.domains().get(d.id).await?.ok_or(AppError::NotFound)?;
+    crate::registrant_verify::contact_changed(
+        s,
+        &before,
+        &after,
+        time::OffsetDateTime::now_utc().date(),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Pull only the registrar's WHOIS / registrant contact into the database.
+pub async fn sync_contact_one(s: &AppState, d: &Domain) -> ApiResult<()> {
+    let reg = crate::addons::registrar(s, &d.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    let c = match reg.get_contact(&d.name).await {
+        Ok(c) if !c.name.trim().is_empty() || !c.email.trim().is_empty() => c,
+        Ok(_) | Err(RegistrarError::Unsupported) => {
+            return Err(AppError::Validation("error.whois_unavailable").into());
+        }
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    };
+    apply_remote_contact(s, d, &c, true).await
+}
+
+/// Pull the registrar's view (expiry, status, nameservers, WHOIS contact) into the database.
 pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
@@ -1170,6 +1457,9 @@ pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     s.domains().mark_synced(d.id, exp, status, None).await?;
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(d.id, &info.nameservers).await?;
+    }
+    if let Ok(c) = reg.get_contact(&d.name).await {
+        let _ = apply_remote_contact(s, d, &c, false).await;
     }
     Ok(())
 }
@@ -1206,6 +1496,43 @@ pub async fn admin_tld_adjust(
     )
     .await?;
     Ok(Json(json!({ "updated": n })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct BulkEditBody {
+    pub keys: Vec<db::TldKey>,
+    #[serde(flatten)]
+    pub patch: db::TldBulkPatch,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/tlds/bulk-edit", request_body = BulkEditBody, responses((status = 200), (status = 422)))]
+pub async fn admin_tld_bulk_edit(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Json(b): Json<BulkEditBody>,
+) -> ApiResult<Json<Value>> {
+    let (n, rows) = s.domains().bulk_edit_tlds(&b.keys, &b.patch).await?;
+    let failed = rows.iter().filter(|r| !r.ok).count();
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "tld.bulk_edited",
+        None,
+        u.ip.as_deref(),
+        json!({ "keys": b.keys.len(), "rows": n, "patch": b.patch }),
+    )
+    .await?;
+    // MassBar shape (`ok`/`failed`/`results`) plus `updated` for direct callers.
+    Ok(Json(json!({
+        "updated": n,
+        "ok": n,
+        "failed": failed,
+        "results": rows.iter().map(|r| json!({
+            "id": format!("{}:{}", r.tld, r.currency),
+            "ok": r.ok,
+            "error": if r.ok { Value::Null } else { json!("error.not_found") },
+        })).collect::<Vec<_>>(),
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -1278,7 +1605,7 @@ pub struct PublicCheckQuery {
 }
 
 /// Guest domain search for the storefront: availability (via the TLD's
-/// registrar addon) plus pricing; rate limited per IP.
+/// registrar addon) plus standard and premium pricing; rate limited per IP.
 #[utoipa::path(get, path = "/api/v1/public/domains/check", params(PublicCheckQuery), responses((status = 200), (status = 422), (status = 429)))]
 pub async fn public_check(
     State(s): State<AppState>,
@@ -1314,13 +1641,31 @@ pub async fn public_check(
     }
     let mut results = vec![];
     for (n, t) in targets {
-        let available = match crate::addons::registrar(&s, &t.registrar).await? {
-            Some(reg) => {
-                !s.domains().name_taken(&n).await? && reg.available(&n).await.unwrap_or(false)
-            }
-            None => false,
-        };
-        results.push(json!({ "name": n, "tld": t.tld, "available": available, "pricing": t }));
+        let (available, premium, premium_error) =
+            match crate::addons::registrar(&s, &t.registrar).await? {
+                Some(reg) => {
+                    let open = !s.domains().name_taken(&n).await?
+                        && reg.available(&n).await.unwrap_or(false);
+                    if !open {
+                        (false, None, None)
+                    } else {
+                        match premium_for(&s, reg.as_ref(), &n, &cur).await {
+                            Ok(p) => (true, p, None),
+                            Err(AppError::Validation(k)) => (false, None, Some(k)),
+                            Err(e) => return Err(e.into()),
+                        }
+                    }
+                }
+                None => (false, None, None),
+            };
+        results.push(json!({
+            "name": n,
+            "tld": t.tld,
+            "available": available,
+            "pricing": t,
+            "premium": premium.map(|(r, n)| json!({ "register_price": r, "renew_price": n })),
+            "premium_error": premium_error,
+        }));
     }
     let supported = results.first().is_some_and(|r| r["tld"] == tld.as_str());
     Ok(Json(
@@ -1384,6 +1729,35 @@ pub async fn put_defaults(
     )
     .await?;
     Ok(Json(json!(d)))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/domain-renewal-reminders", responses((status = 200, body = pelty_database::domains::RenewalReminderSettings), (status = 403)))]
+pub async fn get_renewal_reminders(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<pelty_database::domains::RenewalReminderSettings>> {
+    Ok(Json(
+        pelty_database::domains::renewal_reminder_settings(&s.pool).await?,
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/domain-renewal-reminders", request_body = pelty_database::domains::RenewalReminderSettings, responses((status = 200, body = pelty_database::domains::RenewalReminderSettings), (status = 422)))]
+pub async fn put_renewal_reminders(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<pelty_database::domains::RenewalReminderSettings>,
+) -> ApiResult<Json<pelty_database::domains::RenewalReminderSettings>> {
+    let v = pelty_database::domains::set_renewal_reminder_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.domain_renewal_reminders",
+        None,
+        u.ip.as_deref(),
+        json!(v),
+    )
+    .await?;
+    Ok(Json(v))
 }
 
 // ICANN registrant verification
@@ -1509,3 +1883,374 @@ pub async fn admin_rv_settings_put(
     .await?;
     admin_rv_settings(State(s), RequirePermission(u, p)).await
 }
+/// Transfer-lock change via the registrar module. Requires an active domain and
+/// a configured registrar; `Unsupported` still updates the local flag (same as
+/// addons / bulk) so operators can track lock intent for registrars without API
+/// lock support.
+async fn apply_lock(s: &AppState, d: &Domain, locked: bool) -> ApiResult<()> {
+    match reg.set_lock(&d.name, locked).await {
+        Ok(()) | Err(RegistrarError::Unsupported) => {}
+        .set_flags(d.id, None, Some(locked), None)
+        .route("/client/domains/{id}/lock", put(client_lock))
+        .route("/admin/domains/{id}/lock", put(admin_lock))
+        premium_for(&s, reg.as_ref(), &name, &cur).await
+/// Premium sell prices (register, renew) for `name`, per the premium settings.
+        match premium_for(&s, reg.as_ref(), &name, &cur).await? {
+pub struct LockBody {
+    pub locked: bool,
+/// Enable or disable the registrar transfer lock for a client-owned domain.
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/lock", request_body = LockBody, responses((status = 200), (status = 422)))]
+pub async fn client_lock(
+    Json(b): Json<LockBody>,
+    apply_lock(&s, &d, b.locked).await?;
+        "domain.lock_changed",
+        json!({ "locked": b.locked }),
+        "domain.lock_changed",
+        json!({ "domain_id": id, "locked": b.locked, "by_staff": false }),
+/// Enable or disable the registrar transfer lock (staff).
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/lock", request_body = LockBody, responses((status = 200), (status = 422)))]
+pub async fn admin_lock(
+    Json(b): Json<LockBody>,
+    apply_lock(&s, &d, b.locked).await?;
+        "domain.lock_changed",
+        json!({ "locked": b.locked, "by": "admin" }),
+        "domain.lock_changed",
+        json!({ "domain_id": id, "locked": b.locked, "by_staff": true }),
+        items.push(json!({ "id": r.id, "name": r.name, "enabled": enabled, "addon_id": crate::addons::builtin_id("registrar", r.id) }));
+    if let Ok(locked) = reg.get_lock(&d.name).await {
+        let _ = s.domains().set_flags(id, None, Some(locked), None).await;
+        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
+    s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+        json!({ "items": s.domains().dns_records(id).await?, "types": db::DNS_TYPES }),
+    /// `nameservers` | `auto_renew` | `lock` | `renew` (client); admin also `status`, `sync`.
+/// Pull the registrar's view (expiry, status, nameservers, transfer lock) into the database.
+    if let Ok(locked) = reg.get_lock(&d.name).await {
+        let _ = s.domains().set_flags(d.id, None, Some(locked), None).await;
+use pelty_provisioning::registrar::{Contact, DnsZoneRecord, DsRecord as RegDs, RegistrarError};
+async fn push_dnssec(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> {
+    reg_ok(reg.set_dnssec(&d.name, enabled).await).await
+async fn push_ds(s: &AppState, d: &Domain, records: &[db::DsRecord]) -> ApiResult<()> {
+    let ds: Vec<RegDs> = records
+        .map(|r| RegDs {
+            key_tag: r.key_tag.clamp(0, 65_535) as u16,
+            algorithm: r.algorithm.clamp(0, 255) as u8,
+            digest_type: r.digest_type.clamp(0, 255) as u8,
+            digest: r.digest.clone(),
+    reg_ok(reg.replace_ds(&d.name, &ds).await).await
+fn dnssec_json(enabled: bool, items: Vec<db::DsRecord>) -> Value {
+    json!({
+        "enabled": enabled,
+        "algorithms": db::DS_ALGORITHMS.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
+        "digest_types": db::DS_DIGEST_TYPES.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
+    })
+            "/client/domains/{id}/dnssec",
+            get(client_dnssec).put(client_dnssec_put),
+            "/admin/domains/{id}/dnssec",
+            get(admin_dnssec).put(admin_dnssec_put),
+    pub dnssec: Option<bool>,
+    if let Some(enabled) = b.dnssec {
+        push_dnssec(&s, &d, enabled).await?;
+        if !enabled {
+            s.domains().replace_ds(id, &[]).await?;
+            push_ds(&s, &d, &[]).await?;
+        s.domains().set_dnssec(id, enabled).await?;
+// ---- DNSSEC / DS records ----
+pub struct DnssecBody {
+    pub enabled: Option<bool>,
+    #[schema(value_type = Option<Vec<Object>>)]
+    pub records: Option<Vec<db::DsRecord>>,
+#[utoipa::path(get, path = "/api/v1/client/domains/{id}/dnssec", responses((status = 200), (status = 404)))]
+pub async fn client_dnssec(
+    Ok(Json(dnssec_json(
+        d.dnssec,
+        s.domains().ds_records(id).await?,
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/dnssec", request_body = DnssecBody, responses((status = 200), (status = 422)))]
+pub async fn client_dnssec_put(
+    Json(b): Json<DnssecBody>,
+    apply_dnssec(&s, &d, &b, false, u.user_id, u.ip.as_deref()).await
+#[utoipa::path(get, path = "/api/v1/admin/domains/{id}/dnssec", responses((status = 200), (status = 404)))]
+pub async fn admin_dnssec(
+    Ok(Json(dnssec_json(
+        d.dnssec,
+        s.domains().ds_records(id).await?,
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/dnssec", request_body = DnssecBody, responses((status = 200), (status = 422)))]
+pub async fn admin_dnssec_put(
+    Json(b): Json<DnssecBody>,
+    apply_dnssec(&s, &d, &b, true, u.user_id, u.ip.as_deref()).await
+async fn pull_remote_ds(s: &AppState, d: &Domain) -> ApiResult<Option<Vec<db::DsRecord>>> {
+        return Ok(None);
+        return Ok(None);
+    match reg.get_dnssec(&d.name).await {
+        Ok(info) if !info.ds_records.is_empty() => {
+            let mapped: Vec<db::DsRecord> = info
+                .ds_records
+                .into_iter()
+                .map(|r| db::DsRecord {
+                    id: Uuid::nil(),
+                    key_tag: i32::from(r.key_tag),
+                    algorithm: i32::from(r.algorithm),
+                    digest_type: i32::from(r.digest_type),
+                    digest: r.digest,
+                })
+                .collect();
+            Ok(Some(s.domains().replace_ds(d.id, &mapped).await?))
+        Ok(_) | Err(RegistrarError::Unsupported) => Ok(None),
+async fn apply_dnssec(
+    b: &DnssecBody,
+    by_staff: bool,
+    user_id: Uuid,
+    ip: Option<&str>,
+    let mut enabled = d.dnssec;
+    if let Some(v) = b.enabled {
+        push_dnssec(s, d, v).await?;
+        if !v {
+            s.domains().replace_ds(d.id, &[]).await?;
+            push_ds(s, d, &[]).await?;
+        s.domains().set_dnssec(d.id, v).await?;
+        enabled = v;
+    let items = if let Some(recs) = &b.records {
+        if !enabled && !recs.is_empty() {
+            // Publishing DS implies enabling DNSSEC.
+            push_dnssec(s, d, true).await?;
+            s.domains().set_dnssec(d.id, true).await?;
+            enabled = true;
+        let items = s.domains().replace_ds(d.id, recs).await?;
+        push_ds(s, d, &items).await?;
+        items
+    } else if enabled && b.enabled == Some(true) {
+        // After enabling, adopt DS from the registrar/DNS host when available.
+        match pull_remote_ds(s, d).await? {
+            Some(items) => items,
+            None => s.domains().ds_records(d.id).await?,
+        s.domains().ds_records(d.id).await?
+        Some(user_id),
+        "domain.dnssec_changed",
+        ip,
+        json!({ "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
+        "domain.dnssec_changed",
+        json!({ "domain_id": d.id, "enabled": enabled, "records": items.len(), "by_staff": by_staff }),
+    Ok(Json(dnssec_json(enabled, items)))
+/// Pull the registrar's view (expiry, status, nameservers) into the database.
+    let _ = crate::registrant_verify::pull_from_registrar(&s, &d).await;
+/// Pull the registrar's view (expiry, status, nameservers, contact verification) into the database.
+    let _ = crate::registrant_verify::pull_from_registrar(s, d).await;
+            crate::registrant_verify::admin_verify(&s, id).await?;
+        .route("/admin/domains/epp-messages", get(admin_epp_messages))
+        .route("/admin/domains/epp-messages/poll", post(admin_epp_poll))
+        .route("/admin/domains/epp-messages/{id}/ack", post(admin_epp_ack))
+#[derive(Debug, Deserialize)]
+pub struct EppMsgQuery {
+    pub registrar: Option<String>,
+    pub limit: Option<i64>,
+#[utoipa::path(get, path = "/api/v1/admin/domains/epp-messages", responses((status = 200)))]
+pub async fn admin_epp_messages(
+    Query(q): Query<EppMsgQuery>,
+    let status = q
+        .status
+        .as_deref()
+        .filter(|s| *s == "pending" || *s == "acked");
+    let items = pelty_database::epp_messages::list(
+        q.registrar.as_deref().filter(|r| !r.is_empty()),
+        status,
+        q.limit.unwrap_or(50),
+pub struct EppPollBody {
+    pub registrar: String,
+    /// When true, acknowledge each stored message so the next queue item can
+    /// be fetched (WHMCS-style drain). Default: false (single review poll).
+    pub drain: bool,
+    /// Cap when `drain` is set (1..=50, default 20).
+    pub max: Option<u32>,
+#[derive(Debug, Default)]
+pub struct EppDrainStats {
+    pub polled: u32,
+    pub acked: u32,
+async fn store_polled_message(
+    registrar: &str,
+    msg: &pelty_provisioning::registrar::EppMessage,
+    by: Option<Uuid>,
+) -> ApiResult<pelty_database::epp_messages::EppStoredMessage> {
+    if msg.id.trim().is_empty() || msg.id.len() > 128 {
+    let stored = pelty_database::epp_messages::upsert_polled(
+        registrar,
+        &msg.id,
+        &msg.msg.chars().take(4000).collect::<String>(),
+        msg.domain.as_deref(),
+        msg.code.as_deref(),
+        msg.q_date.as_deref(),
+        msg.queue_count.map(|c| c as i32),
+        by,
+        "domain.epp_polled",
+        Some(&stored.id.to_string()),
+        json!({ "registrar": registrar, "remote_id": msg.id }),
+        "domain.epp_polled",
+        json!({
+            "message_id": stored.id,
+            "registrar": registrar,
+            "remote_id": msg.id,
+            "by": by
+        }),
+    Ok(stored)
+async fn ack_stored_message(
+    row: pelty_database::epp_messages::EppStoredMessage,
+    by: Option<Uuid>,
+) -> ApiResult<pelty_database::epp_messages::EppStoredMessage> {
+    if row.status == "acked" {
+        return Ok(row);
+    let reg = crate::addons::registrar(s, &row.registrar)
+    match reg.ack_message(&row.remote_id).await {
+        Ok(()) => {}
+            return Err(AppError::Conflict("error.epp_poll_unsupported").into());
+    let id = row.id;
+    let stored = pelty_database::epp_messages::mark_acked(&s.pool, id)
+        .unwrap_or(row);
+        by,
+        "domain.epp_acked",
+        json!({ "registrar": stored.registrar, "remote_id": stored.remote_id }),
+        "domain.epp_acked",
+        json!({
+            "message_id": id,
+            "registrar": stored.registrar,
+            "remote_id": stored.remote_id,
+            "by": by
+        }),
+    Ok(stored)
+/// Poll (and optionally drain/ack) a registrar EPP queue. Used by the admin
+/// UI and `domains.daily`.
+pub async fn drain_epp_for_registrar(
+    registrar: &str,
+    drain: bool,
+    max: u32,
+    by: Option<Uuid>,
+) -> ApiResult<(
+    EppDrainStats,
+    Vec<pelty_database::epp_messages::EppStoredMessage>,
+)> {
+    let registrar = registrar.trim();
+    if registrar.is_empty() || registrar.len() > 64 {
+    let reg = crate::addons::registrar(s, registrar)
+    let mut stats = EppDrainStats::default();
+    let mut messages = Vec::new();
+    let limit = if drain { max.clamp(1, 50) } else { 1 };
+    for _ in 0..limit {
+        let msg = match reg.poll_message().await {
+            Ok(m) => m,
+            Err(RegistrarError::Unsupported) => {
+                return Err(AppError::Conflict("error.epp_poll_unsupported").into());
+            Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+        let Some(msg) = msg else {
+            break;
+        let stored = store_polled_message(s, registrar, &msg, by, ip).await?;
+        stats.polled += 1;
+        if drain {
+            let acked = ack_stored_message(s, stored.clone(), by, ip).await?;
+            stats.acked += 1;
+            messages.push(acked);
+        } else {
+            messages.push(stored);
+            break;
+    Ok((stats, messages))
+/// Poll the next EPP message from a registrar and store it for staff review.
+/// Set `drain` to acknowledge each message and continue until the queue is
+/// empty (or `max` is reached).
+#[utoipa::path(post, path = "/api/v1/admin/domains/epp-messages/poll", request_body = EppPollBody, responses((status = 200), (status = 409), (status = 422)))]
+pub async fn admin_epp_poll(
+    Json(b): Json<EppPollBody>,
+    let (stats, messages) = drain_epp_for_registrar(
+        &b.registrar,
+        b.drain,
+        b.max.unwrap_or(20),
+    let empty = messages.is_empty();
+    let message = messages
+        .last()
+        .cloned()
+        .map(|m| json!(m))
+        .unwrap_or(Value::Null);
+        "empty": empty,
+        "drained": stats.acked,
+        "polled": stats.polled,
+        "message": message,
+        "messages": messages,
+/// Acknowledge a stored EPP message at the registrar and mark it acked locally.
+#[utoipa::path(post, path = "/api/v1/admin/domains/epp-messages/{id}/ack", responses((status = 200), (status = 404), (status = 409), (status = 422)))]
+pub async fn admin_epp_ack(
+    let row = pelty_database::epp_messages::get(&s.pool, id)
+        .ok_or(AppError::NotFound)?;
+    let stored = ack_stored_message(&s, row, Some(u.user_id), u.ip.as_deref()).await?;
+    Ok(Json(json!({ "message": stored })))
+            "/client/domains/{id}/transfer-status",
+            post(client_transfer_status),
+            "/admin/domains/{id}/transfer-status",
+            post(admin_transfer_status),
+fn transfer_pollable(d: &Domain) -> bool {
+    d.kind == "transfer"
+        && (d.status == "transferring"
+            || d.transfer_status.as_deref() == Some("pending")
+            || d.transfer_status.as_deref() == Some("failed"))
+/// Poll the registrar for inbound transfer progress (pending / completed / failed).
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/transfer-status", responses((status = 200), (status = 422)))]
+pub async fn client_transfer_status(
+    if !transfer_pollable(&d) {
+        return Err(AppError::Validation("error.domain_not_transferring").into());
+    let outcome = crate::domains::poll_transfer(&s, &d).await?;
+    let outcome = match outcome {
+        crate::domains::TransferPoll::Pending => "pending",
+        crate::domains::TransferPoll::Completed => "completed",
+        crate::domains::TransferPoll::Failed => "failed",
+        "domain.transfer_status_polled",
+        json!({ "outcome": outcome }),
+        "domain.transfer_status_polled",
+        json!({ "domain_id": id, "outcome": outcome, "by_staff": false }),
+/// Poll the registrar for inbound transfer progress (staff).
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/transfer-status", responses((status = 200), (status = 422)))]
+pub async fn admin_transfer_status(
+    if !transfer_pollable(&d) {
+        return Err(AppError::Validation("error.domain_not_transferring").into());
+    let outcome = crate::domains::poll_transfer(&s, &d).await?;
+    let outcome = match outcome {
+        crate::domains::TransferPoll::Pending => "pending",
+        crate::domains::TransferPoll::Completed => "completed",
+        crate::domains::TransferPoll::Failed => "failed",
+        "domain.transfer_status_polled",
+        json!({ "outcome": outcome, "by": "admin" }),
+        "domain.transfer_status_polled",
+        json!({ "domain_id": id, "outcome": outcome, "by_staff": true }),
+            "/admin/settings/domain-sync",
+            get(admin_domain_sync_settings).put(admin_domain_sync_settings_put),
+fn rfc3339(t: time::OffsetDateTime) -> String {
+    t.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| t.unix_timestamp().to_string())
+async fn domain_sync_payload(s: &AppState) -> ApiResult<Value> {
+    let cfg = crate::domains::sync_settings(s).await?;
+    let (never_synced, due, fresh) = s.domains().sync_status_counts(cfg.stale_hours).await?;
+    let stats = pelty_database::job_stats::for_kinds(&s.pool, &[crate::domains::DAILY_JOB]).await?;
+    let last = stats.first();
+    let last_result = last.and_then(|r| r.last_result.as_ref());
+    Ok(json!({
+        "enabled": cfg.enabled,
+        "batch_size": cfg.batch_size,
+        "stale_hours": cfg.stale_hours,
+        "never_synced": never_synced,
+        "due": due,
+        "fresh": fresh,
+        "last_run_at": last.and_then(|r| r.last_finished_at.map(rfc3339)),
+        "last_status": last.and_then(|r| r.last_status.clone()),
+        "last_synced": last_result.and_then(|v| v.get("synced")).and_then(|v| v.as_u64()).unwrap_or(0),
+        "last_sync_failed": last_result.and_then(|v| v.get("sync_failed")).and_then(|v| v.as_u64()).unwrap_or(0),
+    }))
+#[utoipa::path(get, path = "/api/v1/admin/settings/domain-sync", responses((status = 200)))]
+pub async fn admin_domain_sync_settings(
+    Ok(Json(domain_sync_payload(&s).await?))
+pub struct DomainSyncSettingsBody {
+    pub batch_size: i64,
+    pub stale_hours: i64,
+#[utoipa::path(put, path = "/api/v1/admin/settings/domain-sync", request_body = DomainSyncSettingsBody, responses((status = 200), (status = 422)))]
+pub async fn admin_domain_sync_settings_put(
+    Json(b): Json<DomainSyncSettingsBody>,
+    let cfg = crate::domains::RegistrarSyncSettings {
+        enabled: b.enabled,
+        batch_size: b.batch_size,
+        stale_hours: b.stale_hours,
+    crate::domains::set_sync_settings(&s, cfg.clone()).await?;
+        "settings.domain_sync",
+        json!({ "enabled": cfg.enabled, "batch_size": cfg.batch_size, "stale_hours": cfg.stale_hours }),
+    admin_domain_sync_settings(State(s), RequirePermission(u, p)).await

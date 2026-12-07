@@ -100,3 +100,18 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
     </section>
   );
 }
+import { Input } from "@/components/ui/input";
+  /** Optional free-text reason (sent as `value` when non-empty). */
+  optionalReason?: boolean;
+  body?: (ids: string[], value: string | null, reason?: string) => unknown;
+export function massBody(a: MassAction, ids: string[], value: string | null, reason = ""): unknown {
+  if (a.body) return a.body(ids, value, reason);
+  const base = { ids, action: a.action ?? a.key, ...(a.options ? { value: v } : {}) };
+  if (a.optionalReason && reason.trim()) return { ...base, value: reason.trim() };
+  return base;
+  const [reason, setReason] = useState("");
+    mutationFn: () => api<MassResult>(endpoint, { method: "POST", body: massBody(act!, sel.ids, value, reason) }),
+      sel.clear(); setKey(""); setValue(null); setReason("");
+      <Select value={key} onValueChange={(v) => { setKey(v); setValue(null); setReason(""); }}>
+      {act?.optionalReason && (
+        <Input className="h-8 w-full sm:w-56" placeholder={t("mass.reason")} aria-label={t("mass.reason")} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />

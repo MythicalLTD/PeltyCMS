@@ -36,8 +36,12 @@ pub async fn upsert_canned(
     category: &str,
 ) -> AppResult<CannedReply> {
     let q = match id {
-        Some(_) => "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category",
-        None => "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category",
+        Some(_) => {
+            "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category"
+        }
+        None => {
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category"
+        }
     };
     sqlx::query_as(sqlx::AssertSqlSafe(q))
         .bind(id)
@@ -122,9 +126,98 @@ pub async fn rate(
     Ok(())
 }
 
+/// Result of transferring a ticket to another department.
+#[derive(Debug, Clone)]
+pub struct TransferResult {
+    pub from_department_id: Uuid,
+    pub from_department_name: String,
+    pub to_department_name: String,
+}
+
+/// Move a ticket to another active department (WHMCS Transfer Ticket).
+/// Optionally raise priority, clear the assignee, and mark `escalated_at`.
+pub async fn transfer(
+    pool: &PgPool,
+    ticket: Uuid,
+    department: Uuid,
+    priority: Option<&str>,
+    escalate: bool,
+    unassign: bool,
+) -> AppResult<TransferResult> {
+    if let Some(p) = priority {
+        if !crate::tickets::PRIORITIES.contains(&p) {
+            return Err(AppError::Validation("error.invalid_priority"));
+        }
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let cur: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT t.department_id, d.name, t.merged_into FROM tickets t
+         JOIN ticket_departments d ON d.id = t.department_id
+         WHERE t.id = $1 FOR UPDATE OF t",
+    )
+    .bind(ticket)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let Some((from_id, from_name, merged)) = cur else {
+        return Err(AppError::NotFound);
+    };
+    if merged.is_some() {
+        return Err(AppError::Validation("error.ticket_merged"));
+    }
+    if from_id == department {
+        return Err(AppError::Validation("error.ticket_transfer_same"));
+    }
+    let to_name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM ticket_departments WHERE id = $1 AND is_active")
+            .bind(department)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    let Some(to_name) = to_name else {
+        return Err(AppError::Validation("error.invalid_department"));
+    };
+    sqlx::query(
+        "UPDATE tickets SET department_id = $2,
+            priority = COALESCE($3, priority),
+            assigned_to = CASE WHEN $4 THEN NULL ELSE assigned_to END,
+            escalated_at = CASE WHEN $5 THEN now() ELSE escalated_at END
+         WHERE id = $1",
+    )
+    .bind(ticket)
+    .bind(department)
+    .bind(priority)
+    .bind(unassign)
+    .bind(escalate)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    if escalate {
+        sqlx::query(
+            "INSERT INTO ticket_tags (ticket_id, tag) VALUES ($1, 'escalated') ON CONFLICT DO NOTHING",
+        )
+        .bind(ticket)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(TransferResult {
+        from_department_id: from_id,
+        from_department_name: from_name,
+        to_department_name: to_name,
+    })
+}
+
 /// Move every message (and attachment) of `source` into `target`, close the
 /// source and point it at the target. Both must belong to the same customer.
-pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
+/// Adds an internal note on the target (WHMCS-style merge trail).
+pub async fn merge(
+    pool: &PgPool,
+    source: Uuid,
+    target: Uuid,
+    staff: Option<Uuid>,
+) -> AppResult<()> {
     if source == target {
         return Err(AppError::Validation("error.ticket_merge_self"));
     }
@@ -143,6 +236,14 @@ pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
         Some(false) => return Err(AppError::Validation("error.ticket_merge_customer")),
         Some(true) => {}
     }
+    let (src_no, src_subject): (i64, String) = sqlx::query_as(
+        "SELECT number, COALESCE(left(subject, 500), '') FROM tickets WHERE id = $1",
+    )
+    .bind(source)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let merge_note = format!("[Merged ticket #{src_no}: {src_subject}]");
     for q in [
         "UPDATE ticket_messages SET ticket_id = $2 WHERE ticket_id = $1",
         "UPDATE ticket_attachments SET ticket_id = $2 WHERE ticket_id = $1",
@@ -159,6 +260,15 @@ pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
             .await
             .map_err(db_err)?;
     }
+    sqlx::query(
+        "INSERT INTO ticket_messages (ticket_id, author_id, is_staff, is_internal, body) VALUES ($1, $2, true, true, $3)",
+    )
+    .bind(target)
+    .bind(staff)
+    .bind(&merge_note)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
     tx.commit().await.map_err(db_err)
 }
 
@@ -249,8 +359,12 @@ pub async fn upsert_rule(
     r: &EscalationRule,
 ) -> AppResult<EscalationRule> {
     let q = match id {
-        Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"),
-        None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"),
+        Some(_) => format!(
+            "UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"
+        ),
+        None => format!(
+            "INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"
+        ),
     };
     sqlx::query_as(sqlx::AssertSqlSafe(q))
         .bind(id)
@@ -581,3 +695,49 @@ pub async fn close_inactive(
     .await
     .map_err(db_err)
 }
+const CANNED_COLS: &str = "id, title, body, department_id, category, sort_order, uses, updated_at";
+    pub sort_order: i32,
+    pub uses: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+        "SELECT {CANNED_COLS} FROM ticket_canned_replies
+         WHERE ($1::uuid IS NULL OR department_id IS NULL OR department_id = $1)
+         ORDER BY sort_order, category, title"
+pub async fn canned_by_id(pool: &PgPool, id: Uuid) -> AppResult<CannedReply> {
+        "SELECT {CANNED_COLS} FROM ticket_canned_replies WHERE id = $1"
+    .ok_or(AppError::NotFound)
+    sort_order: i32,
+            "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5,
+                sort_order=$6, updated_at=now() WHERE id=$1 RETURNING {CANNED_COLS}"
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category, sort_order)
+             VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6)
+             RETURNING {CANNED_COLS}"
+        .bind(sort_order)
+/// Record a staff insert into the reply composer; returns the updated row.
+pub async fn bump_canned_uses(pool: &PgPool, id: Uuid) -> AppResult<CannedReply> {
+        "UPDATE ticket_canned_replies SET uses = uses + 1, updated_at = now()
+         WHERE id = $1 RETURNING {CANNED_COLS}"
+    .ok_or(AppError::NotFound)
+pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
+        Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"),
+        None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"),
+        Some(_) => "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category",
+        None => "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category",
+/// Client rating: own closed ticket, once (WHMCS post-close feedback).
+         WHERE id = $1 AND customer_id = $2 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL",
+/// Claim sending the post-close feedback request mail (once per ticket).
+pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bool> {
+        "UPDATE tickets SET feedback_requested_at = now()
+         WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
+           AND feedback_requested_at IS NULL",
+/// Optional post-close CSAT / feedback request email.
+pub const FEEDBACK_REQUEST_KEY: &str = "support.feedback_request";
+pub struct FeedbackRequestSettings {
+    /// When true, closing a ticket mails `ticket_feedback_request` once.
+    pub enabled: bool,
+impl Default for FeedbackRequestSettings {
+        Self { enabled: true }
+pub async fn get_feedback_request(pool: &PgPool) -> AppResult<FeedbackRequestSettings> {
+    Ok(crate::settings::get(pool, FEEDBACK_REQUEST_KEY)
+pub async fn put_feedback_request(pool: &PgPool, s: &FeedbackRequestSettings) -> AppResult<()> {
+        FEEDBACK_REQUEST_KEY,
