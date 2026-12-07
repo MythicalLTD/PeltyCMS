@@ -2,7 +2,7 @@ use crate::common;
 use axum::http::StatusCode;
 use common::*;
 use rust_decimal::Decimal;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn code(r: &Resp) -> String {
     r.body["error"]["code"].as_str().unwrap_or("").to_string()
@@ -260,7 +260,14 @@ async fn auto_apply_coupon_discounts_without_code() {
     .await;
     assert_eq!(auto.status, StatusCode::OK);
     assert_eq!(auto.body["code"], tag);
-    assert_eq!(auto.body["value"], "25");
+    assert_eq!(
+        auto.body["value"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::new(25, 0)
+    );
 
     let inv = call(
         &app,

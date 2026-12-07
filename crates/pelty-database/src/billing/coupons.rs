@@ -345,10 +345,13 @@ pub async fn check(pool: &PgPool, code: &str, customer: Uuid, currency: &str) ->
 }
 
 /// Best scheduled auto-apply promo for this customer and currency, if any.
+/// When `products` is non-empty, skip promos that do not apply to at least one
+/// cart line (so a scoped sale never poisons unrelated checkouts).
 pub async fn best_auto_apply(
     pool: &PgPool,
     customer: Uuid,
     currency: &str,
+    products: &[Uuid],
 ) -> AppResult<Option<Coupon>> {
     let currency = currency.to_ascii_uppercase();
     let now = OffsetDateTime::now_utc();
@@ -366,6 +369,9 @@ pub async fn best_auto_apply(
     .map_err(db_err)?;
     for c in rows {
         if check_usable(&c, &currency, now).is_err() {
+            continue;
+        }
+        if !products.is_empty() && !products.iter().any(|p| c.applies_to(*p)) {
             continue;
         }
         if check_eligible(pool, &c, customer).await.is_err() {

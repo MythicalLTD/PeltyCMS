@@ -2,16 +2,16 @@
 //! the caller's customer from the session and filters by it in SQL, so a
 //! customer can never read another customer's records (404, not 403, to
 //! avoid leaking existence).
-use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
-use crate::routes::customers::{customer_for, customer_of};
-use crate::routes::{paged, ListQuery};
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::customers::{customer_for, customer_of};
+use crate::routes::{ListQuery, paged};
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pelty_core::money::{Currency, Money};
 use pelty_core::AppError;
+use pelty_core::money::{Currency, Money};
 use pelty_database::invoices::{self, NewItem};
 use pelty_database::orders::{self, CartItem};
 use pelty_database::{audit, invoice_ops, jobs, services};
@@ -19,7 +19,7 @@ use pelty_extensions::events::DomainEvent;
 use pelty_payments::{PaymentInit, PaymentRequest};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const DUE_DAYS: i64 = 7;
@@ -289,7 +289,8 @@ pub(crate) async fn place_order(
         _ => coupon.map(String::from),
     };
     if coupon_owned.is_none() {
-        coupon_owned = pelty_database::coupons::best_auto_apply(&s.pool, cid, currency)
+        let products: Vec<Uuid> = items.iter().map(|i| i.product_id).collect();
+        coupon_owned = pelty_database::coupons::best_auto_apply(&s.pool, cid, currency, &products)
             .await?
             .map(|c| c.code);
     }
