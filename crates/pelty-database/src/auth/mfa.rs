@@ -199,6 +199,21 @@ pub async fn backup_remaining(pool: &PgPool, user_id: Uuid) -> AppResult<i64> {
     .map_err(db_err)
 }
 
+/// Drop expired one-time reveals and stale login challenges (housekeeping).
+pub async fn purge_expired(pool: &PgPool) -> AppResult<u64> {
+    let reveals = sqlx::query("DELETE FROM user_mfa_backup_reveal WHERE expires_at <= now()")
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+    let challenges = sqlx::query("DELETE FROM mfa_challenges WHERE expires_at <= now()")
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+    Ok(reveals + challenges)
+}
+
 pub async fn create_challenge(
     pool: &PgPool,
     user_id: Uuid,
