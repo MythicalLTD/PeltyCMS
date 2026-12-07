@@ -154,8 +154,10 @@ mod smtp {
             let b = match security {
                 SmtpSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(host)
                     .map_err(|e| format!("smtp: {e}"))?,
-                SmtpSecurity::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)
-                    .map_err(|e| format!("smtp: {e}"))?,
+                SmtpSecurity::StartTls => {
+                    AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)
+                        .map_err(|e| format!("smtp: {e}"))?
+                }
                 SmtpSecurity::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host),
             };
             let mut b = b
