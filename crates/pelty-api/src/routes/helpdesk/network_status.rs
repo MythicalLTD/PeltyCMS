@@ -336,3 +336,7 @@ async fn notify_subscribers(
             s.i18n.t(&sub.locale, "app.name").to_string(),
         );
         let _ = crate::mail::enqueue(s, "status_issue_update", &sub.locale, &sub.email, v).await;
+//! clients whose services match (WHMCS-style "affects you"). Public visitors
+//! can double-opt-in to email updates for new incidents and timeline posts.
+    let operational = ns::public_operational(&items, time::OffsetDateTime::now_utc());
+    Ok(Json(json!({ "operational": operational, "items": items })))

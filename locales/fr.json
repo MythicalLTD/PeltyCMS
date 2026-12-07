@@ -1169,7 +1169,7 @@
   "error.invalid_discount": "Discount must be between 0 and 100 with at most 2 decimals.",
   "error.invalid_domain": "Enter a valid domain name, e.g. example.com.",
   "error.invalid_due_days": "Payment terms must be 0-365 days.",
-  "error.invalid_email": "Enter a valid email address.",
+  "error.invalid_email": "Saisissez une adresse e-mail valide.",
   "error.invalid_expiry": "Expiry must be between 1 and 3650 days.",
   "error.invalid_field": "Check the highlighted order field.",
   "error.invalid_field_choices": "Select fields need choices; other types must not have any.",
