@@ -30,6 +30,7 @@ pelty-payments = { workspace = true, features = ["test-util"] }
 pelty-addon-gateway-stripe = { path = "../../extensions/addons/stripe", default-features = false }
 pelty-addon-gateway-paypal = { path = "../../extensions/addons/paypal", default-features = false }
 pelty-addon-gateway-mollie = { path = "../../extensions/addons/mollie", default-features = false }
+pelty-addon-gateway-payu = { path = "../../extensions/addons/payu", default-features = false }
 pelty-addon-gateway-razorpay = { path = "../../extensions/addons/razorpay", default-features = false }
 pelty-addon-gateway-gocardless = { path = "../../extensions/addons/gocardless", default-features = false }
 pelty-addon-gateway-crypto = { path = "../../extensions/addons/crypto", default-features = false }

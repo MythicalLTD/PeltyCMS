@@ -587,6 +587,10 @@ pub fn gateways(mut r: pelty_payments::GatewayRegistry) -> pelty_payments::Gatew
         pelty_addon_gateway_mollie::mollie::factory,
     );
     r.register(
+        pelty_addon_gateway_payu::payu::descriptor(),
+        pelty_addon_gateway_payu::payu::factory,
+    );
+    r.register(
         pelty_addon_gateway_razorpay::razorpay::descriptor(),
         pelty_addon_gateway_razorpay::razorpay::factory,
     );

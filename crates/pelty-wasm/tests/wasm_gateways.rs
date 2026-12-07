@@ -675,6 +675,62 @@ mod adyen {
     }
 }
 
+mod payu {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("payu", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_payu::payu::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn create_and_signed_webhook() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "payu",
+            serde_json::json!({}),
+            &[
+                ("client_id", "300746"),
+                ("client_secret", "sec_test"),
+                ("second_key", "second_test"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"access_token":"tok_1","token_type":"bearer","expires_in":43199}"#,
+        )
+        .push(
+            201,
+            r#"{"status":{"statusCode":"SUCCESS"},"redirectUri":"https://merch-prod.snd.payu.com/pay/?orderId=ORD1","orderId":"ORD1"}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("10.50", "RON")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://merch-prod.snd.payu.com/pay/?orderId=ORD1".into(),
+                provider_ref: "ORD1".into(),
+            }
+        );
+        let body = br#"{"order":{"orderId":"ORD1","extOrderId":"pay_1","status":"COMPLETED"}}"#;
+        // md5(body + "second_test")
+        let mut h = Headers::new();
+        h.insert(
+            "openpayu-signature".into(),
+            "sender=checkout;signature=a0a90d3f4bf812d9210ff90367ba261d;algorithm=MD5;content=DOCUMENT"
+                .into(),
+        );
+        let e = gw.handle_webhook(&h, body, 0).await.unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("ORD1"), Some("pay_1"))
+        );
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,
