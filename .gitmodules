@@ -154,10 +154,6 @@
 	path = extensions/addons/razorpay
 	url = https://github.com/PeltyCMS/addon-gateway-razorpay.git
 	branch = main
-[submodule "extensions/addons/reg-centralnic"]
-	path = extensions/addons/reg-centralnic
-	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
-	branch = main
 [submodule "extensions/addons/reg-enom"]
 	path = extensions/addons/reg-enom
 	url = https://github.com/PeltyCMS/addon-registrar-enom.git
@@ -173,10 +169,6 @@
 [submodule "extensions/addons/reg-namecheap"]
 	path = extensions/addons/reg-namecheap
 	url = https://github.com/PeltyCMS/addon-registrar-namecheap.git
-	branch = main
-[submodule "extensions/addons/reg-opensrs"]
-	path = extensions/addons/reg-opensrs
-	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
 	branch = main
 [submodule "extensions/addons/reg-resellerclub"]
 	path = extensions/addons/reg-resellerclub
