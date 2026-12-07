@@ -226,106 +226,32 @@ async fn feed_badges_and_mark_read() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
-
-#[tokio::test]
 async fn feed_kind_and_unread_filters() {
-    let (app, st) = app().await;
-    let admin = sess(&app, &st, "admin").await;
-    let cust = sess(&app, &st, "customer").await;
-
-    let (pid, oid, ch) = seed_product(&app, &admin).await;
-    let order = call(
-        &app,
-        "POST",
-        "/api/v1/client/orders",
         Some(json!({"currency": "EUR", "items": [{"product_id": pid, "cycle": "monthly", "config": {oid: ch[0]}}]})),
-        &cust.h(),
-    )
-    .await;
-    assert_eq!(order.status, StatusCode::OK, "{:?}", order.body);
-    let order_id = order.body["order"]["id"].as_str().unwrap().to_string();
-
-    let cid: Uuid = sqlx::query_scalar(
-        "SELECT c.id FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1::citext",
-    )
-    .bind(&cust.email)
-    .fetch_one(&st.pool)
-    .await
-    .unwrap();
-    sqlx::query(
         "UPDATE customers SET first_name = 'Ada', last_name = 'Lovelace', organization = 'Analytical Engines'
          WHERE id = $1",
-    )
-    .bind(cid)
-    .execute(&st.pool)
-    .await
-    .unwrap();
-
-    let ticket_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO tickets (id, customer_id, department_id, subject, status)
          VALUES ($1, $2, '00000000-0000-0000-0002-000000000001', 'Filter me', 'open')",
-    )
-    .bind(ticket_id)
-    .bind(cid)
-    .execute(&st.pool)
-    .await
-    .unwrap();
-
     let tickets = call(
-        &app,
-        "GET",
         "/api/v1/admin/notification-center?kind=ticket&limit=40",
-        None,
-        &admin.h(),
-    )
-    .await;
     assert_eq!(tickets.status, StatusCode::OK, "{:?}", tickets.body);
     let items = tickets.body["items"].as_array().unwrap();
     assert!(!items.is_empty());
     assert!(items.iter().all(|i| i["kind"] == "ticket"));
     assert!(
-        items
-            .iter()
             .any(|i| i["summary"].as_str() == Some("Ada Lovelace")),
         "expected customer name in summary: {:?}",
-        items
-    );
-
     let bad = call(
-        &app,
-        "GET",
         "/api/v1/admin/notification-center?kind=invoice",
-        None,
-        &admin.h(),
-    )
-    .await;
-    assert_eq!(
         bad.status,
         StatusCode::UNPROCESSABLE_ENTITY,
         "{:?}",
         bad.body
-    );
-
     // Mark the order read, then unread=true should hide it while tickets remain.
     let marked = call(
-        &app,
-        "POST",
-        "/api/v1/admin/notification-center/read",
         Some(json!({"kind": "order", "entity_id": order_id})),
-        &admin.h(),
-    )
-    .await;
     assert_eq!(marked.status, StatusCode::OK, "{:?}", marked.body);
-
     let unread = call(
-        &app,
-        "GET",
         "/api/v1/admin/notification-center?unread=true&limit=80",
-        None,
-        &admin.h(),
-    )
-    .await;
     assert_eq!(unread.status, StatusCode::OK, "{:?}", unread.body);
     let unread_items = unread.body["items"].as_array().unwrap();
     assert!(unread_items.iter().all(|i| i["unread"] == true));
@@ -333,4 +259,3 @@ async fn feed_kind_and_unread_filters() {
     assert!(unread_items
         .iter()
         .any(|i| i["entity_id"] == ticket_id.to_string()));
-}

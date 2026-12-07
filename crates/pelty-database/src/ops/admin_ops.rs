@@ -13,6 +13,7 @@ pub const WIDGETS: [&str; 9] = [
     "activity",
     "staff_online",
     "quick_links",
+    "notes",
     "todos",
     "calendar",
     "health",
@@ -40,12 +41,42 @@ impl Default for Prefs {
                 "activity",
                 "staff_online",
                 "quick_links",
+                "notes",
             ]
             .map(String::from)
             .to_vec(),
             quick_links: vec![],
         }
     }
+}
+
+/// Widget ids added after launch; appended once to saved layouts that predate them.
+pub const LEGACY_WIDGET_APPEND: [&str; 4] = [
+    "orders_today",
+    "overdue_invoices",
+    "open_tickets",
+    "expiring_domains",
+];
+
+/// Drop unknown and duplicate widget ids (used when saving explicit user choices).
+pub fn normalize_prefs(mut p: Prefs) -> Prefs {
+    let mut seen = std::collections::HashSet::new();
+    p.widgets
+        .retain(|w| WIDGETS.contains(&w.as_str()) && seen.insert(w.clone()));
+    p
+}
+
+/// Merge legacy widget ids into layouts saved before they existed.
+pub fn upgrade_prefs(mut p: Prefs) -> Prefs {
+    p = normalize_prefs(p);
+    let mut seen: std::collections::HashSet<_> = p.widgets.iter().cloned().collect();
+    for w in LEGACY_WIDGET_APPEND {
+        if !seen.contains(w) {
+            p.widgets.push(w.into());
+            seen.insert(w.into());
+        }
+    }
+    p
 }
 
 /// Widgets must be known and unique; links internal (`/…`, not `//`) or https.
@@ -78,23 +109,50 @@ pub async fn prefs(pool: &PgPool, user: Uuid) -> AppResult<Prefs> {
             .await
             .map_err(db_err)?;
     Ok(match r {
-        Some((w, l)) => Prefs {
+        Some((w, l)) => upgrade_prefs(Prefs {
             widgets: serde_json::from_value(w).unwrap_or_default(),
             quick_links: serde_json::from_value(l).unwrap_or_default(),
-        },
+        }),
         None => Prefs::default(),
     })
 }
 
 pub async fn save_prefs(pool: &PgPool, user: Uuid, p: &Prefs) -> AppResult<()> {
-    validate_prefs(p)?;
+    let p = normalize_prefs(p.clone());
+    validate_prefs(&p)?;
     sqlx::query("INSERT INTO admin_prefs (user_id, widgets, quick_links) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET widgets=$2, quick_links=$3, updated_at=now()")
         .bind(user).bind(json!(p.widgets)).bind(json!(p.quick_links)).execute(pool).await.map_err(db_err)?;
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_drops_unknown_without_readding_disabled() {
+        let p = normalize_prefs(Prefs {
+            widgets: vec!["stats".into(), "bogus".into(), "stats".into()],
+            quick_links: vec![],
+        });
+        assert_eq!(p.widgets, vec!["stats".to_string()]);
+    }
+
+    #[test]
+    fn upgrade_appends_legacy_widgets() {
+        let p = upgrade_prefs(Prefs {
+            widgets: vec!["stats".into(), "revenue".into()],
+            quick_links: vec![],
+        });
+        for w in LEGACY_WIDGET_APPEND {
+            assert!(p.widgets.iter().any(|x| x == w), "missing {w}");
+        }
+    }
+}
+
 /// Client dashboard widgets the client can reorder, hide and resize.
-pub const CLIENT_WIDGETS: [&str; 8] = [
+pub const CLIENT_WIDGETS: [&str; 9] = [
+    "todos",
     "quick_actions",
     "quotes",
     "addons",
@@ -245,7 +303,7 @@ pub fn month_start(m: &str) -> AppResult<time::Date> {
 }
 
 /// Calendar items for a month: unpaid invoice due dates, domain expiries,
-/// service renewals and staff to-dos.
+/// service renewals, staff to-dos and support appointments.
 pub async fn calendar(pool: &PgPool, month: &str) -> AppResult<Value> {
     let from = month_start(month)?;
     sqlx::query_scalar(
@@ -257,6 +315,10 @@ pub async fn calendar(pool: &PgPool, month: &str) -> AppResult<Value> {
            UNION ALL SELECT 'service', s.id::text, s.next_due_date, p.name, s.customer_id::text FROM services s JOIN products p ON p.id = s.product_id, r
              WHERE s.status IN ('active','suspended') AND s.next_due_date >= r.a AND s.next_due_date < r.b
            UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, NULL FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
+           UNION ALL SELECT 'appointment', a.id::text, a.scheduled_on,
+             coalesce(nullif(trim(a.notes), ''), c.email::text), a.customer_id::text
+             FROM staff_appointments a JOIN customers c ON c.id = a.customer_id, r
+             WHERE a.scheduled_on >= r.a AND a.scheduled_on < r.b
          ) x",
     ).bind(from).fetch_one(pool).await.map_err(db_err)
 }
@@ -366,8 +428,15 @@ mod tests {
     fn client_layout_rules() {
         let d = super::default_client_layout();
         assert_eq!(d.widgets.len(), super::CLIENT_WIDGETS.len());
+        let stats = d
+            .widgets
+            .iter()
+            .find(|w| w.id == "stats")
+            .expect("stats")
+            .clone();
+        let first = d.widgets[0].clone();
         let mut l = super::ClientLayout {
-            widgets: vec![d.widgets[3].clone(), d.widgets[0].clone()],
+            widgets: vec![stats, first],
         };
         let n = super::normalize_client_layout(&l).unwrap();
         assert_eq!(n.widgets[0].id, "stats");
@@ -420,3 +489,18 @@ mod tests {
         }
     }
 }
+/// service renewals and staff to-dos.
+           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, t.customer_id::text FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b
+pub const WIDGETS: [&str; 12] = [
+    "orders_today",
+    "overdue_invoices",
+    "open_tickets",
+    "expiring_domains",
+                "orders_today",
+                "overdue_invoices",
+                "open_tickets",
+                "expiring_domains",
+pub const WIDGETS: [&str; 8] = [
+pub const CLIENT_WIDGETS: [&str; 8] = [
+             WHERE a.status = 'scheduled' AND a.scheduled_on >= r.a AND a.scheduled_on < r.b
+            widgets: vec![d.widgets[3].clone(), d.widgets[0].clone()],

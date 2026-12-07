@@ -29,6 +29,21 @@ pub const TEMPLATES: &[TemplateDef] = &[
         ],
     },
     TemplateDef {
+        name: "client_login_alert",
+        vars: &[
+            "email",
+            "ip",
+            "location",
+            "city",
+            "region",
+            "country",
+            "country_name",
+            "user_agent",
+            "time",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "password_reset",
         vars: &["name", "link", "expires_minutes", "company"],
     },
@@ -58,7 +73,17 @@ pub const TEMPLATES: &[TemplateDef] = &[
     },
     TemplateDef {
         name: "cart_abandoned",
-        vars: &["items", "link", "company"],
+        vars: &[
+            "name",
+            "items",
+            "item_summary",
+            "total",
+            "currency",
+            "link",
+            "unsubscribe_url",
+            "unsubscribe_footer",
+            "company",
+        ],
     },
     TemplateDef {
         name: "invoice_created",
@@ -120,6 +145,18 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "domain", "expires_on", "days", "link", "company"],
     },
     TemplateDef {
+        name: "ssl_certificate_expiry",
+        vars: &[
+            "name",
+            "domain",
+            "service",
+            "expires_on",
+            "days",
+            "link",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "ticket_reply",
         vars: &["name", "ticket_number", "subject", "link", "company"],
     },
@@ -165,6 +202,19 @@ pub const TEMPLATES: &[TemplateDef] = &[
         ],
     },
     TemplateDef {
+        name: "quote_expiry_soon",
+        vars: &[
+            "name",
+            "quote_number",
+            "subject",
+            "total",
+            "valid_until",
+            "days_left",
+            "link",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "creator_payout_paid",
         vars: &["name", "amount", "method", "link", "company"],
     },
@@ -187,6 +237,14 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["affiliate", "amount", "link", "company"],
     },
     TemplateDef {
+        name: "affiliate_payout_paid",
+        vars: &["affiliate", "amount", "link", "company"],
+    },
+    TemplateDef {
+        name: "affiliate_payout_rejected",
+        vars: &["affiliate", "amount", "reason", "link", "company"],
+    },
+    TemplateDef {
         name: "client_signup",
         vars: &["name", "email", "link", "company"],
     },
@@ -195,8 +253,19 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "ip", "link", "company"],
     },
     TemplateDef {
+        name: "password_expiry_reminder",
+        vars: &[
+            "name",
+            "days",
+            "expires_on",
+            "link",
+            "account_kind",
+            "company",
+        ],
+    },
+    TemplateDef {
         name: "order_confirmation",
-        vars: &["name", "order_number", "total", "link", "company"],
+        vars: &["name", "order_number", "items", "total", "link", "company"],
     },
     TemplateDef {
         name: "quote_accepted",
@@ -247,12 +316,29 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["name", "domain", "reason", "link", "company"],
     },
     TemplateDef {
+        name: "domain_epp_code",
+        vars: &["name", "domain", "code", "link", "company"],
+    },
+    TemplateDef {
         name: "domain_expired",
         vars: &["name", "domain", "expires_on", "link", "company"],
     },
     TemplateDef {
         name: "invoice_payment_confirmation",
-        vars: &["name", "invoice_number", "total", "link", "company"],
+        // WHMCS-parity receipt fields: last payment amount/method/ref + dates + balance.
+        vars: &[
+            "name",
+            "invoice_number",
+            "invoice_date",
+            "date_paid",
+            "amount_paid",
+            "payment_method",
+            "transaction_id",
+            "total",
+            "amount_due",
+            "link",
+            "company",
+        ],
     },
     TemplateDef {
         name: "invoice_second_overdue",
@@ -318,6 +404,10 @@ pub const TEMPLATES: &[TemplateDef] = &[
         vars: &["order_number", "customer", "total", "link", "company"],
     },
     TemplateDef {
+        name: "admin_low_stock",
+        vars: &["product", "slug", "qty", "threshold", "link", "company"],
+    },
+    TemplateDef {
         name: "admin_password_reset",
         vars: &["name", "link", "company"],
     },
@@ -342,6 +432,24 @@ pub const TEMPLATES: &[TemplateDef] = &[
         name: "automation_task_tripped",
         vars: &["task", "failures", "error", "link", "company"],
     },
+    TemplateDef {
+        name: "status_subscribe_confirm",
+        vars: &["email", "link", "company"],
+    },
+    TemplateDef {
+        name: "status_issue_update",
+        vars: &[
+            "title",
+            "component",
+            "kind",
+            "status",
+            "message",
+            "link",
+            "unsubscribe_url",
+            "list_unsubscribe",
+            "company",
+        ],
+    },
 ];
 
 /// WHMCS-style template category, used to group the admin list.
@@ -351,11 +459,12 @@ pub fn category(name: &str) -> &'static str {
         | "admin_login_alert"
         | "ticket_staff_notify"
         | "admin_new_order"
+        | "admin_low_stock"
         | "admin_password_reset"
         | "automation_task_tripped" => "admin",
         n if n.starts_with("affiliate_") => "affiliate",
         n if n.starts_with("ticket_") => "support",
-        n if n.starts_with("domain_") => "domain",
+        n if n.starts_with("domain_") || n == "ssl_certificate_expiry" => "domain",
         n if n.starts_with("invoice_")
             || n == "payment_failed"
             || n == "credit_added"
@@ -368,7 +477,9 @@ pub fn category(name: &str) -> &'static str {
         | "service_unsuspended"
         | "service_terminated"
         | "cancellation_confirmation"
+        | "order_confirmation"
         | "upgrade_order_confirmation" => "product",
+        "status_subscribe_confirm" | "status_issue_update" => "general",
         _ => "general",
     }
 }
@@ -516,6 +627,30 @@ mod tests {
                 let key = format!("email.name.{}", t.name);
                 assert!(map.contains_key(&key), "{loc}.json is missing {key}");
             }
+        }
+    }
+
+    #[test]
+    fn payment_confirmation_defaults_use_only_declared_vars() {
+        for loc in ["en", "ro"] {
+            let path = format!("{}/../../locales/{loc}.json", env!("CARGO_MANIFEST_DIR"));
+            let raw = std::fs::read_to_string(&path).expect("locale file");
+            let map: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_str(&raw).expect("locale json");
+            let d = def("invoice_payment_confirmation").unwrap();
+            for part in ["subject", "body"] {
+                let key = format!("email.invoice_payment_confirmation.{part}");
+                let text = map[&key].as_str().unwrap();
+                assert!(
+                    unknown_vars(text, d).is_empty(),
+                    "{loc} {key} has {:?}",
+                    unknown_vars(text, d)
+                );
+            }
+            assert!(map["email.invoice_payment_confirmation.body"]
+                .as_str()
+                .unwrap()
+                .contains("{{payment_method}}"));
         }
     }
     fn v(p: &[(&str, &str)]) -> BTreeMap<String, String> {

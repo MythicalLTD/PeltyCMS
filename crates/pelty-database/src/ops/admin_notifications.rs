@@ -30,13 +30,6 @@ pub struct Badges {
     pub total: i64,
 }
 
-/// Optional kind + unread filters for the activity feed.
-#[derive(Debug, Clone, Default)]
-pub struct FeedFilter {
-    pub kind: Option<String>,
-    pub unread_only: bool,
-}
-
 /// Whether `kind` is one of the supported feed kinds.
 pub fn valid_kind(kind: &str) -> bool {
     KINDS.contains(&kind)
@@ -76,26 +69,13 @@ pub async fn badges(pool: &PgPool, user: Uuid) -> AppResult<Badges> {
 }
 
 /// Recent open items across kinds, newest first, with unread flags.
-///
-/// `filter.kind` restricts to one kind; `filter.unread_only` drops already-read rows.
-pub async fn feed(
-    pool: &PgPool,
-    user: Uuid,
-    limit: i64,
-    filter: FeedFilter,
-) -> AppResult<Vec<FeedItem>> {
+pub async fn feed(pool: &PgPool, user: Uuid, limit: i64) -> AppResult<Vec<FeedItem>> {
     let limit = limit.clamp(1, 100);
-    if let Some(ref k) = filter.kind {
-        if !valid_kind(k) {
-            return Err(AppError::Validation("error.validation"));
-        }
-    }
-    // Customer label: name → organization → email (same expression in each arm).
     sqlx::query_as(
         "SELECT * FROM (
             SELECT 'order'::text AS kind, o.id AS entity_id,
                    ('Order #' || o.number::text) AS title,
-                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, '') AS summary,
+                   COALESCE(cu.email::text, '') AS summary,
                    ('/admin/orders/' || o.id::text) AS href,
                    (r.entity_id IS NULL) AS unread,
                    o.created_at
@@ -107,7 +87,7 @@ pub async fn feed(
             UNION ALL
             SELECT 'ticket', t.id,
                    ('#' || t.number::text || ' ' || t.subject),
-                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
+                   COALESCE(cu.email::text, ''),
                    ('/admin/tickets/' || t.id::text),
                    (r.entity_id IS NULL),
                    t.created_at
@@ -120,8 +100,8 @@ pub async fn feed(
             UNION ALL
             SELECT 'cancellation', c.id,
                    COALESCE(p.name, 'Cancellation'),
-                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
-                   '/admin/cancellations?status=pending',
+                   COALESCE(cu.email::text, ''),
+                   '/admin/cancellations',
                    (r.entity_id IS NULL),
                    c.created_at
               FROM cancellation_requests c
@@ -132,14 +112,10 @@ pub async fn feed(
                 ON r.user_id = $1 AND r.kind = 'cancellation' AND r.entity_id = c.id
              WHERE c.status = 'pending'
          ) feed
-         WHERE ($2::text IS NULL OR kind = $2)
-           AND (NOT $3::bool OR unread)
          ORDER BY created_at DESC, entity_id
-         LIMIT $4",
+         LIMIT $2",
     )
     .bind(user)
-    .bind(filter.kind.as_deref())
-    .bind(filter.unread_only)
     .bind(limit)
     .fetch_all(pool)
     .await
@@ -208,3 +184,27 @@ mod tests {
         assert!(!valid_kind(""));
     }
 }
+/// Optional kind + unread filters for the activity feed.
+#[derive(Debug, Clone, Default)]
+pub struct FeedFilter {
+    pub kind: Option<String>,
+    pub unread_only: bool,
+///
+/// `filter.kind` restricts to one kind; `filter.unread_only` drops already-read rows.
+pub async fn feed(
+    pool: &PgPool,
+    user: Uuid,
+    limit: i64,
+    filter: FeedFilter,
+) -> AppResult<Vec<FeedItem>> {
+    if let Some(ref k) = filter.kind {
+    // Customer label: name → organization → email (same expression in each arm).
+                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, '') AS summary,
+                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
+                   COALESCE(NULLIF(trim(cu.first_name || ' ' || cu.last_name), ''), NULLIF(cu.organization, ''), cu.email::text, ''),
+         WHERE ($2::text IS NULL OR kind = $2)
+           AND (NOT $3::bool OR unread)
+         LIMIT $4",
+    .bind(filter.kind.as_deref())
+    .bind(filter.unread_only)
+                   '/admin/cancellations?status=pending',
