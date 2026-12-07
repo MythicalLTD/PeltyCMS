@@ -83,6 +83,7 @@ pub const ACTIONS: &[&str] = &[
     // Orders
     "DeleteOrder",
     "PendingOrder",
+    "AddOrderNote",
     "GetOrderStatuses",
     "GetPromotions",
     // Billing
@@ -559,6 +560,11 @@ pub fn translate(
             format!("/api/v1/admin/orders/{}/pending", need("orderid")?),
             None,
         ),
+        "AddOrderNote" => (
+            Method::POST,
+            format!("/api/v1/admin/orders/{}/notes", need("orderid")?),
+            Some(json!({ "body": need("notes")? })),
+        ),
         // Answered by `static_reply`; the native call only authenticates the
         // key and checks the matching scope.
         "GetOrderStatuses" => (
@@ -706,7 +712,17 @@ pub fn translate(
         // Servers / system
         "GetServers" => (Method::GET, "/api/v1/admin/servers".into(), None),
         "GetHealthStatus" => (Method::GET, "/api/v1/admin/servers/health".into(), None),
-        "GetToDoItems" => (Method::GET, "/api/v1/admin/todos".into(), None),
+        "GetToDoItems" => {
+            let extra = s(p, "clientid")
+                .or_else(|| s(p, "userid"))
+                .map(|c| format!("customer_id={}", enc(c)))
+                .unwrap_or_default();
+            (
+                Method::GET,
+                format!("/api/v1/admin/todos?{}", q(&extra)),
+                None,
+            )
+        }
         "GetEmailTemplates" => (Method::GET, "/api/v1/admin/email-templates".into(), None),
         "GetAdminUsers" => (Method::GET, format!("/api/v1/admin/users?{}", q("")), None),
         "GetActivityLog" => (
@@ -1080,6 +1096,16 @@ mod tests {
             (mth, path.as_str()),
             (Method::DELETE, "/api/v1/admin/orders/o1")
         );
+        let (mth, path, body) = translate(
+            "AddOrderNote",
+            &m(json!({"orderid": "o1", "notes": "Called"})),
+        )
+        .unwrap();
+        assert_eq!(
+            (mth, path.as_str()),
+            (Method::POST, "/api/v1/admin/orders/o1/notes")
+        );
+        assert_eq!(body.unwrap()["body"], "Called");
         let (_, _, b) = translate(
             "AddCredit",
             &m(json!({"clientid": "c", "amount": "5.00", "currency": "eur", "type": "remove", "description": "goodwill clawback"})),

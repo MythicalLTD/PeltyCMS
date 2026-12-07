@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { CoinsIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
@@ -7,8 +8,10 @@ import { AddFundsDialog } from "@/components/billing/AddFunds";
 import { PaymentMethodsPanel } from "@/components/billing/PaymentMethods";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
+import { Switch } from "@/components/ui/switch";
+import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { creditKindLabel, type CreditState } from "@/lib/billing/credit";
 import { formatDateTime } from "@/lib/format";
@@ -17,7 +20,13 @@ import { RedeemGiftCardDialog } from "@/pages/admin/billing/GiftCards";
 
 function CreditLedger() {
   const { t, tCode, lang } = useI18n();
+  const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["client", "credit"], queryFn: () => api<CreditState>("/client/credit") });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => api<CreditState>("/client/credit/auto-apply", { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => { qc.setQueryData(["client", "credit"], r); toast.success(t("common.saved")); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
   if (isLoading) return <Skeleton className="h-48" />;
   const balances = data?.balances ?? [];
   const entries = data?.entries ?? [];
@@ -44,6 +53,15 @@ function CreditLedger() {
             </div>
           ))}
         </div>
+        {data && (
+          <div className="flex items-start justify-between gap-4 border-t pt-4" data-testid="credit-auto-apply">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="credit-auto-apply">{t("credit.auto_apply_pref")}</Label>
+              <p className="text-sm text-muted-foreground">{t("credit.auto_apply_pref_hint")}</p>
+            </div>
+            <Switch id="credit-auto-apply" checked={!!data.auto_apply_credit} disabled={toggle.isPending} onCheckedChange={(v) => toggle.mutate(v)} />
+          </div>
+        )}
         {entries.length === 0 ? (
           <EmptyState icon={CoinsIcon} title={t("credit.ledger_empty")} />
         ) : (
