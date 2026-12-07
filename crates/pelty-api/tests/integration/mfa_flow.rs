@@ -60,11 +60,14 @@ async fn totp_enrol_login_backup_disable() {
     )
     .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Capture the TOTP string once so replay checks do not drift across a
+    // 30s window boundary between enable and the later verify attempt.
+    let enable_code = code(&state, &enc, 0);
     let r = call(
         &app,
         "POST",
         "/api/v1/auth/mfa/enable",
-        Some(json!({"code": code(&state, &enc, 0)})),
+        Some(json!({"code": enable_code.clone()})),
         &s.h(),
     )
     .await;
@@ -106,7 +109,7 @@ async fn totp_enrol_login_backup_disable() {
         &app,
         "POST",
         "/api/v1/auth/mfa/verify",
-        Some(json!({"challenge": ch, "code": code(&state, &enc, 0)})),
+        Some(json!({"challenge": ch, "code": enable_code})),
         &[],
     )
     .await;
