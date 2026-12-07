@@ -11,7 +11,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use pelty_auth::{password, token};
 use pelty_core::{AppError, AppResult};
-use pelty_database::{audit, sessions, user_tokens, users};
+use pelty_database::{audit, customers, sessions, user_tokens, users};
 use serde::Deserialize;
 use serde_json::json;
 use time::Duration;
@@ -45,6 +45,77 @@ pub struct TokenBody {
 }
 
 /// Issue a verification token for `u` and queue the email.
+/// Issue a password-reset token and enqueue the reset email (after any pre-event).
+pub async fn send_password_reset(s: &AppState, u: &users::User, ip: Option<&str>) -> AppResult<()> {
+    let tok = token::generate();
+    user_tokens::issue(
+        &s.pool,
+        u.id,
+        user_tokens::PASSWORD_RESET,
+        &token::hash(&tok),
+        Duration::minutes(RESET_TTL_MINUTES),
+    )
+    .await?;
+    let link = format!("{}/reset-password?token={tok}", s.cfg.public_url);
+    let locale = mail::user_locale(s, u);
+    let mins = RESET_TTL_MINUTES.to_string();
+    mail::enqueue(
+        s,
+        "password_reset",
+        &locale,
+        &u.email,
+        mail::vars(&[
+            ("name", display(u)),
+            ("link", &link),
+            ("expires_minutes", &mins),
+        ]),
+    )
+    .await?;
+    audit::record(
+        &s.pool,
+        Some(u.id),
+        "auth.password_reset_requested",
+        None,
+        ip,
+        json!({}),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "user.password_reset_requested",
+        json!({ "user_id": u.id }),
+    ));
+    Ok(())
+}
+
+/// Staff-triggered reset for a customer record (owner login required).
+pub async fn admin_password_reset_for_customer(
+    s: &AppState,
+    customer_id: uuid::Uuid,
+    ip: Option<&str>,
+) -> AppResult<()> {
+    let c = customers::get(&s.pool, customer_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let owner = c
+        .owner_user_id
+        .ok_or(AppError::Validation("error.customer_no_login"))?;
+    let user = users::find(&s.pool, owner)
+        .await?
+        .filter(|u| u.is_active)
+        .ok_or(AppError::Validation("error.customer_no_login"))?;
+    if crate::addon_ext::pre_event(
+        s,
+        "user.before_password_reset",
+        json!({ "user_id": user.id, "email": user.email, "ip": ip }),
+    )
+    .await
+    .is_err()
+    {
+        return Err(AppError::Conflict("error.addon_hook_cancelled"));
+    }
+    send_password_reset(s, &user, ip).await
+}
+
 pub async fn send_verification(s: &AppState, u: &users::User) -> AppResult<()> {
     let tok = token::generate();
     user_tokens::issue(
@@ -100,43 +171,7 @@ pub async fn forgot(
         {
             return Ok(StatusCode::NO_CONTENT);
         }
-        let tok = token::generate();
-        user_tokens::issue(
-            &s.pool,
-            u.id,
-            user_tokens::PASSWORD_RESET,
-            &token::hash(&tok),
-            Duration::minutes(RESET_TTL_MINUTES),
-        )
-        .await?;
-        let link = format!("{}/reset-password?token={tok}", s.cfg.public_url);
-        let locale = mail::user_locale(&s, &u);
-        let mins = RESET_TTL_MINUTES.to_string();
-        mail::enqueue(
-            &s,
-            "password_reset",
-            &locale,
-            &u.email,
-            mail::vars(&[
-                ("name", display(&u)),
-                ("link", &link),
-                ("expires_minutes", &mins),
-            ]),
-        )
-        .await?;
-        audit::record(
-            &s.pool,
-            Some(u.id),
-            "auth.password_reset_requested",
-            None,
-            g.ip(),
-            json!({}),
-        )
-        .await?;
-        s.emit(pelty_extensions::events::DomainEvent::new(
-            "user.password_reset_requested",
-            json!({ "user_id": u.id }),
-        ));
+        send_password_reset(&s, &u, g.ip()).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

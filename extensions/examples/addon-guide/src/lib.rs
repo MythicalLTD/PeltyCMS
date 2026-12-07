@@ -136,7 +136,7 @@ fn greeting() -> String {
 #[allow(dead_code)]
 fn ping_example() -> Result<u16, String> {
     let (status, _body) =
-        pelty_addon_sdk::fetch("GET", "https://example.com/", vec![], String::new())?;
+        pelty_addon_sdk::fetch_body("GET", "https://example.com/", vec![], String::new())?;
     Ok(status)
 }
 // docs:end:http

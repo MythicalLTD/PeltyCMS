@@ -234,6 +234,12 @@ impl AuthService {
             json!({ "user_agent": i.user_agent.map(|u| u.chars().take(255).collect::<String>()) }),
         )
         .await?;
+        // WHMCS-parity durable client login history (owners + sub-accounts only).
+        if let Err(e) =
+            pelty_database::login_history::record(&self.pool, user.id, i.ip, i.user_agent).await
+        {
+            tracing::warn!(error = %e, user_id = %user.id, "client login history record failed");
+        }
         Ok(IssuedSession {
             token: tok,
             csrf_token: csrf,

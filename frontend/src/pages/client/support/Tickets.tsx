@@ -96,7 +96,11 @@ function OpenTicketDialog() {
             <div className="grid gap-2"><Label>{t("tickets.department")}</Label>
               <Select value={d.department_id} onValueChange={(v) => setD({ ...d, department_id: v })}>
                 <SelectTrigger className="w-full"><SelectValue placeholder={t("tickets.choose_department")} /></SelectTrigger>
-                <SelectContent>{(deps?.items ?? []).map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{(deps?.items ?? []).map((x) => (
+                  <SelectItem key={x.id} value={x.id}>
+                    {x.name}{x.has_hours ? ` (${x.is_open ? t("support.hours_open") : t("support.hours_closed")})` : ""}
+                  </SelectItem>
+                ))}</SelectContent>
               </Select></div>
             <div className="grid gap-2"><Label>{t("tickets.priority_label")}</Label>
               <Select value={d.priority} onValueChange={(v) => setD({ ...d, priority: v })}>
@@ -147,7 +151,15 @@ function RateCard({ ticket }: { ticket: Ticket }) {
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   if (ticket.rating != null) {
-    return <p className="text-sm text-muted-foreground">{t("tickets.rated", { rating: ticket.rating })}</p>;
+    return (
+      <Card>
+        <CardHeader><CardTitle>{t("tickets.rate_title")}</CardTitle></CardHeader>
+        <CardContent className="flex flex-col gap-1">
+          <p className="text-sm">{t("tickets.rated", { rating: ticket.rating })}</p>
+          {ticket.rating_comment ? <p className="text-sm text-muted-foreground whitespace-pre-wrap">{ticket.rating_comment}</p> : null}
+        </CardContent>
+      </Card>
+    );
   }
   if (!canRate(ticket)) return null;
   return (
