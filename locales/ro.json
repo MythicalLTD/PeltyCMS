@@ -1334,7 +1334,7 @@
   "fields.options": "Opțiuni (câte una pe linie)",
   "fields.required": "Obligatoriu",
   "fields.sort": "Ordine",
-  "fields.subtitle": "Câmpuri personalizate pentru clienți. Opțional afișează sau cere un câmp când țara de facturare sau un alt câmp se potrivește.",
+  "fields.subtitle": "Câmpuri suplimentare colectate pentru fiecare client.",
   "fields.title": "Câmpuri client",
   "fields.type": "Tip",
   "fields.type.checkbox": "Bifă",
@@ -6905,5 +6905,7 @@
   "fields.condition_none": "Fără condiție",
   "fields.conditional": "Condițional",
   "fields.countries_hint": "Coduri ISO, separate prin virgulă (ex. RO, DE)",
-  "fields.values_hint": "Câte o valoare pe linie"
+  "fields.values_hint": "Câte o valoare pe linie",
+  "addons.desc.gateway.checkout": "Checkout.com Hosted Payments Page redirect checkout.",
+  "addons.desc.gateway.nuvei": "Nuvei Payment Page checkout with DMN webhooks and refunds."
 }

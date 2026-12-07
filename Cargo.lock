@@ -3039,6 +3039,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-checkout"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
@@ -3133,6 +3146,19 @@ dependencies = [
  "sha2 0.11.3",
  "subtle",
  "time",
+]
+
+[[package]]
+name = "pelty-addon-gateway-nuvei"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3396,11 +3422,13 @@ dependencies = [
  "maxminddb",
  "pdf-writer",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-checkout",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
  "pelty-addon-gateway-manual",
  "pelty-addon-gateway-mollie",
+ "pelty-addon-gateway-nuvei",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-payu",
@@ -3700,11 +3728,13 @@ dependencies = [
  "hex",
  "hmac",
  "pelty-addon-gateway-adyen",
+ "pelty-addon-gateway-checkout",
  "pelty-addon-gateway-crypto",
  "pelty-addon-gateway-custom",
  "pelty-addon-gateway-gocardless",
  "pelty-addon-gateway-manual",
  "pelty-addon-gateway-mollie",
+ "pelty-addon-gateway-nuvei",
  "pelty-addon-gateway-paddle",
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-payu",

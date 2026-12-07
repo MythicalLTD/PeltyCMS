@@ -321,3 +321,10 @@ mod tests {
     }
 }
 /// HMAC-SHA512 (Paystack `x-paystack-signature`, Authorize.net `X-ANET-Signature`).
+/// SHA-256 digest (Nuvei request/DMN checksums).
+pub fn sha256(msg: &[u8]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(msg).to_vec()
+    fn sha256_abc() {
+            hex::encode(sha256(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

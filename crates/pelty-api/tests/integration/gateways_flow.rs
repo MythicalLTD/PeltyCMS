@@ -483,3 +483,5 @@ async fn custom_gateway_lifecycle() {
         "worldpay",
         "twocheckout",
         "skrill",
+        "checkout",
+        "nuvei",
