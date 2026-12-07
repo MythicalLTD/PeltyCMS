@@ -1017,7 +1017,7 @@
   "email.admin_account_locked.subject": "Account locked: {{email}}",
   "email.affiliate_payout_requested.body": "Affiliate {{affiliate}} requested a payout of {{amount}}.\n\nReview it here: {{link}}",
   "email.affiliate_payout_requested.subject": "Affiliate payout requested: {{amount}}",
-  "email.cart_abandoned.body": "Hi {{name}},\n\nYou left {{items}} item(s) in your cart ({{total}}):\n\n{{item_summary}}\n\nComplete your order:\n{{link}}\n\n{{unsubscribe_footer}}\n\nIf you didn't start an order, you can ignore this email.",
+  "email.cart_abandoned.body": "Hi,\n\nYou still have {{items}} item(s) waiting in your cart. Pick up where you left off:\n\n{{link}}\n\nIf you didn't start an order, you can ignore this email.",
   "email.cart_abandoned.subject": "You left something in your cart at {{company}}",
   "email.domain_expiry.body": "Hi {{name}},\n\nYour domain {{domain}} expires on {{expires_on}} (in {{days}} days).\n\nRenew it here to keep it: {{link}}",
   "email.domain_expiry.subject": "Your domain {{domain}} expires on {{expires_on}}",
@@ -7755,5 +7755,10 @@
   "tickets.canned_search": "Search canned replies…",
   "tickets.canned_insert_confirm": "Insert into reply",
   "error.canned_unavailable": "This canned reply is not available for this ticket.",
-  "email.cart_abandoned.unsubscribe": "To stop cart reminder emails: {{unsubscribe_url}}"
+  "email.cart_abandoned.unsubscribe": "To stop cart reminder emails: {{unsubscribe_url}}",
+  "domains.dnssec_sync": "Pull DS from registrar",
+  "domains.dnssec_local_hint": "Changes are stored in PeltyCMS; your registrar module may not publish them to the registry.",
+  "domains.dnssec_on": "On",
+  "domains.dnssec_off": "Off",
+  "error.dnssec_sync_unavailable": "This registrar does not expose DNSSEC for sync."
 }

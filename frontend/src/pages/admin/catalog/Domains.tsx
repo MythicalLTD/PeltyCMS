@@ -703,3 +703,6 @@ function NsTemplatesCard() {
             {pricing && <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.renew_total")}</span><span>{formatMoney(pricing.renew_total, pricing.currency, lang)}</span></div>}
           { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} endsOn={x.status === "grace" ? x.grace_period_ends : x.status === "redemption" ? x.redemption_period_ends : null} /> },
       <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} endsOn={d.status === "grace" ? d.grace_period_ends : d.redemption_period_ends} /><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
+import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.dnssec")}</span><span>{d.dnssec ? t("domains.dnssec_on") : t("domains.dnssec_off")}</span></div>
+          <CardContent><DnssecEditor base={`/admin/domains/${id}`} showSync domainQueryKey={key} /></CardContent>

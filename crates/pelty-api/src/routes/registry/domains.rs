@@ -2474,3 +2474,90 @@ fn dns_payload(items: Vec<db::DnsRecord>, supported: bool, pushed: Option<bool>)
     Ok(Json(dns_payload(items, supported, Some(pushed))))
     Ok(Json(dns_payload(items, true, None)))
     Ok(Json(dns_payload(items, true, None)))
+use pelty_provisioning::registrar::{
+    Contact, DnsZoneRecord, DsRecord as RegDs, RegistrarError,
+};
+async fn dnssec_can_sync(s: &AppState, d: &Domain) -> bool {
+    d.status == "active"
+        && crate::addons::registrar(s, &d.registrar)
+            .ok()
+            .flatten()
+            .is_some()
+fn dnssec_json(enabled: bool, items: Vec<db::DsRecord>, can_sync: bool) -> Value {
+        "can_sync": can_sync,
+async fn dnssec_payload(
+    enabled: bool,
+    items: Vec<db::DsRecord>,
+) -> Value {
+    dnssec_json(enabled, items, dnssec_can_sync(s, d).await)
+fn map_reg_ds(records: Vec<RegDs>) -> Vec<db::DsRecord> {
+    records
+        .map(|r| db::DsRecord {
+            key_tag: i32::from(r.key_tag),
+            algorithm: i32::from(r.algorithm),
+            digest_type: i32::from(r.digest_type),
+            digest: r.digest,
+        .collect()
+            "/admin/domains/{id}/dnssec/sync",
+            post(admin_dnssec_sync),
+    Ok(Json(paged(items, page, per, total)))
+    Ok(Json(paged(items, page, per, total)))
+        let recs = s.domains().ds_records(id).await?.len();
+        audit::record(
+            &s.pool,
+            Some(u.user_id),
+            "domain.dnssec_changed",
+            Some(&id.to_string()),
+            u.ip.as_deref(),
+            json!({ "enabled": enabled, "records": recs, "by_staff": true }),
+        s.emit(pelty_extensions::events::DomainEvent::new(
+            "domain.dnssec_changed",
+            json!({ "domain_id": id, "enabled": enabled, "records": recs, "by_staff": true }),
+    match sync_dnssec_from_registrar(&s, &d).await {
+        Ok(_) => {}
+        Err(crate::error::ApiError(AppError::Validation(_))) => {}
+        Err(e) => return Err(e),
+        dnssec_payload(
+            &s,
+            &d,
+            d.dnssec,
+            s.domains().ds_records(id).await?,
+        .await,
+        dnssec_payload(
+            &s,
+            &d,
+            d.dnssec,
+            s.domains().ds_records(id).await?,
+        .await,
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/dnssec/sync", responses((status = 200), (status = 422)))]
+pub async fn admin_dnssec_sync(
+    let (enabled, stored) = match sync_dnssec_from_registrar(&s, &d).await? {
+        Some(pair) => {
+            let (enabled, items) = pair;
+            audit::record(
+                &s.pool,
+                Some(u.user_id),
+                "domain.dnssec_changed",
+                Some(&id.to_string()),
+                u.ip.as_deref(),
+                json!({ "enabled": enabled, "records": items.len(), "by_staff": true, "sync": true }),
+            )
+                "domain.dnssec_changed",
+                json!({ "domain_id": id, "enabled": enabled, "records": items.len(), "by_staff": true, "sync": true }),
+            (enabled, items)
+        None => {
+            return Err(AppError::Validation("error.dnssec_sync_unavailable").into());
+    Ok(Json(dnssec_payload(&s, &d, enabled, stored).await))
+/// Pull DNSSEC + DS from the registrar into PeltyCMS (active domains only).
+async fn sync_dnssec_from_registrar(
+) -> ApiResult<Option<(bool, Vec<db::DsRecord>)>> {
+        Ok(info) => {
+            let mapped = map_reg_ds(info.ds_records);
+            let enabled = info.enabled || !mapped.is_empty();
+            let items = s.domains().replace_ds(d.id, &mapped).await?;
+            s.domains().set_dnssec(d.id, enabled).await?;
+            Ok(Some((enabled, items)))
+        Err(RegistrarError::Unsupported) => Ok(None),
+    Ok(sync_dnssec_from_registrar(s, d)
+        .map(|(_, items)| items))
+    Ok(Json(dnssec_payload(&s, &d, enabled, items).await))

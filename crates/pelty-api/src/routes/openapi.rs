@@ -1720,3 +1720,4 @@ mod coverage {
         pelty_database::quotes::ExpiryReminderPreview,
         pelty_database::quotes::ExpiryReminderPreviewItem,
         super::bulk::QuoteExpiryPreviewQuery,
+        super::domains::admin_dnssec_sync,
