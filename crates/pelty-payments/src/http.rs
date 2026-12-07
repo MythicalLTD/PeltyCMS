@@ -293,6 +293,15 @@ mod tests {
         );
     }
     #[test]
+    fn hmac_sha512_empty_message() {
+        let mac = hmac_sha512(b"key", b"");
+        assert_eq!(mac.len(), 64);
+        assert_eq!(
+            hex::encode(&mac),
+            "84fa5aa0279bbc473267d05a53ea03310a987cecc4c1535ff29b6d76b8f1444a728df3aadb89d4a9a6709e1998f373566e8f824a8ca93b1821f0b69bc2a2f65e"
+        );
+    }
+    #[test]
     fn hmac_rfc4231_case2() {
         // RFC 4231 test case 2.
         let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
