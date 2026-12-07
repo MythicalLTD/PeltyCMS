@@ -42,6 +42,7 @@ pub use auth::api_keys;
 pub use auth::mfa;
 pub use auth::oauth_provider;
 pub use auth::passkeys;
+pub use auth::password_expiry;
 pub use auth::saml;
 pub use auth::security;
 pub use auth::security_questions;

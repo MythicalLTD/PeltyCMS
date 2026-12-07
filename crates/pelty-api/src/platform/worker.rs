@@ -94,6 +94,17 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
                 .await
                 .map_err(|e| e.to_string())?)
         }
+        crate::password_expiry::JOB_KIND => {
+            let today = job.payload["date"]
+                .as_str()
+                .and_then(|d| {
+                    time::Date::parse(d, &time::format_description::well_known::Iso8601::DATE).ok()
+                })
+                .unwrap_or_else(|| OffsetDateTime::now_utc().date());
+            Ok(crate::password_expiry::run(s, today)
+                .await
+                .map_err(|e| e.to_string())?)
+        }
         crate::routes::campaigns::JOB_KIND => {
             Ok(crate::routes::campaigns::run_job(s, &job.payload).await?)
         }
@@ -368,6 +379,10 @@ pub async fn schedule_tick(s: &AppState) {
     if !ok(crate::overdue::JOB_KIND) {
     } else if let Err(e) = crate::overdue::schedule(s).await {
         tracing::error!(error = %e, "schedule overdue failed");
+    }
+    if !ok(crate::password_expiry::JOB_KIND) {
+    } else if let Err(e) = crate::password_expiry::schedule(s).await {
+        tracing::error!(error = %e, "schedule password expiry reminders failed");
     }
     if let Err(e) = crate::translations::reload(s).await {
         tracing::error!(error = %e, "translation overrides reload failed");

@@ -384,6 +384,8 @@ use utoipa::OpenApi;
         super::admin_tools::list_notices,
         crate::trusted_proxy::get_cfg,
         crate::security::get_geoip,
+        crate::security::get_password_expiry_reminders,
+        crate::security::put_password_expiry_reminders,
         super::security_questions::admin_list,
         super::link_tracking::list,
         super::link_tracking::create,

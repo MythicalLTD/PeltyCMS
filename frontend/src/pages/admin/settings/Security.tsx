@@ -19,8 +19,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { Input } from "@/components/ui/input";
+import { parseDays } from "@/pages/admin/billing/BillingTools";
 
 interface Policy { password_min_length: number; require_upper: boolean; require_lower: boolean; require_digit: boolean; require_symbol: boolean; session_idle_minutes: number | null; session_absolute_hours: number | null; login_rate_per_minute: number | null; admin_reauth_minutes: number | null; password_max_age_days: number | null; login_alerts: boolean }
+interface PasswordExpiryReminders {
+  enabled: boolean;
+  days_before: number[];
+  remind_at_expiry: boolean;
+  include_staff: boolean;
+  include_clients: boolean;
+}
 interface CaptchaPolicy { mode: string; provider: string; forms: string[] }
 interface Addon { id: string; kind: string; name: string; status: string }
 interface Tos { id: string; version: string; url: string; summary: string; published_at: string }
@@ -65,6 +74,85 @@ function PolicyCard() {
           </div>
           <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PasswordExpiryRemindersCard() {
+  const { t, tCode } = useI18n();
+  const onErr = useErr();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin", "password-expiry-reminders"],
+    queryFn: () => api<PasswordExpiryReminders>("/admin/security/password-expiry-reminders"),
+  });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? true);
+  const [days, setDays] = useState(q.data ? q.data.days_before.join(", ") : "14, 7, 1");
+  const [atExpiry, setAtExpiry] = useState(q.data?.remind_at_expiry ?? true);
+  const [staff, setStaff] = useState(q.data?.include_staff ?? true);
+  const [clients, setClients] = useState(q.data?.include_clients ?? true);
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setDays(q.data.days_before.join(", "));
+      setAtExpiry(q.data.remind_at_expiry);
+      setStaff(q.data.include_staff);
+      setClients(q.data.include_clients);
+    }
+  }
+  const save = useMutation({
+    mutationFn: () =>
+      api<PasswordExpiryReminders>("/admin/security/password-expiry-reminders", {
+        method: "PUT",
+        body: {
+          enabled,
+          days_before: parseDays(days),
+          remind_at_expiry: atExpiry,
+          include_staff: staff,
+          include_clients: clients,
+        },
+      }),
+    onSuccess: (v) => {
+      qc.setQueryData(["admin", "password-expiry-reminders"], v);
+      setDays(v.days_before.join(", "));
+      toast.success(t("security.saved"));
+    },
+    onError: onErr,
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("security.pw_expiry_reminders")}</CardTitle>
+        <CardDescription>{t("security.pw_expiry_reminders_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="pw-exp-on">{t("security.pw_expiry_enabled")}</Label>
+          <Switch id="pw-exp-on" checked={enabled} onCheckedChange={setEnabled} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="pw-exp-days">{t("security.pw_expiry_days_before")}</Label>
+          <Input id="pw-exp-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="14, 7, 1" />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center gap-2">
+            <Switch id="pw-exp-day0" checked={atExpiry} onCheckedChange={setAtExpiry} />
+            <Label htmlFor="pw-exp-day0">{t("security.pw_expiry_at_expiry")}</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch id="pw-exp-staff" checked={staff} onCheckedChange={setStaff} />
+            <Label htmlFor="pw-exp-staff">{t("security.pw_expiry_include_staff")}</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch id="pw-exp-clients" checked={clients} onCheckedChange={setClients} />
+            <Label htmlFor="pw-exp-clients">{t("security.pw_expiry_include_clients")}</Label>
+          </div>
+        </div>
+        <FormError message={save.error ? (save.error instanceof ApiError ? tCode(save.error.code) : t("error.internal")) : null} />
+        <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
       </CardContent>
     </Card>
   );
@@ -259,6 +347,7 @@ export function AdminSecurityPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={t("security.title")} description={t("security.hint")} />
       <PolicyCard />
+      <PasswordExpiryRemindersCard />
       <GeoIpCard />
       <CaptchaCard />
       <DuoCard />

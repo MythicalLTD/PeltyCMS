@@ -29,6 +29,10 @@ pub const RETURN_COOKIE: &str = "pelty_imp_return";
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/security/policy", get(get_policy).put(put_policy))
+        .route(
+            "/admin/security/password-expiry-reminders",
+            get(get_password_expiry_reminders).put(put_password_expiry_reminders),
+        )
         .route("/admin/security/ip-rules", get(list_rules).post(add_rule))
         .route(
             "/admin/security/trusted-proxies",
@@ -212,6 +216,36 @@ pub async fn put_policy(
     )
     .await?;
     Ok(Json(json!({ "policy": p.to_value() })))
+}
+
+// ----- password expiry reminders -----
+
+#[utoipa::path(get, path = "/api/v1/admin/security/password-expiry-reminders", responses((status = 200), (status = 403)))]
+pub async fn get_password_expiry_reminders(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<Value>> {
+    let cfg = pelty_database::password_expiry::settings(&s.pool).await?;
+    Ok(Json(serde_json::to_value(cfg).map_err(AppError::internal)?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/security/password-expiry-reminders", responses((status = 200), (status = 422)))]
+pub async fn put_password_expiry_reminders(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<pelty_database::password_expiry::PasswordExpiryReminderSettings>,
+) -> ApiResult<Json<Value>> {
+    let cfg = pelty_database::password_expiry::set_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "security.password_expiry_reminders_updated",
+        None,
+        u.ip.as_deref(),
+        serde_json::to_value(&cfg).unwrap_or(json!({})),
+    )
+    .await?;
+    Ok(Json(serde_json::to_value(cfg).map_err(AppError::internal)?))
 }
 
 // ----- IP rules -----
