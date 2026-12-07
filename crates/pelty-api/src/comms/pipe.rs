@@ -18,6 +18,8 @@ pub struct InboundMail {
     pub body: String,
     pub references: Vec<String>,
     pub automatic: bool,
+    /// `Content-Type: multipart/report` (DSN / MDN). Distinct from vacation replies.
+    pub delivery_report: bool,
     pub attachments: Vec<MailAttachment>,
     pub invalid_mime: bool,
     pub remote_uid: Option<u32>,
@@ -82,11 +84,16 @@ pub fn strip_quoted(body: &str) -> String {
     let mut out = Vec::new();
     for line in body.lines() {
         let t = line.trim_start();
+        let lower = t.to_ascii_lowercase();
         if t == "-- "
             || t == "--"
             || t.eq_ignore_ascii_case("-----Original Message-----")
             || t.starts_with("________________________________")
+            || lower.starts_with("-----original message-----")
+            || lower.starts_with("begin forwarded message")
+            || (lower.starts_with("from: ") && !out.is_empty() && lower.contains('@'))
             || (t.starts_with("On ") && t.trim_end().ends_with("wrote:"))
+            || (lower.starts_with("le ") && lower.contains(" a écrit"))
         {
             break;
         }
@@ -98,12 +105,97 @@ pub fn strip_quoted(body: &str) -> String {
     out.join("\n").trim().chars().take(20000).collect()
 }
 
-/// Bare address from `Name <a@b>`.
+/// Bare address from `Name <a@b>`. Takes the first mailbox when several are listed.
 pub fn address(v: &str) -> String {
-    match (v.find('<'), v.rfind('>')) {
-        (Some(a), Some(b)) if b > a => v[a + 1..b].trim().to_string(),
-        _ => v.trim().to_string(),
+    let first = v.split(',').next().unwrap_or(v);
+    match (first.find('<'), first.rfind('>')) {
+        (Some(a), Some(b)) if b > a => first[a + 1..b].trim().to_string(),
+        _ => first
+            .trim()
+            .trim_matches('"')
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .trim()
+            .to_string(),
     }
+}
+
+/// Parsed fields from an RFC 3464 delivery-status report. Intake rejects the
+/// message; this is a stub for future bounce workflows (suppressions, ticket notes).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BounceReport {
+    pub final_recipient: Option<String>,
+    pub action: Option<String>,
+    pub status: Option<String>,
+}
+
+/// True when the sender or subject looks like a mailer-daemon / DSN bounce.
+pub fn looks_like_bounce(from: &str, subject: &str) -> bool {
+    let from = address(from).to_ascii_lowercase();
+    let local = from.split('@').next().unwrap_or("");
+    if matches!(
+        local,
+        "mailer-daemon" | "mailerdaemon" | "postmaster" | "mail-daemon" | "noreply-dsn"
+    ) {
+        return true;
+    }
+    let subject = subject.to_ascii_lowercase();
+    [
+        "delivery status notification",
+        "undeliverable",
+        "undelivered mail",
+        "mail delivery failed",
+        "returned mail",
+        "delivery failure",
+        "failure notice",
+    ]
+    .iter()
+    .any(|needle| subject.contains(needle))
+}
+
+/// Extract Final-Recipient / Action / Status from a delivery-status body part.
+pub fn parse_delivery_status(body: &str) -> BounceReport {
+    let mut report = BounceReport::default();
+    for raw in body.lines() {
+        let line = raw.trim();
+        let lower = line.to_ascii_lowercase();
+        if let Some(rest) = lower
+            .strip_prefix("final-recipient:")
+            .or_else(|| lower.strip_prefix("original-recipient:"))
+        {
+            let value = line[line.len() - rest.len()..].trim();
+            let addr = value
+                .rsplit_once(';')
+                .map(|(_, a)| a.trim())
+                .unwrap_or(value);
+            if !addr.is_empty() {
+                report.final_recipient = Some(address(addr).to_ascii_lowercase());
+            }
+        } else if let Some(rest) = lower.strip_prefix("action:") {
+            report.action = Some(rest.trim().to_ascii_lowercase());
+        } else if let Some(rest) = lower.strip_prefix("status:") {
+            report.status = Some(rest.trim().to_string());
+        }
+    }
+    report
+}
+
+/// Classify a bounce when headers or an embedded DSN say so. Returns `None` for
+/// ordinary auto-replies that are not delivery failures.
+pub fn bounce_report(mail: &InboundMail) -> Option<BounceReport> {
+    let header_hit = looks_like_bounce(&mail.from, &mail.subject);
+    let report = parse_delivery_status(&mail.body);
+    let dsn_hit = report.final_recipient.is_some()
+        || report
+            .action
+            .as_deref()
+            .is_some_and(|a| matches!(a, "failed" | "delayed"))
+        || report.status.as_deref().is_some_and(|s| s.starts_with('5'));
+    if !(mail.delivery_report || header_hit || dsn_hit) {
+        return None;
+    }
+    Some(report)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -113,6 +205,8 @@ pub struct PipeStats {
     pub rejected: usize,
     pub duplicate: usize,
     pub spam: usize,
+    /// Delivery-status / mailer-daemon messages rejected without opening a ticket.
+    pub bounced: usize,
 }
 
 /// Fetch a batch; the database commits each message atomically.
@@ -144,6 +238,7 @@ async fn process_source(
         total.rejected += st.rejected;
         total.duplicate += st.duplicate;
         total.spam += st.spam;
+        total.bounced += st.bounced;
     }
     Ok(total)
 }
@@ -202,7 +297,9 @@ async fn process_messages_bound(
             .await
             .map_err(|e| e.to_string())?
             .is_some();
+        let bounce = bounce_report(&m);
         let mut reject = m.automatic
+            || bounce.is_some()
             || self_sender
             || m.invalid_mime
             || body.is_empty()
@@ -252,6 +349,7 @@ async fn process_messages_bound(
             }
             "opened" => st.opened += 1,
             "replied" => st.replied += 1,
+            _ if bounce.is_some() => st.bounced += 1,
             _ => st.rejected += 1,
         }
     }
@@ -266,6 +364,7 @@ mod tests {
         assert_eq!(ticket_number("Re: Ticket #1234 Help"), Some(1234));
         assert_eq!(ticket_number("Re: [1001] Server down"), Some(1001));
         assert_eq!(ticket_number("[#77] x"), Some(77));
+        assert_eq!(ticket_number("FW: [#42] Billing"), Some(42));
         assert_eq!(ticket_number("[urgent] x"), None);
         assert_eq!(ticket_number("Order #55"), None);
         assert_eq!(ticket_number("hello"), None);
@@ -274,7 +373,59 @@ mod tests {
             "Thanks!"
         );
         assert_eq!(strip_quoted("a\n> b\nc"), "a\nc");
+        assert_eq!(
+            strip_quoted("Hi\n\n-----Original Message-----\nFrom: x"),
+            "Hi"
+        );
+        assert_eq!(
+            strip_quoted("Please check\n\nBegin forwarded message:\nFrom: a@b"),
+            "Please check"
+        );
         assert_eq!(address("Jane <jane@x.io>"), "jane@x.io");
         assert_eq!(address(" j@x.io "), "j@x.io");
+        assert_eq!(
+            address(r#""Support Desk" <desk@host.test>, other@x.io"#),
+            "desk@host.test"
+        );
+    }
+
+    #[test]
+    fn classifies_bounces_without_opening_tickets() {
+        assert!(looks_like_bounce(
+            "Mailer-Daemon <mailer-daemon@mx.example.test>",
+            "Undeliverable: Invoice"
+        ));
+        assert!(!looks_like_bounce("client@example.test", "Re: Ticket #9"));
+        let dsn = parse_delivery_status(
+            "Final-Recipient: rfc822; client@example.test\nAction: failed\nStatus: 5.1.1\n",
+        );
+        assert_eq!(
+            dsn,
+            BounceReport {
+                final_recipient: Some("client@example.test".into()),
+                action: Some("failed".into()),
+                status: Some("5.1.1".into()),
+            }
+        );
+        let bounce = InboundMail {
+            from: "MAILER-DAEMON@mx.example.test".into(),
+            subject: "Delivery Status Notification (Failure)".into(),
+            body: "Final-Recipient: rfc822; lost@example.test\nAction: failed\nStatus: 5.1.1"
+                .into(),
+            delivery_report: true,
+            automatic: true,
+            ..Default::default()
+        };
+        let report = bounce_report(&bounce).expect("bounce");
+        assert_eq!(report.final_recipient.as_deref(), Some("lost@example.test"));
+        assert_eq!(report.action.as_deref(), Some("failed"));
+        let vacation = InboundMail {
+            from: "client@example.test".into(),
+            subject: "Out of office".into(),
+            body: "I am away.".into(),
+            automatic: true,
+            ..Default::default()
+        };
+        assert!(bounce_report(&vacation).is_none());
     }
 }

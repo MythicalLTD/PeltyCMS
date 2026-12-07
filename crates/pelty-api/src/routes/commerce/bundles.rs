@@ -18,6 +18,7 @@ pub fn router() -> Router<AppState> {
         .route("/catalog/bundles", get(public_bundles))
         .route("/public/bundle-ownership", get(public_ownership))
         .route("/catalog/products/{id}/recommendations", get(public_recs))
+        .route("/catalog/recommendations", get(public_cart_recs))
         .route("/admin/bundles", get(admin_list).post(admin_create))
         .route(
             "/admin/bundles/{id}",
@@ -113,6 +114,47 @@ pub async fn public_recs(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Recommendations>> {
     Ok(Json(bundles::recommendations(&s.pool, id, true).await?))
+}
+
+/// Cart / order-form recommendations: `products` is a comma-separated list of
+/// product ids (first id is the configured product for upsells). Empty when
+/// product cross-selling is disabled in general ordering settings.
+#[utoipa::path(
+    get,
+    path = "/api/v1/catalog/recommendations",
+    params(("products" = Option<String>, Query, description = "Comma-separated product UUIDs")),
+    responses((status = 200))
+)]
+pub async fn public_cart_recs(
+    State(s): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<Json<Recommendations>> {
+    let ordering = pelty_database::general_settings::load(&s.pool)
+        .await?
+        .ordering;
+    if !ordering.product_cross_selling {
+        return Ok(Json(Recommendations::default()));
+    }
+    let mut ids: Vec<Uuid> = q
+        .get("products")
+        .map(|s| s.as_str())
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|p| Uuid::parse_str(p.trim()).ok())
+        .collect();
+    ids.dedup();
+    if ids.len() > 20 {
+        ids.truncate(20);
+    }
+    let mut recs = bundles::recommendations_for(&s.pool, &ids, true).await?;
+    let max = ordering.cross_sell_max as usize;
+    if recs.cross_sell.len() > max {
+        recs.cross_sell.truncate(max);
+    }
+    if recs.upsell.len() > max.min(2) {
+        recs.upsell.truncate(max.min(2));
+    }
+    Ok(Json(recs))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/bundles", responses((status = 200), (status = 403)))]

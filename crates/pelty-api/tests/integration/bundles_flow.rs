@@ -118,35 +118,41 @@ async fn bundles_and_recommendations() {
     .await;
     assert_eq!(r.body["upsell"], json!([b]));
     assert_eq!(r.body["cross_sell"], json!([c, b]));
-    // Admin list badges: tallies per source product.
-    let r = call(
-        &app,
-        "GET",
-        "/api/v1/admin/catalog/recommendation-counts",
-        None,
-        &admin.h(),
-    )
-    .await;
-    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    let counts = r.body["items"].as_array().unwrap();
-    let row = counts
-        .iter()
-        .find(|x| x["product_id"] == a)
-        .expect("counts for a");
-    assert_eq!(row["upsell"], 1);
-    assert_eq!(row["cross_sell"], 2);
+    // Cart resolver merges cross-sells across products; upsells stay on the first id.
+    let mut g = pelty_database::general_settings::load(&state.pool)
+        .await
+        .unwrap();
+    g.ordering.product_cross_selling = true;
+    g.ordering.cross_sell_max = 3;
+    g.ordering.cross_sell_in_cart = true;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+    let path_b = format!("/api/v1/admin/catalog/products/{b}/recommendations");
     assert_eq!(
         call(
             &app,
-            "GET",
-            "/api/v1/admin/catalog/recommendation-counts",
-            None,
-            &cust.h()
+            "PUT",
+            &path_b,
+            Some(json!({"upsell": [c], "cross_sell": [a]})),
+            &admin.h()
         )
         .await
         .status,
-        StatusCode::FORBIDDEN
+        StatusCode::OK
     );
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/catalog/recommendations?products={a},{b}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["upsell"], json!([b]), "{:?}", r.body);
+    // Sources in the cart are not re-offered; only `c` remains.
+    assert_eq!(r.body["cross_sell"], json!([c]), "{:?}", r.body);
     // Hidden products drop out of the public list.
     sqlx::query("UPDATE products SET status = 'hidden' WHERE id = $1::uuid")
         .bind(&c)
@@ -162,6 +168,54 @@ async fn bundles_and_recommendations() {
     )
     .await;
     assert_eq!(r.body["cross_sell"], json!([b]));
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/catalog/recommendations?products={a},{b}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["cross_sell"], json!([]));
+
+    // Ordering toggle blanks public cart recommendations.
+    g.ordering.product_cross_selling = false;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/catalog/recommendations?products={a}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["upsell"], json!([]));
+    assert_eq!(r.body["cross_sell"], json!([]));
+    g.ordering.product_cross_selling = true;
+    g.ordering.cross_sell_max = 1;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE products SET status = 'active' WHERE id = $1::uuid")
+        .bind(&c)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/catalog/recommendations?products={a}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["cross_sell"].as_array().unwrap().len(), 1);
+    g.ordering.cross_sell_max = 3;
+    pelty_database::general_settings::save(&state.pool, &g)
+        .await
+        .unwrap();
 
     assert_eq!(
         call(
@@ -176,3 +230,13 @@ async fn bundles_and_recommendations() {
         StatusCode::OK
     );
 }
+    // Admin list badges: tallies per source product.
+        "/api/v1/admin/catalog/recommendation-counts",
+    let counts = r.body["items"].as_array().unwrap();
+    let row = counts
+        .find(|x| x["product_id"] == a)
+        .expect("counts for a");
+    assert_eq!(row["upsell"], 1);
+    assert_eq!(row["cross_sell"], 2);
+            "GET",
+            "/api/v1/admin/catalog/recommendation-counts",

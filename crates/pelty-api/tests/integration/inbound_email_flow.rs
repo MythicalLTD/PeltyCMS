@@ -360,6 +360,12 @@ Thanks",
         deliver(&app, dep, token, &automatic, &ts).await.1["rejected"],
         1
     );
+    let bounce = include_str!("../fixtures/inbound-bounce.eml")
+        .replace("fixture-bounce", &Uuid::new_v4().to_string());
+    let bounce_stats = deliver(&app, dep, token, &bounce, &ts).await.1;
+    assert_eq!(bounce_stats["bounced"], 1, "{bounce_stats}");
+    assert_eq!(bounce_stats["opened"], 0);
+    assert_eq!(bounce_stats["rejected"], 0);
     let mut oversized = parse_message(&raw, &address);
     oversized.message_id = Uuid::new_v4().to_string();
     oversized.attachments[0].data =

@@ -83,6 +83,17 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
                 .await
                 .map_err(|e| e.to_string())?)
         }
+        crate::quote_reminders::JOB => {
+            let today = job.payload["date"]
+                .as_str()
+                .and_then(|d| {
+                    time::Date::parse(d, &time::format_description::well_known::Iso8601::DATE).ok()
+                })
+                .unwrap_or_else(|| OffsetDateTime::now_utc().date());
+            Ok(crate::quote_reminders::run(s, today)
+                .await
+                .map_err(|e| e.to_string())?)
+        }
         crate::overdue::JOB_KIND => {
             let today = job.payload["date"]
                 .as_str()
@@ -110,6 +121,7 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
         }
         crate::mail::JOB_KIND => Ok(crate::mail::deliver(s, &job.payload).await?),
         crate::mail::RAW_JOB_KIND => Ok(crate::mail::deliver_raw(s, &job.payload).await?),
+        crate::sms::JOB_KIND => Ok(crate::sms::deliver(s, &job.payload).await?),
         pelty_database::provisioning::JOB_KIND => crate::provision::run_job(s, job).await,
         crate::routes::support::ESCALATE_JOB => {
             let n = pelty_database::support::run_escalations(&s.pool)
@@ -226,6 +238,7 @@ fn is_automation(kind: &str) -> bool {
     ![
         crate::mail::JOB_KIND,
         crate::mail::RAW_JOB_KIND,
+        crate::sms::JOB_KIND,
         pelty_database::support_ext::INBOUND_NOTIFY_JOB,
         pelty_database::provisioning::JOB_KIND,
         crate::plugin_hooks::JOB_KIND,
@@ -364,6 +377,9 @@ pub async fn schedule_tick(s: &AppState) {
     }
     if let Err(e) = crate::approval::schedule_due(s).await {
         tracing::error!(error = %e, "schedule due reminders failed");
+    }
+    if let Err(e) = crate::quote_reminders::schedule(s).await {
+        tracing::error!(error = %e, "schedule quote expiry reminders failed");
     }
     if !ok(crate::overdue::JOB_KIND) {
     } else if let Err(e) = crate::overdue::schedule(s).await {

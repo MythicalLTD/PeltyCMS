@@ -53,6 +53,7 @@ export function ClientAffiliatePage() {
   }
   const url = referralUrl(data.link, window.location.origin);
   const cur = currency || data.balances[0]?.currency || "EUR";
+  const min = Number(data.settings?.min_payout ?? 0);
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("affiliate.title")} description={t("affiliate.rate", { rate: Number(data.affiliate.commission_percent) })} />
@@ -70,7 +71,10 @@ export function ClientAffiliatePage() {
           data.balances.map((b) => <Stat icon={WalletIcon} tone="success" key={b.currency} label={`${t("affiliate.available")} · ${b.currency}`} value={formatMoney(b.available, b.currency, lang)} />)}
       </div>
       <Card>
-        <CardHeader><CardTitle>{t("affiliate.request_payout")}</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>{t("affiliate.request_payout")}</CardTitle>
+          {min > 0 && <CardDescription>{t("affiliate.min_payout_hint", { amount: formatMoney(String(min), cur, lang) })}</CardDescription>}
+        </CardHeader>
         <CardContent>
           <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); payout.mutate(cur); }}>
             <div className="grid flex-1 gap-2"><Label htmlFor="po-amt">{t("billing.amount")}</Label>
