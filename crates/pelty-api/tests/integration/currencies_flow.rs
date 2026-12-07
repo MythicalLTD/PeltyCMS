@@ -5,6 +5,7 @@ use serde_json::json;
 
 #[tokio::test]
 async fn currencies_rates_default_and_price_sync() {
+    let _serial = CURRENCY_SYNC.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let staff = sess(&app, &st, "staff").await;
@@ -209,6 +210,7 @@ async fn currencies_rates_default_and_price_sync() {
 
 #[tokio::test]
 async fn currency_preference_cookie_and_catalog_conversion() {
+    let _serial = CURRENCY_SYNC.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let (pid, _oid, _ch) = seed_product(&app, &admin).await;

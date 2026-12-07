@@ -14,6 +14,10 @@ use tower::ServiceExt;
 /// and the payouts suite sets provider env vars for the whole process.
 pub static CREATOR_PAYOUTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Serializes currency enable + `sync-prices` windows so a parallel sync cannot
+/// materialize stored prices for another test's temporary enabled currency.
+pub static CURRENCY_SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
