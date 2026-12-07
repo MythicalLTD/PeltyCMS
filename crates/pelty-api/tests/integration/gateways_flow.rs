@@ -76,6 +76,7 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         "stripe",
         "paypal",
         "mollie",
+        "payu",
         "razorpay",
         "crypto",
         "paddle",

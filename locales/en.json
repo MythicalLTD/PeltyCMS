@@ -6851,5 +6851,8 @@
   "netstatus.filter_all": "All",
   "netstatus.filter_open": "Open",
   "netstatus.filter_scheduled": "Scheduled",
-  "netstatus.filter_resolved": "Resolved"
+  "netstatus.filter_resolved": "Resolved",
+  "addons.desc.gateway.payu": "PayU OpenPayU redirect checkout (Europe / Romania-style).",
+  "gateways.setting.pos_id": "Merchant POS id (defaults to client_id)",
+  "gateways.setting.customer_ip": "Customer IP sent to PayU (sandbox default 127.0.0.1)"
 }

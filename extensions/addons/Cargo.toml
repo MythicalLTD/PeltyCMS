@@ -36,6 +36,7 @@ members = [
     "netopia",
     "paypal",
     "mollie",
+    "payu",
     "razorpay",
     "gocardless",
     "crypto",

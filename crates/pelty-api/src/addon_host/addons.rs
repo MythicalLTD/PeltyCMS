@@ -2001,3 +2001,8 @@ mod tests {
         let m: Manifest = serde_json::from_str(raw).unwrap();
         assert_eq!(m.maturity.as_deref(), Some("mock"));
     /// `sandbox`, or `live`. Omitted provider modules default to `mock`.
+    /// Resolved maturity for API/UI (manifest value, else honest gateway default).
+        if self.kind == "gateway" {
+            return Some(if self.engine_id() == "manual" {
+            });
+        None

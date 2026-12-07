@@ -6504,7 +6504,7 @@
   "addons.maturity.mock": "Mock-tested only",
   "addons.maturity.sandbox": "Sandbox-verified",
   "addons.maturity.live": "Live-verified",
-  "addons.maturity_hint": "Die Provider-HTTP-Aufrufe dieses Add-ons sind nur durch Offline-Mock-Tests abgedeckt. Nicht als produktionsreif behandeln, bis Sandbox oder Live geprüft wurde.",
+  "addons.maturity_hint": "Provider HTTP for this addon is covered by offline mock tests only. Do not treat it as production-ready until sandbox or live verification.",
   "mass.sync": "Sync with registrar",
   "quotes.edit": "Angebot bearbeiten",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
@@ -6851,5 +6851,8 @@
   "netstatus.filter_all": "All",
   "netstatus.filter_open": "Open",
   "netstatus.filter_scheduled": "Scheduled",
-  "netstatus.filter_resolved": "Resolved"
+  "netstatus.filter_resolved": "Resolved",
+  "addons.desc.gateway.payu": "PayU OpenPayU redirect checkout (Europe / Romania-style).",
+  "gateways.setting.pos_id": "Merchant POS id (defaults to client_id)",
+  "gateways.setting.customer_ip": "Customer IP sent to PayU (sandbox default 127.0.0.1)"
 }
