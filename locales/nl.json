@@ -7267,5 +7267,11 @@
   "admin.branding.watermark": "PDF-watermerk",
   "admin.branding.watermark_hint": "Optionele aangepaste diagonale stempel (bijv. COPY). Leeg = statusstempels (PAID, DRAFT, VOID, REFUNDED) als hieronder ingeschakeld.",
   "admin.branding.status_watermarks": "Statuswatermerken",
-  "admin.branding.status_watermarks_hint": "Zet PAID, DRAFT, VOID of REFUNDED op factuur-PDF's op basis van de status als er geen aangepast watermerk is."
+  "admin.branding.status_watermarks_hint": "Zet PAID, DRAFT, VOID of REFUNDED op factuur-PDF's op basis van de status als er geen aangepast watermerk is.",
+  "sla.priority_targets": "Priority SLA targets",
+  "sla.priority_targets_hint": "Response and resolve times in hours for each priority. Saved as global SLA policies (any department).",
+  "sla.priority_targets_blank": "Leave a field blank to clear that target for the priority.",
+  "sla.response_hours": "Response (hours)",
+  "sla.resolve_hours": "Resolve (hours)",
+  "sla.highlight_overdue": "Highlight overdue tickets in the ticket list"
 }

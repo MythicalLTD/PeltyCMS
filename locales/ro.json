@@ -7267,5 +7267,11 @@
   "admin.branding.watermark": "Filigran PDF",
   "admin.branding.watermark_hint": "Ștampilă diagonală personalizată opțională (de ex. COPY). Gol = ștampile de status (PAID, DRAFT, VOID, REFUNDED) dacă sunt activate mai jos.",
   "admin.branding.status_watermarks": "Filigrane de status",
-  "admin.branding.status_watermarks_hint": "Aplică PAID, DRAFT, VOID sau REFUNDED pe PDF-urile facturilor după status când nu există filigran personalizat."
+  "admin.branding.status_watermarks_hint": "Aplică PAID, DRAFT, VOID sau REFUNDED pe PDF-urile facturilor după status când nu există filigran personalizat.",
+  "sla.priority_targets": "Ținte SLA pe prioritate",
+  "sla.priority_targets_hint": "Timpul de răspuns și de rezolvare în ore pentru fiecare prioritate. Se salvează ca politici SLA globale (orice departament).",
+  "sla.priority_targets_blank": "Lasă un câmp gol pentru a șterge ținta respectivă pentru prioritate.",
+  "sla.response_hours": "Răspuns (ore)",
+  "sla.resolve_hours": "Rezolvare (ore)",
+  "sla.highlight_overdue": "Evidențiază tichetele restante în lista de tichete"
 }

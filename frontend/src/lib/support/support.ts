@@ -248,3 +248,35 @@ export interface TicketSlaInfo {
   policy_id: string | null; first_response: SlaTarget | null; resolution: SlaTarget | null; paused: boolean;
   /** Due times count only weekday open minutes when true. */
   business_hours?: boolean;
+  /** Present on admin lists when overdue highlighting is enabled. */
+  sla_state?: SlaState | null;
+/** WHMCS-style priority SLA hours (null = unset). */
+export interface PrioritySlaTarget {
+  priority: (typeof PRIORITIES)[number] | string;
+  response_hours: number | null;
+  resolve_hours: number | null;
+export interface PrioritySlaSettings {
+  highlight_overdue: boolean;
+  targets: PrioritySlaTarget[];
+export const MAX_SLA_HOURS = 8_760;
+const okHours = (h: number | null) => h == null || (Number.isInteger(h) && h >= 1 && h <= MAX_SLA_HOURS);
+/** Mirrors the server: hours 1..8760, resolve ≥ response when both set. */
+export function prioritySlaValid(s: PrioritySlaSettings): boolean {
+  if (!Array.isArray(s.targets) || s.targets.length > PRIORITIES.length) return false;
+  const seen = new Set<string>();
+  for (const t of s.targets) {
+    if (!(PRIORITIES as readonly string[]).includes(t.priority) || seen.has(t.priority)) return false;
+    seen.add(t.priority);
+    if (!okHours(t.response_hours) || !okHours(t.resolve_hours)) return false;
+    if (t.response_hours != null && t.resolve_hours != null && t.resolve_hours < t.response_hours) return false;
+export function hoursInput(v: string): number | null {
+/** Row highlight class when overdue highlighting is on. */
+export function slaRowClass(t: Pick<Ticket, "sla_state">): string | undefined {
+  if (t.sla_state === "breached") return "bg-destructive/10";
+  if (t.sla_state === "warning") return "bg-amber-500/10";
+  return undefined;
+export function blankPrioritySla(): PrioritySlaSettings {
+  return {
+    highlight_overdue: false,
+    targets: PRIORITIES.map((priority) => ({ priority, response_hours: null, resolve_hours: null })),
+  };

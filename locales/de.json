@@ -7267,5 +7267,11 @@
   "admin.branding.watermark": "PDF-Wasserzeichen",
   "admin.branding.watermark_hint": "Optionaler eigener diagonaler Stempel (z. B. COPY). Leer = Statusstempel (PAID, DRAFT, VOID, REFUNDED), falls unten aktiv.",
   "admin.branding.status_watermarks": "Status-Wasserzeichen",
-  "admin.branding.status_watermarks_hint": "Stempelt PAID, DRAFT, VOID oder REFUNDED auf Rechnungs-PDFs anhand des Status, wenn kein eigenes Wasserzeichen gesetzt ist."
+  "admin.branding.status_watermarks_hint": "Stempelt PAID, DRAFT, VOID oder REFUNDED auf Rechnungs-PDFs anhand des Status, wenn kein eigenes Wasserzeichen gesetzt ist.",
+  "sla.priority_targets": "Priority SLA targets",
+  "sla.priority_targets_hint": "Response and resolve times in hours for each priority. Saved as global SLA policies (any department).",
+  "sla.priority_targets_blank": "Leave a field blank to clear that target for the priority.",
+  "sla.response_hours": "Response (hours)",
+  "sla.resolve_hours": "Resolve (hours)",
+  "sla.highlight_overdue": "Highlight overdue tickets in the ticket list"
 }

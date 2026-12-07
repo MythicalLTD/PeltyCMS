@@ -7267,5 +7267,11 @@
   "admin.branding.watermark": "Marca de agua PDF",
   "admin.branding.watermark_hint": "Sello diagonal personalizado opcional (p. ej. COPY). Si está vacío, se usan sellos de estado (PAID, DRAFT, VOID, REFUNDED) si están activados abajo.",
   "admin.branding.status_watermarks": "Marcas de agua de estado",
-  "admin.branding.status_watermarks_hint": "Estampa PAID, DRAFT, VOID o REFUNDED en los PDF de facturas según el estado cuando no hay marca personalizada."
+  "admin.branding.status_watermarks_hint": "Estampa PAID, DRAFT, VOID o REFUNDED en los PDF de facturas según el estado cuando no hay marca personalizada.",
+  "sla.priority_targets": "Priority SLA targets",
+  "sla.priority_targets_hint": "Response and resolve times in hours for each priority. Saved as global SLA policies (any department).",
+  "sla.priority_targets_blank": "Leave a field blank to clear that target for the priority.",
+  "sla.response_hours": "Response (hours)",
+  "sla.resolve_hours": "Resolve (hours)",
+  "sla.highlight_overdue": "Highlight overdue tickets in the ticket list"
 }

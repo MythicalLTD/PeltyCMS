@@ -311,3 +311,5 @@ import { appendCannedBody, cannedByCategory, parseTags, PRIORITIES, type Canned,
     onError: onErr,
                     <Select value="" onValueChange={(v) => insertCanned.mutate(v)} disabled={insertCanned.isPending}>
                             <SelectLabel>{g.key ? g.key : t("tickets.canned_general")}</SelectLabel>
+import { parseTags, PRIORITIES, slaRowClass, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
+        rowClassName={slaRowClass}

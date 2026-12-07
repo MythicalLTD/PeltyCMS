@@ -7267,5 +7267,11 @@
   "admin.branding.watermark": "Filigrane PDF",
   "admin.branding.watermark_hint": "Tampon diagonal personnalisé optionnel (par ex. COPY). Vide = tampons de statut (PAID, DRAFT, VOID, REFUNDED) si activés ci-dessous.",
   "admin.branding.status_watermarks": "Filigranes de statut",
-  "admin.branding.status_watermarks_hint": "Appose PAID, DRAFT, VOID ou REFUNDED sur les PDF de factures selon le statut lorsqu’aucun filigrane personnalisé n’est défini."
+  "admin.branding.status_watermarks_hint": "Appose PAID, DRAFT, VOID ou REFUNDED sur les PDF de factures selon le statut lorsqu’aucun filigrane personnalisé n’est défini.",
+  "sla.priority_targets": "Priority SLA targets",
+  "sla.priority_targets_hint": "Response and resolve times in hours for each priority. Saved as global SLA policies (any department).",
+  "sla.priority_targets_blank": "Leave a field blank to clear that target for the priority.",
+  "sla.response_hours": "Response (hours)",
+  "sla.resolve_hours": "Resolve (hours)",
+  "sla.highlight_overdue": "Highlight overdue tickets in the ticket list"
 }
