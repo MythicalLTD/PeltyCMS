@@ -187,3 +187,4 @@ async fn auto_omits_method_over_http() {
     assert_eq!(gw.display_name(), "Mollie");
     gw.create_payment(&req()).await.unwrap();
 }
+//! provider is ever contacted.

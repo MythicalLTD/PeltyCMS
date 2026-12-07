@@ -801,3 +801,4 @@ fn gateway_maturity(kind: &str) -> &'static str {
         assert_eq!(vendored_gateway_maturity("gocardless"), Some("sandbox"));
     fn gocardless_descriptor_capabilities() {
         let d = pelty_addon_gateway_gocardless::gocardless::descriptor();
+        assert_eq!(vendored_gateway_maturity("mollie"), Some("live"));

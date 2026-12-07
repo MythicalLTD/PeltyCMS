@@ -544,3 +544,5 @@ async fn custom_gateway_lifecycle() {
         &[("stripe-signature", sign("whsec_integration", now, &efw_body))],
         efw_body,
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&efw).fetch_one(&st.pool).await.unwrap();
+    assert_eq!(mollie["maturity"], "live");
+    assert!(mollie["capabilities"]["webhooks"].as_bool().unwrap());

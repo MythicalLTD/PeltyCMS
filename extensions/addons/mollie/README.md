@@ -50,3 +50,10 @@ Set **Display name** to “iDEAL” or “Bancontact” when you pin a method so
 
 Bugs and questions for this addon → Issues on this repo.  
 PeltyCMS core → https://github.com/MythicalLTD/PeltyCMS
+Accept Mollie payments in PeltyCMS checkout
+Hosts who want customers to pay invoices without leaving Pelty checkout.
+- Signed webhook handling so paid invoices mark paid automatically
+2. Open Pelty Admin → Payments, add your Mollie keys, and enable the gateway on the products you sell.
+3. Customers hit checkout / login / order flow as usual — Mollie runs in the background.
+- Working Mollie credentials
+- Outbound HTTPS from your panel

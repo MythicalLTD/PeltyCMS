@@ -391,3 +391,12 @@ mod tests {
         assert_eq!(field.options, PAYMENT_METHODS);
     }
 }
+//! Checkout, refund, and webhook settlement (including full refunds) are covered
+//! by unit tests with mock HTTP. `provider_ref` is the payment `tr_…` id for
+//! the full lifecycle — no separate PSP promotion step.
+const SETTINGS: &[SettingField] = &[SettingField::of("api_base", "url")];
+        "Mollie"
+            let body = serde_json::json!({
+    fn advertises_refunds_and_webhooks() {
+        let c = descriptor().capabilities;
+        assert!(c.refunds && c.webhooks);
