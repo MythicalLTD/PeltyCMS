@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { I18nProvider } from "@/lib/i18n";
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "../auth/PasswordReset";
-import { EmailVerifyOrderGate, VerifyBanner } from "@/components/account/VerifyBanner";
+import { EmailVerifyGate, VerifyBanner } from "@/components/account/VerifyBanner";
 
 let calls: { url: string; method: string; body: unknown }[] = [];
 let verified = false;
@@ -111,17 +111,18 @@ describe("account recovery pages", () => {
     expect(screen.queryByTestId("verify-banner")).toBeNull();
   });
 
-  it("order gate shows resend when verification is required before ordering", async () => {
+  it("gate shows resend when verification is required before ordering or tickets", async () => {
     verified = false;
     requireVerify = true;
-    wrap(<EmailVerifyOrderGate />, "/");
+    wrap(<EmailVerifyGate />, "/");
     fireEvent.click(await screen.findByRole("button", { name: /resend/i }));
     await screen.findByText(/new confirmation link/i);
     expect(calls.some((c) => c.url.endsWith("/auth/email/resend") && c.method === "POST")).toBe(true);
     expect(screen.queryByTestId("verify-banner-dismiss")).toBeNull();
+    expect(screen.getByTestId("email-verify-gate")).toBeTruthy();
   });
 
-  it("banner cannot be dismissed while the order gate is on", async () => {
+  it("banner cannot be dismissed while the verify gate is on", async () => {
     verified = false;
     requireVerify = true;
     sessionStorage.clear();

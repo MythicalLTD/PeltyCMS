@@ -183,8 +183,9 @@ pub async fn mark_verified(pool: &PgPool, id: Uuid) -> AppResult<()> {
 }
 
 /// When General → Ordering → require_email_verification is on, the customer's
-/// owner must have confirmed their email before products or domains can be ordered.
-pub async fn ensure_verified_for_order(pool: &PgPool, customer_id: Uuid) -> AppResult<()> {
+/// owner must have confirmed their email before ordering or opening tickets
+/// (WHMCS-style gate).
+pub async fn ensure_verified_when_required(pool: &PgPool, customer_id: Uuid) -> AppResult<()> {
     let cfg = crate::general_settings::load(pool).await?;
     if !cfg.ordering.require_email_verification {
         return Ok(());
@@ -203,6 +204,11 @@ pub async fn ensure_verified_for_order(pool: &PgPool, customer_id: Uuid) -> AppR
     } else {
         Err(AppError::Conflict("error.email_verification_required"))
     }
+}
+
+/// Alias kept for call sites that only place product/domain orders.
+pub async fn ensure_verified_for_order(pool: &PgPool, customer_id: Uuid) -> AppResult<()> {
+    ensure_verified_when_required(pool, customer_id).await
 }
 
 /// Consecutive failures before an account gets locked.

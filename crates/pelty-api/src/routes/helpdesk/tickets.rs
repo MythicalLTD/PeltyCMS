@@ -434,6 +434,7 @@ async fn client_open_core(
     cid: Uuid,
     b: OpenBody,
 ) -> ApiResult<Json<Value>> {
+    users::ensure_verified_when_required(&s.pool, cid).await?;
     let subject = text(&b.subject, 200, "error.invalid_subject")?;
     let body = text(&b.body, 20000, "error.invalid_message")?;
     let (subject, body, pr, department_id) = pre_open(s, cid, &b, subject, body, false).await?;

@@ -24,6 +24,7 @@ import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { Captcha } from "@/components/Captcha";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
+import { EmailVerifyGate, useEmailVerifyBlocksClientActions } from "@/components/account/VerifyBanner";
 import { canRate, PRIORITIES, suggestText, priorityVariant, type Department, type Ticket, type TicketDetail } from "@/lib/support/support";
 
 export function TicketStatus({ status }: { status: string }) {
@@ -67,11 +68,11 @@ function KbSuggestions({ subject, body }: { subject: string; body: string }) {
   );
 }
 
-function OpenTicketDialog() {
+function OpenTicketDialog({ blocked }: { blocked: boolean }) {
   const { t, tCode } = useI18n();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [open, setOpenState] = useState(params.get("new") === "1");
+  const [open, setOpenState] = useState(params.get("new") === "1" && !blocked);
   const setOpen = (v: boolean) => {
     setOpenState(v);
     if (!v && params.has("new")) { params.delete("new"); setParams(params, { replace: true }); }
@@ -85,6 +86,9 @@ function OpenTicketDialog() {
     onSuccess: (r) => { setOpen(false); setFiles([]); nav(`/tickets/${r.ticket.id}`); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
+  if (blocked) {
+    return <Button disabled title={t("auth.verify.gate_short")}><PlusIcon aria-hidden />{t("tickets.new")}</Button>;
+  }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button><PlusIcon aria-hidden />{t("tickets.new")}</Button></DialogTrigger>
@@ -120,18 +124,22 @@ function OpenTicketDialog() {
 
 export function ClientTicketsPage() {
   const { t, lang } = useI18n();
+  const emailGate = useEmailVerifyBlocksClientActions();
   const { data, isLoading } = useQuery({ queryKey: ["client", "tickets"], queryFn: () => api<{ items: Ticket[] }>("/client/tickets?per_page=100") });
   return (
-    <ListPage<Ticket>
-      title={t("tickets.title")} description={t("tickets.client_hint")} actions={<OpenTicketDialog />}
-      rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={LifebuoyIcon} emptyTitle={t("tickets.empty")}
-      columns={[
-        { header: t("tickets.subject"), primary: true, cell: (x) => <Link className="font-medium hover:underline" to={`/tickets/${x.id}`}>#{x.number} {x.subject}</Link> },
-        { header: t("tickets.department"), cell: (x) => x.department_name },
-        { header: t("billing.status"), cell: (x) => <TicketStatus status={x.status} /> },
-        { header: t("tickets.last_reply"), cell: (x) => formatDateTime(x.last_reply_at, lang) },
-      ]}
-    />
+    <div className="grid gap-4">
+      <EmailVerifyGate />
+      <ListPage<Ticket>
+        title={t("tickets.title")} description={t("tickets.client_hint")} actions={<OpenTicketDialog blocked={emailGate} />}
+        rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={LifebuoyIcon} emptyTitle={t("tickets.empty")}
+        columns={[
+          { header: t("tickets.subject"), primary: true, cell: (x) => <Link className="font-medium hover:underline" to={`/tickets/${x.id}`}>#{x.number} {x.subject}</Link> },
+          { header: t("tickets.department"), cell: (x) => x.department_name },
+          { header: t("billing.status"), cell: (x) => <TicketStatus status={x.status} /> },
+          { header: t("tickets.last_reply"), cell: (x) => formatDateTime(x.last_reply_at, lang) },
+        ]}
+      />
+    </div>
   );
 }
 

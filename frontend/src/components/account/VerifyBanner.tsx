@@ -25,7 +25,7 @@ export function VerifyBanner() {
   const [state, setState] = useState<"idle" | "busy" | "sent" | "error">("idle");
   const [dismissed, setDismissed] = useState(wasDismissed);
   // Staff accounts are managed by admins, so the reminder is client-only.
-  // When ordering requires verification, the banner cannot be dismissed.
+  // When the verify gate is on, the banner cannot be dismissed.
   if (!me || me.email_verified !== false || isStaff(me) || (!gate && dismissed)) return null;
   return (
     <output data-testid="verify-banner" className="mb-4 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 py-1 pr-1 pl-3 text-sm">
@@ -80,8 +80,8 @@ export function VerifyBanner() {
   );
 }
 
-/** Checkout / order form block when the provider requires a confirmed email. */
-export function EmailVerifyOrderGate({ className }: { className?: string }) {
+/** Order / ticket form block when the provider requires a confirmed email. */
+export function EmailVerifyGate({ className }: { className?: string }) {
   const { t } = useI18n();
   const { data: me } = useMe();
   const { data: general } = usePublicGeneral();
@@ -90,7 +90,7 @@ export function EmailVerifyOrderGate({ className }: { className?: string }) {
     return null;
   }
   return (
-    <div data-testid="email-verify-order-gate" className={className ?? "rounded-md border border-warning/40 bg-warning/10 p-4 text-sm"}>
+    <div data-testid="email-verify-gate" className={className ?? "rounded-md border border-warning/40 bg-warning/10 p-4 text-sm"}>
       <p className="font-medium">{t("auth.verify.gate_title")}</p>
       <p className="mt-1 text-muted-foreground">{t("auth.verify.gate_help")}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -116,9 +116,15 @@ export function EmailVerifyOrderGate({ className }: { className?: string }) {
   );
 }
 
-/** True when signed-in client orders must wait for email confirmation. */
-export function useEmailVerifyBlocksOrder(): boolean {
+/** @deprecated Prefer EmailVerifyGate. */
+export const EmailVerifyOrderGate = EmailVerifyGate;
+
+/** True when signed-in clients must confirm email before ordering or opening tickets. */
+export function useEmailVerifyBlocksClientActions(): boolean {
   const { data: me } = useMe();
   const { data: general } = usePublicGeneral();
   return !!me && me.email_verified === false && !isStaff(me) && !!general?.ordering?.require_email_verification;
 }
+
+/** @deprecated Prefer useEmailVerifyBlocksClientActions. */
+export const useEmailVerifyBlocksOrder = useEmailVerifyBlocksClientActions;

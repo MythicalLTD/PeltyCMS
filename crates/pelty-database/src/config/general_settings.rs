@@ -73,7 +73,7 @@ pub struct Ordering {
     pub show_cart_after_add: bool,
     pub grace_days: u32,
     pub enable_promo_field: bool,
-    /// WHMCS-style: block client/store orders until the account email is verified.
+    /// WHMCS-style: block orders and new support tickets until the account email is verified.
     pub require_email_verification: bool,
 }
 
