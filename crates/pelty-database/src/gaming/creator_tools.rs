@@ -98,6 +98,7 @@ impl CreatorCouponInput {
             tlds: vec![],
             customer_ids: vec![],
             client_group_ids: vec![],
+            auto_apply: false,
         }
     }
 }

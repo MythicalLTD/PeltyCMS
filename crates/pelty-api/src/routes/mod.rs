@@ -29,6 +29,7 @@ pub use commerce::data_feeds;
 pub use commerce::order_forms;
 pub use commerce::store;
 pub mod hosting;
+pub use hosting::cancellation_reasons;
 pub use hosting::modules_ext;
 pub use hosting::provisioning;
 pub use hosting::service_changes;
@@ -61,6 +62,7 @@ pub use identity::security_questions;
 pub use identity::sso;
 pub use identity::staff;
 pub mod helpdesk;
+pub use helpdesk::appointments;
 pub use helpdesk::content;
 pub use helpdesk::downloads;
 pub use helpdesk::live_chat;
@@ -79,6 +81,7 @@ pub use messaging::campaigns;
 pub use messaging::email_log;
 pub use messaging::email_templates;
 pub use messaging::link_tracking;
+pub use messaging::mail_providers;
 pub use messaging::smtp;
 pub use messaging::webhook_endpoints;
 pub use messaging::webhooks;
@@ -190,6 +193,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(provisioning::router())
         .merge(modules_ext::router())
         .merge(service_changes::router())
+        .merge(cancellation_reasons::router())
         .merge(affiliates::router())
         .merge(quotes::router())
         .merge(downloads::router())
@@ -204,6 +208,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(webhook_endpoints::router())
         .merge(settings::router())
         .merge(smtp::router())
+        .merge(mail_providers::router())
         .merge(tax::router())
         .merge(overdue::router())
         .merge(payment_methods::router())
@@ -219,6 +224,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(content::router())
         .merge(network_status::router())
         .merge(admin_tools::router())
+        .merge(appointments::router())
         .merge(security_questions::router())
         .merge(link_tracking::router())
         .merge(data_feeds::router())
@@ -303,3 +309,7 @@ impl ListQuery {
         self.status.as_deref().filter(|s| !s.is_empty())
     }
 }
+pub use helpdesk::client_announcements;
+        .merge(client_announcements::router())
+pub use messaging::sms_settings;
+        .merge(sms_settings::router())

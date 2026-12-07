@@ -66,6 +66,45 @@ async fn general_settings_maintenance_and_custom_code() {
     let p = call(&app, "GET", "/api/v1/public/general", None, &[]).await;
     assert_eq!(p.body["maintenance"]["enabled"], true);
     assert_eq!(p.body["localisation"]["date_format"], "YYYY-MM-DD");
+    assert_eq!(p.body["ordering"]["product_cross_selling"], true);
+    assert_eq!(p.body["ordering"]["cross_sell_max"], 3);
+    assert_eq!(p.body["ordering"]["cross_sell_in_cart"], true);
+    s["ordering"]["product_cross_selling"] = json!(false);
+    s["ordering"]["cross_sell_max"] = json!(5);
+    s["ordering"]["cross_sell_in_cart"] = json!(false);
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/general-settings",
+            Some(s.clone()),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let p = call(&app, "GET", "/api/v1/public/general", None, &[]).await;
+    assert_eq!(p.body["ordering"]["product_cross_selling"], false);
+    assert_eq!(p.body["ordering"]["cross_sell_max"], 5);
+    assert_eq!(p.body["ordering"]["cross_sell_in_cart"], false);
+    s["ordering"]["product_cross_selling"] = json!(true);
+    s["ordering"]["cross_sell_max"] = json!(3);
+    s["ordering"]["cross_sell_in_cart"] = json!(true);
+    s["ordering"]["cross_sell_max"] = json!(0);
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/general-settings",
+            Some(s.clone()),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    s["ordering"]["cross_sell_max"] = json!(3);
 
     // Maintenance blocks checkout with 503 and the custom message; reads still work.
     let c = call(

@@ -3,7 +3,7 @@
 //! page, the client home widgets, contacts / sub-accounts, email
 //! preferences, login history and the cart-recovery email job.
 use crate::error::ApiResult;
-use crate::extract::CurrentUser;
+use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::{customer_for, customer_of};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
@@ -11,14 +11,14 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::orders::{self, CartItem};
-use pelty_database::storefront::{self as sf, CartInput, EmailPrefs};
+use pelty_database::storefront::{self as sf, CartAbandonSettings, CartInput, EmailPrefs};
 use pelty_database::{audit, sessions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub const RECOVERY_JOB: &str = "store.cart_recovery";
-/// A cart counts as abandoned after this many idle minutes.
+/// Fallback idle minutes when settings are unavailable (matches default 2h).
 pub const IDLE_MINUTES: i64 = 120;
 
 pub fn router() -> Router<AppState> {
@@ -42,6 +42,11 @@ pub fn router() -> Router<AppState> {
         )
         .route("/client/login-history", get(login_history))
         .route("/client/access", get(client_access))
+        .route(
+            "/admin/settings/cart-abandon",
+            get(cart_abandon_get).put(cart_abandon_put),
+        )
+        .route("/admin/cart-abandon/run", post(cart_abandon_run))
 }
 
 /// Optional session: the storefront works signed out, but a signed-in
@@ -346,6 +351,7 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
                     services: has("services"),
                     invoices: has("invoices"),
                     tickets: has("tickets"),
+                    domains: has("domains"),
                 },
                 false,
             )
@@ -356,6 +362,7 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
                 services: true,
                 invoices: true,
                 tickets: true,
+                domains: true,
             },
             true,
         ),
@@ -365,15 +372,12 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
 #[utoipa::path(get, path = "/api/v1/client/access", responses((status = 200), (status = 401)))]
 pub async fn client_access(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let (_, sc, owner) = access(&s, &u).await?;
-    let extra = match sf::contact_for_user(&s.pool, u.user_id).await? {
-        Some(c) => (
-            c.permissions.iter().any(|p| p == "orders"),
-            c.permissions.iter().any(|p| p == "domains"),
-        ),
-        None => (true, true),
+    let orders = match sf::contact_for_user(&s.pool, u.user_id).await? {
+        Some(c) => c.permissions.iter().any(|p| p == "orders"),
+        None => true,
     };
     Ok(Json(
-        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": extra.0, "domains": extra.1 }),
+        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": orders, "domains": sc.domains }),
     ))
 }
 
@@ -695,20 +699,44 @@ pub async fn login_history(State(s): State<AppState>, u: CurrentUser) -> ApiResu
 
 // cart recovery job
 
-/// Enqueue one recovery pass per hour (deduplicated).
+/// Enqueue one recovery pass per hour (deduplicated). No-op when disabled.
 pub async fn schedule_recovery(s: &AppState) -> pelty_core::AppResult<Option<i64>> {
+    let cfg = sf::cart_abandon_settings(&s.pool).await?;
+    if !cfg.enabled {
+        return Ok(None);
+    }
     let key = format!(
         "{RECOVERY_JOB}:{}",
         time::OffsetDateTime::now_utc().unix_timestamp() / 3600
     );
-    pelty_database::jobs::enqueue(&s.pool, RECOVERY_JOB, json!({}), None, Some(&key), 3).await
+    pelty_database::jobs::enqueue(
+        &s.pool,
+        RECOVERY_JOB,
+        json!({ "idle_minutes": cfg.idle_minutes() }),
+        None,
+        Some(&key),
+        3,
+    )
+    .await
+}
+
+/// Load admin settings and run a recovery pass (or skip when disabled).
+pub async fn run_recovery_configured(
+    s: &AppState,
+) -> pelty_core::AppResult<(usize, CartAbandonSettings)> {
+    let cfg = sf::cart_abandon_settings(&s.pool).await?;
+    if !cfg.enabled {
+        return Ok((0, cfg));
+    }
+    let n = run_recovery(s, cfg.idle_minutes()).await?;
+    Ok((n, cfg))
 }
 
 /// Email each abandoned cart once, with a link that restores it. Respects
 /// the customer's marketing email preference.
 pub async fn run_recovery(s: &AppState, idle_minutes: i64) -> pelty_core::AppResult<usize> {
     let mut sent = 0;
-    for c in sf::abandoned(&s.pool, idle_minutes, 200).await? {
+    for c in sf::abandoned(&s.pool, idle_minutes.max(0), 200).await? {
         if !sf::mark_reminded(&s.pool, c.id).await? {
             continue;
         }
@@ -727,6 +755,54 @@ pub async fn run_recovery(s: &AppState, idle_minutes: i64) -> pelty_core::AppRes
         sent += 1;
     }
     Ok(sent)
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/cart-abandon", responses((status = 200, body = CartAbandonSettings), (status = 403)))]
+pub async fn cart_abandon_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<CartAbandonSettings>> {
+    Ok(Json(sf::cart_abandon_settings(&s.pool).await?))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/cart-abandon", request_body = CartAbandonSettings, responses((status = 200, body = CartAbandonSettings), (status = 422)))]
+pub async fn cart_abandon_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<CartAbandonSettings>,
+) -> ApiResult<Json<CartAbandonSettings>> {
+    let v = sf::set_cart_abandon_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.cart_abandon",
+        None,
+        u.ip.as_deref(),
+        json!(v),
+    )
+    .await?;
+    Ok(Json(v))
+}
+
+/// Run one abandoned-cart reminder pass now (respects saved settings).
+#[utoipa::path(post, path = "/api/v1/admin/cart-abandon/run", responses((status = 200), (status = 403)))]
+pub async fn cart_abandon_run(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<Value>> {
+    let (reminded, cfg) = run_recovery_configured(&s).await?;
+    let body =
+        json!({ "reminded": reminded, "enabled": cfg.enabled, "idle_hours": cfg.idle_hours });
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "cart_abandon.run",
+        None,
+        u.ip.as_deref(),
+        body.clone(),
+    )
+    .await?;
+    Ok(Json(body))
 }
 
 // admin orders
@@ -835,6 +911,19 @@ pub struct NoteBody {
     pub body: String,
 }
 
+/// Staff-only order notes timeline (never returned on client/headless order views).
+#[utoipa::path(get, path = "/api/v1/admin/orders/{id}/notes", responses((status = 200), (status = 404)))]
+pub async fn admin_list_notes(
+    State(s): State<AppState>,
+    _p: crate::extract::RequirePermission<crate::extract::perms::OrdersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    s.orders().get(id).await?.ok_or(AppError::NotFound)?;
+    Ok(Json(
+        json!({ "items": sf::order_notes(&s.pool, id).await? }),
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/admin/orders/{id}/notes", request_body = NoteBody, responses((status = 200), (status = 404), (status = 422)))]
 pub async fn admin_add_note(
     State(s): State<AppState>,
@@ -845,6 +934,19 @@ pub async fn admin_add_note(
     Json(b): Json<NoteBody>,
 ) -> ApiResult<Json<Value>> {
     let nid = sf::add_order_note(&s.pool, id, u.user_id, &b.body).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "order.note_added",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "note": nid }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "order.note_added",
+        json!({ "order_id": id, "note_id": nid, "by": u.user_id }),
+    ));
     Ok(Json(json!({ "id": nid })))
 }
 
@@ -869,7 +971,10 @@ pub async fn admin_refund_order(
     if inv.status != "paid" {
         return Err(AppError::Conflict("error.order_not_paid").into());
     }
-    let cn = s.invoices().credit_note(inv.id).await?;
+    let cn = s
+        .invoices()
+        .credit_note(inv.id, &pelty_database::invoices::CreditNoteOpts::default())
+        .await?;
     sf::mark_order_refunded(&s.pool, id).await?;
     audit::record(
         &s.pool,
@@ -890,3 +995,6 @@ pub async fn admin_refund_order(
     ));
     Ok(Json(json!({ "credit_note": cn })))
 }
+        "status_history": sf::order_status_history(&s.pool, o.id).await?,
+    let cn = s.invoices().credit_note(inv.id).await?;
+    sf::mark_order_refunded(&s.pool, id, u.user_id).await?;

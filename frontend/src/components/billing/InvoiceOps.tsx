@@ -14,10 +14,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FormError } from "@/components/Field";
 import { AddLinesDialog } from "@/pages/admin/billing/BillableItems";
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { DebitNoteDialog } from "@/components/billing/DebitNotes";
 import { api, ApiError } from "@/lib/api";
@@ -28,6 +30,8 @@ import { useI18n } from "@/lib/i18n";
 
 export interface MergeCandidate { id: string; number: string | null; currency: string; total: string; due_at: string | null }
 
+export type CreditNoteMode = "full" | "lines" | "amount";
+
 /** Split selection is valid when it keeps at least one line on each side. */
 export function splitValid(selected: string[], total: number) {
   return selected.length > 0 && selected.length < total;
@@ -37,6 +41,19 @@ export function splitValid(selected: string[], total: number) {
 export function mergeValid(selected: string[], rows: MergeCandidate[]) {
   const cur = new Set(rows.filter((r) => selected.includes(r.id)).map((r) => r.currency));
   return selected.length >= 2 && cur.size === 1;
+}
+
+/** Body for POST /admin/invoices/:id/credit-note; null when the UI selection is invalid. */
+export function creditNotePayload(
+  mode: CreditNoteMode,
+  itemIds: string[],
+  amount: string,
+): { item_ids?: string[]; amount?: string } | null {
+  if (mode === "full") return {};
+  if (mode === "lines") return itemIds.length > 0 ? { item_ids: itemIds } : null;
+  const a = amount.trim();
+  if (!/^\d+(\.\d+)?$/.test(a) || !(Number(a) > 0)) return null;
+  return { amount: a };
 }
 
 function toggle(list: string[], id: string, on: boolean) {
@@ -57,12 +74,14 @@ function MenuLabel({ icon, children }: { icon: ReactNode; children: ReactNode })
  * Drafts get Edit (add lines). Issued unpaid invoices get Edit → editable draft copy.
  */
 export function InvoiceActions({
-  inv, items, pending, onRun,
+  inv, items, pending, onRun, balance,
 }: {
   inv: Invoice;
   items: InvoiceItem[];
   pending: boolean;
   onRun: (path: string, body?: unknown) => void;
+  /** Remaining invoice balance; used when applying credit. */
+  balance?: string;
 }) {
   const { t, lang } = useI18n();
   const nav = useNavigate();
@@ -70,9 +89,14 @@ export function InvoiceActions({
   const err = useErr();
   const [mergeOpen, setMergeOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
+  const [cnOpen, setCnOpen] = useState(false);
+  const [cnMode, setCnMode] = useState<CreditNoteMode>("full");
+  const [cnLines, setCnLines] = useState<string[]>([]);
+  const [cnAmount, setCnAmount] = useState("");
   const [sel, setSel] = useState<string[]>([inv.id]);
   const [lines, setLines] = useState<string[]>([]);
   const open = inv.status === "unpaid" && Number(inv.amount_paid) === 0;
+  const cnBody = creditNotePayload(cnMode, cnLines, cnAmount);
   const cands = useQuery({ queryKey: ["admin", "mergeable", inv.customer_id], enabled: mergeOpen, queryFn: () => api<{ items: MergeCandidate[] }>(`/admin/customers/${inv.customer_id}/mergeable-invoices`) });
   const done = (id: string) => { void qc.invalidateQueries({ queryKey: ["admin"] }); void nav(`/admin/invoices/${id}`); };
   const merge = useMutation({
@@ -117,7 +141,13 @@ export function InvoiceActions({
         <Button size="sm" disabled={pending} onClick={() => onRun(`/admin/invoices/${inv.id}/finalize`)}>{t("billing.finalize")}</Button>
       )}
       {canApplyCredit && (
-        <Button size="sm" variant="secondary" disabled={pending} onClick={() => onRun(`/admin/invoices/${inv.id}/apply-credit`)}>{t("credit.apply_admin")}</Button>
+        <ApplyCreditDialog
+          invoiceId={inv.id}
+          customerId={inv.customer_id}
+          currency={inv.currency}
+          balance={balance ?? inv.total}
+          trigger={<Button size="sm" variant="secondary" disabled={pending}><CoinsIcon aria-hidden />{t("credit.apply_admin")}</Button>}
+        />
       )}
 
       <div className="mx-0.5 hidden h-5 w-px bg-border sm:block" aria-hidden />
@@ -172,8 +202,8 @@ export function InvoiceActions({
               </DropdownMenuItem>
             )}
             {canCreditNote && (
-              <DropdownMenuItem disabled={pending} onSelect={() => onRun(`/admin/invoices/${inv.id}/credit-note`)}>
-                {t("billing.credit_note")}
+              <DropdownMenuItem disabled={pending} onSelect={() => { setCnMode("full"); setCnLines([]); setCnAmount(""); setCnOpen(true); }}>
+                <MenuLabel icon={<ReceiptIcon aria-hidden />}>{t("billing.credit_note")}</MenuLabel>
               </DropdownMenuItem>
             )}
             {canVoid && (
@@ -225,6 +255,49 @@ export function InvoiceActions({
           <DialogFooter><Button disabled={!splitValid(lines, items.length) || split.isPending} onClick={() => split.mutate()}>{t("invoice_ops.split")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={cnOpen} onOpenChange={setCnOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("billing.credit_note")}</DialogTitle>
+            <DialogDescription>{t("billing.credit_note_help")}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2">
+            {([
+              ["full", t("billing.credit_note_full")],
+              ["lines", t("billing.credit_note_lines")],
+              ["amount", t("billing.credit_note_amount")],
+            ] as const).map(([m, label]) => (
+              <Button key={m} type="button" size="sm" variant={cnMode === m ? "default" : "outline"} onClick={() => setCnMode(m)}>{label}</Button>
+            ))}
+          </div>
+          {cnMode === "lines" && (
+            <div className="flex flex-col gap-2">
+              {items.map((i) => (
+                <Label key={i.id} className="flex min-h-11 items-center gap-3 rounded-md border px-3 py-2 font-normal">
+                  <Checkbox checked={cnLines.includes(i.id)} onCheckedChange={(v) => setCnLines(toggle(cnLines, i.id, v === true))} />
+                  <span className="min-w-0 flex-1 break-words">{i.description}</span>
+                  <span className="tabular-nums">{formatMoney((Number(i.amount) + Number(i.tax_amount)).toFixed(4), inv.currency, lang)}</span>
+                </Label>
+              ))}
+            </div>
+          )}
+          {cnMode === "amount" && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="cn-amount">{t("billing.credit_note_amount_label")}</Label>
+              <Input id="cn-amount" inputMode="decimal" placeholder="0.00" value={cnAmount} onChange={(e) => setCnAmount(e.target.value)} />
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              disabled={!cnBody || pending}
+              onClick={() => { if (!cnBody) return; setCnOpen(false); onRun(`/admin/invoices/${inv.id}/credit-note`, cnBody); }}
+            >
+              {t("billing.credit_note_issue")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -265,10 +338,27 @@ export function InvoiceNotesCard({ invoiceId }: { invoiceId: string }) {
 /** Staff: check a customer's VAT number against VIES and store the verdict. */
 export function VatVerifyButton({ customerId }: { customerId: string }) {
   const { t, tCode } = useI18n();
+  const [last, setLast] = useState<{ valid: boolean; name: string } | null>(null);
   const m = useMutation({
-    mutationFn: () => api<{ valid: boolean; name?: string | null }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
-    onSuccess: (r) => (r.valid ? toast.success(t("vat.valid")) : toast.error(t("vat.invalid"))),
+    mutationFn: () => api<{ valid: boolean; name?: string | null; vat_number?: string }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
+    onSuccess: (r) => {
+      const name = (r.name ?? "").trim();
+      setLast({ valid: r.valid, name });
+      if (r.valid) toast.success(name ? t("vat.valid_named", { name }) : t("vat.valid"));
+      else toast.error(t("vat.invalid"));
+    },
     onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
-  return <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>{t("vat.verify")}</Button>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>
+        {m.isPending ? t("vat.verifying") : t("vat.verify")}
+      </Button>
+      {last && (
+        <span className={`text-xs ${last.valid ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>
+          {last.valid ? (last.name ? t("vat.status_valid_named", { name: last.name }) : t("vat.status_valid")) : t("vat.status_invalid")}
+        </span>
+      )}
+    </span>
+  );
 }

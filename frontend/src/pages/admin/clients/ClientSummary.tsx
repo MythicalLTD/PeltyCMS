@@ -3,8 +3,8 @@ import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { invoiceLabel } from "@/lib/billing/billing";
 import { useEffect } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, PushPinIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { ClientDocumentsPanel } from "@/components/clients/ClientDocumentsPanel";
 import { CustomerKycDialog } from "./Kyc";
@@ -15,11 +15,13 @@ import { useMe } from "@/lib/auth";
 import { WorkspaceOverview, BoundedListNotice } from "@/components/customer-workspace/WorkspaceOverview";
 import { WorkspaceActivity } from "@/components/customer-workspace/WorkspaceActivity";
 import { WorkspaceNotes } from "@/components/customer-workspace/WorkspaceNotes";
+import { StaffFollowUps } from "@/pages/admin/clients/ClientExtras";
 import { WORKSPACE_TABS, activityKey, canViewTab, effectiveAccess, selectedTab, tabSearch, workspaceKey, type CustomerWorkspace, type WorkspaceTab } from "@/lib/admin/customerWorkspace";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { BillingContactEditButton } from "@/components/billing/BillingContactEdit";
 import { ClientAccountActions } from "@/components/account/ClientAccountActions";
+import { SendCustomerEmail } from "@/components/account/SendCustomerEmail";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,6 +30,7 @@ import { api } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
+import { notePinBody, notePinPath } from "./clientNotePin";
 
 /** A keyed workspace prevents drafts, pagination, and old customer data crossing identities. */
 export function AdminClientSummaryPage() {
@@ -152,7 +155,8 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           <ResponsiveTable rows={d.credit_ledger} rowKey={(x) => x.id} columns={[
             { header: t("client.date"), cell: (x) => formatDateTime(x.created_at, lang), primary: true },
             { header: t("client.stat.credit"), cell: (x) => `${x.amount} ${x.currency}` },
-            { header: t("client.note"), cell: (x) => x.note || x.kind },
+            { header: t("credit.kind_col"), cell: (x) => tCode(`credit.kind.${x.kind}`) },
+            { header: t("credit.reason"), cell: (x) => x.note || "-" },
           ]} />
         </Replaceable></TabsContent>}
         {tab === "tickets" && access.support && <TabsContent value="tickets" className="pt-2"><Replaceable section="tab-tickets" ctx={{ customer_id: c.id, status: c.status }}>
@@ -166,8 +170,14 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         {tab === "notes" && <TabsContent value="notes" className="grid gap-2 pt-2"><Replaceable section="tab-notes" ctx={{ customer_id: c.id, status: c.status }}>
           {manage && <WorkspaceNotes customerId={c.id} />}
           {d.notes.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : d.notes.map((n) => (
-            <Card key={n.id}><CardContent className="pt-6 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-2 text-xs text-muted-foreground">{n.author ?? "-"} · {formatDateTime(n.created_at, lang)}</p></CardContent></Card>
+            <WorkspaceNoteCard key={n.id} customerId={c.id} note={n} manage={manage} lang={lang} onChanged={refresh} />
           ))}
+          {manage && (
+            <Card>
+              <CardHeader><CardTitle>{t("todos.followups")}</CardTitle></CardHeader>
+              <CardContent><StaffFollowUps customerId={c.id} compact /></CardContent>
+            </Card>
+          )}
         </Replaceable></TabsContent>}
         {tab === "chats" && access.support && <TabsContent value="chats" className="pt-2"><Replaceable section="tab-chats" ctx={{ customer_id: c.id, status: c.status }}>
           <ResponsiveTable rows={d.chats} rowKey={x => x.id} columns={[
@@ -177,6 +187,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           ]} />
         </Replaceable></TabsContent>}
         {tab === "emails" && <TabsContent value="emails" className="pt-2"><Replaceable section="tab-emails" ctx={{ customer_id: c.id, status: c.status }}>
+          {manage && <div className="mb-3 flex flex-wrap justify-end gap-2"><SendCustomerEmail customerId={c.id} onSent={() => void refresh()} /></div>}
           <ResponsiveTable rows={d.emails} rowKey={x => x.id} columns={[
             { header: t("client.date"), cell: x => formatDateTime(x.created_at, lang), primary: true },
             { header: t("client.subject"), cell: x => x.subject || tCode("workspace.kind.email") },
@@ -202,6 +213,44 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         </Replaceable></TabsContent>}
       </Tabs>
     </div>
+  );
+}
+
+function WorkspaceNoteCard({
+  customerId,
+  note,
+  manage,
+  lang,
+  onChanged,
+}: {
+  customerId: string;
+  note: { id: string; body: string; sticky: boolean; created_at: string; author: string | null };
+  manage: boolean;
+  lang: string;
+  onChanged: () => void | Promise<unknown>;
+}) {
+  const { t } = useI18n();
+  const pin = useMutation({
+    mutationFn: () => api(notePinPath(customerId, note.id), { method: "PUT", body: notePinBody(!note.sticky) }),
+    onSuccess: () => void onChanged(),
+  });
+  return (
+    <Card className={note.sticky ? "border-primary/40" : undefined}>
+      <CardContent className="pt-6 text-sm">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-2">
+            {note.sticky && <Badge variant="secondary"><PushPinIcon aria-hidden />{t("notes.pinned")}</Badge>}
+            <span>{note.author ?? "-"} · {formatDateTime(note.created_at, lang)}</span>
+          </span>
+          {manage && (
+            <Button size="icon" variant={note.sticky ? "secondary" : "ghost"} aria-label={note.sticky ? t("notes.unpin") : t("notes.sticky")} disabled={pin.isPending} onClick={() => pin.mutate()}>
+              <PushPinIcon aria-hidden />
+            </Button>
+          )}
+        </div>
+        <p className="whitespace-pre-wrap">{note.body}</p>
+      </CardContent>
+    </Card>
   );
 }
 
