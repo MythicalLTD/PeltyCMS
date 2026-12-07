@@ -20,8 +20,9 @@ Each module's server and product fields are listed on its page in the developer 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:
 
 - **cPanel / WHM** creates a real session token via the API.
-- **Virtualizor** prefers a configured `sso_url` template; otherwise it requests a one-time end-user login via `act=sso` (optional `enduser_url` when the admin API host differs from the client panel).
-- **Docker host** uses a configured `sso_url` template when set; otherwise an optional `ui_url` template (`{base_url}`, `{remote_id}`) for Portainer/Yacht-style UIs. Leave both empty to hide SSO for that server.
+- **SolusVM** (v1) mints a `client-key-login` one-time URL (`/auth.php?_a=…&_b=…`), or use a configured `sso_url` template.
+- **SolusIO / SolusVM 2** creates a one-time user token via `POST /api/v1/users/{id}/tokens` and opens `/auth/by_token/…`, or use a configured `sso_url` template.
+- **ISPConfig** opens the panel login page (`/login/`), or use a configured `sso_url` template that must include `{token}`.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
 
 ## Custom-field kit
