@@ -11,7 +11,7 @@ export interface CustomerEmailTemplate { name: string; vars: string[]; category:
 
 /** Staff Send Email picker: only templates the server marked enabled. */
 export function enabledSendable(items: CustomerEmailTemplate[]): CustomerEmailTemplate[] {
-  return items.filter((x) => x.enabled).slice().sort((a, b) => a.name.localeCompare(b.name));
+  return items.filter((x) => x.enabled).toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Move an item one step up (-1) or down (+1); out-of-range moves are no-ops. */
