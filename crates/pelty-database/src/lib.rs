@@ -227,3 +227,4 @@ pub async fn raw_execute(pool: &PgPool, sql: &str) -> Result<u64, sqlx::Error> {
         .await
         .map(|r| r.rows_affected())
 }
+pub use helpdesk::client_announcements;

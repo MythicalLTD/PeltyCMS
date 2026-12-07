@@ -305,3 +305,5 @@ impl ListQuery {
         self.status.as_deref().filter(|s| !s.is_empty())
     }
 }
+pub use helpdesk::client_announcements;
+        .merge(client_announcements::router())

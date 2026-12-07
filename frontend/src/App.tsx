@@ -444,3 +444,5 @@ export function App() {
     </>
   );
 }
+const AdminClientAnnouncementsPage = lazy(() => import("@/pages/admin/support/ClientAnnouncements").then((m) => ({ default: m.AdminClientAnnouncementsPage })));
+        <Route path="client-announcements" element={<AdminClientAnnouncementsPage />} />

@@ -18,3 +18,5 @@ pub mod ticket_macros;
 pub mod ticket_sla;
 pub mod ticket_statuses;
 pub mod tickets;
+//! Support HTTP routes: tickets (statuses, SLA, macros, attachments, AI), live chat, network status, downloads, knowledge content, client announcements and projects.
+pub mod client_announcements;

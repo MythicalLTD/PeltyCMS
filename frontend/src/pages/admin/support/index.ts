@@ -11,3 +11,4 @@ export * from "./SupportSettings";
 export * from "./TicketMacros";
 export * from "./TicketSla";
 export * from "./Tickets";
+export * from "./ClientAnnouncements";

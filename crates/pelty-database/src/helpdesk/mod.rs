@@ -19,3 +19,5 @@ pub mod ticket_statuses;
 pub mod tickets;
 pub mod tickets_service;
 pub use tickets_service::TicketService;
+//! Support repositories: tickets and their statuses/SLA/macros/attachments, live chat, satisfaction, network status, client announcements, downloads and projects.
+pub mod client_announcements;
