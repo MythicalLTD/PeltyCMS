@@ -1,8 +1,10 @@
+import type { TranslationKey } from "@/lib/i18n-core";
+
 /** Human-readable label for one order status history row. */
 export function orderStatusTransitionLabel(
   from: string | null,
   to: string,
-  t: (key: string, vars?: Record<string, string>) => string,
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
   tCode: (key: string) => string,
 ): string {
   const toLabel = tCode(`status.${to}`);
