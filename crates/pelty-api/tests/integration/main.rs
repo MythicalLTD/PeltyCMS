@@ -23,6 +23,7 @@ mod redis_shared_flow;
 
 mod add_funds_flow;
 mod addon_cron_flow;
+mod addon_dependency_flow;
 mod addon_ext_flow;
 mod addon_guide;
 mod addon_hooks_flow;

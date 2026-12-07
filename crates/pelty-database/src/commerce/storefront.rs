@@ -188,8 +188,10 @@ pub struct PreviewAddon {
     pub addon_id: Uuid,
     pub name: String,
     pub cycle: String,
+    /// Unit recurring/one-time price.
     pub amount: Decimal,
     pub setup_fee: Decimal,
+    pub quantity: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -470,8 +472,14 @@ pub async fn preview(
             q.amount,
             it.pay_amount,
         )?;
-        let extras =
-            addons::quote(&mut tx, it.product_id, &it.cycle, &currency, &it.addons).await?;
+        let extras = addons::quote_qty(
+            &mut tx,
+            it.product_id,
+            &it.cycle,
+            &currency,
+            &it.addon_qty()?,
+        )
+        .await?;
         // Tier upgrade credit, like `orders::place_full` (discounts apply to
         // the upgrade price).
         let credit = crate::tiers::credit_for(
@@ -507,7 +515,7 @@ pub async fn preview(
         bundle_total += bundle_line;
         let mut group_line = Decimal::ZERO;
         if let Some(pct) = group_pct {
-            let base = base - d + extras.iter().map(|a| a.amount).sum::<Decimal>();
+            let base = base - d + extras.iter().map(|a| a.line_amount()).sum::<Decimal>();
             group_line = coupons::line_discount("percent", pct, base, exp);
             group += group_line;
         }
@@ -533,9 +541,9 @@ pub async fn preview(
             amounts.push(q.setup_fee);
         }
         for a in &extras {
-            amounts.push(a.amount);
+            amounts.push(a.line_amount());
             if a.setup_fee > Decimal::ZERO {
-                amounts.push(a.setup_fee);
+                amounts.push(a.line_setup());
             }
         }
         lines.push(PreviewLine {
@@ -553,6 +561,7 @@ pub async fn preview(
                     cycle: a.cycle,
                     amount: a.amount,
                     setup_fee: a.setup_fee,
+                    quantity: a.quantity,
                 })
                 .collect(),
             discount: d,
@@ -632,7 +641,7 @@ pub async fn preview(
                 + l.setup_fee
                 + l.addons
                     .iter()
-                    .map(|a| a.amount + a.setup_fee)
+                    .map(|a| (a.amount + a.setup_fee) * Decimal::from(a.quantity))
                     .sum::<Decimal>()
         })
         .sum();

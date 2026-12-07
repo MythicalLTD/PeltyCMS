@@ -16,6 +16,38 @@ use uuid::Uuid;
 
 pub const MAX_ITEMS: usize = 20;
 
+/// One addon on a cart line: bare UUID (qty 1) or `{addon_id, quantity}`.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(untagged)]
+pub enum CartAddon {
+    Id(Uuid),
+    Qty {
+        addon_id: Uuid,
+        #[serde(default = "cart_addon_one")]
+        quantity: i32,
+    },
+}
+
+fn cart_addon_one() -> i32 {
+    1
+}
+
+impl CartAddon {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Self::Id(id) => *id,
+            Self::Qty { addon_id, .. } => *addon_id,
+        }
+    }
+
+    pub fn quantity(&self) -> i32 {
+        match self {
+            Self::Id(_) => 1,
+            Self::Qty { quantity, .. } => *quantity,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CartItem {
@@ -25,9 +57,10 @@ pub struct CartItem {
     #[serde(default)]
     #[schema(value_type = Object)]
     pub config: HashMap<Uuid, catalog::ConfigValue>,
-    /// Addon ids to order with this product.
+    /// Addons ordered with this parent product (WHMCS product addons).
+    /// Accepts `["uuid"]` or `[{"addon_id":"…","quantity":2}]`.
     #[serde(default)]
-    pub addons: Vec<Uuid>,
+    pub addons: Vec<CartAddon>,
     /// Custom order field values (field_id → value).
     #[serde(default)]
     #[schema(value_type = Object)]
@@ -40,6 +73,14 @@ pub struct CartItem {
     /// In-game name to deliver this line to (gift purchase).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gift_to: Option<String>,
+}
+
+impl CartItem {
+    /// Normalized addon id → quantity for quoting.
+    pub fn addon_qty(&self) -> AppResult<Vec<(Uuid, i32)>> {
+        let pairs: Vec<(Uuid, i32)> = self.addons.iter().map(|a| (a.id(), a.quantity())).collect();
+        addons::normalize_selection(&[], &pairs)
+    }
 }
 
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -226,8 +267,14 @@ pub async fn place_full(
             q.amount,
             it.pay_amount,
         )?;
-        let extras =
-            addons::quote(&mut tx, it.product_id, &it.cycle, &currency, &it.addons).await?;
+        let extras = addons::quote_qty(
+            &mut tx,
+            it.product_id,
+            &it.cycle,
+            &currency,
+            &it.addon_qty()?,
+        )
+        .await?;
         let fields = addons::check_fields(&mut tx, it.product_id, &it.fields).await?;
         // After validation so bad input stays a 422, not a stock lookup 404.
         catalog::take_stock(&mut tx, it.product_id).await?;
@@ -283,7 +330,7 @@ pub async fn place_full(
             discount += extras
                 .iter()
                 .filter(|a| a.cycle != "one_time")
-                .map(|a| coupons::line_discount(&c.kind, c.value, a.amount, exp))
+                .map(|a| coupons::line_discount(&c.kind, c.value, a.line_amount(), exp))
                 .sum::<Decimal>();
         }
         let recurring_discount = match &coupon {
@@ -305,7 +352,7 @@ pub async fn place_full(
             line_bundle = d;
         }
         if let Some((_, pct)) = &group {
-            let base = base + extras.iter().map(|a| a.amount).sum::<Decimal>() - discount;
+            let base = base + extras.iter().map(|a| a.line_amount()).sum::<Decimal>() - discount;
             let d = coupons::line_discount("percent", *pct, base, exp);
             group_total += d;
             used[idx] += d;
@@ -370,18 +417,22 @@ pub async fn place_full(
             });
         }
         for a in extras {
-            sqlx::query("INSERT INTO order_item_addons (order_item_id, addon_id, cycle, amount, setup_fee) VALUES ($1,$2,$3,$4,$5)")
-                .bind(item_id)
-                .bind(a.addon_id)
-                .bind(&a.cycle)
-                .bind(a.amount)
-                .bind(a.setup_fee)
-                .execute(&mut *tx)
-                .await
-                .map_err(db_err)?;
+            sqlx::query(
+                "INSERT INTO order_item_addons (order_item_id, addon_id, cycle, amount, setup_fee, quantity) VALUES ($1,$2,$3,$4,$5,$6)",
+            )
+            .bind(item_id)
+            .bind(a.addon_id)
+            .bind(&a.cycle)
+            .bind(a.amount)
+            .bind(a.setup_fee)
+            .bind(a.quantity)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            let qty = Decimal::from(a.quantity);
             let line = |description: String, unit_price: Decimal| NewItem {
                 description,
-                quantity: Decimal::ONE,
+                quantity: qty,
                 unit_price,
                 tax_rate: Decimal::ZERO,
                 service_id: None,
@@ -629,10 +680,12 @@ pub async fn approve(
         .await
         .map_err(db_err)?;
         // Recurring addons follow the service's renewal; one-time ones are
-        // recorded with a zero recurring amount.
+        // recorded with a zero recurring amount. Amount is unit × quantity.
         sqlx::query(
-            "INSERT INTO service_addons (id, service_id, addon_id, cycle, recurring_amount)
-             SELECT gen_random_uuid(), $1, addon_id, cycle, CASE WHEN cycle = 'one_time' THEN 0 ELSE amount END
+            "INSERT INTO service_addons (id, service_id, addon_id, cycle, recurring_amount, quantity)
+             SELECT gen_random_uuid(), $1, addon_id, cycle,
+                    CASE WHEN cycle = 'one_time' THEN 0 ELSE amount * quantity END,
+                    quantity
              FROM order_item_addons WHERE order_item_id = $2",
         )
         .bind(sid)
@@ -769,4 +822,28 @@ pub async fn items(pool: &PgPool, order_id: Uuid) -> AppResult<Vec<OrderItem>> {
     .fetch_all(pool)
     .await
     .map_err(db_err)
+}
+
+#[cfg(test)]
+mod cart_addon_tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_bare_ids_and_qty_objects() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let item: CartItem = serde_json::from_value(serde_json::json!({
+            "product_id": a,
+            "cycle": "monthly",
+            "addons": [a, {"addon_id": b, "quantity": 3}]
+        }))
+        .unwrap();
+        assert_eq!(item.addons.len(), 2);
+        assert_eq!(item.addons[0].id(), a);
+        assert_eq!(item.addons[0].quantity(), 1);
+        assert_eq!(item.addons[1].id(), b);
+        assert_eq!(item.addons[1].quantity(), 3);
+        let qty = item.addon_qty().unwrap();
+        assert!(qty.contains(&(a, 1)) && qty.contains(&(b, 3)));
+    }
 }
