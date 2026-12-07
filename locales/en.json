@@ -2910,7 +2910,7 @@
   "email.domain_transfer_failed.subject": "Transfer failed: {{domain}}",
   "email.domain_transfer_initiated.body": "Hi {{name}},\n\nThe transfer of {{domain}} has started. It can take up to 7 days.\n\nDetails: {{link}}",
   "email.domain_transfer_initiated.subject": "Transfer started: {{domain}}",
-  "email.invoice_payment_confirmation.body": "Hi {{name}},\n\nThank you, we received your payment for invoice {{invoice_number}} ({{total}}).\n\nInvoice: {{link}}",
+  "email.invoice_payment_confirmation.body": "Hi {{name}},\n\nThank you, we received your payment of {{amount_paid}} for invoice {{invoice_number}} on {{date_paid}}.\n\nMethod: {{payment_method}}\nReference: {{transaction_id}}\nInvoice total: {{total}}\nBalance: {{amount_due}}\n\nInvoice: {{link}}",
   "email.invoice_payment_confirmation.subject": "Payment received for {{invoice_number}}",
   "email.invoice_refund_confirmation.body": "Hi {{name}},\n\nA refund of {{total}} was issued for invoice {{invoice_number}}.\n\nDetails: {{link}}",
   "email.invoice_refund_confirmation.subject": "Refund for invoice {{invoice_number}}",
@@ -7595,5 +7595,8 @@
   "support.escalate_off": "Off",
   "support.escalate_hint": "Unanswered tickets awaiting staff auto-escalate once after the timeout.",
   "support.departments_escalate_hint": "Mail piping, first-response SLA, and auto-escalation timeout / target department or staff group.",
-  "error.invalid_escalation_target": "Choose a target department or staff group for auto-escalation."
+  "error.invalid_escalation_target": "Choose a target department or staff group for auto-escalation.",
+  "error.invoice_not_paid": "Only paid invoices can receive a payment confirmation.",
+  "invoice_ops.resend_payment_confirmation": "Resend payment confirmation",
+  "invoice_ops.payment_confirmation_sent": "Payment confirmation sent"
 }

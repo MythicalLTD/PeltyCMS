@@ -76,6 +76,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/invoices/{id}/credit-note", post(admin_credit_note))
         .route("/admin/invoices/{id}/debit-note", post(admin_debit_note))
         .route("/admin/invoices/{id}/payments", post(admin_record_payment))
+        .route(
+            "/admin/invoices/{id}/resend-payment-confirmation",
+            post(admin_resend_payment_confirmation),
+        )
         .route("/admin/services", get(admin_services))
         .route("/admin/services/{id}", get(admin_service))
         .route("/admin/services/{id}/action", post(admin_service_action))
@@ -1431,6 +1435,40 @@ pub async fn admin_record_payment(
     }
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
     Ok(Json(json!({ "applied": applied, "invoice": inv })))
+}
+
+/// Resend the customer invoice payment confirmation email.
+#[utoipa::path(post, path = "/api/v1/admin/invoices/{id}/resend-payment-confirmation", responses((status = 202), (status = 404), (status = 422)))]
+pub async fn admin_resend_payment_confirmation(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
+    if inv.kind != "invoice" || inv.status != "paid" {
+        return Err(AppError::Validation("error.invoice_not_paid").into());
+    }
+    if crate::mail::disabled(&s)
+        .await?
+        .iter()
+        .any(|d| d == "invoice_payment_confirmation")
+    {
+        return Err(AppError::Validation("error.email_template_disabled").into());
+    }
+    crate::event_mail::send_payment_confirmation(&s, inv.id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "invoice.payment_confirmation_resent",
+        Some(&inv.id.to_string()),
+        u.ip.as_deref(),
+        json!({ "number": inv.number }),
+    )
+    .await?;
+    Ok((
+        axum::http::StatusCode::ACCEPTED,
+        Json(json!({ "ok": true, "template": "invoice_payment_confirmation" })),
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/services", params(ListQuery), responses((status = 200), (status = 403)))]

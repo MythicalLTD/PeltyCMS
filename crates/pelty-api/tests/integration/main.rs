@@ -237,3 +237,4 @@ mod client_vat_taxid_flow;
 mod client_login_alerts_flow;
 mod pay_many_flow;
 mod ticket_dept_escalate_flow;
+mod payment_confirm_mail_flow;

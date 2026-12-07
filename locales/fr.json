@@ -2910,7 +2910,7 @@
   "email.domain_transfer_failed.subject": "Transfer failed: {{domain}}",
   "email.domain_transfer_initiated.body": "Hi {{name}},\n\nThe transfer of {{domain}} has started. It can take up to 7 days.\n\nDetails: {{link}}",
   "email.domain_transfer_initiated.subject": "Transfer started: {{domain}}",
-  "email.invoice_payment_confirmation.body": "Hi {{name}},\n\nThank you, we received your payment for invoice {{invoice_number}} ({{total}}).\n\nInvoice: {{link}}",
+  "email.invoice_payment_confirmation.body": "Hi {{name}},\n\nThank you, we received your payment of {{amount_paid}} for invoice {{invoice_number}} on {{date_paid}}.\n\nMethod: {{payment_method}}\nReference: {{transaction_id}}\nInvoice total: {{total}}\nBalance: {{amount_due}}\n\nInvoice: {{link}}",
   "email.invoice_payment_confirmation.subject": "Payment received for {{invoice_number}}",
   "email.invoice_refund_confirmation.body": "Hi {{name}},\n\nA refund of {{total}} was issued for invoice {{invoice_number}}.\n\nDetails: {{link}}",
   "email.invoice_refund_confirmation.subject": "Refund for invoice {{invoice_number}}",
@@ -7588,5 +7588,8 @@
   "support.escalate_off": "Désactivé",
   "support.escalate_hint": "Les tickets sans réponse en attente du personnel s’escaladent une fois après le délai.",
   "support.departments_escalate_hint": "Piping e-mail, SLA de première réponse et auto-escalade (délai / département ou groupe).",
-  "error.invalid_escalation_target": "Choisissez un département ou un groupe du personnel cible pour l’auto-escalade."
+  "error.invalid_escalation_target": "Choisissez un département ou un groupe du personnel cible pour l’auto-escalade.",
+  "error.invoice_not_paid": "Only paid invoices can receive a payment confirmation.",
+  "invoice_ops.resend_payment_confirmation": "Resend payment confirmation",
+  "invoice_ops.payment_confirmation_sent": "Payment confirmation sent"
 }

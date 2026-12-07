@@ -391,3 +391,36 @@ pub fn invoice_payment_url(public_url: &str, invoice_id: Uuid) -> String {
             invoice_payment_url("https://billing.example/", iid),
             "https://billing.example/invoices/00000000-0000-0000-0000-0000000000ab/pay"
             "quote.accepted",
+/// Queue the customer payment confirmation (WHMCS "Invoice Payment Confirmation").
+/// Used by `invoice.paid` and admin resend.
+pub async fn send_payment_confirmation(
+    s: &AppState,
+    invoice_id: Uuid,
+) -> pelty_core::AppResult<()> {
+        "invoice_payment_confirmation",
+        &serde_json::json!({ "invoice_id": invoice_id }),
+        "invoice_payment_confirmation" => {
+            let r = q::invoice_receipt(pool, iid).await?;
+                Some((c, n, total, paid, due, inv_date, paid_date, method, txn)) => {
+                        ("invoice_date".into(), inv_date.unwrap_or_default()),
+                        ("date_paid".into(), paid_date.unwrap_or_default()),
+                        ("amount_paid".into(), money(&paid)),
+                        ("payment_method".into(), method),
+                        ("transaction_id".into(), txn),
+                        ("total".into(), money(&total)),
+                        ("amount_due".into(), money(&due)),
+        "invoice_created" | "invoice_refund_confirmation" => {
+    let locale = locale
+        .filter(|l| s.i18n.has(l))
+        .unwrap_or_else(|| s.cfg.default_locale.clone());
+        let d = pelty_notifications::template::def("invoice_payment_confirmation").unwrap();
+        for v in [
+            "amount_paid",
+            "payment_method",
+            "transaction_id",
+            "date_paid",
+            "invoice_date",
+            "amount_due",
+            assert!(d.vars.contains(&v), "missing {v}");
+            pelty_notifications::template::category("invoice_payment_confirmation"),
+            "invoice"

@@ -262,3 +262,9 @@ pub async fn set_enabled(
     .await?;
     Ok(Json(json!({ "name": name, "enabled": b.enabled })))
 }
+                "invoice_date" => "2026-11-01".into(),
+                "date_paid" => "2026-11-15".into(),
+                "amount_paid" => "49.00 EUR".into(),
+                "payment_method" => "stripe".into(),
+                "transaction_id" => "ch_example_123".into(),
+                "amount_due" => "0.00 EUR".into(),

@@ -296,7 +296,20 @@ pub const TEMPLATES: &[TemplateDef] = &[
     },
     TemplateDef {
         name: "invoice_payment_confirmation",
-        vars: &["name", "invoice_number", "total", "link", "company"],
+        // WHMCS-parity receipt fields: last payment amount/method/ref + dates + balance.
+        vars: &[
+            "name",
+            "invoice_number",
+            "invoice_date",
+            "date_paid",
+            "amount_paid",
+            "payment_method",
+            "transaction_id",
+            "total",
+            "amount_due",
+            "link",
+            "company",
+        ],
     },
     TemplateDef {
         name: "invoice_second_overdue",
@@ -566,6 +579,30 @@ mod tests {
                 let key = format!("email.name.{}", t.name);
                 assert!(map.contains_key(&key), "{loc}.json is missing {key}");
             }
+        }
+    }
+
+    #[test]
+    fn payment_confirmation_defaults_use_only_declared_vars() {
+        for loc in ["en", "ro"] {
+            let path = format!("{}/../../locales/{loc}.json", env!("CARGO_MANIFEST_DIR"));
+            let raw = std::fs::read_to_string(&path).expect("locale file");
+            let map: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_str(&raw).expect("locale json");
+            let d = def("invoice_payment_confirmation").unwrap();
+            for part in ["subject", "body"] {
+                let key = format!("email.invoice_payment_confirmation.{part}");
+                let text = map[&key].as_str().unwrap();
+                assert!(
+                    unknown_vars(text, d).is_empty(),
+                    "{loc} {key} has {:?}",
+                    unknown_vars(text, d)
+                );
+            }
+            assert!(map["email.invoice_payment_confirmation.body"]
+                .as_str()
+                .unwrap()
+                .contains("{{payment_method}}"));
         }
     }
     fn v(p: &[(&str, &str)]) -> BTreeMap<String, String> {
