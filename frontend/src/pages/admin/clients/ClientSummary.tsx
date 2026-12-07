@@ -1,15 +1,17 @@
 import { VerifySecurityAnswerCard } from "@/components/account/SecurityQuestions";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { invoiceLabel } from "@/lib/billing/billing";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/lib/auth";
+import { SelectField } from "@/components/SelectField";
 
 import { WorkspaceOverview, BoundedListNotice } from "@/components/customer-workspace/WorkspaceOverview";
 import { WorkspaceActivity } from "@/components/customer-workspace/WorkspaceActivity";
@@ -20,10 +22,10 @@ import { CreditDialog } from "@/components/billing/CreditDialog";
 import { BillingContactEditButton } from "@/components/billing/BillingContactEdit";
 import { ClientAccountActions } from "@/components/account/ClientAccountActions";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
@@ -73,6 +75,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
               <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
             </CardContent>
           </Card>
+          <PreferredLanguageCard key={`${c.owner_user_id ?? "none"}:${c.locale ?? ""}`} customerId={c.id} locale={c.locale ?? null} hasLogin={!!c.owner_user_id} manage={manage} />
           {manage && <VerifySecurityAnswerCard customerId={c.id} />}
           <Card><CardHeader><CardTitle>{t("client.tab.notes")}</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm">
@@ -199,6 +202,45 @@ function CustomerWorkspacePage({ id }: { id: string }) {
 }
 
 interface SubAccountRow { id: string; email: string; name: string; permissions: string[]; created_at: string }
+
+/** Preferred language for mail/PDF/client area (owner user.locale). */
+function PreferredLanguageCard({ customerId, locale, hasLogin, manage }: { customerId: string; locale: string | null; hasLogin: boolean; manage: boolean }) {
+  const { t, tCode, languages } = useI18n();
+  const qc = useQueryClient();
+  const current = locale && languages.some((l) => l.code === locale) ? locale : (languages[0]?.code ?? "en");
+  const [value, setValue] = useState(current);
+  const save = useMutation({
+    mutationFn: (next: string) => api(`/admin/customers/${customerId}`, { method: "PATCH", body: { locale: next } }),
+    onSuccess: () => {
+      toast.success(t("common.saved"));
+      void qc.invalidateQueries({ queryKey: workspaceKey(customerId) });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const label = languages.find((l) => l.code === (locale ?? current))?.name ?? locale ?? t("clients.default");
+  return (
+    <Card data-testid="preferred-language">
+      <CardHeader>
+        <CardTitle>{t("clients.language")}</CardTitle>
+        <CardDescription>{t("clients.language_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!hasLogin ? (
+          <p className="text-sm text-muted-foreground">{t("clients.language_none")}</p>
+        ) : manage && languages.length > 0 ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
+              <SelectField id="cust-lang" label={t("clients.language")} value={value} onChange={setValue} options={languages.map((l) => ({ value: l.code, label: l.name }))} />
+            </div>
+            <Button type="button" disabled={save.isPending || value === (locale ?? current)} onClick={() => save.mutate(value)}>{t("common.save")}</Button>
+          </div>
+        ) : (
+          <p className="text-sm" data-testid="preferred-language-value">{label}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 /** WHMCS "Users": client sub-accounts with their own login and granted areas. */
 function SubAccountsCard({ customerId }: { customerId: string }) {

@@ -1,17 +1,17 @@
 //! Quote PDF download (client: own sent/decided quotes; staff: any), rendered
 //! with the same branded layout as invoices.
+use crate::AppState;
 use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
+use crate::extract::{CurrentUser, RequirePermission, perms};
 use crate::pdf::{self, InvoiceDoc, Line};
 use crate::routes::customers::customer_of;
-use crate::AppState;
+use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 use pelty_core::AppError;
-use pelty_database::{branding, overdue, quotes};
+use pelty_database::{branding, quotes};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -113,11 +113,7 @@ fn respond(q: &quotes::Quote, bytes: Vec<u8>) -> Response {
 }
 
 async fn locale_for(s: &AppState, cid: Uuid) -> ApiResult<String> {
-    Ok(overdue::recipient(&s.pool, cid)
-        .await?
-        .and_then(|r| r.2)
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone()))
+    Ok(crate::mail::customer_locale(s, cid).await?)
 }
 
 #[utoipa::path(get, path = "/api/v1/client/quotes/{id}/pdf", responses((status = 200, content_type = "application/pdf"), (status = 404)))]

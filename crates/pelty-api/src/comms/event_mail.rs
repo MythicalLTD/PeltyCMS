@@ -139,9 +139,7 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
     let Some((to, name, locale)) = pelty_database::overdue::recipient(pool, c).await? else {
         return Ok(());
     };
-    let locale = locale
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::resolve_locale(s, locale);
     let mut v: crate::mail::Vars = extra.into_iter().collect();
     v.insert("name".into(), name);
     crate::mail::enqueue(s, tpl, &locale, &to, v).await

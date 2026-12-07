@@ -11,7 +11,7 @@ vi.mock("@/lib/addons/plugins", () => ({ usePluginRenderSlots: () => [] }));
 vi.mock("@/lib/i18n", async () => {
   const { default: messages } = await import("../../../../../locales/en.json");
   const translate = (key: string) => (messages as Record<string, string>)[key] ?? key;
-  return { useI18n: () => ({ lang: "en", t: translate, tCode: translate }) };
+  return { useI18n: () => ({ lang: "en", languages: [{ code: "en", name: "English" }, { code: "ro", name: "Română" }], t: translate, tCode: translate }) };
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -19,7 +19,7 @@ Element.prototype.scrollIntoView ??= () => {};
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
 
 function workspace(id = "c1", manage = false): CustomerWorkspace {
-  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z" };
+  const customer = { id, email: `${id}@example.test`, first_name: id === "c1" ? "Ada" : "Grace", last_name: "Customer", organization: "Example", status: "active", currency: "USD", phone: "123", address_line1: "Street", address_line2: "", city: "City", region: "", postal_code: "123", country: "US", tax_id: "", created_at: "2026-01-01T00:00:00Z", owner_user_id: "u1", locale: "ro" };
   return {
     customer, access: { finance: false, services: false, support: false, operations: false, audit: false, manage_customer: manage },
     counts: { services_active: null, services_total: null, domains_total: null, tickets_open: null },
@@ -218,5 +218,23 @@ describe("unified customer workspace", () => {
     expect(screen.getAllByText("12.34 EUR").length).toBeGreaterThan(0);
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getAllByRole("link").some(link => link.getAttribute("href") === "/admin/invoices/i")).toBe(true);
+  });
+  it("shows preferred language on the profile tab and lets managers change it", async () => {
+    const data = workspace("c1", true);
+    const { fetcher } = mount(data, ["customers.manage"], "/admin/customers/c1?tab=summary");
+    await screen.findByTestId("preferred-language");
+    expect(screen.getByLabelText("Language")).toBeTruthy();
+    fireEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    fireEvent.click(await screen.findByRole("option", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetcher.mock.calls.some(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH")).toBe(true));
+    const patch = fetcher.mock.calls.find(([u, init]) => String(u).includes("/admin/customers/c1") && init?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ locale: "en" });
+  });
+  it("shows preferred language read-only without manage access", async () => {
+    mount(workspace(), ["customers.read"], "/admin/customers/c1?tab=summary");
+    await screen.findByTestId("preferred-language-value");
+    expect(screen.getByTestId("preferred-language-value").textContent).toMatch(/Română|ro/);
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 });

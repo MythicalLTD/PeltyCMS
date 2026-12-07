@@ -67,6 +67,7 @@ mod client_extras_flow;
 mod client_group_pricing;
 mod client_group_rules_flow;
 mod client_groups_flow;
+mod client_language_flow;
 mod client_search_flow;
 mod config_options_flow;
 mod content_flow;

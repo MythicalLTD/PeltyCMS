@@ -1,8 +1,8 @@
 //! Customer credit balance: client view + apply to invoice, staff adjust.
-use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
-use crate::routes::customers::customer_of;
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::customers::customer_of;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -11,7 +11,7 @@ use pelty_database::{audit, credit};
 use pelty_extensions::events::DomainEvent;
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -252,11 +252,7 @@ pub async fn client_add_funds(
     Json(b): Json<AddFundsBody>,
 ) -> ApiResult<Json<Value>> {
     let cid = customer_of(&s, &u).await?;
-    let locale = pelty_database::overdue::recipient(&s.pool, cid)
-        .await?
-        .and_then(|r| r.2)
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::customer_locale(&s, cid).await?;
     let id = add_funds::create(
         &s.pool,
         cid,

@@ -1,9 +1,9 @@
 //! Customer profiles. `/client/*` is always scoped to the caller's own
 //! customer record; `/admin/customers*` requires `customers.manage`.
-use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
-use crate::routes::{paged, ListQuery};
 use crate::AppState;
+use crate::error::ApiResult;
+use crate::extract::{CurrentUser, RequirePermission, perms};
+use crate::routes::{ListQuery, paged};
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -11,7 +11,7 @@ use pelty_core::AppError;
 use pelty_database::audit;
 use pelty_database::customers::{self, Profile};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -356,7 +356,7 @@ pub async fn admin_create(
             let pw = match (login, b.password.as_deref()) {
                 ("password", Some(p)) if !p.is_empty() => p.to_string(),
                 ("password", _) => {
-                    return Err(AppError::Validation("error.password_required").into())
+                    return Err(AppError::Validation("error.password_required").into());
                 }
                 _ => format!("{}aA1!", pelty_auth::token::generate()),
             };
@@ -455,6 +455,8 @@ pub struct AdminUpdate {
     pub status: Option<String>,
     pub notes: Option<String>,
     pub tax_exempt: Option<bool>,
+    /// Owner preferred language (`null` / omitted leaves it unchanged; `""` clears).
+    pub locale: Option<String>,
     #[serde(flatten)]
     pub profile: Profile,
 }
@@ -467,6 +469,11 @@ pub async fn admin_update(
     Json(mut b): Json<AdminUpdate>,
 ) -> ApiResult<Json<Value>> {
     b.profile.validate()?;
+    if let Some(l) = b.locale.as_deref().filter(|l| !l.is_empty()) {
+        if !s.i18n.has(l) {
+            return Err(AppError::Validation("error.invalid_locale").into());
+        }
+    }
     let profile = pre_profile(&s, Some(id), std::mem::take(&mut b.profile), true).await?;
     s.clients()
         .update_profile(id, &profile)
@@ -481,13 +488,29 @@ pub async fn admin_update(
     )
     .await?
     .ok_or(AppError::NotFound)?;
+    if let Some(raw) = b.locale.as_ref() {
+        let Some(owner) = c.owner_user_id else {
+            return Err(AppError::Validation("error.customer_no_login").into());
+        };
+        let locale = raw.trim();
+        pelty_database::users::set_locale(
+            &s.pool,
+            owner,
+            if locale.is_empty() {
+                None
+            } else {
+                Some(locale)
+            },
+        )
+        .await?;
+    }
     pelty_database::audit::record(
         &s.pool,
         Some(u.user_id),
         "customer.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status }),
+        json!({ "status": b.status, "locale": b.locale }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
