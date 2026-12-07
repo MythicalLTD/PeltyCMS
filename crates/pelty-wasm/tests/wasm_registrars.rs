@@ -364,9 +364,12 @@ mod registrars {
             assert!(reqs.last().unwrap().body.contains("SET_DNS_ZONE"));
         }
         t.push(200, r#"<item key="is_success">1</item>"#);
-        r.set_nameservers("pelty.org", &["ns1.pelty.org".into(), "ns2.pelty.org".into()])
-            .await
-            .unwrap();
+        r.set_nameservers(
+            "pelty.org",
+            &["ns1.pelty.org".into(), "ns2.pelty.org".into()],
+        )
+        .await
+        .unwrap();
         {
             let reqs = t.requests();
             let body = &reqs.last().unwrap().body;
