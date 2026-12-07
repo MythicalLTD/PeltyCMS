@@ -470,3 +470,6 @@ export function VatVerifyButton({ customerId }: { customerId: string }) {
     mutationFn: () => api<{ valid: boolean; name?: string | null }>(`/admin/customers/${customerId}/vat/verify`, { method: "POST" }),
     onSuccess: (r) => (r.valid ? toast.success(t("vat.valid")) : toast.error(t("vat.invalid"))),
   return <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={m.isPending} onClick={() => m.mutate()}>{t("vat.verify")}</Button>;
+  NotePencilIcon, ReceiptIcon, ScissorsIcon,
+  const { t, lang } = useI18n();
+  const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote);

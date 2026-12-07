@@ -20,6 +20,11 @@ export type CreditAction = "add" | "remove";
 
 export const CREDIT_REASON_MAX = 500;
 
+/** WHMCS-style staff adjustment: add or remove a positive amount with a reason. */
+export type CreditAction = "add" | "remove";
+
+export const CREDIT_REASON_MAX = 500;
+
 const DEC = /^-?\d+(\.\d+)?$/;
 const POS = /^\d+(?:\.\d+)?$/;
 

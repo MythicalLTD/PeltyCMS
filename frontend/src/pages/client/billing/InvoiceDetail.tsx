@@ -310,3 +310,15 @@ import { useState } from "react";
           {snapVat ? <p>{t("billing.vat_number")}: <span className="font-mono">{snapVat}</span></p> : null}
           {snapTax ? <p>{t("profile.tax_id")}: <span className="font-mono">{snapTax}</span></p> : null}
   const usable = applicable(creditIn(credit.data, inv.currency), data.balance);
+import { CreditCardIcon, FilePdfIcon } from "@phosphor-icons/react";
+      {(d.invoice.reverse_charge || d.invoice.tax_inclusive) && (
+  const usable = data ? applicable(creditIn(credit.data, inv.currency), data.balance) : "0";
+          <CardContent className="flex flex-col gap-2 [&_button]:min-h-11 sm:[&_button]:min-h-9">
+            {usable !== "0" && (
+              <ApplyCreditDialog
+                scope="client"
+                invoiceId={inv.id}
+                currency={inv.currency}
+                balance={data.balance}
+              />
+            <Button asChild data-testid="pay-link"><Link to={`/invoices/${inv.id}/pay`}><CreditCardIcon aria-hidden />{t("billing.pay")}</Link></Button>

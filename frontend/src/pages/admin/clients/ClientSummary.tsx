@@ -449,3 +449,4 @@ import { notePinBody, notePinPath, sortNotesByPin } from "@/lib/admin/clientNote
   const pinnedNotes = notesSorted.filter((n) => n.sticky);
               {pinnedNotes.length === 0 ? <span className="text-muted-foreground">-</span> : pinnedNotes.map((n) => <p key={n.id} className="whitespace-pre-wrap rounded-md border p-2">{n.body}</p>)}
           {notesSorted.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : notesSorted.map((n) => (
+            { header: t("billing.number"), cell: (x) => x.invoice_id ? <Link className="hover:underline font-mono text-xs" to={`/admin/invoices/${x.invoice_id}`}>{x.invoice_id.slice(0, 8)}</Link> : "-" },
