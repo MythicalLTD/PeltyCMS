@@ -47,13 +47,21 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
     .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = call(&app, "PUT", "/api/v1/admin/settings/overdue", Some(json!({
-        "enabled": true, "reminder_days": [7, 1], "late_fee_days": 3, "late_fee_fixed": "5.00", "late_fee_percent": "10", "suspend_days": 10
+        "enabled": true, "reminder_days": [7, 1], "late_fee_days": 3, "late_fee_fixed": "5.00", "late_fee_percent": "10",
+        "late_fee_minimum": "0", "suspend_days": 10
     })), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["reminder_days"], json!([1, 7]));
-    assert_eq!(r.body["first_overdue_days"], 1);
-    assert_eq!(r.body["second_overdue_days"], 7);
-    assert_eq!(r.body["third_overdue_days"], 0);
+    assert_eq!(r.body["late_fee_minimum"], "0");
+    let bad_min = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/overdue",
+        Some(json!({"enabled": true, "late_fee_minimum": "-1"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(bad_min.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // An order: unpaid invoice linked to an (activated) service.
     let (pid, oid, ch) = seed_product(&app, &admin).await;
@@ -132,19 +140,10 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
     let r = run(0).await.unwrap();
     assert!(!r.reminders.iter().any(|m| m.invoice_id == inv));
 
-    // Day 1: first overdue notice, exactly once.
+    // Day 1: one reminder, exactly once.
     let r = run(1).await.unwrap();
     let m: Vec<_> = r.reminders.iter().filter(|m| m.invoice_id == inv).collect();
-    assert_eq!(
-        (
-            m.len(),
-            m[0].days_overdue,
-            m[0].balance,
-            m[0].notice,
-            m[0].threshold_days
-        ),
-        (1, 1, total, 1, 1)
-    );
+    assert_eq!((m.len(), m[0].days_overdue, m[0].balance), (1, 1, total));
     assert!(!run(1)
         .await
         .unwrap()
@@ -158,22 +157,22 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         .iter()
         .any(|m| m.invoice_id == inv));
 
-    // Day 3: a separate late-fee invoice of 5.00 + 10%, charged once.
+    // Day 3: a late-fee debit note of 5.00 + 10%, charged once (WHMCS parity).
     let r = run(3).await.unwrap();
     let f: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
     assert_eq!(f.len(), 1);
     let expect = pelty_billing::math::round(Decimal::from(5) + total / Decimal::from(10), 2);
     assert_eq!(f[0].amount, expect);
     let fee = f[0].fee_invoice_id;
-    let (ft, fs, fk): (Decimal, String, String) =
-        sqlx::query_as("SELECT total, status, kind FROM invoices WHERE id = $1")
+    let (ft, fs, fk, credit_for): (Decimal, String, String, Option<Uuid>) =
+        sqlx::query_as("SELECT total, status, kind, credit_for FROM invoices WHERE id = $1")
             .bind(fee)
             .fetch_one(pool)
             .await
             .unwrap();
     assert_eq!(
-        (ft, fs.as_str(), fk.as_str()),
-        (expect, "unpaid", "invoice")
+        (ft, fs.as_str(), fk.as_str(), credit_for),
+        (expect, "unpaid", "debit_note", Some(inv))
     );
     let orig: Decimal = sqlx::query_scalar("SELECT total FROM invoices WHERE id = $1")
         .bind(inv)
@@ -189,32 +188,66 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         .any(|f| f.invoice_id == inv));
     assert_eq!(status().await.0, "active");
 
-    // Day 10 (via the job + side effects): second overdue notice and suspension.
+    // Client invoice detail exposes the late-fee debit note linkage.
+    let detail = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/invoices/{inv}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(detail.status, StatusCode::OK, "{:?}", detail.body);
+    assert_eq!(detail.body["late_fee"]["id"], fee.to_string());
+    assert_eq!(detail.body["late_fee"]["kind"], "debit_note");
+    let fee_detail = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/invoices/{fee}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(fee_detail.status, StatusCode::OK, "{:?}", fee_detail.body);
+    assert_eq!(fee_detail.body["late_fee_for"]["id"], inv.to_string());
+    assert_eq!(fee_detail.body["related"]["id"], inv.to_string());
+
+    // Day 10 (via the job + side effects): 7-day reminder and suspension.
     let res = pelty_api::overdue::run(&st, due + Duration::days(10))
         .await
         .unwrap();
     assert!(res["suspended"].as_u64().unwrap() >= 1);
     assert_eq!(status().await, ("suspended".into(), "overdue".into()));
-    let mails = mails_to(&st, &alice.email).await;
+    // Suspend mail is event-driven (`emit` is async); poll briefly.
+    let mut mails = Vec::new();
+    for _ in 0..100 {
+        mails = mails_to(&st, &alice.email).await;
+        if mails
+            .iter()
+            .any(|m| m.subject.to_lowercase().contains("suspend"))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let reminders = mails
         .iter()
         .filter(|m| m.subject.contains("overdue"))
         .count();
-    assert_eq!(
-        reminders, 1,
-        "only the job run mails (the day-7 second notice)"
-    );
-    assert!(
-        mails.iter().any(|m| m.subject.contains("Second notice")),
-        "second overdue template: {:?}",
-        mails.iter().map(|m| &m.subject).collect::<Vec<_>>()
-    );
+    assert_eq!(reminders, 1, "only the job run mails (the day-7 reminder)");
     assert!(
         mails
             .iter()
             .any(|m| m.subject.to_lowercase().contains("suspend")),
         "{:?}",
         mails.iter().map(|m| &m.subject).collect::<Vec<_>>()
+    );
+    assert!(
+        mails
+            .iter()
+            .any(|m| m.text.contains("unpaid overdue invoice")),
+        "overdue reason should be localized in the body: {:?}",
+        mails.iter().map(|m| &m.text).collect::<Vec<_>>()
     );
     // The fee invoice itself is never reminded/fined/suspended for.
     let again = pelty_database::overdue::run_overdue(pool, due + Duration::days(40))
@@ -289,3 +322,27 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
             || pelty_api::overdue::schedule(&st).await.unwrap().is_none()
     );
 }
+        "enabled": true, "reminder_days": [7, 1], "late_fee_days": 3, "late_fee_fixed": "5.00", "late_fee_percent": "10", "suspend_days": 10
+    assert_eq!(r.body["first_overdue_days"], 1);
+    assert_eq!(r.body["second_overdue_days"], 7);
+    assert_eq!(r.body["third_overdue_days"], 0);
+    // Day 1: first overdue notice, exactly once.
+        (
+            m.len(),
+            m[0].days_overdue,
+            m[0].balance,
+            m[0].notice,
+            m[0].threshold_days
+        ),
+        (1, 1, total, 1, 1)
+    // Day 3: a separate late-fee invoice of 5.00 + 10%, charged once.
+    let (ft, fs, fk): (Decimal, String, String) =
+        sqlx::query_as("SELECT total, status, kind FROM invoices WHERE id = $1")
+        (ft, fs.as_str(), fk.as_str()),
+        (expect, "unpaid", "invoice")
+    // Day 10 (via the job + side effects): second overdue notice and suspension.
+    let mails = mails_to(&st, &alice.email).await;
+        reminders, 1,
+        "only the job run mails (the day-7 second notice)"
+        mails.iter().any(|m| m.subject.contains("Second notice")),
+        "second overdue template: {:?}",

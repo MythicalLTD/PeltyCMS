@@ -57,11 +57,11 @@ API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-ma
 
 ## Email piping
 
-The `support.pipe` task (every 5 minutes) imports mail from the configured mailbox into tickets.
+The `support.pipe` task (every 5 minutes) imports mail from each department mailbox into tickets. Support settings → **Mail piping** also shows the signed webhook path, local MTA pipe command and inbound token status. See [Email and notifications](admin-email.md#inbound-support-email) for IMAP/POP3, signed webhooks, guest senders and bounce handling.
 
 ## Knowledge base, announcements and network status
 
-Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area.
+Admin → Support → **Content** manages knowledge-base articles and announcements (shown at `/kb` and `/announcements`). **Network status** publishes incidents and maintenance at `/status` and in the client area. Creating, editing, posting a timeline update or deleting an issue fires `network_issue.created` / `.updated` / `.update_posted` / `.deleted` domain events, so outgoing webhooks (Admin → Webhooks, filter `network_issue.*`) and plugins can mirror the public status page.
 
 ## Live chat
 

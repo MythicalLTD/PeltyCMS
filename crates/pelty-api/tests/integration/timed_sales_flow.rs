@@ -179,6 +179,78 @@ async fn sales_discount_preview_and_first_invoice() {
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(cart(products[0].clone()).await["sale_discount"], "2.00");
 
+    // Admin list includes scheduled + disabled; update renames; delete 404s.
+    let listed = call(&app, "GET", "/api/v1/admin/sales", None, &admin.h()).await;
+    assert_eq!(listed.status, StatusCode::OK, "{:?}", listed.body);
+    let names: Vec<&str> = listed.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["name"].as_str())
+        .collect();
+    assert!(
+        names.iter().any(|n| n.contains(&format!("Group {tag}")))
+            && names.contains(&"Soon")
+            && names.contains(&"Off"),
+        "{names:?}"
+    );
+    let renamed = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/sales/{best}"),
+        Some(json!({
+            "name": format!("Best renamed {tag}"),
+            "percent": "25",
+            "product_ids": [products[0]],
+            "starts_at": at(-Duration::hours(1)),
+            "ends_at": at(Duration::days(1)),
+            "enabled": false
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{:?}", renamed.body);
+    assert_eq!(
+        renamed.body["name"],
+        format!("Best renamed {tag}"),
+        "{:?}",
+        renamed.body
+    );
+    let missing = uuid::Uuid::new_v4();
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/admin/sales/{missing}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let gone = call(
+        &app,
+        "DELETE",
+        &format!("/api/v1/admin/sales/{best}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(gone.status, StatusCode::OK, "{:?}", gone.body);
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/admin/sales/{best}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+
     // Module off: no discount anywhere.
     reset_modules(&st).await;
     assert_eq!(cart(products[0].clone()).await["sale_discount"], "0");

@@ -4,16 +4,21 @@
 //! is logged and ignored (fail-open) so an outage never blocks sales.
 use crate::trusted_proxy::RequestSignals;
 use crate::AppState;
+use base64::Engine;
 use ipnet::IpNet;
 use pelty_core::AppResult;
 use pelty_database::fraud::{self, Facts, FraudSettings};
+use pelty_payments::{HttpRequestSpec, HttpTransport};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::json;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use uuid::Uuid;
+
+/// Public MaxMind minFraud Score API (used when provider is `maxmind` and no URL is set).
+pub const DEFAULT_MAXMIND_SCORE_URL: &str = "https://minfraud.maxmind.com/minfraud/v2.0/score";
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -42,11 +47,15 @@ pub trait FraudHook: Send + Sync {
     fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<Vec<Hit>, String>>;
 }
 
-/// External fraud network (MaxMind / FraudLabs / custom) over HTTPS.
-/// Configure via Admin → Security → Fraud (`http_hook_url` / `http_hook_key`).
+/// External fraud network (MaxMind minFraud / FraudLabs / custom) over the
+/// shared [`HttpTransport`] (same convention as VIES / exchange rates).
+/// Configure via Admin → Fraud (`http_hook_*` settings).
 pub struct HttpFraudHook {
     pub url: String,
     pub api_key: String,
+    /// `custom` or `maxmind`.
+    pub provider: String,
+    pub transport: Arc<RwLock<Arc<dyn HttpTransport>>>,
 }
 
 impl FraudHook for HttpFraudHook {
@@ -55,77 +64,152 @@ impl FraudHook for HttpFraudHook {
     }
     fn check<'a>(&'a self, ctx: &'a OrderContext) -> BoxFuture<'a, Result<Vec<Hit>, String>> {
         Box::pin(async move {
-            let client = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(8))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|e| e.to_string())?;
-            let body = json!({
-                "order_id": ctx.order_id,
-                "customer_id": ctx.customer_id,
-                "ip": ctx.ip,
-                "total": ctx.total.to_string(),
+            let spec = build_http_fraud_request(&self.provider, &self.url, &self.api_key, ctx)?;
+            let transport = self
+                .transport
+                .read()
+                .map_err(|_| "fraud http transport lock".to_string())?
+                .clone();
+            let (status, body) = transport.send(spec).await?;
+            if !(200..300).contains(&status) {
+                return Err(format!("HTTP {status}"));
+            }
+            parse_http_fraud_response(&self.provider, &body)
+        })
+    }
+}
+
+/// Build the outbound request for the configured HTTP fraud provider.
+pub fn build_http_fraud_request(
+    provider: &str,
+    url: &str,
+    api_key: &str,
+    ctx: &OrderContext,
+) -> Result<HttpRequestSpec, String> {
+    let mut headers = vec![("content-type".into(), "application/json".into())];
+    let body = if provider == "maxmind" {
+        if !api_key.is_empty() {
+            let token = base64::engine::general_purpose::STANDARD.encode(api_key.as_bytes());
+            headers.push(("authorization".into(), format!("Basic {token}")));
+        }
+        let amount: f64 = ctx
+            .total
+            .to_string()
+            .parse()
+            .map_err(|_| "invalid order total".to_string())?;
+        json!({
+            "device": { "ip_address": ctx.ip },
+            "email": { "address": ctx.email },
+            "billing": { "country": ctx.country },
+            "order": {
+                "amount": amount,
                 "currency": ctx.currency,
-                "country": ctx.country,
-                "email": ctx.email,
+            },
+            "custom_inputs": {
+                "order_id": ctx.order_id.to_string(),
+                "customer_id": ctx.customer_id.to_string(),
                 "geo_country": ctx.geo_country,
+            }
+        })
+        .to_string()
+    } else {
+        if !api_key.is_empty() {
+            headers.push(("authorization".into(), format!("Bearer {api_key}")));
+        }
+        json!({
+            "order_id": ctx.order_id,
+            "customer_id": ctx.customer_id,
+            "ip": ctx.ip,
+            "total": ctx.total.to_string(),
+            "currency": ctx.currency,
+            "country": ctx.country,
+            "email": ctx.email,
+            "geo_country": ctx.geo_country,
+        })
+        .to_string()
+    };
+    Ok(HttpRequestSpec {
+        method: "POST",
+        url: url.to_string(),
+        headers,
+        body,
+    })
+}
+
+/// Parse a custom JSON scorer or MaxMind minFraud Score response into hits.
+pub fn parse_http_fraud_response(provider: &str, body: &str) -> Result<Vec<Hit>, String> {
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("bad JSON: {e}"))?;
+    if provider == "maxmind" {
+        let risk = v
+            .get("risk_score")
+            .and_then(|s| s.as_f64())
+            .or_else(|| {
+                v.get("risk_score")
+                    .and_then(|s| s.as_u64())
+                    .map(|n| n as f64)
             })
-            .to_string();
-            let mut req = client
-                .post(&self.url)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body);
-            if !self.api_key.is_empty() {
-                req = req.bearer_auth(&self.api_key);
-            }
-            let resp = req.send().await.map_err(|e| e.to_string())?;
-            if !resp.status().is_success() {
-                return Err(format!("HTTP {}", resp.status()));
-            }
-            let body = resp.text().await.map_err(|e| e.to_string())?;
-            let v: serde_json::Value =
-                serde_json::from_str(&body).map_err(|e| format!("bad JSON: {e}"))?;
-            if let Some(arr) = v.get("hits").and_then(|h| h.as_array()) {
-                let mut out = Vec::new();
-                for h in arr {
-                    let rule = h
-                        .get("rule")
-                        .and_then(|r| r.as_str())
-                        .unwrap_or("score")
-                        .chars()
-                        .take(64)
-                        .collect::<String>();
-                    let score = h
-                        .get("score")
-                        .and_then(|s| s.as_u64())
-                        .unwrap_or(0)
-                        .min(100) as u8;
-                    if score > 0 {
-                        out.push(Hit { rule, score });
-                    }
-                }
-                return Ok(out);
-            }
-            let score = v
+            .unwrap_or(0.0)
+            .clamp(0.0, 100.0);
+        let score = risk.round().min(100.0) as u8;
+        if score == 0 {
+            return Ok(vec![]);
+        }
+        return Ok(vec![Hit {
+            rule: "risk_score".into(),
+            score,
+        }]);
+    }
+    if let Some(arr) = v.get("hits").and_then(|h| h.as_array()) {
+        let mut out = Vec::new();
+        for h in arr {
+            let rule = h
+                .get("rule")
+                .and_then(|r| r.as_str())
+                .unwrap_or("score")
+                .chars()
+                .take(64)
+                .collect::<String>();
+            let score = h
                 .get("score")
                 .and_then(|s| s.as_u64())
                 .unwrap_or(0)
                 .min(100) as u8;
-            if score == 0 {
-                return Ok(vec![]);
+            if score > 0 {
+                out.push(Hit { rule, score });
             }
-            Ok(vec![Hit {
-                rule: v
-                    .get("rule")
-                    .and_then(|r| r.as_str())
-                    .unwrap_or("score")
-                    .chars()
-                    .take(64)
-                    .collect(),
-                score,
-            }])
-        })
+        }
+        return Ok(out);
     }
+    let score = v
+        .get("score")
+        .and_then(|s| s.as_u64())
+        .unwrap_or(0)
+        .min(100) as u8;
+    if score == 0 {
+        return Ok(vec![]);
+    }
+    Ok(vec![Hit {
+        rule: v
+            .get("rule")
+            .and_then(|r| r.as_str())
+            .unwrap_or("score")
+            .chars()
+            .take(64)
+            .collect(),
+        score,
+    }])
+}
+
+/// Resolve the effective HTTP fraud URL (MaxMind default when provider is set).
+pub fn resolved_http_hook_url(cfg: &FraudSettings) -> String {
+    let url = cfg.http_hook_url.trim();
+    if !url.is_empty() {
+        return url.to_string();
+    }
+    if cfg.http_hook_provider == "maxmind" && !cfg.http_hook_key.trim().is_empty() {
+        return DEFAULT_MAXMIND_SCORE_URL.to_string();
+    }
+    String::new()
 }
 
 /// Replace the built-in HTTP fraud hook from current settings (call after save).
@@ -134,13 +218,20 @@ pub fn sync_http_hook(s: &AppState, cfg: &FraudSettings) {
         return;
     };
     hooks.retain(|h| h.name() != "http");
-    let url = cfg.http_hook_url.trim();
-    if !url.is_empty() {
-        hooks.push(Arc::new(HttpFraudHook {
-            url: url.to_string(),
-            api_key: cfg.http_hook_key.clone(),
-        }));
+    let url = resolved_http_hook_url(cfg);
+    if url.is_empty() {
+        return;
     }
+    hooks.push(Arc::new(HttpFraudHook {
+        url,
+        api_key: cfg.http_hook_key.clone(),
+        provider: if cfg.http_hook_provider.is_empty() {
+            "custom".into()
+        } else {
+            cfg.http_hook_provider.clone()
+        },
+        transport: s.http_transport.clone(),
+    }));
 }
 
 fn hit(rule: &str, score: u8) -> Hit {
@@ -612,9 +703,78 @@ mod tests {
             (
                 old.review_score,
                 old.disposable_email_score,
-                old.max_customers_per_ip
+                old.max_customers_per_ip,
+                old.http_hook_provider.as_str()
             ),
-            (40, 40, 3)
+            (40, 40, 3, "custom")
+        );
+        assert!(FraudSettings {
+            http_hook_provider: "nope".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(FraudSettings {
+            http_hook_provider: "maxmind".into(),
+            http_hook_key: "license-only".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        let mm = FraudSettings {
+            http_hook_provider: "MaxMind".into(),
+            http_hook_key: "123456:secret".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(mm.http_hook_provider, "maxmind");
+        assert_eq!(resolved_http_hook_url(&mm), DEFAULT_MAXMIND_SCORE_URL);
+    }
+
+    #[test]
+    fn http_fraud_maxmind_and_custom_shapes() {
+        let ctx = OrderContext {
+            order_id: Uuid::nil(),
+            customer_id: Uuid::nil(),
+            ip: Some("203.0.113.9".into()),
+            total: Decimal::new(1250, 2),
+            currency: "EUR".into(),
+            country: "DE".into(),
+            email: "a@example.com".into(),
+            geo_country: Some("DE".into()),
+            proxy_headers: vec![],
+        };
+        let mm = build_http_fraud_request("maxmind", DEFAULT_MAXMIND_SCORE_URL, "42:license", &ctx)
+            .unwrap();
+        assert_eq!(mm.method, "POST");
+        assert!(mm.header("authorization").unwrap().starts_with("Basic "));
+        let body: serde_json::Value = serde_json::from_str(&mm.body).unwrap();
+        assert_eq!(body["device"]["ip_address"], "203.0.113.9");
+        assert_eq!(body["order"]["amount"], 12.5);
+        assert_eq!(body["order"]["currency"], "EUR");
+        assert_eq!(
+            parse_http_fraud_response("maxmind", r#"{"risk_score":72.4}"#).unwrap(),
+            vec![hit("risk_score", 72)]
+        );
+        assert!(parse_http_fraud_response("maxmind", r#"{"risk_score":0}"#)
+            .unwrap()
+            .is_empty());
+
+        let custom =
+            build_http_fraud_request("custom", "https://fraud.example/score", "tok", &ctx).unwrap();
+        assert_eq!(custom.header("authorization"), Some("Bearer tok"));
+        assert_eq!(
+            parse_http_fraud_response(
+                "custom",
+                r#"{"hits":[{"rule":"proxy","score":25},{"rule":"x","score":0}]}"#
+            )
+            .unwrap(),
+            vec![hit("proxy", 25)]
+        );
+        assert_eq!(
+            parse_http_fraud_response("custom", r#"{"score":40,"rule":"manual"}"#).unwrap(),
+            vec![hit("manual", 40)]
         );
     }
 }
