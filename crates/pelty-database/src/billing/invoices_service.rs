@@ -53,8 +53,8 @@ impl InvoiceService {
     }
 
     /// Same as [`invoices::credit_note`].
-    pub async fn credit_note(&self, invoice_id: Uuid) -> AppResult<Invoice> {
-        invoices::credit_note(&self.pool, invoice_id).await
+    pub async fn credit_note(&self, invoice_id: Uuid, opts: &CreditNoteOpts) -> AppResult<Invoice> {
+        invoices::credit_note(&self.pool, invoice_id, opts).await
     }
 
     /// Same as [`invoices::payments`].
@@ -155,5 +155,10 @@ impl InvoiceService {
         provider_ref: &str,
     ) -> AppResult<Option<Applied>> {
         invoices::apply_by_ref(&self.pool, gateway, provider_ref).await
+    }
+
+    /// Same as [`invoices::payment_target_ids`].
+    pub async fn payment_target_ids(&self, payment_id: Uuid) -> AppResult<Vec<Uuid>> {
+        invoices::payment_target_ids(&self.pool, payment_id).await
     }
 }

@@ -310,4 +310,21 @@ mod tests {
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
     }
+    #[test]
+    fn hmac_sha512_rfc4231_case2() {
+        // RFC 4231 test case 2 (SHA-512).
+        let mac = hmac_sha512(b"Jefe", b"what do ya want for nothing?");
+        assert_eq!(
+            hex::encode(mac),
+            "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
+        );
+    }
 }
+/// HMAC-SHA512 (Paystack `x-paystack-signature`, Authorize.net `X-ANET-Signature`).
+/// SHA-256 digest (Nuvei request/DMN checksums).
+pub fn sha256(msg: &[u8]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(msg).to_vec()
+    fn sha256_abc() {
+            hex::encode(sha256(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

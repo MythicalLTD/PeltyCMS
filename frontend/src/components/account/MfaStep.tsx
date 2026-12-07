@@ -8,6 +8,7 @@ import { FormError } from "@/components/Field";
 import { ApiError, type Me } from "@/lib/api";
 import { useAuthActions } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { mfaSecondFactorReady } from "@/lib/mfa";
 import { passkeyMfa, passkeysSupported } from "@/lib/passkeys";
 import { FingerprintIcon } from "@phosphor-icons/react";
 
@@ -93,7 +94,7 @@ export function MfaStep({ challenge, methods = ["totp"], onDone, onRestart }: { 
               </InputOTPGroup>
             </InputOTP>
           )}
-          <Button type="submit" disabled={busy || code.length < 6}>{t("mfa.verify")}</Button>
+          <Button type="submit" disabled={busy || !mfaSecondFactorReady(code, backup)}>{t("mfa.verify")}</Button>
           {passkeyButton}
           <Button type="button" variant="link" className="min-h-11" onClick={() => { setBackup(!backup); setCode(""); setError(null); }}>
             {backup ? t("mfa.use_app") : t("mfa.use_backup")}

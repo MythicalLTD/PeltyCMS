@@ -17,6 +17,7 @@ pub const TASKS: &[(&str, i64)] = &[
     (crate::overdue::JOB_KIND, 86_400),
     (crate::autopay::JOB_KIND, 86_400),
     (crate::domains::DAILY_JOB, 86_400),
+    (crate::ssl_renew::DAILY_JOB, 86_400),
     (crate::domains::PROCESS_JOB, 300),
     (crate::routes::support::ESCALATE_JOB, 300),
     (crate::routes::usage::BILL_JOB, 3_600),
@@ -872,3 +873,4 @@ mod tests {
         );
     }
 }
+    (crate::password_expiry::JOB_KIND, 86_400),
