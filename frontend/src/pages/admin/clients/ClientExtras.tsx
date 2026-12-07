@@ -21,11 +21,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { notePinBody, notePinPath } from "./clientNotePin";
 
 export const FIELD_TYPES = ["text", "textarea", "dropdown", "checkbox", "link"] as const;
 export const TODO_STATUSES = ["pending", "in_progress", "done"] as const;
 export interface ClientField { id: string; name: string; description: string; field_type: string; options: string[]; required: boolean; admin_only: boolean; sort_order: number }
-export interface Note { id: string; body: string; sticky: boolean; created_at: string; author_email: string | null }
+export interface Note { id: string; body: string; sticky: boolean; pinned_at?: string | null; created_at: string; author_email: string | null }
 export interface Todo { id: string; title: string; description: string; status: string; due_date: string | null; assigned_to: string | null; assigned_email: string | null; created_at: string }
 export interface FieldDraft { name: string; description: string; field_type: string; options: string; required: boolean; admin_only: boolean; sort_order: number }
 
@@ -95,7 +96,7 @@ export function CustomerExtrasDialog({ customerId, label }: { customerId: string
   const fields = useQuery({ queryKey: ["admin", "cfvalues", customerId], enabled: open, queryFn: () => api<{ fields: ClientField[]; values: Record<string, string> }>(`/admin/customers/${customerId}/fields`) });
   const inv = () => void qc.invalidateQueries({ queryKey: ["admin", "notes", customerId] });
   const add = useMutation({ mutationFn: () => api(`/admin/customers/${customerId}/notes`, { method: "POST", body: { body, sticky } }), onSuccess: () => { setBody(""); setSticky(false); inv(); } });
-  const pin = useMutation({ mutationFn: (n: Note) => api(`/admin/customers/${customerId}/notes/${n.id}`, { method: "PUT", body: { body: n.body, sticky: !n.sticky } }), onSuccess: inv });
+  const pin = useMutation({ mutationFn: (n: Note) => api(notePinPath(customerId, n.id), { method: "PUT", body: notePinBody(!n.sticky) }), onSuccess: inv });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/customers/${customerId}/notes/${id}`, { method: "DELETE" }), onSuccess: inv });
   const save = useMutation({ mutationFn: (v: Record<string, string>) => api(`/admin/customers/${customerId}/fields`, { method: "PUT", body: { values: v } }), onSuccess: () => { setVals(null); void qc.invalidateQueries({ queryKey: ["admin", "cfvalues", customerId] }); } });
   const current = vals ?? fields.data?.values ?? {};
@@ -116,11 +117,14 @@ export function CustomerExtrasDialog({ customerId, label }: { customerId: string
             {notes.isLoading ? <Skeleton className="h-16" /> : (notes.data?.items ?? []).length === 0 ? <p className="text-sm text-muted-foreground">{t("notes.empty")}</p> : (
               <ul className="grid gap-2">
                 {notes.data!.items.map((n) => (
-                  <li key={n.id} className="grid gap-1 rounded-md border p-3 text-sm">
+                  <li key={n.id} className={`grid gap-1 rounded-md border p-3 text-sm ${n.sticky ? "border-primary/40 bg-muted/40" : ""}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span>{n.author_email ?? "-"} · {formatDateTime(n.created_at, lang)}</span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        {n.sticky && <Badge variant="secondary"><PushPinIcon aria-hidden />{t("notes.pinned")}</Badge>}
+                        <span>{n.author_email ?? "-"} · {formatDateTime(n.created_at, lang)}</span>
+                      </span>
                       <span className="flex gap-1">
-                        <Button size="icon" variant={n.sticky ? "secondary" : "ghost"} aria-label={t("notes.sticky")} onClick={() => pin.mutate(n)}><PushPinIcon aria-hidden /></Button>
+                        <Button size="icon" variant={n.sticky ? "secondary" : "ghost"} aria-label={n.sticky ? t("notes.unpin") : t("notes.sticky")} onClick={() => pin.mutate(n)}><PushPinIcon aria-hidden /></Button>
                         <Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => del.mutate(n.id)}><TrashIcon aria-hidden /></Button>
                       </span>
                     </div>

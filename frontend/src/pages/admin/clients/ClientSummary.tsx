@@ -3,8 +3,8 @@ import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { invoiceLabel } from "@/lib/billing/billing";
 import { useEffect } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon, PushPinIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -27,6 +27,7 @@ import { api } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
+import { notePinBody, notePinPath } from "./clientNotePin";
 
 /** A keyed workspace prevents drafts, pagination, and old customer data crossing identities. */
 export function AdminClientSummaryPage() {
@@ -159,7 +160,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         {tab === "notes" && <TabsContent value="notes" className="grid gap-2 pt-2"><Replaceable section="tab-notes" ctx={{ customer_id: c.id, status: c.status }}>
           {manage && <WorkspaceNotes customerId={c.id} />}
           {d.notes.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : d.notes.map((n) => (
-            <Card key={n.id}><CardContent className="pt-6 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-2 text-xs text-muted-foreground">{n.author ?? "-"} · {formatDateTime(n.created_at, lang)}</p></CardContent></Card>
+            <WorkspaceNoteCard key={n.id} customerId={c.id} note={n} manage={manage} lang={lang} onChanged={refresh} />
           ))}
         </Replaceable></TabsContent>}
         {tab === "chats" && access.support && <TabsContent value="chats" className="pt-2"><Replaceable section="tab-chats" ctx={{ customer_id: c.id, status: c.status }}>
@@ -195,6 +196,44 @@ function CustomerWorkspacePage({ id }: { id: string }) {
         </Replaceable></TabsContent>}
       </Tabs>
     </div>
+  );
+}
+
+function WorkspaceNoteCard({
+  customerId,
+  note,
+  manage,
+  lang,
+  onChanged,
+}: {
+  customerId: string;
+  note: { id: string; body: string; sticky: boolean; created_at: string; author: string | null };
+  manage: boolean;
+  lang: string;
+  onChanged: () => void | Promise<unknown>;
+}) {
+  const { t } = useI18n();
+  const pin = useMutation({
+    mutationFn: () => api(notePinPath(customerId, note.id), { method: "PUT", body: notePinBody(!note.sticky) }),
+    onSuccess: () => void onChanged(),
+  });
+  return (
+    <Card className={note.sticky ? "border-primary/40" : undefined}>
+      <CardContent className="pt-6 text-sm">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-2">
+            {note.sticky && <Badge variant="secondary"><PushPinIcon aria-hidden />{t("notes.pinned")}</Badge>}
+            <span>{note.author ?? "-"} · {formatDateTime(note.created_at, lang)}</span>
+          </span>
+          {manage && (
+            <Button size="icon" variant={note.sticky ? "secondary" : "ghost"} aria-label={note.sticky ? t("notes.unpin") : t("notes.sticky")} disabled={pin.isPending} onClick={() => pin.mutate()}>
+              <PushPinIcon aria-hidden />
+            </Button>
+          )}
+        </div>
+        <p className="whitespace-pre-wrap">{note.body}</p>
+      </CardContent>
+    </Card>
   );
 }
 
