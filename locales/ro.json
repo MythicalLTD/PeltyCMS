@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Aplică penalitate după (zile)",
   "admin.overdue.late_fee_fixed": "Penalitate, sumă fixă",
   "admin.overdue.late_fee_percent": "Penalitate, procent din sold",
-  "admin.overdue.late_fee_percent_hint": "Se adaugă sumei fixe. Taxa este facturată ca notă de debit legată de factura restantă.",
+  "admin.overdue.late_fee_percent_hint": "Se adaugă la suma fixă. Penalitatea se facturează separat.",
   "admin.overdue.ran": "Gata: {reminders} mementouri, {late_fees} penalități, {suspended} suspendate.",
   "admin.overdue.reminder_days": "Zile pentru mementouri",
   "admin.overdue.reminder_days_hint": "Zile după scadență, separate prin virgulă, ex. 1, 7, 14",
@@ -6500,11 +6500,11 @@
   "gateways.maturity.sandbox": "Verificat în sandbox",
   "gateways.maturity.live": "Verificat live",
   "gateways.maturity_hint": "Apelurile către furnizor sunt acoperite doar de teste HTTP mock offline. Nu considera acest gateway gata de producție până nu este verificat în sandbox-ul sau contul live al furnizorului.",
-  "addons.maturity.local": "Doar panou",
+  "addons.maturity.local": "Doar în panou",
   "addons.maturity.mock": "Doar teste mock",
   "addons.maturity.sandbox": "Verificat în sandbox",
   "addons.maturity.live": "Verificat live",
-  "addons.maturity_hint": "HTTP-ul către provider pentru acest addon e acoperit doar de teste mock offline. Nu îl trata ca gata de producție până la verificare sandbox sau live.",
+  "addons.maturity_hint": "Apelurile HTTP ale acestui addon sunt acoperite doar de teste mock offline. Nu îl considera gata de producție până la verificarea în sandbox sau live.",
   "mass.sync": "Sincronizează cu registrarul",
   "quotes.edit": "Editează oferta",
   "provisioning.field.sso_secret": "Panel SSO plugin secret (Paymenter / WemX style)",
@@ -6739,5 +6739,7 @@
   "billing.late_fee_applied": "Taxă de întârziere aplicată",
   "billing.late_fee_open": "Vezi taxa {number}",
   "billing.late_fee_for_title": "Taxă de întârziere pentru factură",
-  "billing.late_fee_for_open": "Deschide factura originală {number}"
+  "billing.late_fee_for_open": "Deschide factura originală {number}",
+  "campaign.visual": "Editor vizual",
+  "campaign.html_code": "Cod HTML"
 }

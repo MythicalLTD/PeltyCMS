@@ -11,6 +11,8 @@ use pelty_database::addon_registry as reg;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+static PLACEHOLDER_SUITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 const MIGRATION: &str =
     include_str!("../../../../migrations/0371_drop_fresh_builtin_placeholders.sql");
 
@@ -39,6 +41,7 @@ async fn upload(app: &Router, admin: &Sess, bytes: Vec<u8>) -> (StatusCode, Valu
 /// placeholder rows, so nothing blocks installing the packages.
 #[tokio::test]
 async fn fresh_database_has_no_builtin_placeholders() {
+    let _gate = PLACEHOLDER_SUITE.lock().await;
     let (_, s) = app().await;
     let db = "peltycms_fresh_418";
     let drop = format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)");
@@ -119,6 +122,7 @@ async fn fresh_database_has_no_builtin_placeholders() {
 /// uploading the packaged addon, then installed and enabled like a fresh one.
 #[tokio::test]
 async fn upload_replaces_builtin_placeholder() {
+    let _gate = PLACEHOLDER_SUITE.lock().await;
     let (app, s) = app().await;
     let admin = sess(&app, &s, "admin").await;
     for id in ["provisioning-featherpanel", "gateway-manual"] {
