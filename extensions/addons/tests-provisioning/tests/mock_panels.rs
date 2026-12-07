@@ -385,6 +385,107 @@ async fn featherpanel_creates_missing_user() {
 }
 
 #[tokio::test]
+async fn pterodactyl_sso_login_and_plugin() {
+    let (m, url) = start(vec![
+        ("GET", "/sso?", 200, json!({"token": "one-time"})),
+        (
+            "GET",
+            "/custom-sso?",
+            200,
+            json!({"redirect": "https://panel.example/sso-wemx/abc"}),
+        ),
+    ])
+    .await;
+    let reg = pelty_addon_tests_provisioning::builtins();
+    let p = reg.get("pterodactyl").unwrap();
+    let pelican = reg.get("pelican").unwrap();
+    let base = ServerConn {
+        base_url: url.clone(),
+        api_key: "ptla_secret".into(),
+        config: json!({}),
+    };
+    let with_user = ServiceCtx {
+        module_data: json!({ "user_id": 42, "identifier": "abc123" }),
+        ..svc(json!({}), Some("77"))
+    };
+    assert_eq!(
+        p.sso_url(&base, &with_user, "pelty-tok")
+            .await
+            .unwrap()
+            .unwrap(),
+        format!("{url}/server/abc123")
+    );
+    assert_eq!(
+        pelican
+            .sso_url(&base, &with_user, "pelty-tok")
+            .await
+            .unwrap()
+            .unwrap(),
+        format!("{url}/server/abc123")
+    );
+    let no_ident = ServiceCtx {
+        module_data: json!({ "user_id": 42 }),
+        ..svc(json!({}), Some("77"))
+    };
+    assert_eq!(
+        p.sso_url(&base, &no_ident, "x").await.unwrap().unwrap(),
+        format!("{url}/auth/login")
+    );
+    let plugin = ServerConn {
+        base_url: url.clone(),
+        api_key: "ptla_secret".into(),
+        config: json!({ "sso_secret": "shared-secret" }),
+    };
+    assert_eq!(
+        p.sso_url(&plugin, &with_user, "x").await.unwrap().unwrap(),
+        format!("{url}/sso-login?token=one-time")
+    );
+    let hit = m
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(me, path, _, _)| me == "GET" && path.starts_with("/sso?"))
+        .cloned()
+        .expect("plugin SSO GET");
+    assert!(hit.1.contains("sso_secret=shared-secret"));
+    assert!(hit.1.contains("user_id=42"));
+    assert_eq!(hit.3, "Bearer ptla_secret");
+    let custom = ServerConn {
+        base_url: url.clone(),
+        api_key: "k".into(),
+        config: json!({ "sso_secret": "s", "sso_path": "/custom-sso" }),
+    };
+    assert_eq!(
+        p.sso_url(&custom, &with_user, "x").await.unwrap().unwrap(),
+        "https://panel.example/sso-wemx/abc"
+    );
+    let templated = ServerConn {
+        base_url: url,
+        api_key: "k".into(),
+        config: json!({
+            "sso_secret": "ignored",
+            "sso_url": "{base_url}/consume?t={token}&u={remote_id}"
+        }),
+    };
+    let expected_tmpl = format!(
+        "{}/consume?t=TOK&u=77",
+        templated.base_url.trim_end_matches('/')
+    );
+    assert_eq!(
+        p.sso_url(&templated, &with_user, "TOK")
+            .await
+            .unwrap()
+            .unwrap(),
+        expected_tmpl
+    );
+    assert!(matches!(
+        p.sso_url(&plugin, &svc(json!({}), Some("77")), "x").await,
+        Err(ProvisionError::Config(_))
+    ));
+}
+
+#[tokio::test]
 async fn pterodactyl_reinstall_status_and_usage() {
     let (m, url) = start(vec![
         ("POST", "/api/application/servers/77/reinstall", 204, Value::Null),
@@ -427,3 +528,32 @@ async fn pterodactyl_reinstall_status_and_usage() {
         .iter()
         .any(|(me, p, _, _)| me == "POST" && p.ends_with("/reinstall")));
 }
+async fn featherpanel_sso_login_and_template() {
+    let user_uuid = "11111111-2222-3333-4444-555555555555";
+            &format!("/api/admin/users/{user_uuid}/sso-token"),
+            json!({"success": true, "data": {"token": "fp-sso-tok", "expires_in": 5}}),
+            "/api/admin/users/serverRequest/5",
+            json!({"success": true, "data": {"user": {"id": 5, "uuid": user_uuid}}}),
+    let mut svc_ctx = svc(json!({}), Some("31"));
+    svc_ctx.module_data = json!({ "owner_id": 5, "owner_uuid": user_uuid });
+    let login = p
+        .sso_url(&base, &svc_ctx, "pelty-tok")
+        login,
+        format!("{url}/auth/login?sso_login_token=fp-sso-tok&redirect=%2Fserver%2F31")
+    let legacy = ServiceCtx {
+        module_data: json!({ "owner_id": 5 }),
+        ..svc_ctx.clone()
+        p.sso_url(&base, &legacy, "x").await.unwrap().unwrap(),
+        format!("{url}/auth/login?sso_login_token=fp-sso-tok&redirect=%2Fserver%2F31")
+        config: json!({ "sso_url": "{base_url}/ext?rid={remote_id}&t={token}" }),
+        p.sso_url(&templated, &svc_ctx, "PEL")
+        format!(
+            "{}/ext?rid=31&t=PEL",
+            templated.base_url.trim_end_matches('/')
+        )
+        .find(|(me, path, _, _)| {
+            me == "POST" && path.starts_with(&format!("/api/admin/users/{user_uuid}/sso-token"))
+        })
+        .expect("mint SSO token POST");
+    assert_eq!(hit.3, "Bearer fp_key");
+        p.sso_url(&base, &svc(json!({}), Some("31")), "x").await,
