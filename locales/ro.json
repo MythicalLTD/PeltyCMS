@@ -6495,5 +6495,15 @@
   "appointments.no_ticket": "Fără tichet",
   "ops.kind.appointment": "Rechemare",
   "appointments.delete_confirm": "Ștergi această programare?",
+  "gateways.maturity.local": "Doar în panou",
+  "gateways.maturity.mock": "Doar teste mock",
+  "gateways.maturity.sandbox": "Verificat în sandbox",
+  "gateways.maturity.live": "Verificat live",
+  "gateways.maturity_hint": "Apelurile către furnizor sunt acoperite doar de teste HTTP mock offline. Nu considera acest gateway gata de producție până nu este verificat în sandbox-ul sau contul live al furnizorului.",
+  "addons.maturity.local": "Doar în panou",
+  "addons.maturity.mock": "Doar teste mock",
+  "addons.maturity.sandbox": "Verificat în sandbox",
+  "addons.maturity.live": "Verificat live",
+  "addons.maturity_hint": "Apelurile HTTP ale acestui addon sunt acoperite doar de teste mock offline. Nu îl considera gata de producție până la verificarea în sandbox sau live.",
   "mass.sync": "Sincronizează cu registrarul"
 }
