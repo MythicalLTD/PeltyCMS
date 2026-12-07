@@ -188,10 +188,10 @@
   "admin.autopay.enabled": "Charge saved methods automatically",
   "admin.autopay.enabled_hint": "Only customers with auto-pay on and a default method are charged.",
   "admin.autopay.ran": "{attempts} attempt(s): {succeeded} paid, {failed} failed.",
-  "admin.autopay.retry_days": "Attempt days after due date",
-  "admin.autopay.retry_days_hint": "Comma separated, e.g. 0, 3, 7. A dunning email follows every failed attempt.",
+  "admin.autopay.retry_days": "Custom attempt days",
+  "admin.autopay.retry_days_hint": "Offsets from the due date (negative = before). Used when weekly retries are 0 and attempt-only-once is off. Example: 0, 3, 7.",
   "admin.autopay.run_now": "Run auto-pay now",
-  "admin.autopay.title": "Auto-pay and retries",
+  "admin.autopay.title": "Auto credit card processing",
   "admin.bank.hint": "Shown to customers who choose bank transfer, together with the invoice number as payment reference.",
   "admin.bank.note": "Additional instructions",
   "admin.bank.title": "Bank transfer details",
@@ -7767,5 +7767,9 @@
   "domains.dnssec_local_hint": "Changes are stored in PeltyCMS; your registrar module may not publish them to the registry.",
   "domains.dnssec_on": "On",
   "domains.dnssec_off": "Off",
-  "error.dnssec_sync_unavailable": "This registrar does not expose DNSSEC for sync."
+  "error.dnssec_sync_unavailable": "This registrar does not expose DNSSEC for sync.",
+  "admin.autopay.max_per_run": "Max invoices per run",
+  "admin.autopay.max_per_run_hint": "Cap on auto-capture attempts each day (1–500).",
+  "admin.autopay.processing_timeout_minutes": "Stuck attempt timeout (minutes)",
+  "admin.autopay.processing_timeout_minutes_hint": "Processing attempts older than this are cleared so retries can continue."
 }

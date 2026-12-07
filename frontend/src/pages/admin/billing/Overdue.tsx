@@ -365,3 +365,11 @@ function ReminderPreviewCard({ preview, grouped, loading }: { preview?: Reminder
         ))}
   notice: number;
                     <span className="text-muted-foreground">{noticeLabel((r.notice || 1) as 1 | 2 | 3)}: {t("admin.overdue.schedule_day", { days: r.threshold_days })}</span>
+  max_per_run: string;
+  processing_timeout_minutes: string;
+  max_per_run: String(s.max_per_run ?? 500),
+  processing_timeout_minutes: String(s.processing_timeout_minutes ?? 30),
+          max_per_run: Number(f.max_per_run) || 500,
+          processing_timeout_minutes: Number(f.processing_timeout_minutes) || 30,
+              <Field id="ap-max" label={t("admin.autopay.max_per_run")} hint={t("admin.autopay.max_per_run_hint")} type="number" min={1} max={500} value={form.max_per_run} onChange={(e) => setForm({ ...form, max_per_run: e.target.value })} />
+              <Field id="ap-timeout" label={t("admin.autopay.processing_timeout_minutes")} hint={t("admin.autopay.processing_timeout_minutes_hint")} type="number" min={5} max={240} value={form.processing_timeout_minutes} onChange={(e) => setForm({ ...form, processing_timeout_minutes: e.target.value })} />
