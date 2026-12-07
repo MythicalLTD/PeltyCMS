@@ -97,7 +97,7 @@ pub async fn set_tags(pool: &PgPool, ticket: Uuid, tags: &[String]) -> AppResult
     tx.commit().await.map_err(db_err)
 }
 
-/// Client rating, only on the customer's own closed or answered ticket.
+/// Client rating: own closed ticket, once (WHMCS post-close feedback).
 pub async fn rate(
     pool: &PgPool,
     ticket: Uuid,
@@ -107,7 +107,7 @@ pub async fn rate(
 ) -> AppResult<()> {
     let r = sqlx::query(
         "UPDATE tickets SET rating = $3, rating_comment = $4, rated_at = now()
-         WHERE id = $1 AND customer_id = $2 AND first_response_at IS NOT NULL AND merged_into IS NULL",
+         WHERE id = $1 AND customer_id = $2 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL",
     )
     .bind(ticket)
     .bind(customer)
@@ -120,6 +120,20 @@ pub async fn rate(
         return Err(AppError::Validation("error.ticket_not_rateable"));
     }
     Ok(())
+}
+
+/// Claim sending the post-close feedback request mail (once per ticket).
+pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bool> {
+    let r = sqlx::query(
+        "UPDATE tickets SET feedback_requested_at = now()
+         WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
+           AND feedback_requested_at IS NULL",
+    )
+    .bind(ticket)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(r.rows_affected() == 1)
 }
 
 /// Move every message (and attachment) of `source` into `target`, close the
