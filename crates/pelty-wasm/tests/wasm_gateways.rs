@@ -1451,3 +1451,25 @@ mod wise {
         let wh = r#"{"event_type":"transfers#state-change","event_id":"evt_1","data":{"resource":{"id":555,"status":"processing","customerTransactionId":"pay_1"}}}"#;
             r#"{"id":555,"status":"outgoing_payment_sent","customerTransactionId":"pay_1"}"#,
             .handle_webhook(&Headers::new(), wh.as_bytes(), 0)
+mod sepa {
+        crate::test_util::wasm_factory("sepa", c)
+    use pelty_addon_gateway_sepa::sepa::*;
+    async fn instructions_and_webhook() {
+            "sepa",
+                "creditor_name": "Acme Hosting SRL",
+                "creditor_iban": "DE89370400440532013000",
+                "creditor_bic": "COBADEFFXXX",
+                "creditor_id": "DE98ZZZ09999999999",
+            &[("webhook_secret", "whs")],
+            &MockTransport::new(),
+        match gw.create_payment(&req("12.34", "EUR")).await.unwrap() {
+                assert!(text.contains("SEPA-pay_1"));
+                assert!(text.contains("DE89370400440532013000"));
+                assert_eq!(reference, "INV-7");
+                assert_eq!((amount.as_str(), currency.as_str()), ("12.34", "EUR"));
+            gw.complete_payment("SEPA-pay_1", &std::collections::HashMap::new())
+        let body = r#"{"id":"evt_1","event":"sepa.settled","mandate_ref":"SEPA-pay_1","payment_id":"pay_1"}"#;
+        let sig = "4f3fa447b66bd144b23249b87fe14a2aa0f49921bd61cfe5e1db5115d7d904f2";
+            .parse_webhook(&hdrs(&[("x-sepa-signature", sig)]), body.as_bytes(), 0)
+                Some("SEPA-pay_1"),
+        assert_eq!(classify("sepa.chargeback"), WebhookKind::Disputed);

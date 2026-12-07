@@ -81,7 +81,7 @@ fn secret_status(d: &GatewayDescriptor, row: Option<&GatewayRow>) -> Value {
 /// should treat it as mock-tested. Manual bank transfer never leaves the panel.
 fn maturity(kind: &str) -> &'static str {
     match kind {
-        "manual" => "local",
+        "manual" | "sepa" => "local",
         _ => "mock",
     }
 }
@@ -712,6 +712,7 @@ mod tests {
     #[test]
     fn gateway_maturity_labels() {
         assert_eq!(maturity("manual"), "local");
+        assert_eq!(maturity("sepa"), "local");
         assert_eq!(maturity("stripe"), "mock");
         assert_eq!(maturity("adyen"), "mock");
         assert_eq!(maturity("square"), "mock");

@@ -57,3 +57,4 @@ pelty-addon-gateway-wechatpay = { path = "../../extensions/addons/wechatpay", de
 pelty-addon-gateway-alipay = { path = "../../extensions/addons/alipay", default-features = false }
 pelty-addon-gateway-amazon-pay = { path = "../../extensions/addons/amazon-pay", default-features = false }
 pelty-addon-gateway-wise = { path = "../../extensions/addons/wise", default-features = false }
+pelty-addon-gateway-sepa = { path = "../../extensions/addons/sepa", default-features = false }

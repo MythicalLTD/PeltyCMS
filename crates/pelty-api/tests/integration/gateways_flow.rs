@@ -522,3 +522,4 @@ async fn custom_gateway_lifecycle() {
         "wechatpay",
         "amazon-pay",
         "wise",
+        "sepa",

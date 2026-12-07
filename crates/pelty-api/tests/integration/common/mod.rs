@@ -777,3 +777,5 @@ pub async fn call_from(
         pelty_addon_gateway_amazon_pay::amazon_pay::factory,
         pelty_addon_gateway_wise::wise::descriptor(),
         pelty_addon_gateway_wise::wise::factory,
+        pelty_addon_gateway_sepa::sepa::descriptor(),
+        pelty_addon_gateway_sepa::sepa::factory,

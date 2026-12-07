@@ -7305,3 +7305,6 @@ name = "pelty-addon-gateway-wechatpay"
 name = "pelty-addon-gateway-amazon-pay"
  "pelty-addon-gateway-amazon-pay",
  "pelty-addon-gateway-amazon-pay",
+name = "pelty-addon-gateway-sepa"
+ "pelty-addon-gateway-sepa",
+ "pelty-addon-gateway-sepa",

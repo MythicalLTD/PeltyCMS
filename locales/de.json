@@ -7817,5 +7817,6 @@
   "addons.desc.gateway.alipay": "Alipay-Seitenzahlung im PeltyCMS-Checkout akzeptieren.",
   "addons.desc.gateway.wechatpay": "WeChat-Pay-H5-Checkout in PeltyCMS akzeptieren.",
   "addons.desc.gateway.amazon-pay": "Amazon Pay Checkout v2 redirect with signed webhooks and refunds.",
-  "addons.desc.gateway.wise": "Wise (TransferWise) quotes, bank-transfer pay-in and payouts."
+  "addons.desc.gateway.wise": "Wise (TransferWise) quotes, bank-transfer pay-in and payouts.",
+  "addons.desc.gateway.sepa": "SEPA-Lastschriftzahlungen im Checkout akzeptieren"
 }

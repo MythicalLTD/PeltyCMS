@@ -119,3 +119,4 @@ panic = "abort"
     "alipay",
     "amazon-pay",
     "wise",
+    "sepa",
