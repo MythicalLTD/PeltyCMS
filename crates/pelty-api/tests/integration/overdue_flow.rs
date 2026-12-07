@@ -48,11 +48,12 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = call(&app, "PUT", "/api/v1/admin/settings/overdue", Some(json!({
         "enabled": true, "reminder_days": [7, 1], "late_fee_days": 3, "late_fee_fixed": "5.00", "late_fee_percent": "10",
-        "late_fee_minimum": "0", "suspend_days": 10
+        "late_fee_minimum": "0", "late_fee_interval_days": 0, "suspend_days": 10
     })), &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["reminder_days"], json!([1, 7]));
     assert_eq!(r.body["late_fee_minimum"], "0");
+    assert_eq!(r.body["late_fee_interval_days"], 0);
     let bad_min = call(
         &app,
         "PUT",
@@ -62,6 +63,15 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
     )
     .await;
     assert_eq!(bad_min.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let bad_interval = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/overdue",
+        Some(json!({"enabled": true, "late_fee_interval_days": 800})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(bad_interval.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // An order: unpaid invoice linked to an (activated) service.
     let (pid, oid, ch) = seed_product(&app, &admin).await;
@@ -303,4 +313,148 @@ async fn overdue_reminders_late_fee_suspend_and_unsuspend() {
         pelty_api::overdue::schedule(&st).await.unwrap().is_none()
             || pelty_api::overdue::schedule(&st).await.unwrap().is_none()
     );
+}
+
+#[tokio::test]
+async fn recurring_percentage_interest_on_interval() {
+    let (app, st) = app().await;
+    let pool = &st.pool;
+    let admin = sess(&app, &st, "admin").await;
+    let alice = sess(&app, &st, "customer").await;
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/client/profile",
+            Some(json!({"country": "DE", "first_name": "Alice"})),
+            &alice.h(),
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/overdue",
+        Some(json!({
+            "enabled": true,
+            "reminder_days": [1],
+            "late_fee_days": 5,
+            "late_fee_fixed": "5.00",
+            "late_fee_percent": "10",
+            "late_fee_minimum": "0",
+            "late_fee_interval_days": 30,
+            "suspend_days": 0
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["late_fee_interval_days"], 30);
+
+    let cid: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1",
+    )
+    .bind(&alice.email)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let inv = invoices::create_draft(&mut tx, cid, "EUR", None)
+        .await
+        .unwrap();
+    let line = invoices::NewItem {
+        description: "Hosting".into(),
+        quantity: Decimal::ONE,
+        unit_price: "100.00".parse().unwrap(),
+        tax_rate: Decimal::ZERO,
+        service_id: None,
+        period: None,
+        auto_tax: false,
+    };
+    invoices::add_items(&mut tx, inv, "EUR", &[line])
+        .await
+        .unwrap();
+    let total = invoices::finalize(&mut tx, inv, 7).await.unwrap().total;
+    tx.commit().await.unwrap();
+    let due: time::Date = sqlx::query_scalar("SELECT due_at::date FROM invoices WHERE id = $1")
+        .bind(inv)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let run = |d: i64| pelty_database::overdue::run_overdue(pool, due + Duration::days(d));
+
+    // Day 5: first fee = fixed + percent.
+    let r = run(5).await.unwrap();
+    let first: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
+    assert_eq!(first.len(), 1);
+    let first_amt = pelty_billing::math::round(Decimal::from(5) + total / Decimal::from(10), 2);
+    assert_eq!(first[0].amount, first_amt);
+    let fee1 = first[0].fee_invoice_id;
+
+    // Day 34: still only the first fee scheduled (next at day 35).
+    assert!(!run(34)
+        .await
+        .unwrap()
+        .late_fees
+        .iter()
+        .any(|f| f.invoice_id == inv));
+
+    // Day 35: recurring interest = percent only on open balance.
+    let r = run(35).await.unwrap();
+    let second: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
+    assert_eq!(second.len(), 1);
+    let interest = pelty_billing::math::round(total / Decimal::from(10), 2);
+    assert_eq!(second[0].amount, interest);
+    let fee2 = second[0].fee_invoice_id;
+    assert_ne!(fee1, fee2);
+    let (kind, credit_for, reason): (String, Option<Uuid>, Option<String>) = sqlx::query_as(
+        "SELECT kind, credit_for, note_reason FROM invoices WHERE id = $1",
+    )
+    .bind(fee2)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(kind, "debit_note");
+    assert_eq!(credit_for, Some(inv));
+    assert!(
+        reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("Late fee interest"),
+        "{reason:?}"
+    );
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM overdue_actions WHERE invoice_id = $1 AND (action = 'late_fee' OR action LIKE 'late_fee:%') ORDER BY action",
+    )
+    .bind(inv)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(actions, vec!["late_fee".into(), "late_fee:35".into()]);
+
+    // Idempotent on the same day.
+    assert!(!run(35)
+        .await
+        .unwrap()
+        .late_fees
+        .iter()
+        .any(|f| f.invoice_id == inv));
+
+    // Catch-up: a later run charges the next interval without redoing prior ones.
+    let r = run(65).await.unwrap();
+    let third: Vec<_> = r.late_fees.iter().filter(|f| f.invoice_id == inv).collect();
+    assert_eq!(third.len(), 1);
+    assert_eq!(third[0].amount, interest);
+
+    let off = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/overdue",
+        Some(json!({"enabled": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK, "{:?}", off.body);
 }

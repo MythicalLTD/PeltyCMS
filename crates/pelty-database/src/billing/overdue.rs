@@ -1,7 +1,8 @@
-//! Overdue invoice automation: reminders, a late fee as a debit note
-//! (WHMCS Late Fees parity), suspension of linked services, and unsuspension
-//! once paid. Every action is recorded in `overdue_actions` (unique per
-//! invoice + action), so a run is idempotent and safe to repeat.
+//! Overdue invoice automation: reminders, late fees as debit notes
+//! (WHMCS Late Fees parity), optional recurring percentage interest on an
+//! interval, suspension of linked services, and unsuspension once paid.
+//! Every action is recorded in `overdue_actions` (unique per invoice +
+//! action), so a run is idempotent and safe to repeat.
 use crate::{
     db_err,
     invoices::{self, NewItem},
@@ -35,6 +36,9 @@ pub struct OverdueSettings {
     /// Floor for the computed late fee (WHMCS "Late Fee Minimum"; 0 = none).
     #[schema(value_type = String)]
     pub late_fee_minimum: Decimal,
+    /// Re-apply percentage interest every N days after the first late fee
+    /// while the invoice stays unpaid (0 = once only, WHMCS default).
+    pub late_fee_interval_days: i32,
     /// Days overdue before linked services are suspended (0 = never).
     pub suspend_days: i32,
     /// Days overdue before services suspended by this automation are
@@ -54,6 +58,7 @@ impl Default for OverdueSettings {
             late_fee_fixed: Decimal::ZERO,
             late_fee_percent: Decimal::ZERO,
             late_fee_minimum: Decimal::ZERO,
+            late_fee_interval_days: 0,
             suspend_days: 14,
             terminate_days: 0,
             cancel_unpaid_days: 0,
@@ -71,6 +76,7 @@ impl OverdueSettings {
         }
         if [
             self.late_fee_days,
+            self.late_fee_interval_days,
             self.suspend_days,
             self.terminate_days,
             self.cancel_unpaid_days,
@@ -150,13 +156,56 @@ pub struct Report {
 /// Late fee for an open balance, rounded to the currency exponent.
 /// Applies the WHMCS Late Fee Minimum floor after fixed + percent.
 pub fn late_fee(s: &OverdueSettings, balance: Decimal, exponent: u32) -> Decimal {
-    let raw = s.late_fee_fixed + balance * s.late_fee_percent / Decimal::from(100);
-    let floored = if s.late_fee_minimum > Decimal::ZERO {
-        raw.max(s.late_fee_minimum)
+    floor_fee(
+        s.late_fee_fixed + balance * s.late_fee_percent / Decimal::from(100),
+        s.late_fee_minimum,
+        exponent,
+    )
+}
+
+/// Recurring interest: percent of the open balance only (no fixed amount),
+/// still respecting the late-fee minimum floor.
+pub fn late_fee_interest(s: &OverdueSettings, balance: Decimal, exponent: u32) -> Decimal {
+    floor_fee(
+        balance * s.late_fee_percent / Decimal::from(100),
+        s.late_fee_minimum,
+        exponent,
+    )
+}
+
+fn floor_fee(raw: Decimal, minimum: Decimal, exponent: u32) -> Decimal {
+    let floored = if minimum > Decimal::ZERO {
+        raw.max(minimum)
     } else {
         raw
     };
     math::round(floored, exponent)
+}
+
+/// Days-overdue thresholds at which a late fee (or recurring interest) is due.
+/// First threshold is `late_fee_days`; further ones step by `late_fee_interval_days`.
+pub fn late_fee_thresholds(s: &OverdueSettings, days_overdue: i64) -> Vec<i32> {
+    if s.late_fee_days <= 0 || days_overdue < i64::from(s.late_fee_days) {
+        return Vec::new();
+    }
+    let mut out = vec![s.late_fee_days];
+    if s.late_fee_interval_days > 0 {
+        let mut t = s.late_fee_days.saturating_add(s.late_fee_interval_days);
+        while i64::from(t) <= days_overdue && out.len() < 24 {
+            out.push(t);
+            t = t.saturating_add(s.late_fee_interval_days);
+        }
+    }
+    out
+}
+
+/// Action key for a late-fee threshold (`late_fee` for the first; `late_fee:N` after).
+pub fn late_fee_action(first_days: i32, threshold: i32) -> String {
+    if threshold == first_days {
+        "late_fee".into()
+    } else {
+        format!("late_fee:{threshold}")
+    }
 }
 
 type Row = (Uuid, Uuid, String, String, Decimal, Decimal, String, Date);
@@ -202,16 +251,32 @@ pub async fn run_overdue(pool: &PgPool, today: Date) -> AppResult<Report> {
             });
         }
 
-        // WHMCS late fees apply to invoices (once); not to debit notes.
+        // WHMCS late fees apply to invoices; not to debit notes. With
+        // `late_fee_interval_days` > 0, percentage interest re-applies each interval.
         if kind == "invoice"
             && cfg.late_fee_days > 0
             && days >= i64::from(cfg.late_fee_days)
             && !late_fee_exempt(pool, customer_id).await?
         {
-            if let Some(f) =
-                charge_late_fee(pool, &cfg, id, customer_id, &number, balance, &currency).await?
-            {
-                report.late_fees.push(f);
+            for threshold in late_fee_thresholds(&cfg, days) {
+                let action = late_fee_action(cfg.late_fee_days, threshold);
+                let interest = threshold != cfg.late_fee_days;
+                if let Some(f) = charge_late_fee(
+                    pool,
+                    &cfg,
+                    id,
+                    customer_id,
+                    &number,
+                    balance,
+                    &currency,
+                    &action,
+                    interest,
+                    threshold,
+                )
+                .await?
+                {
+                    report.late_fees.push(f);
+                }
             }
         }
 
@@ -312,6 +377,7 @@ async fn mark(
     Ok(r.rows_affected() == 1)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn charge_late_fee(
     pool: &PgPool,
     cfg: &OverdueSettings,
@@ -320,20 +386,30 @@ async fn charge_late_fee(
     number: &str,
     balance: Decimal,
     currency: &str,
+    action: &str,
+    interest: bool,
+    threshold_days: i32,
 ) -> AppResult<Option<LateFee>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let claimed = sqlx::query("INSERT INTO overdue_actions (invoice_id, action) VALUES ($1, 'late_fee') ON CONFLICT DO NOTHING")
-        .bind(invoice_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?
-        .rows_affected()
+    let claimed = sqlx::query(
+        "INSERT INTO overdue_actions (invoice_id, action) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(invoice_id)
+    .bind(action)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?
+    .rows_affected()
         == 1;
     if !claimed {
         return Ok(None);
     }
     let exp = invoices::exponent(&mut tx, currency).await?;
-    let amount = late_fee(cfg, balance, exp);
+    let amount = if interest {
+        late_fee_interest(cfg, balance, exp)
+    } else {
+        late_fee(cfg, balance, exp)
+    };
     if amount <= Decimal::ZERO {
         // Recorded (so it is not retried daily) but nothing to charge.
         tx.commit().await.map_err(db_err)?;
@@ -341,7 +417,11 @@ async fn charge_late_fee(
     }
     // WHMCS: late fees are issued as a debit note against the overdue invoice.
     let fee = Uuid::new_v4();
-    let reason = format!("Late fee for invoice {number}");
+    let reason = if interest {
+        format!("Late fee interest for invoice {number} ({threshold_days} days overdue)")
+    } else {
+        format!("Late fee for invoice {number}")
+    };
     sqlx::query(
         "INSERT INTO invoices (id, kind, credit_for, customer_id, currency, note_reason)
          VALUES ($1, 'debit_note', $2, $3, $4, $5)",
@@ -366,9 +446,10 @@ async fn charge_late_fee(
     invoices::add_items(&mut tx, fee, currency, &[line]).await?;
     invoices::finalize(&mut tx, fee, 7).await?;
     sqlx::query(
-        "UPDATE overdue_actions SET ref_id = $2 WHERE invoice_id = $1 AND action = 'late_fee'",
+        "UPDATE overdue_actions SET ref_id = $3 WHERE invoice_id = $1 AND action = $2",
     )
     .bind(invoice_id)
+    .bind(action)
     .bind(fee)
     .execute(&mut *tx)
     .await
@@ -382,13 +463,17 @@ async fn charge_late_fee(
     }))
 }
 
-/// Debit note (or legacy fee invoice) charged for an overdue invoice, if any.
+/// Latest debit note (or legacy fee invoice) charged for an overdue invoice.
 pub async fn late_fee_document(
     pool: &PgPool,
     invoice_id: Uuid,
 ) -> AppResult<Option<invoices::Invoice>> {
     let fee_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT ref_id FROM overdue_actions WHERE invoice_id = $1 AND action = 'late_fee' AND ref_id IS NOT NULL",
+        "SELECT ref_id FROM overdue_actions
+         WHERE invoice_id = $1 AND (action = 'late_fee' OR action LIKE 'late_fee:%')
+           AND ref_id IS NOT NULL
+         ORDER BY created_at DESC
+         LIMIT 1",
     )
     .bind(invoice_id)
     .fetch_optional(pool)
@@ -406,7 +491,8 @@ pub async fn late_fee_source(
     fee_invoice_id: Uuid,
 ) -> AppResult<Option<invoices::Invoice>> {
     let src: Option<Uuid> = sqlx::query_scalar(
-        "SELECT invoice_id FROM overdue_actions WHERE ref_id = $1 AND action = 'late_fee'",
+        "SELECT invoice_id FROM overdue_actions
+         WHERE ref_id = $1 AND (action = 'late_fee' OR action LIKE 'late_fee:%')",
     )
     .bind(fee_invoice_id)
     .fetch_optional(pool)
@@ -530,10 +616,63 @@ mod tests {
         .normalized()
         .is_err());
         assert!(OverdueSettings {
+            late_fee_interval_days: 800,
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(OverdueSettings {
             suspend_days: 800,
             ..Default::default()
         }
         .normalized()
         .is_err());
+    }
+
+    #[test]
+    fn interest_is_percent_only_with_minimum() {
+        let s = OverdueSettings {
+            late_fee_fixed: Decimal::from(5),
+            late_fee_percent: Decimal::from(10),
+            late_fee_minimum: Decimal::from_str("0.50").unwrap(),
+            ..Default::default()
+        };
+        assert_eq!(
+            late_fee_interest(&s, Decimal::from(100), 2),
+            Decimal::from_str("10.00").unwrap()
+        );
+        assert_eq!(
+            late_fee_interest(&s, Decimal::from(1), 2),
+            Decimal::from_str("0.50").unwrap()
+        );
+        // First charge still includes the fixed amount.
+        assert_eq!(
+            late_fee(&s, Decimal::from(100), 2),
+            Decimal::from_str("15.00").unwrap()
+        );
+    }
+
+    #[test]
+    fn thresholds_once_or_on_interval() {
+        let once = OverdueSettings {
+            late_fee_days: 3,
+            late_fee_interval_days: 0,
+            ..Default::default()
+        };
+        assert_eq!(late_fee_thresholds(&once, 2), Vec::<i32>::new());
+        assert_eq!(late_fee_thresholds(&once, 3), vec![3]);
+        assert_eq!(late_fee_thresholds(&once, 90), vec![3]);
+
+        let every = OverdueSettings {
+            late_fee_days: 3,
+            late_fee_interval_days: 30,
+            ..Default::default()
+        };
+        assert_eq!(late_fee_thresholds(&every, 3), vec![3]);
+        assert_eq!(late_fee_thresholds(&every, 32), vec![3]);
+        assert_eq!(late_fee_thresholds(&every, 33), vec![3, 33]);
+        assert_eq!(late_fee_thresholds(&every, 63), vec![3, 33, 63]);
+        assert_eq!(late_fee_action(3, 3), "late_fee");
+        assert_eq!(late_fee_action(3, 33), "late_fee:33");
     }
 }
