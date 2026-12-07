@@ -99,6 +99,7 @@ const ClientTicketsPage = lazy(() => import("@/pages/client/support/Tickets").th
 const ClientTicketPage = lazy(() => import("@/pages/client/support/Tickets").then((m) => ({ default: m.ClientTicketPage })));
 const AdminTicketsPage = lazy(() => import("@/pages/admin/support/Tickets").then((m) => ({ default: m.AdminTicketsPage })));
 const AdminTicketPage = lazy(() => import("@/pages/admin/support/Tickets").then((m) => ({ default: m.AdminTicketPage })));
+const AdminTicketFollowupsPage = lazy(() => import("@/pages/admin/support/TicketFollowups").then((m) => ({ default: m.AdminTicketFollowupsPage })));
 const AdminSupportSettingsPage = lazy(() => import("@/pages/admin/support/SupportSettings").then((m) => ({ default: m.AdminSupportSettingsPage })));
 const AdminJobsPage = lazy(() => import("@/pages/admin/billing/Billing").then((m) => ({ default: m.AdminJobsPage })));
 const AdminMailSettingsPage = lazy(() => import("@/pages/admin/messaging/MailSettings").then((m) => ({ default: m.AdminMailSettingsPage })));
@@ -369,6 +370,7 @@ export function App() {
         <Route path="domains/:id" element={<AdminDomainPage />} />
         <Route path="tickets" element={<AdminTicketsPage />} />
         <Route path="tickets/:id" element={<AdminTicketPage />} />
+        <Route path="ticket-followups" element={<AdminTicketFollowupsPage />} />
         <Route path="support-settings" element={<AdminSupportSettingsPage />} />
         <Route path="coupons" element={<AdminCouponsPage />} />
         <Route path="order-forms" element={<AdminOrderFormsPage />} />

@@ -82,6 +82,7 @@ export const ADMIN_NAV: NavCategory[] = [
   ] },
   { id: "support", label: "navcat.support", icon: LifebuoyIcon, items: [
     { to: "/admin/tickets", label: "nav.tickets", desc: "navdesc.admin_tickets", icon: LifebuoyIcon, primary: true },
+    { to: "/admin/ticket-followups", label: "nav.ticket_followups", desc: "navdesc.admin_ticket_followups", icon: ClockCountdownIcon },
     { to: "/admin/live-chat", label: "nav.live_chat", desc: "navdesc.admin_live_chat", icon: ChatsCircleIcon, primary: true },
     { to: "/admin/content", label: "nav.content", desc: "navdesc.admin_content", icon: NewspaperIcon, primary: true },
     { to: "/admin/client-announcements", label: "nav.client_announcements", desc: "navdesc.admin_client_announcements", icon: MegaphoneIcon },
