@@ -33,6 +33,10 @@ pub struct AppointmentQuery {
     pub from: Option<String>,
     /// Inclusive YYYY-MM-DD
     pub to: Option<String>,
+    /// `scheduled` (default), `completed`, `cancelled`, or `all`
+    pub status: Option<String>,
+    /// Filter by assigned staff user id
+    pub assigned_to: Option<Uuid>,
 }
 
 fn parse_day(s: Option<&str>) -> ApiResult<Option<Date>> {
@@ -53,7 +57,14 @@ pub async fn list_appointments(
     let from = parse_day(q.from.as_deref())?;
     let to = parse_day(q.to.as_deref())?;
     Ok(Json(json!({
-        "items": appointments::list(&s.pool, from, to).await?
+        "items": appointments::list(
+            &s.pool,
+            from,
+            to,
+            q.status.as_deref(),
+            q.assigned_to,
+        )
+        .await?
     })))
 }
 
@@ -70,7 +81,12 @@ pub async fn create_appointment(
         "appointment.created",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "customer_id": b.customer_id, "scheduled_on": b.scheduled_on.to_string() }),
+        json!({
+            "customer_id": b.customer_id,
+            "scheduled_on": b.scheduled_on.map(|d| d.to_string()),
+            "starts_at": b.starts_at.map(|t| t.to_string()),
+            "status": b.status,
+        }),
     )
     .await?;
     Ok(Json(json!({ "id": id })))
@@ -90,7 +106,12 @@ pub async fn update_appointment(
         "appointment.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "customer_id": b.customer_id, "scheduled_on": b.scheduled_on.to_string() }),
+        json!({
+            "customer_id": b.customer_id,
+            "scheduled_on": b.scheduled_on.map(|d| d.to_string()),
+            "starts_at": b.starts_at.map(|t| t.to_string()),
+            "status": b.status,
+        }),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))

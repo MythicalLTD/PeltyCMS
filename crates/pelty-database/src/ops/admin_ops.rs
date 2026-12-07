@@ -259,7 +259,7 @@ pub async fn calendar(pool: &PgPool, month: &str) -> AppResult<Value> {
            UNION ALL SELECT 'appointment', a.id::text, a.scheduled_on,
              coalesce(nullif(trim(a.notes), ''), c.email::text), a.customer_id::text
              FROM staff_appointments a JOIN customers c ON c.id = a.customer_id, r
-             WHERE a.scheduled_on >= r.a AND a.scheduled_on < r.b
+             WHERE a.status = 'scheduled' AND a.scheduled_on >= r.a AND a.scheduled_on < r.b
          ) x",
     ).bind(from).fetch_one(pool).await.map_err(db_err)
 }
