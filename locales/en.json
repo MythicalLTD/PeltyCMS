@@ -4138,7 +4138,7 @@
   "banned.add": "Ban domain",
   "banned.empty": "No banned domains",
   "banned.remove": "Remove",
-  "credit.auto_apply": "Automatically apply available credit to new invoices and when paying",
+  "credit.auto_apply": "Automatically apply available credit to new invoices",
   "housekeeping.title": "System cleanup",
   "housekeeping.prune_attachments_days": "Delete attachments of closed tickets after (days)",
   "housekeeping.prune_hint": "0 keeps attachments forever. Runs hourly.",
@@ -7359,5 +7359,8 @@
   "credit.auto_apply_pref": "Automatically apply credit",
   "credit.auto_apply_pref_hint": "Use available credit on new invoices and when you pay. Staff may also enable this globally.",
   "credit.pay_apply": "Apply available credit",
-  "credit.pay_apply_hint": "Apply {amount} from credit before charging a payment method."
+  "credit.pay_apply_hint": "Apply {amount} from credit before charging a payment method.",
+  "csat.feedback_email": "Feedback request email",
+  "csat.feedback_email_hint": "After a ticket is closed, optionally email the client a link to rate it in the existing ticket ratings UI. Sent once per ticket when enabled.",
+  "csat.feedback_email_enabled": "Email clients a rating request when tickets close"
 }

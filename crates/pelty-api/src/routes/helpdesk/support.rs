@@ -804,3 +804,15 @@ pub async fn canned_insert(
         "canned": updated,
     })))
     support::merge(&s.pool, id, b.target_id).await?;
+            "/admin/settings/ticket-feedback-request",
+            get(feedback_request_get).put(feedback_request_put),
+#[utoipa::path(get, path = "/api/v1/admin/settings/ticket-feedback-request", responses((status = 200), (status = 403)))]
+pub async fn feedback_request_get(
+        pelty_database::support::get_feedback_request(&s.pool).await?
+#[utoipa::path(put, path = "/api/v1/admin/settings/ticket-feedback-request", request_body = pelty_database::support::FeedbackRequestSettings, responses((status = 200), (status = 403)))]
+pub async fn feedback_request_put(
+    Json(b): Json<pelty_database::support::FeedbackRequestSettings>,
+    pelty_database::support::put_feedback_request(&s.pool, &b).await?;
+        "settings.ticket_feedback_request",
+        json!({ "enabled": b.enabled }),
+/// Close idle tickets and mail each customer (`ticket_auto_closed` + optional feedback).

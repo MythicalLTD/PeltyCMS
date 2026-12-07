@@ -900,3 +900,13 @@ async fn att_ok<'a>(s: &AppState, ids: &'a [Uuid]) -> Result<&'a [Uuid], AppErro
     }
     Ok(ids)
 }
+/// Ask the customer to rate a closed ticket (once) when the setting is on.
+/// Best-effort: failures are logged. Uses the existing client ticket ratings UI link.
+    match pelty_database::support::get_feedback_request(&s.pool).await {
+        Ok(cfg) if !cfg.enabled => return,
+        Err(e) => {
+            tracing::warn!(error = ?e, ticket = %t.id, "ticket feedback settings failed");
+            return;
+        Ok(_) => {}
+        json!({ "items": s.tickets().departments(true).await? }),
+    s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;

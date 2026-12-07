@@ -402,6 +402,54 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const csatDash = (v: string | null, suffix = "") => (v == null ? "-" : `${v}${suffix}`);
 
+interface FeedbackRequestSettings { enabled: boolean }
+
+function FeedbackRequestCard() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { error, setError, onError } = useErr();
+  const { data } = useQuery({
+    queryKey: ["admin", "ticket-feedback-request"],
+    queryFn: () => api<FeedbackRequestSettings>("/admin/settings/ticket-feedback-request"),
+  });
+  const [draft, setDraft] = useState<FeedbackRequestSettings | null>(null);
+  const cur = draft ?? data;
+  const save = useMutation({
+    mutationFn: (b: FeedbackRequestSettings) =>
+      api<FeedbackRequestSettings>("/admin/settings/ticket-feedback-request", { method: "PUT", body: b }),
+    onSuccess: () => {
+      setError(null);
+      setDraft(null);
+      qc.invalidateQueries({ queryKey: ["admin", "ticket-feedback-request"] });
+    },
+    onError,
+  });
+  if (!cur) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("csat.feedback_email")}</CardTitle>
+        <CardDescription>{t("csat.feedback_email_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <Label className="flex items-center gap-2">
+          <Switch
+            checked={cur.enabled}
+            onCheckedChange={(v) => setDraft({ enabled: v })}
+          />
+          {t("csat.feedback_email_enabled")}
+        </Label>
+        <FormError message={error} />
+        <div>
+          <Button disabled={!draft || save.isPending} onClick={() => save.mutate(cur)}>
+            {t("common.save")}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function SatisfactionTab() {
   const { t, lang } = useI18n();
   const [days, setDays] = useState("30");
@@ -418,6 +466,7 @@ function SatisfactionTab() {
   ];
   return (
     <div className="flex flex-col gap-4">
+      <FeedbackRequestCard />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Select value={days} onValueChange={setDays}>
           <SelectTrigger className="w-full" aria-label={t("csat.period")}><SelectValue /></SelectTrigger>

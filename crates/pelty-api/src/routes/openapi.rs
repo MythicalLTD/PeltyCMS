@@ -836,6 +836,8 @@ use utoipa::OpenApi;
         super::order_forms::public_group_form,
         super::support::auto_close_get,
         super::support::auto_close_put,
+        super::support::feedback_request_get,
+        super::support::feedback_request_put,
         super::support_ext::departments,
         super::support_ext::update_department,
         super::support_ext::pipe_now,

@@ -730,3 +730,14 @@ pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bo
         "UPDATE tickets SET feedback_requested_at = now()
          WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
            AND feedback_requested_at IS NULL",
+/// Optional post-close CSAT / feedback request email.
+pub const FEEDBACK_REQUEST_KEY: &str = "support.feedback_request";
+pub struct FeedbackRequestSettings {
+    /// When true, closing a ticket mails `ticket_feedback_request` once.
+    pub enabled: bool,
+impl Default for FeedbackRequestSettings {
+        Self { enabled: true }
+pub async fn get_feedback_request(pool: &PgPool) -> AppResult<FeedbackRequestSettings> {
+    Ok(crate::settings::get(pool, FEEDBACK_REQUEST_KEY)
+pub async fn put_feedback_request(pool: &PgPool, s: &FeedbackRequestSettings) -> AppResult<()> {
+        FEEDBACK_REQUEST_KEY,

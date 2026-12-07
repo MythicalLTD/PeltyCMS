@@ -146,3 +146,4 @@ async fn inactive_tickets_close_and_notify() {
     )
     .await;
 }
+        "auto-close also requests feedback when enabled: {:?}",
