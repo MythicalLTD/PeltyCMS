@@ -4,6 +4,7 @@ export interface Ticket {
   department_id: string; department_name: string; service_id: string | null; assigned_to: string | null;
   subject: string; status: string; priority: string; created_at: string; last_reply_at: string; closed_at: string | null;
   first_response_at: string | null; rating: number | null; rating_comment: string; merged_into: string | null;
+  escalated_at?: string | null;
 }
 export interface Attachment { id: string; filename: string; size_bytes: number }
 export interface Message {
@@ -11,7 +12,7 @@ export interface Message {
 }
 export interface TicketDetail { ticket: Ticket; messages: Message[]; tags: string[] }
 export interface Department { id: string; name: string; description: string; is_active: boolean; sort_order: number }
-export interface Canned { id: string; title: string; body: string; department_id: string | null }
+export interface Canned { id: string; title: string; body: string; department_id: string | null; category: string }
 export interface Staff { id: string; email: string; display_name: string }
 export interface Rule {
   id: string; name: string; department_id: string | null; statuses: string[]; priority: string | null; after_minutes: number;
@@ -57,6 +58,40 @@ export function priorityVariant(p: string): "destructive" | "default" | "seconda
 /** Ratable by the client: answered at least once, not merged, not yet rated. */
 export function canRate(t: Pick<Ticket, "first_response_at" | "merged_into" | "rating">): boolean {
   return t.first_response_at != null && t.merged_into == null && t.rating == null;
+}
+
+/** Groups canned replies for the ticket picker (empty category last). */
+export function cannedByCategory(items: Canned[]): { key: string; items: Canned[] }[] {
+  const groups = new Map<string, Canned[]>();
+  for (const c of items) {
+    const key = c.category?.trim() ?? "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(c);
+  }
+  return [...groups.entries()].toSorted((a, b) => {
+    if (a[0] === "") return 1;
+    if (b[0] === "") return -1;
+    return a[0].localeCompare(b[0]);
+  }).map(([key, grouped]) => ({ key, items: grouped }));
+}
+
+export function appendCannedBody(current: string, body: string): string {
+  const text = body.trim();
+  if (!text) return current;
+  const base = current.trimEnd();
+  return base ? `${base}\n\n${text}` : text;
+}
+
+/** Resolve merge target by public ticket number; rejects self and merged tickets. */
+export function findMergeTarget(
+  items: Pick<Ticket, "id" | "number" | "subject" | "merged_into">[],
+  ticketNumber: string,
+  currentId: string,
+): Pick<Ticket, "id" | "number" | "subject"> | null {
+  const n = ticketNumber.trim();
+  if (!n) return null;
+  const hit = items.find((x) => String(x.number) === n && x.id !== currentId && x.merged_into == null);
+  return hit ? { id: hit.id, number: hit.number, subject: hit.subject } : null;
 }
 
 export type BadgeVariant = "default" | "secondary" | "destructive" | "outline";

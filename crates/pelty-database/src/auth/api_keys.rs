@@ -69,18 +69,21 @@ pub async fn create(
     .map_err(db_err)
 }
 
-/// Change a live key's IP allowlist and/or expiry. `user_id = None` lets
-/// staff edit any key. `expires_at`: `None` keeps it, `Some(None)` clears it.
+/// Change a live key's IP allowlist, expiry and/or scopes. `user_id = None`
+/// lets staff edit any key. `expires_at`: `None` keeps it, `Some(None)` clears
+/// it. `scopes = None` keeps them; `Some` replaces (caller validates).
 pub async fn update(
     pool: &PgPool,
     id: Uuid,
     user_id: Option<Uuid>,
     allowed_ips: Option<&[String]>,
     expires_at: Option<Option<OffsetDateTime>>,
+    scopes: Option<&[String]>,
 ) -> AppResult<Option<ApiKey>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE api_keys SET allowed_ips = COALESCE($3, allowed_ips),
-                             expires_at = CASE WHEN $4 THEN $5 ELSE expires_at END
+                             expires_at = CASE WHEN $4 THEN $5 ELSE expires_at END,
+                             scopes = COALESCE($6, scopes)
          WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2) AND revoked_at IS NULL
          RETURNING {COLS}"
     )))
@@ -89,6 +92,7 @@ pub async fn update(
     .bind(allowed_ips)
     .bind(expires_at.is_some())
     .bind(expires_at.flatten())
+    .bind(scopes)
     .fetch_optional(pool)
     .await
     .map_err(db_err)

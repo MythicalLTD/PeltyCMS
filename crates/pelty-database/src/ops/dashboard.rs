@@ -32,6 +32,10 @@ pub struct ClientDashboard {
     pub active_services: i64,
     pub unpaid_invoices: i64,
     pub overdue_invoices: i64,
+    /// Open (non-closed) support tickets for this customer.
+    pub open_tickets: i64,
+    /// Active domains expiring within the next 60 days (WHMCS-style panel).
+    pub domains_expiring: i64,
     /// Balance due per currency (total - paid of unpaid invoices).
     pub due: Vec<CurrencyTotal>,
     pub upcoming: Vec<UpcomingService>,
@@ -40,15 +44,20 @@ pub struct ClientDashboard {
 }
 
 pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboard> {
-    let (active, unpaid, overdue): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
+    let (active, unpaid, overdue, open_tickets, domains_expiring): (i64, i64, i64, i64, i64) =
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM services WHERE customer_id = $1 AND status = 'active'),
                 (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid'),
-                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now())",
-    )
-    .bind(customer_id)
-    .fetch_one(pool)
-    .await
-    .map_err(db_err)?;
+                (SELECT count(*) FROM invoices WHERE customer_id = $1 AND status = 'unpaid' AND due_at < now()),
+                (SELECT count(*) FROM tickets WHERE customer_id = $1 AND status <> 'closed'),
+                (SELECT count(*) FROM domains WHERE customer_id = $1 AND status = 'active'
+                   AND expires_on IS NOT NULL AND expires_on >= CURRENT_DATE
+                   AND expires_on <= CURRENT_DATE + 60)",
+        )
+        .bind(customer_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
     let due = sqlx::query_as(
         "SELECT currency, sum(total - amount_paid) AS amount, count(*) AS count FROM invoices
          WHERE customer_id = $1 AND status = 'unpaid' GROUP BY currency ORDER BY currency",
@@ -86,6 +95,8 @@ pub async fn client(pool: &PgPool, customer_id: Uuid) -> AppResult<ClientDashboa
         active_services: active,
         unpaid_invoices: unpaid,
         overdue_invoices: overdue,
+        open_tickets,
+        domains_expiring,
         due,
         upcoming,
         spend_series,

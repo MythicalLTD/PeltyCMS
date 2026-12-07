@@ -1,16 +1,21 @@
 //! Support desk extras (`tickets.manage`): canned replies, tags, merge/split,
-//! escalation rules, SLA metrics, staff list; client ratings.
+//! department transfer/escalation, escalation rules, SLA metrics, staff list;
+//! client ratings.
+use std::marker::PhantomData;
+
 use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
+use crate::routes::tickets::{admin_get, notify_customer_with, notify_staff};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::support::{self, EscalationRule};
-use pelty_database::tickets::PRIORITIES;
+use pelty_database::tickets::{self, PRIORITIES};
 use pelty_database::{audit, jobs};
+use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -47,6 +52,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/tickets/{id}/tags", put(set_tags))
         .route("/admin/tickets/{id}/merge", post(merge))
         .route("/admin/tickets/{id}/split", post(split))
+        .route("/admin/tickets/{id}/transfer", post(transfer))
 }
 
 fn text(v: &str, max: usize, code: &'static str) -> ApiResult<String> {
@@ -484,7 +490,7 @@ pub async fn merge(
     Path(id): Path<Uuid>,
     Json(b): Json<MergeBody>,
 ) -> ApiResult<Json<Value>> {
-    support::merge(&s.pool, id, b.target_id).await?;
+    support::merge(&s.pool, id, b.target_id, Some(u.user_id)).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -525,6 +531,124 @@ pub async fn split(
     )
     .await?;
     Ok(Json(json!({ "ticket_id": new })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TransferBody {
+    /// Active department to move the ticket into.
+    pub department_id: Uuid,
+    /// Mark the ticket escalated (sets `escalated_at`, tags `escalated`).
+    #[serde(default)]
+    pub escalate: bool,
+    /// Optional priority change applied with the transfer.
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// Client-visible reply posted with the transfer (WHMCS Message).
+    #[serde(default)]
+    pub message: String,
+    /// When true (default), clear the assignee so the new department can claim it.
+    #[serde(default = "transfer_unassign_default")]
+    pub unassign: bool,
+    /// Skip mailing the client about a public transfer message.
+    #[serde(default)]
+    pub suppress_email: bool,
+}
+
+fn transfer_unassign_default() -> bool {
+    true
+}
+
+/// Transfer a ticket to another department (WHMCS Transfer / Escalate).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{id}/transfer",
+    request_body = TransferBody,
+    responses((status = 200), (status = 404), (status = 422))
+)]
+pub async fn transfer(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TransferBody>,
+) -> ApiResult<Json<Value>> {
+    let priority = match b
+        .priority
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        Some(p) if PRIORITIES.contains(&p) => Some(p.to_string()),
+        Some(_) => return Err(AppError::Validation("error.invalid_priority").into()),
+        None => None,
+    };
+    let message = b.message.trim();
+    if message.chars().count() > 20000 {
+        return Err(AppError::Validation("error.invalid_message").into());
+    }
+    let moved = support::transfer(
+        &s.pool,
+        id,
+        b.department_id,
+        priority.as_deref(),
+        b.escalate,
+        b.unassign,
+    )
+    .await?;
+    let mut note = format!(
+        "Transferred from {} to {}.",
+        moved.from_department_name, moved.to_department_name
+    );
+    if b.escalate {
+        note.push_str(" Escalated.");
+    }
+    tickets::reply(&s.pool, id, u.user_id, true, true, &note, &[]).await?;
+    if !message.is_empty() {
+        tickets::reply(&s.pool, id, u.user_id, true, false, message, &[]).await?;
+    }
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.transferred",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({
+            "from_department_id": moved.from_department_id,
+            "to_department_id": b.department_id,
+            "from": moved.from_department_name,
+            "to": moved.to_department_name,
+            "escalate": b.escalate,
+            "priority": priority,
+            "unassign": b.unassign,
+            "message": !message.is_empty(),
+        }),
+    )
+    .await?;
+    s.emit(DomainEvent::new(
+        "ticket.transferred",
+        json!({
+            "ticket_id": id,
+            "from_department_id": moved.from_department_id,
+            "to_department_id": b.department_id,
+            "escalate": b.escalate,
+            "by": u.user_id,
+        }),
+    ));
+    let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    notify_staff(&s, &t, &note).await?;
+    if !message.is_empty() && !b.suppress_email {
+        notify_customer_with(&s, &t, "ticket_reply").await?;
+        s.emit(DomainEvent::new(
+            "ticket.replied",
+            json!({ "ticket_id": id, "by_staff": true }),
+        ));
+    }
+    admin_get(
+        State(s),
+        RequirePermission::<perms::TicketsManage>(u, PhantomData),
+        Path(id),
+    )
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/settings/ticket-auto-close", responses((status = 200), (status = 403)))]
