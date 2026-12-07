@@ -656,3 +656,12 @@ async fn domains_end_to_end() {
         StatusCode::OK
     );
 }
+    let r = call(&app, "PUT", &format!("/api/v1/client/domains/{did}/contact"), Some(json!({"contact": {"name": "Ana P", "email": "ana2@example.test", "city": "Cluj"}, "privacy": true})), &cust.h()).await;
+    // Grace/redemption end dates are stamped from expiry + TLD days (default 30/30).
+    let exp = today - time::Duration::days(1);
+        r.body["domain"]["grace_period_ends"],
+        (exp + time::Duration::days(30)).to_string()
+        r.body["domain"]["redemption_period_ends"],
+        (exp + time::Duration::days(60)).to_string()
+    assert!(r.body["domain"]["grace_period_ends"].is_null());
+    assert!(r.body["domain"]["redemption_period_ends"].is_null());

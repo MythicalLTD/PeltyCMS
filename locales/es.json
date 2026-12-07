@@ -7051,5 +7051,10 @@
   "error.client_document.type": "Ese tipo de archivo no está permitido.",
   "error.client_document.too_many": "Esta cuenta ya tiene el número máximo de documentos.",
   "account.login_history_hint": "Inicios de sesión correctos con dirección IP y dispositivo.",
-  "account.login_history_empty": "Aún no hay inicios de sesión registrados."
+  "account.login_history_empty": "Aún no hay inicios de sesión registrados.",
+  "domains.grace_period_ends": "Fin del periodo de gracia",
+  "domains.redemption_period_ends": "Fin del periodo de redención",
+  "domains.grace_ends_on": "El periodo de gracia termina el {date}.",
+  "domains.redemption_ends_on": "El periodo de redención termina el {date}.",
+  "domains.grace_renew_cta": "Renovar antes de que termine la gracia"
 }

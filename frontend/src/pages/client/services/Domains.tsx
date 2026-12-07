@@ -356,3 +356,17 @@ import { DnssecEditor } from "@/components/domains/DnssecEditor";
       <Replaceable section="dnssec" ctx={{ domain_id: d.id, status: d.status }}><Card>
         <CardHeader><CardTitle>{t("domains.dnssec")}</CardTitle><CardDescription>{t("domains.dnssec_hint")}</CardDescription></CardHeader>
         <CardContent><DnssecEditor base={`/client/domains/${id}`} disabled={!editable} /></CardContent>
+            {d.grace_period_ends && (d.status === "grace" || d.status === "redemption" || d.status === "expired") && (
+              <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends, lang)}</span></div>
+            {d.redemption_period_ends && (d.status === "redemption" || d.status === "expired") && (
+              <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends, lang)}</span></div>
+            {d.status === "grace" && (
+              <div className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+                <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>
+                {d.grace_period_ends && <p className="text-sm font-medium">{t("domains.grace_ends_on", { date: formatDate(d.grace_period_ends, lang) })}</p>}
+                <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.grace_renew_cta")}</Button>
+            {d.status === "redemption" && (
+              <div className="grid gap-2">
+                <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>
+                {d.redemption_period_ends && <p className="text-sm text-destructive">{t("domains.redemption_ends_on", { date: formatDate(d.redemption_period_ends, lang) })}</p>}
+            {RENEWABLE.includes(d.status) && d.status !== "grace" && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}

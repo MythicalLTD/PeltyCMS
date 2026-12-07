@@ -1524,3 +1524,72 @@ mod tests {
         assert_eq!(threshold(-1, &[30, 7, 1]), None);
     }
 }
+    grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order";
+    /// Last day of the post-expiry grace window (WHMCS-style); set while lapsed.
+    pub grace_period_ends: Option<Date>,
+    /// Last day of the redemption window; set while lapsed.
+    pub redemption_period_ends: Option<Date>,
+const COLS: &str = "id, customer_id, name, tld, kind, status, registrar, years, registered_on, expires_on, \
+    grace_period_ends, redemption_period_ends, auto_renew, \
+    nameservers, contact, privacy, invoice_id, last_error, created_at, dns_management, registrar_lock, admin_notes, synced_at, \
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+         VALUES ($1, upper($2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+           sort_order = EXCLUDED.sort_order
+    // Keep grace/redemption end dates in sync with status + expiry (clear when active).
+        "UPDATE domains d SET status = COALESCE($2, d.status), expires_on = COALESCE($3, d.expires_on), auto_renew = COALESCE($4, d.auto_renew),
+           grace_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on) + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($2, d.status) IN ('grace','redemption','expired') AND COALESCE($3, d.expires_on) IS NOT NULL THEN
+               COALESCE($3, d.expires_on)
+                 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           updated_at = now() WHERE d.id = $1 RETURNING {COLS}"
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3,
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, auth_code_sealed = NULL, updated_at = now() WHERE id = $1",
+        "UPDATE domains SET expires_on = $2, status = 'active',
+           grace_period_ends = NULL, redemption_period_ends = NULL,
+           last_error = NULL, updated_at = now() WHERE id = $1",
+    .bind(r.domain_id)
+    .bind(new_expiry)
+/// Last inclusive calendar day of the grace and redemption windows after
+/// `expires_on` (WHMCS-style: grace ends at expiry + grace_days).
+pub fn period_ends(expires_on: Date, grace_days: i32, redemption_days: i32) -> (Date, Date) {
+    let g = time::Duration::days(grace_days.max(0) as i64);
+    let r = time::Duration::days(redemption_days.max(0) as i64);
+    let grace_end = expires_on + g;
+    (grace_end, grace_end + r)
+/// periods (defaults 30/30 when the TLD is no longer priced). Also stamps
+/// `grace_period_ends` / `redemption_period_ends`. Returns how many rows
+/// changed status or period dates.
+           SELECT d.id, ($1::date - d.expires_on) AS past, d.expires_on,
+                grace_period_ends = p.expires_on + p.g,
+                redemption_period_ends = p.expires_on + p.g + p.r,
+           AND (d.status IS DISTINCT FROM (CASE WHEN p.past <= p.g THEN 'grace' WHEN p.past <= p.g + p.r THEN 'redemption' ELSE 'expired' END)
+                OR d.grace_period_ends IS DISTINCT FROM (p.expires_on + p.g)
+                OR d.redemption_period_ends IS DISTINCT FROM (p.expires_on + p.g + p.r))",
+    // Active (or unspecified keeping active) clears lapse windows; other
+    // statuses recompute ends from the synced expiry + TLD days.
+        "UPDATE domains d SET expires_on = $2, status = COALESCE($3, d.status), last_error = $4, synced_at = now(), updated_at = now(),
+           grace_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END,
+           redemption_period_ends = CASE
+             WHEN COALESCE($3, d.status) IN ('grace','redemption','expired') THEN
+               $2 + COALESCE((SELECT grace_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+                 + COALESCE((SELECT redemption_days FROM tld_pricing t WHERE t.tld = d.tld ORDER BY currency LIMIT 1), 30)
+             ELSE NULL END
+         WHERE d.id = $1",
+           grace_days, grace_fee, redemption_days, redemption_fee, id_protection_price, dns_management_price, epp_required, tld_group, sort_order)
+           epp_required, tld_group, sort_order
+           id_protection_price = EXCLUDED.id_protection_price, dns_management_price = EXCLUDED.dns_management_price
+        let exp = date!(2026 - 01 - 01);
+            period_ends(exp, 10, 20),
+            (date!(2026 - 01 - 11), date!(2026 - 01 - 31))
+            period_ends(exp, 0, 30),
+            (date!(2026 - 01 - 01), date!(2026 - 01 - 31))

@@ -7051,5 +7051,10 @@
   "error.client_document.type": "Acest tip de fișier nu este permis.",
   "error.client_document.too_many": "Acest cont are deja numărul maxim de documente.",
   "account.login_history_hint": "Autentificări reușite cu adresă IP și dispozitiv.",
-  "account.login_history_empty": "Nicio autentificare înregistrată încă."
+  "account.login_history_empty": "Nicio autentificare înregistrată încă.",
+  "domains.grace_period_ends": "Sfârșitul perioadei de grație",
+  "domains.redemption_period_ends": "Sfârșitul perioadei de răscumpărare",
+  "domains.grace_ends_on": "Perioada de grație se termină pe {date}.",
+  "domains.redemption_ends_on": "Perioada de răscumpărare se termină pe {date}.",
+  "domains.grace_renew_cta": "Reînnoiește înainte de sfârșitul grației"
 }

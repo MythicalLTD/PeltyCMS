@@ -7051,5 +7051,10 @@
   "error.client_document.type": "Dat bestandstype is niet toegestaan.",
   "error.client_document.too_many": "Dit account heeft al het maximumaantal documenten.",
   "account.login_history_hint": "Geslaagde aanmeldingen met IP-adres en apparaat.",
-  "account.login_history_empty": "Nog geen aanmeldingen vastgelegd."
+  "account.login_history_empty": "Nog geen aanmeldingen vastgelegd.",
+  "domains.grace_period_ends": "Einde respijtperiode",
+  "domains.redemption_period_ends": "Einde redemptionperiode",
+  "domains.grace_ends_on": "De respijtperiode eindigt op {date}.",
+  "domains.redemption_ends_on": "De redemptionperiode eindigt op {date}.",
+  "domains.grace_renew_cta": "Verleng vóór einde respijtperiode"
 }

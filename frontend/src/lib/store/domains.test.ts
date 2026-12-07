@@ -24,6 +24,8 @@ describe("domains", () => {
     expect(daysUntil("2026-11-05", "2026-10-29")).toBe(7);
     expect(daysUntil(null, "2026-10-29")).toBeNull();
     expect(statusVariant("expired")).toBe("destructive");
+    expect(statusVariant("redemption")).toBe("destructive");
+    expect(statusVariant("grace")).toBe("outline");
     expect(statusVariant("active")).toBe("default");
   });
 });

@@ -7051,5 +7051,10 @@
   "error.client_document.type": "Dieser Dateityp ist nicht erlaubt.",
   "error.client_document.too_many": "Dieses Konto hat bereits die maximale Anzahl an Dokumenten.",
   "account.login_history_hint": "Erfolgreiche Anmeldungen mit IP-Adresse und Gerät.",
-  "account.login_history_empty": "Noch keine Anmeldungen erfasst."
+  "account.login_history_empty": "Noch keine Anmeldungen erfasst.",
+  "domains.grace_period_ends": "Ablauf der Karenzzeit",
+  "domains.redemption_period_ends": "Ablauf der Einlösungsfrist",
+  "domains.grace_ends_on": "Die Karenzzeit endet am {date}.",
+  "domains.redemption_ends_on": "Die Einlösungsfrist endet am {date}.",
+  "domains.grace_renew_cta": "Vor Ende der Karenzzeit verlängern"
 }

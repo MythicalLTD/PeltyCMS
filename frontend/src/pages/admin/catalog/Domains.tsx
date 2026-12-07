@@ -468,3 +468,5 @@ import { DnssecEditor } from "@/components/domains/DnssecEditor";
               <Switch id="a-dnssec" checked={!!d.dnssec} onCheckedChange={(v) => update.mutate({ dnssec: v })} /></div>
           <CardHeader><CardTitle>{t("domains.dnssec")}</CardTitle><CardDescription>{t("domains.dnssec_hint")}</CardDescription></CardHeader>
           <CardContent><DnssecEditor base={`/admin/domains/${id}`} /></CardContent>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends ?? null, lang)}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends ?? null, lang)}</span></div>

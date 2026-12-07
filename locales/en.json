@@ -7051,5 +7051,10 @@
   "error.client_document.type": "That file type is not allowed.",
   "error.client_document.too_many": "This account already has the maximum number of documents.",
   "account.login_history_hint": "Successful sign-ins with IP address and device.",
-  "account.login_history_empty": "No sign-ins recorded yet."
+  "account.login_history_empty": "No sign-ins recorded yet.",
+  "domains.grace_period_ends": "Grace period ends",
+  "domains.redemption_period_ends": "Redemption period ends",
+  "domains.grace_ends_on": "Grace ends on {date}.",
+  "domains.redemption_ends_on": "Redemption ends on {date}.",
+  "domains.grace_renew_cta": "Renew before grace ends"
 }
