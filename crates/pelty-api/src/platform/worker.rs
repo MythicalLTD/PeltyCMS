@@ -9,8 +9,9 @@ use std::time::Duration;
 use time::OffsetDateTime;
 
 pub const RECURRING: &str = "billing.recurring";
-/// Invoice renewals this many days before they are due.
-pub const RENEW_AHEAD_DAYS: i64 = 7;
+/// Default invoice renewals this many days before they are due.
+/// Overridden by Admin → Invoice generation settings.
+pub const RENEW_AHEAD_DAYS: i64 = crate::routes::invoice_gen::DEFAULT_DAYS_BEFORE;
 pub const STUCK_AFTER_SECS: i64 = 600;
 
 /// Job failure: retried with backoff, or dead immediately.
@@ -29,48 +30,53 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
     match job.kind.as_str() {
         RECURRING => {
             crate::changes::sweep(s).await.map_err(|e| e.to_string())?;
+            let cfg = crate::routes::invoice_gen::load(s)
+                .await
+                .map_err(|e| e.0.to_string())?;
+            let days = cfg.days_before.clamp(0, 365);
             let today = OffsetDateTime::now_utc().date();
-            let horizon = today + time::Duration::days(RENEW_AHEAD_DAYS);
             let mut total = 0;
-            loop {
-                let items = pelty_database::billable::bill_recurring(
-                    &s.pool,
-                    horizon,
-                    RENEW_AHEAD_DAYS,
-                    200,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-                for (inv, cust) in &items {
-                    s.emit(DomainEvent::new(
-                        "invoice.created",
-                        json!({ "invoice_id": inv, "customer_id": cust, "billable": true }),
-                    ));
+            if cfg.generate_services {
+                let horizon = today + time::Duration::days(days);
+                loop {
+                    let items =
+                        pelty_database::billable::bill_recurring(&s.pool, horizon, days, 200)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    for (inv, cust) in &items {
+                        s.emit(DomainEvent::new(
+                            "invoice.created",
+                            json!({ "invoice_id": inv, "customer_id": cust, "billable": true }),
+                        ));
+                    }
+                    total += items.len();
+                    if items.is_empty() {
+                        break;
+                    }
                 }
-                total += items.len();
-                if items.is_empty() {
-                    break;
+                loop {
+                    let batch = pelty_database::services::bill_due_ahead(
+                        &s.pool,
+                        today,
+                        days,
+                        200,
+                        days,
+                        cfg.continuous,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    for r in &batch {
+                        s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": r.invoice_id, "customer_id": r.customer_id, "service_id": r.service_id, "renewal": true })));
+                    }
+                    total += batch.len();
+                    if batch.is_empty() {
+                        break;
+                    }
                 }
             }
-            loop {
-                let batch = pelty_database::services::bill_due_ahead(
-                    &s.pool,
-                    today,
-                    RENEW_AHEAD_DAYS,
-                    200,
-                    RENEW_AHEAD_DAYS,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-                for r in &batch {
-                    s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": r.invoice_id, "customer_id": r.customer_id, "service_id": r.service_id, "renewal": true })));
-                }
-                total += batch.len();
-                if batch.is_empty() {
-                    break;
-                }
-            }
-            Ok(json!({ "invoices_created": total }))
+            Ok(
+                json!({ "invoices_created": total, "generate_services": cfg.generate_services, "days_before": days, "continuous": cfg.continuous }),
+            )
         }
         crate::approval::DUE_JOB => {
             let today = job.payload["date"]
@@ -80,6 +86,17 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
                 })
                 .unwrap_or_else(|| OffsetDateTime::now_utc().date());
             Ok(crate::approval::run_due(s, today)
+                .await
+                .map_err(|e| e.to_string())?)
+        }
+        crate::quote_reminders::JOB => {
+            let today = job.payload["date"]
+                .as_str()
+                .and_then(|d| {
+                    time::Date::parse(d, &time::format_description::well_known::Iso8601::DATE).ok()
+                })
+                .unwrap_or_else(|| OffsetDateTime::now_utc().date());
+            Ok(crate::quote_reminders::run(s, today)
                 .await
                 .map_err(|e| e.to_string())?)
         }
@@ -110,6 +127,7 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
         }
         crate::mail::JOB_KIND => Ok(crate::mail::deliver(s, &job.payload).await?),
         crate::mail::RAW_JOB_KIND => Ok(crate::mail::deliver_raw(s, &job.payload).await?),
+        crate::sms::JOB_KIND => Ok(crate::sms::deliver(s, &job.payload).await?),
         pelty_database::provisioning::JOB_KIND => crate::provision::run_job(s, job).await,
         crate::routes::support::ESCALATE_JOB => {
             let n = pelty_database::support::run_escalations(&s.pool)
@@ -151,6 +169,12 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
                 .map_err(|e| e.to_string())?;
             Ok(json!(st))
         }
+        crate::ssl_renew::DAILY_JOB => {
+            let st = crate::ssl_renew::daily(s, time::OffsetDateTime::now_utc().date())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(json!(st))
+        }
         ORPHAN_UPLOADS => {
             let n = pelty_database::ticket_attachments::purge_orphans(&s.pool, 24)
                 .await
@@ -177,14 +201,20 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
         // Used by tests and ops to exercise retry/backoff.
         crate::plugin_hooks::JOB_KIND => crate::plugin_hooks::run_job(s, job).await,
         crate::routes::store::RECOVERY_JOB => {
+            let cfg = pelty_database::storefront::cart_abandon_settings(&s.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            if !cfg.enabled {
+                return Ok(json!({ "reminded": 0, "skipped": "disabled" }));
+            }
             let idle = job.payload["idle_minutes"]
                 .as_i64()
-                .unwrap_or(crate::routes::store::IDLE_MINUTES)
+                .unwrap_or(cfg.idle_minutes())
                 .max(0);
             let n = crate::routes::store::run_recovery(s, idle)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(json!({ "reminded": n }))
+            Ok(json!({ "reminded": n, "idle_minutes": idle }))
         }
         crate::updates::JOB_KIND => Ok(crate::updates::check(s)
             .await
@@ -226,6 +256,7 @@ fn is_automation(kind: &str) -> bool {
     ![
         crate::mail::JOB_KIND,
         crate::mail::RAW_JOB_KIND,
+        crate::sms::JOB_KIND,
         pelty_database::support_ext::INBOUND_NOTIFY_JOB,
         pelty_database::provisioning::JOB_KIND,
         crate::plugin_hooks::JOB_KIND,
@@ -341,6 +372,9 @@ pub async fn schedule_tick(s: &AppState) {
     if let Err(e) = crate::domains::schedule(s, &ok).await {
         tracing::error!(error = %e, "domains schedule failed");
     }
+    if let Err(e) = crate::ssl_renew::schedule(s, &ok).await {
+        tracing::error!(error = %e, "ssl schedule failed");
+    }
     if !ok(RECURRING) {
     } else if let Err(e) = schedule_recurring(s).await {
         tracing::error!(error = %e, "schedule_recurring failed");
@@ -364,6 +398,9 @@ pub async fn schedule_tick(s: &AppState) {
     }
     if let Err(e) = crate::approval::schedule_due(s).await {
         tracing::error!(error = %e, "schedule due reminders failed");
+    }
+    if let Err(e) = crate::quote_reminders::schedule(s).await {
+        tracing::error!(error = %e, "schedule quote expiry reminders failed");
     }
     if !ok(crate::overdue::JOB_KIND) {
     } else if let Err(e) = crate::overdue::schedule(s).await {

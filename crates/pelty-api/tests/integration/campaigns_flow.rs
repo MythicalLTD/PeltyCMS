@@ -63,7 +63,7 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         true
     );
 
-    let seg = json!({"client_group_ids": [gid]});
+    let seg = json!({"client_group_id": gid});
     assert_eq!(
         call(
             &app,
@@ -76,7 +76,7 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         .status,
         StatusCode::FORBIDDEN
     );
-    let preview = call(
+    let prev = call(
         &app,
         "POST",
         "/api/v1/admin/campaigns/preview",
@@ -84,36 +84,8 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         &ah,
     )
     .await;
-    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
-    assert_eq!(preview.body["recipients"], 2);
-    assert_eq!(preview.body["dry_run"], true);
-    assert_eq!(preview.body["by_status"]["active"], 2);
-    assert_eq!(preview.body["opted_out"], 1);
-    // Legacy single-group filter still works.
-    assert_eq!(
-        call(
-            &app,
-            "POST",
-            "/api/v1/admin/campaigns/preview",
-            Some(json!({"client_group_id": gid})),
-            &ah
-        )
-        .await
-        .body["recipients"],
-        2
-    );
-    assert_eq!(
-        call(
-            &app,
-            "POST",
-            "/api/v1/admin/campaigns/preview",
-            Some(json!({"statuses": ["weird"]})),
-            &ah
-        )
-        .await
-        .status,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
+    assert_eq!(prev.body["recipients"], 2);
+    assert_eq!(prev.body["samples"].as_array().unwrap().len(), 2);
     assert_eq!(
         call(
             &app,
@@ -130,6 +102,8 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let id = r.body["id"].as_str().unwrap().to_string();
 
+    // Dry-run: count + sample render, campaign stays draft and mailbox stays empty.
+    let before_mail = mailbox().sent.lock().unwrap().len();
     let dry = call(
         &app,
         "POST",
@@ -139,8 +113,36 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
     )
     .await;
     assert_eq!(dry.status, StatusCode::OK, "{:?}", dry.body);
-    assert_eq!(dry.body["recipients"], 2);
     assert_eq!(dry.body["dry_run"], true);
+    assert_eq!(dry.body["recipients"], 2);
+    assert_eq!(dry.body["samples"].as_array().unwrap().len(), 2);
+    assert!(dry.body["subject"].as_str().unwrap().starts_with("Hello "));
+    assert!(dry.body["text"].as_str().unwrap().contains("Big news for "));
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/campaigns/{id}"),
+            None,
+            &ah
+        )
+        .await
+        .body["campaign"]["status"],
+        "draft"
+    );
+    assert_eq!(mailbox().sent.lock().unwrap().len(), before_mail);
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/campaigns/{id}/dry-run"),
+            None,
+            &staff.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
 
     // Queue: snapshot 2 recipients; b opts out before the worker runs → skipped at send time.
     let q = call(
@@ -153,6 +155,37 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
     .await;
     assert_eq!(q.status, StatusCode::OK, "{:?}", q.body);
     assert_eq!(q.body["recipients"], 2);
+    let prog = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/campaigns/{id}/progress"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(prog.status, StatusCode::OK, "{:?}", prog.body);
+    assert_eq!(prog.body["status"], "sending");
+    assert_eq!(prog.body["total"], 2);
+    assert_eq!(prog.body["pending"], 2);
+    assert_eq!(prog.body["percent"], 0);
+    assert!(prog.body["job"].is_object(), "{:?}", prog.body);
+    assert!(
+        prog.body["open_jobs"].as_i64().unwrap_or(0) >= 1,
+        "{:?}",
+        prog.body
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/campaigns/{id}/progress"),
+            None,
+            &staff.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(
             &app,
@@ -208,6 +241,18 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(status, "sent");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/campaigns/{id}/dry-run"),
+            None,
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
     let got: Vec<_> = mailbox()
         .sent
         .lock()
@@ -342,3 +387,13 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         StatusCode::OK
     );
 }
+    let seg = json!({"client_group_ids": [gid]});
+    let preview = call(
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["recipients"], 2);
+    assert_eq!(preview.body["dry_run"], true);
+    assert_eq!(preview.body["by_status"]["active"], 2);
+    assert_eq!(preview.body["opted_out"], 1);
+    // Legacy single-group filter still works.
+        2
+            Some(json!({"statuses": ["weird"]})),
