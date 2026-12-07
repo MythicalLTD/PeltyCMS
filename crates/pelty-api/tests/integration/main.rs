@@ -169,6 +169,7 @@ mod stock_flow;
 mod store_rules_flow;
 mod storefront_flow;
 mod subaccount_invite_flow;
+mod support_dept_hours_flow;
 mod support_ext_flow;
 mod support_suite_flow;
 mod tax_flow;

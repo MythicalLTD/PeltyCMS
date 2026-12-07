@@ -25,7 +25,11 @@ import { ContactTab, MailboxesTab, SpamTab } from "@/pages/admin/support/Support
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
 import { MacrosTab } from "@/pages/admin/support/TicketMacros";
-import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+import {
+  WEEKDAYS, endMinutesToTime, minutesToTime, timeToEndMinutes, timeToMinutes,
+} from "@/lib/support/liveChat";
+import { NativeSelect } from "@/components/ui/native-select";
+import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type DepartmentHours, type DepartmentHoursWindow, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
 
 const NONE = "none";
 const opt = (v: string | null) => v ?? NONE;
@@ -199,6 +203,65 @@ function RulesTab() {
 
 interface DeptSla { id: string; email: string; sla_first_response_minutes: number | null }
 
+function patchWindow(hours: DepartmentHoursWindow[], index: number, patch: Partial<DepartmentHoursWindow>): DepartmentHoursWindow[] {
+  return hours.map((row, n) => (n === index ? { ...row, ...patch } : row));
+}
+
+function DeptHoursDialog({ departmentId, name }: { departmentId: string; name: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const { error, setError, onError } = useErr();
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin", "ticket-departments", departmentId, "hours"],
+    queryFn: () => api<DepartmentHours>(`/admin/ticket-departments/${departmentId}/hours`),
+    enabled: open,
+  });
+  const [hours, setHours] = useState<DepartmentHoursWindow[] | null>(null);
+  const cur = hours ?? data?.hours ?? [];
+  const save = useMutation({
+    mutationFn: () => api<DepartmentHours>(`/admin/ticket-departments/${departmentId}/hours`, { method: "PUT", body: { hours: cur } }),
+    onSuccess: () => { setError(null); setHours(null); setOpen(false); }, onError,
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setError(null); setHours(null); } }}>
+      <DialogTrigger asChild><Button size="sm" variant="ghost">{t("support.hours")}</Button></DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader><DialogTitle>{t("support.hours_edit", { name })}</DialogTitle></DialogHeader>
+        <div className="grid gap-3">
+          <FormError message={error} />
+          <p className="text-sm text-muted-foreground">{t("support.hours_hint")}</p>
+          {isLoading && !data ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : (
+            <>
+              {cur.length === 0 && <p className="text-sm text-muted-foreground">{t("support.hours_empty")}</p>}
+              {cur.map((h, i) => (
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end" key={i}>
+                  <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-sm">
+                    <span>{t("chat.weekday")}</span>
+                    <NativeSelect value={h.day} onChange={(e) => setHours(patchWindow(cur, i, { day: Number(e.target.value) }))}>
+                      {WEEKDAYS.map((day) => <option key={day} value={day}>{t(`chat.day.${day}`)}</option>)}
+                    </NativeSelect>
+                  </label>
+                  <label className="flex min-w-[7rem] flex-col gap-1 text-sm">
+                    <span>{t("chat.start_time")}</span>
+                    <Input type="time" className="h-9 w-full sm:w-auto" value={minutesToTime(h.start_minute)} onChange={(e) => setHours(patchWindow(cur, i, { start_minute: timeToMinutes(e.target.value) }))} />
+                  </label>
+                  <label className="flex min-w-[7rem] flex-col gap-1 text-sm">
+                    <span>{t("chat.end_time")}</span>
+                    <Input type="time" className="h-9 w-full sm:w-auto" value={endMinutesToTime(h.end_minute)} onChange={(e) => setHours(patchWindow(cur, i, { end_minute: timeToEndMinutes(e.target.value) }))} />
+                  </label>
+                  <Button variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setHours(cur.filter((_, n) => n !== i))}>{t("common.delete")}</Button>
+                </div>
+              ))}
+              <Button variant="outline" className="min-h-11 w-full sm:min-h-9 sm:w-auto" disabled={cur.length >= 28} onClick={() => setHours([...cur, { day: 1, start_minute: 540, end_minute: 1020 }])}>{t("support.hours_add")}</Button>
+            </>
+          )}
+        </div>
+        <DialogFooter><Button disabled={save.isPending || isLoading} onClick={() => save.mutate()}>{t("common.save")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptSla; onDone: () => void }) {
   const { t } = useI18n();
   const [email, setEmail] = useState(cur?.email ?? "");
@@ -209,12 +272,13 @@ function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptSla; onDone: 
     onSuccess: onDone, onError,
   });
   return (
-    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[10rem_1fr_8rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[10rem_1fr_8rem_auto_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <p className="font-medium">{dep.department_name}</p>
       <div className="grid gap-1"><Label className="text-xs">{t("support.pipe_email")}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="support@example.com" /></div>
       <div className="grid gap-1"><Label className="text-xs">{t("support.sla_minutes")}</Label><Input type="number" min={1} value={mins} onChange={(e) => setMins(e.target.value)} /></div>
+      <DeptHoursDialog departmentId={dep.department_id} name={dep.department_name} />
       <Button type="submit" size="sm" variant="outline" disabled={save.isPending}>{t("common.save")}</Button>
-      {error && <div className="sm:col-span-4"><FormError message={error} /></div>}
+      {error && <div className="sm:col-span-5"><FormError message={error} /></div>}
     </form>
   );
 }
@@ -250,7 +314,7 @@ function SlaTab() {
         ]} />
       </div>
       <Card>
-        <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_hint")}</CardDescription></CardHeader>
+        <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_hours_hint")}</CardDescription></CardHeader>
         <CardContent className="flex flex-col gap-2">
           {cfg && data?.items.map((d) => <DeptSlaRow key={d.department_id} dep={d} cur={cfg.items.find((c) => c.id === d.department_id)} onDone={refresh} />)}
         </CardContent>

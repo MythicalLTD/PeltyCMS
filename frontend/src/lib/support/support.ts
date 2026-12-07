@@ -10,7 +10,13 @@ export interface Message {
   id: string; author_name: string | null; is_staff: boolean; is_internal: boolean; body: string; created_at: string; edited_at?: string | null; attachments: Attachment[];
 }
 export interface TicketDetail { ticket: Ticket; messages: Message[]; tags: string[] }
-export interface Department { id: string; name: string; description: string; is_active: boolean; sort_order: number }
+export interface Department {
+  id: string; name: string; description: string; is_active: boolean; sort_order: number;
+  /** Present on client department lists when the department publishes hours. */
+  is_open?: boolean; has_hours?: boolean;
+}
+export interface DepartmentHoursWindow { day: number; start_minute: number; end_minute: number }
+export interface DepartmentHours { hours: DepartmentHoursWindow[]; is_open: boolean }
 export interface Canned { id: string; title: string; body: string; department_id: string | null }
 export interface Staff { id: string; email: string; display_name: string }
 export interface Rule {
@@ -98,7 +104,11 @@ export interface SlaPolicy {
 export type SlaPolicyDraft = Omit<SlaPolicy, "id" | "updated_at">;
 export type SlaState = "ok" | "warning" | "breached" | "met" | "missed";
 export interface SlaTarget { due_at: string; state: SlaState }
-export interface TicketSlaInfo { policy_id: string | null; first_response: SlaTarget | null; resolution: SlaTarget | null; paused: boolean }
+export interface TicketSlaInfo {
+  policy_id: string | null; first_response: SlaTarget | null; resolution: SlaTarget | null; paused: boolean;
+  /** Due times count only weekday open minutes when true. */
+  business_hours?: boolean;
+}
 export interface SlaAtRisk {
   ticket_id: string; number: number; subject: string; priority: string; status: string; assigned_to: string | null; department_id: string | null;
   fr_due: string | null; res_due: string | null; state: "warning" | "breached";
