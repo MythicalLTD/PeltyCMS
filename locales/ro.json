@@ -859,7 +859,7 @@
   "credit.adjust_amount": "Ajustare",
   "credit.apply": "Plătește {amount} din credit",
   "credit.apply_admin": "Aplică credit",
-  "credit.invalid_amount": "Introduceți o sumă pozitivă cu cel mult 2 zecimale.",
+  "credit.invalid_amount": "Introdu o sumă nenulă cu cel mult 2 zecimale.",
   "credit.kind.adjustment": "Ajustare",
   "credit.kind.applied": "Aplicat pe factură",
   "credit.none": "Nu există sold de credit.",
@@ -7156,5 +7156,6 @@
   "client_actions.merge_move.contacts#one": "1 contact",
   "client_actions.merge_move.other": "{count} alte înregistrări",
   "client_actions.merge_move.other#one": "1 altă înregistrare",
-  "credit.apply_use_full": "Folosește tot disponibilul ({amount})"
+  "credit.apply_use_full": "Folosește tot disponibilul ({amount})",
+  "error.password_change_required": "You must change your password before continuing."
 }

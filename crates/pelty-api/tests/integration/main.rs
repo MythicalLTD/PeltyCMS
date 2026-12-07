@@ -104,6 +104,7 @@ mod extensions_flow;
 mod field_kit_flow;
 mod fivem_identity_flow;
 mod fixed_term_flow;
+mod force_password_change_flow;
 mod form_rate_limit_flow;
 mod fraud_flow;
 mod free_trial_flow;

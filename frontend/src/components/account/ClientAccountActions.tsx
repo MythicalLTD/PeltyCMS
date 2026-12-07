@@ -103,3 +103,13 @@ export function ClientAccountActions({ customerId, closed }: { customerId: strin
     </div>
   );
 }
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowsMergeIcon, KeyIcon, LockIcon, UserSwitchIcon } from "@phosphor-icons/react";
+  const forcePassword = async () => {
+      await api(`/admin/customers/${customerId}/force-password-change`, { method: "POST" });
+      toast.success(t("client_actions.force_password_done"));
+        <ConfirmAction description={t("client_actions.force_password_hint")} confirmLabel={t("client_actions.force_password")} onConfirm={() => void forcePassword()}>
+          <Button size="sm" variant="outline"><KeyIcon />{t("client_actions.force_password")}</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+          <DialogHeader><DialogTitle>{t("client_actions.merge")}</DialogTitle><DialogDescription>{t("client_actions.merge_hint")}</DialogDescription></DialogHeader>
+          <DialogFooter><Button variant="destructive" disabled={!into || into === customerId || busy} onClick={() => void merge()}>{t("client_actions.merge_confirm")}</Button></DialogFooter>
