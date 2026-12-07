@@ -40,3 +40,11 @@ describe("audit filters", () => {
     expect(auditPath("", "", { admin_id: "a1", client: "c1" })).toBe("/admin/audit-logs?admin_id=a1&client=c1");
   });
 });
+import { auditFiltersFromSearch, auditPath, auditQuery, EMPTY_FILTERS } from "./Audit";
+  it("reads filters from the page URL", () => {
+    const params = new URLSearchParams("action=auth.&admin_id=a&client_id=c&system=true");
+    expect(auditFiltersFromSearch(params)).toEqual({
+      ...EMPTY_FILTERS,
+      action: "auth.",
+      admin_id: "a",
+      client_id: "c",

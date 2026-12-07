@@ -169,7 +169,7 @@
   "admin.audit.actor": "Actor",
   "admin.audit.clear": "Clear filters",
   "admin.audit.deleted_user": "Deleted user",
-  "admin.audit.description": "Every sign-in, setting change and staff action, append-only. Click a row for details; click an actor, target or IP to filter by it.",
+  "admin.audit.description": "Every sign-in, setting change and staff action, append-only. Filter by admin, client, action or date; export CSV. Click a row for details.",
   "admin.audit.details": "Details",
   "admin.audit.export": "Export CSV",
   "admin.audit.filter_action": "Action (e.g. invoice.)",
@@ -7757,5 +7757,6 @@
   "ops.widget_group.lists": "Work queues",
   "ops.widget_group.tools": "Shortcuts & tools",
   "ops.reset_dashboard": "Reset to defaults",
-  "admin.dashboard.widget_total": "{count} total"
+  "admin.dashboard.widget_total": "{count} total",
+  "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers."
 }
