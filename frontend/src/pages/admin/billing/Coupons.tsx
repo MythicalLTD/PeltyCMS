@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ListPage } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { PlusIcon, TicketIcon, TrashIcon } from "@phosphor-icons/react";
@@ -15,7 +15,18 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Product } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { splitList, tldList } from "@/lib/store/orderForms";
+
+export type CouponFilter = "all" | "auto" | "manual";
+
+/** Client estimate URL for the best auto-apply promo matching these products. */
+export function autoCouponPath(currency: string, productIds: string[]): string {
+  const q = new URLSearchParams({ currency });
+  const ids = [...new Set(productIds.filter(Boolean))];
+  if (ids.length > 0) q.set("products", ids.join(","));
+  return `/client/coupons/auto?${q.toString()}`;
+}
 
 export interface Coupon {
   id: string; code: string; description: string; kind: "percent" | "fixed"; value: string; currency: string | null;
@@ -162,6 +173,7 @@ export function AdminCouponsPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<CouponFilter>("all");
   const { data, isLoading } = useQuery({ queryKey: ["admin", "coupons"], queryFn: () => api<{ items: Coupon[] }>("/admin/coupons") });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "coupons"] });
   const del = useMutation({
@@ -170,11 +182,31 @@ export function AdminCouponsPage() {
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const limit = (c: Coupon) => `${c.uses} / ${c.max_uses ?? "∞"}`;
+  const rows = useMemo(() => {
+    const list = data?.items ?? [];
+    if (filter === "auto") return list.filter((c) => c.auto_apply);
+    if (filter === "manual") return list.filter((c) => !c.auto_apply);
+    return list;
+  }, [data?.items, filter]);
+  const counts = useMemo(() => {
+    const list = data?.items ?? [];
+    return {
+      all: list.length,
+      auto: list.filter((c) => c.auto_apply).length,
+      manual: list.filter((c) => !c.auto_apply).length,
+    };
+  }, [data?.items]);
+  const filters: { id: CouponFilter; label: string }[] = [
+    { id: "all", label: t("coupons.filter_all") },
+    { id: "auto", label: t("coupons.filter_auto") },
+    { id: "manual", label: t("coupons.filter_manual") },
+  ];
   return (
     <ListPage<Coupon>
       title={t("coupons.title")}
+      description={t("coupons.auto_apply_hint")}
       actions={<CouponDialog onDone={refresh} trigger={<Button><PlusIcon aria-hidden />{t("coupons.new")}</Button>} />}
-      rows={data?.items} rowKey={(c) => c.id} loading={isLoading} emptyIcon={TicketIcon} emptyTitle={t("coupons.empty")}
+      rows={rows} rowKey={(c) => c.id} loading={isLoading} emptyIcon={TicketIcon} emptyTitle={t("coupons.empty")}
       columns={[
               { header: t("coupons.code"), primary: true, cell: (c) => <span className="flex flex-wrap items-center gap-2 font-mono font-medium">{c.code}{c.auto_apply && <Badge variant="outline">{t("coupons.auto_apply")}</Badge>}</span> },
               { header: t("coupons.value"), cell: (c) => couponValue(c, lang) },
@@ -190,6 +222,14 @@ export function AdminCouponsPage() {
               ) },
             ]}
     >
+      <div className="flex flex-wrap gap-2">
+        {filters.map((f) => (
+          <Button key={f.id} type="button" size="sm" variant={filter === f.id ? "secondary" : "outline"} className={cn(filter === f.id && "pointer-events-none")} onClick={() => setFilter(f.id)}>
+            {f.label}
+            <Badge variant="outline" className="ml-1 tabular-nums">{counts[f.id]}</Badge>
+          </Button>
+        ))}
+      </div>
       <FormError message={error} />
     </ListPage>
   );

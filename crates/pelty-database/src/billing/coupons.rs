@@ -344,9 +344,20 @@ pub async fn check(pool: &PgPool, code: &str, customer: Uuid, currency: &str) ->
     Ok(c)
 }
 
+/// Whether an auto-apply promo should be considered for this cart snapshot.
+/// Empty `products` means "no lines yet" → only unscoped promos qualify, so a
+/// product-locked sale never appears on an empty order form.
+pub fn auto_apply_matches_cart(c: &Coupon, products: &[Uuid]) -> bool {
+    if products.is_empty() {
+        return c.product_ids.is_empty();
+    }
+    products.iter().any(|p| c.applies_to(*p))
+}
+
 /// Best scheduled auto-apply promo for this customer and currency, if any.
 /// When `products` is non-empty, skip promos that do not apply to at least one
-/// cart line (so a scoped sale never poisons unrelated checkouts).
+/// cart line (so a scoped sale never poisons unrelated checkouts). When empty,
+/// only global (unscoped) auto-apply promos are considered.
 pub async fn best_auto_apply(
     pool: &PgPool,
     customer: Uuid,
@@ -361,7 +372,9 @@ pub async fn best_auto_apply(
            AND (c.starts_at IS NULL OR c.starts_at <= $1)
            AND (c.expires_at IS NULL OR c.expires_at > $1)
            AND (c.max_uses IS NULL OR c.uses < c.max_uses)
-         ORDER BY CASE WHEN c.kind = 'percent' THEN c.value ELSE 0 END DESC, c.created_at ASC"
+         ORDER BY CASE WHEN c.kind = 'percent' THEN c.value ELSE 0 END DESC,
+                  CASE WHEN c.kind = 'fixed' THEN c.value ELSE 0 END DESC,
+                  c.created_at ASC"
     )))
     .bind(now)
     .fetch_all(pool)
@@ -371,7 +384,7 @@ pub async fn best_auto_apply(
         if check_usable(&c, &currency, now).is_err() {
             continue;
         }
-        if !products.is_empty() && !products.iter().any(|p| c.applies_to(*p)) {
+        if !auto_apply_matches_cart(&c, products) {
             continue;
         }
         if check_eligible(pool, &c, customer).await.is_err() {
@@ -533,5 +546,47 @@ mod tests {
         i.kind = "fixed".into();
         i.value = dec("5");
         assert!(validate(&i).is_err(), "fixed needs a currency");
+    }
+
+    fn coupon(products: Vec<Uuid>) -> Coupon {
+        Coupon {
+            id: Uuid::new_v4(),
+            code: "AUTO".into(),
+            description: String::new(),
+            kind: "percent".into(),
+            value: dec("10"),
+            currency: None,
+            recurring: false,
+            max_uses: None,
+            max_uses_per_customer: None,
+            uses: 0,
+            starts_at: None,
+            expires_at: None,
+            active: true,
+            auto_apply: true,
+            product_ids: products,
+            recurring_cycles: None,
+            applies_addons: false,
+            applies_domains: false,
+            tlds: vec![],
+            customer_ids: vec![],
+            client_group_ids: vec![],
+        }
+    }
+
+    #[test]
+    fn auto_apply_cart_match_requires_overlap_or_global() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let global = coupon(vec![]);
+        let scoped = coupon(vec![a]);
+        assert!(auto_apply_matches_cart(&global, &[]));
+        assert!(auto_apply_matches_cart(&global, &[b]));
+        assert!(
+            !auto_apply_matches_cart(&scoped, &[]),
+            "empty cart hides scoped"
+        );
+        assert!(auto_apply_matches_cart(&scoped, &[a]));
+        assert!(!auto_apply_matches_cart(&scoped, &[b]));
+        assert!(auto_apply_matches_cart(&scoped, &[b, a]));
     }
 }

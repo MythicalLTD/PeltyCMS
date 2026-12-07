@@ -250,10 +250,34 @@ async fn auto_apply_coupon_discounts_without_code() {
     .await;
     assert_eq!(mk.status, StatusCode::OK, "{:?}", mk.body);
 
+    // Empty products → only global autos; this promo is product-scoped.
+    let empty = call(
+        &app,
+        "GET",
+        "/api/v1/client/coupons/auto?currency=EUR",
+        None,
+        &bob.h(),
+    )
+    .await;
+    assert_eq!(empty.status, StatusCode::OK);
+    assert!(empty.body.is_null(), "{:?}", empty.body);
+
+    let other = uuid::Uuid::new_v4();
+    let miss = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/coupons/auto?currency=EUR&products={other}"),
+        None,
+        &bob.h(),
+    )
+    .await;
+    assert_eq!(miss.status, StatusCode::OK);
+    assert!(miss.body.is_null(), "scoped promo skips unrelated product");
+
     let auto = call(
         &app,
         "GET",
-        &format!("/api/v1/client/coupons/auto?currency=EUR"),
+        &format!("/api/v1/client/coupons/auto?currency=EUR&products={pid}"),
         None,
         &bob.h(),
     )
@@ -268,6 +292,16 @@ async fn auto_apply_coupon_discounts_without_code() {
             .unwrap(),
         Decimal::new(25, 0)
     );
+
+    let bad = call(
+        &app,
+        "GET",
+        "/api/v1/client/coupons/auto?currency=EUR&products=not-a-uuid",
+        None,
+        &bob.h(),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let inv = call(
         &app,

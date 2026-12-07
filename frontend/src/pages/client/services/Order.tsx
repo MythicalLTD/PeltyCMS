@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
 import { bundleDiscount, crossSells, matchBundle, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
+import { autoCouponPath } from "@/pages/admin/billing/Coupons";
 
 interface Choice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface CatalogProduct {
@@ -143,13 +144,6 @@ export function ClientOrderPage() {
   const [bundleId, setBundleId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [coupon, setCoupon] = useState<CouponInfo | null>(null);
-  const { data: autoCoupon } = useQuery({
-    queryKey: ["client", "coupons", "auto", currency],
-    queryFn: () => api<CouponInfo | null>(`/client/coupons/auto?currency=${encodeURIComponent(currency)}`),
-    enabled: !coupon && !code.trim(),
-    staleTime: 60_000,
-  });
-  const promo = coupon ?? autoCoupon ?? null;
   const [error, setError] = useState<string | null>(null);
   const errText = (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const { data: recs } = useQuery({ queryKey: ["catalog", "recs", pid], queryFn: () => api<Recommendations>(`/catalog/products/${pid}/recommendations`), enabled: !!pid });
@@ -162,6 +156,17 @@ export function ClientOrderPage() {
   const firstCycle = (p: CatalogProduct, prefer?: string) => (prefer && priced(p, prefer) ? prefer : p.prices.find((x) => x.currency === currency)?.cycle ?? "");
   const bundleList = (bundles?.items ?? []).filter((b) => b.items.every((i) => { const p = byId(i.product_id); return p && priced(p, i.cycle); }));
   const bundle = bundleList.find((b) => b.id === bundleId) ?? null;
+  const autoProductIds = useMemo(() => {
+    if (cart.length > 0) return cart.map((l) => l.product_id);
+    return pid ? [pid] : [];
+  }, [cart, pid]);
+  const { data: autoCoupon } = useQuery({
+    queryKey: ["client", "coupons", "auto", currency, autoProductIds.join(",")],
+    queryFn: () => api<CouponInfo | null>(autoCouponPath(currency, autoProductIds)),
+    enabled: !coupon && !code.trim(),
+    staleTime: 60_000,
+  });
+  const promo = coupon ?? autoCoupon ?? null;
 
   const pick = (p: CatalogProduct, prefer?: string) => {
     setPid(p.id);

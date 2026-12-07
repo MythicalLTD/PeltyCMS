@@ -1255,6 +1255,7 @@ use utoipa::OpenApi;
         super::tickets::DepartmentBody,
         pelty_database::coupons::CouponInput,
         super::coupons::CheckBody,
+        super::coupons::AutoQuery,
         pelty_database::provisioning::ServerInput,
         pelty_database::provisioning::Server,
         super::provisioning::ProductModule,
