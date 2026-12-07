@@ -397,7 +397,14 @@ async fn priority_sla_hours_sync_and_list_highlight() {
         .await
         .unwrap();
 
-    let list = call(&app, "GET", "/api/v1/admin/tickets?status=active", None, &admin.h()).await;
+    let list = call(
+        &app,
+        "GET",
+        "/api/v1/admin/tickets?status=active",
+        None,
+        &admin.h(),
+    )
+    .await;
     assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
     let row = list.body["items"]
         .as_array()
@@ -430,7 +437,14 @@ async fn priority_sla_hours_sync_and_list_highlight() {
         .unwrap()
         .iter()
         .all(|p| !(p["department_id"].is_null() && p["priority"] == "high")));
-    let list = call(&app, "GET", "/api/v1/admin/tickets?status=active", None, &admin.h()).await;
+    let list = call(
+        &app,
+        "GET",
+        "/api/v1/admin/tickets?status=active",
+        None,
+        &admin.h(),
+    )
+    .await;
     let row = list.body["items"]
         .as_array()
         .unwrap()

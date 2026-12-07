@@ -112,11 +112,7 @@ impl PrioritySlaSettings {
                     return Err("error.invalid_sla");
                 }
             }
-            if let Some(slot) = out
-                .targets
-                .iter_mut()
-                .find(|x| x.priority == t.priority)
-            {
+            if let Some(slot) = out.targets.iter_mut().find(|x| x.priority == t.priority) {
                 slot.response_hours = t.response_hours;
                 slot.resolve_hours = t.resolve_hours;
             }
@@ -135,7 +131,10 @@ pub async fn get_priority_sla(pool: &PgPool) -> AppResult<PrioritySlaSettings> {
 }
 
 /// Persist priority hours and sync them into global (department-NULL) policies.
-pub async fn put_priority_sla(pool: &PgPool, raw: &PrioritySlaSettings) -> AppResult<PrioritySlaSettings> {
+pub async fn put_priority_sla(
+    pool: &PgPool,
+    raw: &PrioritySlaSettings,
+) -> AppResult<PrioritySlaSettings> {
     let s = raw.validate().map_err(AppError::Validation)?;
     crate::settings::set(
         pool,
@@ -417,10 +416,7 @@ pub async fn at_risk(
 }
 
 /// Open-ticket SLA state (`breached` / `warning`) for list highlighting.
-pub async fn states_for_tickets(
-    pool: &PgPool,
-    ids: &[Uuid],
-) -> AppResult<HashMap<Uuid, String>> {
+pub async fn states_for_tickets(pool: &PgPool, ids: &[Uuid]) -> AppResult<HashMap<Uuid, String>> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
