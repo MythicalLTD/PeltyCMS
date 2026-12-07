@@ -72,6 +72,7 @@ members = [
     "prov-convoy",
     "prov-virtfusion",
     "prov-enhance",
+    "prov-softaculous",
     "reg-namecheap",
     "reg-resellerclub",
     "reg-enom",

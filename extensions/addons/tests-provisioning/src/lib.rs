@@ -65,5 +65,8 @@ pub fn builtins() -> Registry {
         pelty_addon_provisioning_virtfusion::virtfusion::VirtFusion,
     ));
     r.register(Arc::new(pelty_addon_provisioning_enhance::enhance::Enhance));
+    r.register(Arc::new(
+        pelty_addon_provisioning_softaculous::softaculous::Softaculous,
+    ));
     r
 }

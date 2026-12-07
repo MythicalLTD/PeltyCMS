@@ -1718,6 +1718,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-provisioning-softaculous"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "form_urlencoded",
+ "pelty-addon-sdk",
+ "pelty-provisioning",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "pelty-addon-provisioning-solusio"
 version = "0.1.0"
 dependencies = [
@@ -2124,6 +2138,7 @@ dependencies = [
  "pelty-addon-provisioning-plesk",
  "pelty-addon-provisioning-proxmox",
  "pelty-addon-provisioning-pterodactyl",
+ "pelty-addon-provisioning-softaculous",
  "pelty-addon-provisioning-solusio",
  "pelty-addon-provisioning-solusvm",
  "pelty-addon-provisioning-ssl-reseller",
