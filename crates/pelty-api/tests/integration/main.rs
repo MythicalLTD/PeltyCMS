@@ -174,6 +174,7 @@ mod site_flow;
 mod sms_settings_flow;
 mod smtp_settings_flow;
 mod ssl_flow;
+mod ssl_renew_flow;
 mod sso_flow;
 mod staff_flow;
 mod static_flow;

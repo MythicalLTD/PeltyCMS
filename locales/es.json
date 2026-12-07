@@ -7073,5 +7073,10 @@
   "affiliate.signup_fields": "Campos de registro",
   "affiliate.signup_fields_hint": "Complete estos campos para unirse al programa de afiliados.",
   "affiliate.signup_fields_edit": "Datos recogidos al unirse. Puede actualizarlos en cualquier momento.",
-  "affiliate.signup_fields_help": "Campos personalizados mostrados al unirse al programa de afiliados."
+  "affiliate.signup_fields_help": "Campos personalizados mostrados al unirse al programa de afiliados.",
+  "email.name.ssl_certificate_expiry": "SSL certificate expiry notice",
+  "email.ssl_certificate_expiry.subject": "Your SSL certificate for {{domain}} expires on {{expires_on}}",
+  "email.ssl_certificate_expiry.body": "Hi {{name}},\n\nYour SSL certificate for {{domain}} ({{service}}) expires on {{expires_on}} (in {{days}} days).\n\nRenew it from your service page to avoid downtime: {{link}}",
+  "automation.task.ssl.daily": "SSL certificate renewals & expiry notices",
+  "automation.task.ssl.daily_hint": "Remind clients of upcoming SSL product expiry and auto-renew certificates with the reseller within 14 days."
 }

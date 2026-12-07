@@ -7073,5 +7073,10 @@
   "affiliate.signup_fields": "Câmpuri înscriere",
   "affiliate.signup_fields_hint": "Completați aceste câmpuri pentru a vă alătura programului de afiliere.",
   "affiliate.signup_fields_edit": "Detalii colectate la înscriere. Le puteți actualiza oricând.",
-  "affiliate.signup_fields_help": "Câmpuri personalizate afișate când un client se înscrie ca afiliat."
+  "affiliate.signup_fields_help": "Câmpuri personalizate afișate când un client se înscrie ca afiliat.",
+  "email.name.ssl_certificate_expiry": "Notificare expirare certificat SSL",
+  "email.ssl_certificate_expiry.subject": "Certificatul SSL pentru {{domain}} expiră pe {{expires_on}}",
+  "email.ssl_certificate_expiry.body": "Bună {{name}},\n\nCertificatul SSL pentru {{domain}} ({{service}}) expiră pe {{expires_on}} (în {{days}} zile).\n\nReînnoiește-l din pagina serviciului pentru a evita întreruperile: {{link}}",
+  "automation.task.ssl.daily": "Reînnoiri SSL și notificări de expirare",
+  "automation.task.ssl.daily_hint": "Reamintește clienților expirarea certificatelor SSL și le reînnoiește automat la reseller cu 14 zile înainte."
 }

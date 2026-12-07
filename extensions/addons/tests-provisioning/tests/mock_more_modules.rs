@@ -1617,3 +1617,13 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     );
     let _ = m2;
 }
+            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+        p.sso_url(&c, &s, "tok").await.unwrap().is_none(),
+        "Plesk SSO needs sso_url with {{token}}"
+        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
+        "DirectAdmin SSO needs sso_url with {{token}}"
+    let out = run_custom(
+        "reissue",
+            Some(&made.remote_id),
+            json!({"bound_domain": "a.com"}),
+        &json!({}),

@@ -7073,5 +7073,10 @@
   "affiliate.signup_fields": "Champs d'inscription",
   "affiliate.signup_fields_hint": "Veuillez remplir ces champs pour rejoindre le programme d'affiliation.",
   "affiliate.signup_fields_edit": "Informations collectées à l'inscription. Vous pouvez les modifier à tout moment.",
-  "affiliate.signup_fields_help": "Champs personnalisés affichés lorsqu'un client rejoint le programme d'affiliation."
+  "affiliate.signup_fields_help": "Champs personnalisés affichés lorsqu'un client rejoint le programme d'affiliation.",
+  "email.name.ssl_certificate_expiry": "SSL certificate expiry notice",
+  "email.ssl_certificate_expiry.subject": "Your SSL certificate for {{domain}} expires on {{expires_on}}",
+  "email.ssl_certificate_expiry.body": "Hi {{name}},\n\nYour SSL certificate for {{domain}} ({{service}}) expires on {{expires_on}} (in {{days}} days).\n\nRenew it from your service page to avoid downtime: {{link}}",
+  "automation.task.ssl.daily": "SSL certificate renewals & expiry notices",
+  "automation.task.ssl.daily_hint": "Remind clients of upcoming SSL product expiry and auto-renew certificates with the reseller within 14 days."
 }

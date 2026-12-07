@@ -169,6 +169,12 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
                 .map_err(|e| e.to_string())?;
             Ok(json!(st))
         }
+        crate::ssl_renew::DAILY_JOB => {
+            let st = crate::ssl_renew::daily(s, time::OffsetDateTime::now_utc().date())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(json!(st))
+        }
         ORPHAN_UPLOADS => {
             let n = pelty_database::ticket_attachments::purge_orphans(&s.pool, 24)
                 .await
@@ -365,6 +371,9 @@ pub async fn schedule_tick(s: &AppState) {
     }
     if let Err(e) = crate::domains::schedule(s, &ok).await {
         tracing::error!(error = %e, "domains schedule failed");
+    }
+    if let Err(e) = crate::ssl_renew::schedule(s, &ok).await {
+        tracing::error!(error = %e, "ssl schedule failed");
     }
     if !ok(RECURRING) {
     } else if let Err(e) = schedule_recurring(s).await {
