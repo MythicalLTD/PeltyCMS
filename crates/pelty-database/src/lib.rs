@@ -57,6 +57,7 @@ pub use messaging::email_templates;
 pub use messaging::event_mail;
 pub use messaging::link_tracking;
 pub use messaging::plugin_webhooks;
+pub use messaging::sms_log;
 pub use messaging::webhook_endpoints;
 pub mod ops;
 pub use ops::admin_ops;

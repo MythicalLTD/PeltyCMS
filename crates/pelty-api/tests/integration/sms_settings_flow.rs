@@ -154,6 +154,25 @@ async fn sms_settings_twilio_http_and_customer_alert() {
         .iter()
         .any(|(k, v)| k == "Authorization" && v == "Bearer mock-key"));
 
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sms_log WHERE recipient = $1 AND template = 'service_suspended' AND status = 'sent'",
+    )
+    .bind(&phone)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(logged, 1, "sms_log row for delivered alert");
+    let log_api = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/sms-log?q={}", &phone[1..6]),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(log_api.status, StatusCode::OK, "{:?}", log_api.body);
+    assert!(log_api.body["total"].as_i64().unwrap() >= 1);
+
     // Disable falls back to log.
     let r = call(
         &app,

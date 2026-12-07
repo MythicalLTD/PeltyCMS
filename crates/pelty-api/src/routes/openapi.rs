@@ -288,6 +288,8 @@ use utoipa::OpenApi;
         super::sms_settings::get_sms,
         super::sms_settings::put_sms,
         super::sms_settings::test_sms,
+        super::sms_log::admin_list,
+        super::sms_log::admin_get,
         super::credit::client_credit,
         super::invoice_pdf::client_pdf,
         super::quote_pdf::client_pdf,

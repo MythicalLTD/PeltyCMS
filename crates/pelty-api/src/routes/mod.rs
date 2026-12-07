@@ -78,6 +78,7 @@ pub use messaging::campaigns;
 pub use messaging::email_log;
 pub use messaging::email_templates;
 pub use messaging::link_tracking;
+pub use messaging::sms_log;
 pub use messaging::sms_settings;
 pub use messaging::smtp;
 pub use messaging::webhook_endpoints;
@@ -173,6 +174,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(bundles::router())
         .merge(ticket_statuses::router())
         .merge(email_log::router())
+        .merge(sms_log::router())
         .merge(banned_emails::router())
         .merge(sso::router())
         .merge(automation::router())

@@ -8,6 +8,7 @@ pub mod campaigns;
 pub mod email_log;
 pub mod email_templates;
 pub mod link_tracking;
+pub mod sms_log;
 pub mod sms_settings;
 pub mod smtp;
 pub mod webhook_endpoints;
