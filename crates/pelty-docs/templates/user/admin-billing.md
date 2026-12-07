@@ -32,11 +32,11 @@ Deschide clientul din **Clienți**. Prezentarea generală reunește facturile ne
 
 ## Invoices
 
-Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, add or remove account credit with a required reason, apply credit to unpaid invoices (full or partial) and void unpaid invoices that have no payment yet. Clients see their credit ledger under Billing and can apply available credit when paying an invoice. Clients download a PDF (and a UBL e-invoice) from the client area.
+Invoices are created for new orders and, by the daily `billing.recurring` task, for renewals. How far ahead renewals are invoiced, whether service and domain renewals are auto-generated, and continuous invoice generation (keep billing while a prior invoice is unpaid) are set under Admin → Jobs → **Invoice generation** (WHMCS Automation → Invoice Generation parity). An invoice is `draft` (not visible to the client), `unpaid`, `paid` or `void`; a zero-total invoice or a credit note is paid immediately. Staff can add payments and refunds, apply credit and void unpaid invoices that have no payment yet. Clients download a PDF (and a UBL e-invoice) from the client area.
 
 ## Overdue invoices and dunning
 
-The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges the client's default saved (tokenized) payment method for unpaid invoices — optionally a few days before the due date (WHMCS **Process Days Before Due**), with attempt-only-once or weekly retries (**Retry Every Week For**), or a custom day list. Each failed attempt mails a dunning notice. Card-expiry notices honour the configured day of month.
+The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges due invoices to the client's default saved payment method, retries on the configured schedule and mails a dunning notice after each failed attempt.
 
 ## Payment gateways
 

@@ -7056,5 +7056,15 @@
   "domains.redemption_period_ends": "Einde redemptionperiode",
   "domains.grace_ends_on": "De respijtperiode eindigt op {date}.",
   "domains.redemption_ends_on": "De redemptionperiode eindigt op {date}.",
-  "domains.grace_renew_cta": "Verleng vóór einde respijtperiode"
+  "domains.grace_renew_cta": "Verleng vóór einde respijtperiode",
+  "invoice_gen.title": "Factuurgeneratie",
+  "invoice_gen.hint": "Wanneer de dagelijkse taak verlengingsfacturen aanmaakt (WHMCS Invoice Generation).",
+  "invoice_gen.days_before": "Dagen vóór vervaldatum",
+  "invoice_gen.days_hint": "Maak service- en facturabele verlengingen dit aantal dagen vóór de vervaldatum (0–365).",
+  "invoice_gen.domain_days_before": "Domeindagen vóór expiratie",
+  "invoice_gen.domain_days_hint": "Maak auto-renew-facturen voor domeinen dit aantal dagen vóór expiratie.",
+  "invoice_gen.generate_services": "Serviceverlenging automatisch genereren",
+  "invoice_gen.generate_domains": "Domeinverlenging automatisch genereren",
+  "invoice_gen.continuous": "Doorlopende factuurgeneratie",
+  "invoice_gen.continuous_hint": "Blijf verlengingsfacturen maken, ook als een eerdere factuur onbetaald is."
 }

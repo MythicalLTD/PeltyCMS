@@ -166,8 +166,9 @@ pub async fn product_billing(
     _p: RequirePermission<perms::CatalogManage>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
+    let defaults = crate::routes::invoice_gen::load(&s).await?;
     Ok(Json(
-        json!({ "invoice_days_before": bi::product_days(&s.pool, id).await?, "default_days": crate::worker::RENEW_AHEAD_DAYS }),
+        json!({ "invoice_days_before": bi::product_days(&s.pool, id).await?, "default_days": defaults.days_before }),
     ))
 }
 

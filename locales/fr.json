@@ -7056,5 +7056,15 @@
   "domains.redemption_period_ends": "Fin de la période de rédemption",
   "domains.grace_ends_on": "La période de grâce se termine le {date}.",
   "domains.redemption_ends_on": "La période de rédemption se termine le {date}.",
-  "domains.grace_renew_cta": "Renouveler avant la fin de la grâce"
+  "domains.grace_renew_cta": "Renouveler avant la fin de la grâce",
+  "invoice_gen.title": "Génération de factures",
+  "invoice_gen.hint": "Quand la tâche quotidienne crée les factures de renouvellement (WHMCS Invoice Generation).",
+  "invoice_gen.days_before": "Jours avant échéance",
+  "invoice_gen.days_hint": "Générer les renouvellements services et éléments facturables autant de jours avant l’échéance (0–365).",
+  "invoice_gen.domain_days_before": "Jours domaine avant expiration",
+  "invoice_gen.domain_days_hint": "Émettre les factures d’auto-renouvellement de domaines autant de jours avant l’expiration.",
+  "invoice_gen.generate_services": "Générer automatiquement les renouvellements de services",
+  "invoice_gen.generate_domains": "Générer automatiquement les renouvellements de domaines",
+  "invoice_gen.continuous": "Génération continue de factures",
+  "invoice_gen.continuous_hint": "Continuer à créer des factures de renouvellement même si une facture précédente est impayée."
 }

@@ -7056,5 +7056,15 @@
   "domains.redemption_period_ends": "Sfârșitul perioadei de răscumpărare",
   "domains.grace_ends_on": "Perioada de grație se termină pe {date}.",
   "domains.redemption_ends_on": "Perioada de răscumpărare se termină pe {date}.",
-  "domains.grace_renew_cta": "Reînnoiește înainte de sfârșitul grației"
+  "domains.grace_renew_cta": "Reînnoiește înainte de sfârșitul grației",
+  "invoice_gen.title": "Generare facturi",
+  "invoice_gen.hint": "Când jobul zilnic creează facturile de reînnoire (WHMCS Invoice Generation).",
+  "invoice_gen.days_before": "Zile înainte de scadență",
+  "invoice_gen.days_hint": "Generează reînnoirile de servicii și elemente facturabile cu atâtea zile înainte de scadență (0–365).",
+  "invoice_gen.domain_days_before": "Zile domeniu înainte de expirare",
+  "invoice_gen.domain_days_hint": "Emite facturi auto-renew pentru domenii cu atâtea zile înainte de expirare.",
+  "invoice_gen.generate_services": "Generează automat reînnoirile de servicii",
+  "invoice_gen.generate_domains": "Generează automat reînnoirile de domenii",
+  "invoice_gen.continuous": "Generare continuă de facturi",
+  "invoice_gen.continuous_hint": "Continuă să creeze facturi de reînnoire chiar dacă există o factură anterioară neplătită."
 }

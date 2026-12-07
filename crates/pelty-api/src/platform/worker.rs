@@ -9,8 +9,9 @@ use std::time::Duration;
 use time::OffsetDateTime;
 
 pub const RECURRING: &str = "billing.recurring";
-/// Invoice renewals this many days before they are due.
-pub const RENEW_AHEAD_DAYS: i64 = 7;
+/// Default invoice renewals this many days before they are due.
+/// Overridden by Admin → Invoice generation settings.
+pub const RENEW_AHEAD_DAYS: i64 = crate::routes::invoice_gen::DEFAULT_DAYS_BEFORE;
 pub const STUCK_AFTER_SECS: i64 = 600;
 
 /// Job failure: retried with backoff, or dead immediately.
@@ -29,48 +30,53 @@ async fn handle(s: &AppState, job: &Job) -> Result<Value, JobError> {
     match job.kind.as_str() {
         RECURRING => {
             crate::changes::sweep(s).await.map_err(|e| e.to_string())?;
+            let cfg = crate::routes::invoice_gen::load(s)
+                .await
+                .map_err(|e| e.0.to_string())?;
+            let days = cfg.days_before.clamp(0, 365);
             let today = OffsetDateTime::now_utc().date();
-            let horizon = today + time::Duration::days(RENEW_AHEAD_DAYS);
             let mut total = 0;
-            loop {
-                let items = pelty_database::billable::bill_recurring(
-                    &s.pool,
-                    horizon,
-                    RENEW_AHEAD_DAYS,
-                    200,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-                for (inv, cust) in &items {
-                    s.emit(DomainEvent::new(
-                        "invoice.created",
-                        json!({ "invoice_id": inv, "customer_id": cust, "billable": true }),
-                    ));
+            if cfg.generate_services {
+                let horizon = today + time::Duration::days(days);
+                loop {
+                    let items =
+                        pelty_database::billable::bill_recurring(&s.pool, horizon, days, 200)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    for (inv, cust) in &items {
+                        s.emit(DomainEvent::new(
+                            "invoice.created",
+                            json!({ "invoice_id": inv, "customer_id": cust, "billable": true }),
+                        ));
+                    }
+                    total += items.len();
+                    if items.is_empty() {
+                        break;
+                    }
                 }
-                total += items.len();
-                if items.is_empty() {
-                    break;
+                loop {
+                    let batch = pelty_database::services::bill_due_ahead(
+                        &s.pool,
+                        today,
+                        days,
+                        200,
+                        days,
+                        cfg.continuous,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    for r in &batch {
+                        s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": r.invoice_id, "customer_id": r.customer_id, "service_id": r.service_id, "renewal": true })));
+                    }
+                    total += batch.len();
+                    if batch.is_empty() {
+                        break;
+                    }
                 }
             }
-            loop {
-                let batch = pelty_database::services::bill_due_ahead(
-                    &s.pool,
-                    today,
-                    RENEW_AHEAD_DAYS,
-                    200,
-                    RENEW_AHEAD_DAYS,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-                for r in &batch {
-                    s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": r.invoice_id, "customer_id": r.customer_id, "service_id": r.service_id, "renewal": true })));
-                }
-                total += batch.len();
-                if batch.is_empty() {
-                    break;
-                }
-            }
-            Ok(json!({ "invoices_created": total }))
+            Ok(
+                json!({ "invoices_created": total, "generate_services": cfg.generate_services, "days_before": days, "continuous": cfg.continuous }),
+            )
         }
         crate::approval::DUE_JOB => {
             let today = job.payload["date"]

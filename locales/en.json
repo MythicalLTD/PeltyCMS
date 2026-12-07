@@ -7056,5 +7056,15 @@
   "domains.redemption_period_ends": "Redemption period ends",
   "domains.grace_ends_on": "Grace ends on {date}.",
   "domains.redemption_ends_on": "Redemption ends on {date}.",
-  "domains.grace_renew_cta": "Renew before grace ends"
+  "domains.grace_renew_cta": "Renew before grace ends",
+  "invoice_gen.title": "Invoice generation",
+  "invoice_gen.hint": "When the daily recurring job creates renewal invoices (WHMCS Invoice Generation).",
+  "invoice_gen.days_before": "Days before due date",
+  "invoice_gen.days_hint": "Generate service and billable renewals this many days before the next due date (0–365).",
+  "invoice_gen.domain_days_before": "Domain days before expiry",
+  "invoice_gen.domain_days_hint": "Raise auto-renew invoices for domains this many days before expiry.",
+  "invoice_gen.generate_services": "Auto-generate service renewals",
+  "invoice_gen.generate_domains": "Auto-generate domain renewals",
+  "invoice_gen.continuous": "Continuous invoice generation",
+  "invoice_gen.continuous_hint": "Keep creating renewal invoices even when a prior invoice for the service is unpaid."
 }

@@ -7056,5 +7056,15 @@
   "domains.redemption_period_ends": "Ablauf der Einlösungsfrist",
   "domains.grace_ends_on": "Die Karenzzeit endet am {date}.",
   "domains.redemption_ends_on": "Die Einlösungsfrist endet am {date}.",
-  "domains.grace_renew_cta": "Vor Ende der Karenzzeit verlängern"
+  "domains.grace_renew_cta": "Vor Ende der Karenzzeit verlängern",
+  "invoice_gen.title": "Rechnungserstellung",
+  "invoice_gen.hint": "Wann der tägliche Auftrag Verlängerungsrechnungen erstellt (WHMCS Invoice Generation).",
+  "invoice_gen.days_before": "Tage vor Fälligkeit",
+  "invoice_gen.days_hint": "Service- und Zusatzpositionen so viele Tage vor dem Fälligkeitsdatum erzeugen (0–365).",
+  "invoice_gen.domain_days_before": "Domain-Tage vor Ablauf",
+  "invoice_gen.domain_days_hint": "Auto-Renew-Rechnungen für Domains so viele Tage vor Ablauf erstellen.",
+  "invoice_gen.generate_services": "Service-Verlängerungen automatisch erzeugen",
+  "invoice_gen.generate_domains": "Domain-Verlängerungen automatisch erzeugen",
+  "invoice_gen.continuous": "Fortlaufende Rechnungserstellung",
+  "invoice_gen.continuous_hint": "Weitere Verlängerungsrechnungen auch bei offenen Vorrechnungen erstellen."
 }

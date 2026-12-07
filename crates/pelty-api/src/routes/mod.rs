@@ -11,6 +11,7 @@ pub use finance::currencies;
 pub use finance::einvoice;
 pub use finance::gateways;
 pub use finance::gift_card_products;
+pub use finance::invoice_gen;
 pub use finance::invoice_ops;
 pub use finance::invoice_pdf;
 pub use finance::legal_entities;
@@ -229,6 +230,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(link_tracking::router())
         .merge(data_feeds::router())
         .merge(renewals::router())
+        .merge(invoice_gen::router())
         .merge(vendor::router())
         .merge(passkeys::router())
         .merge(projects::router())

@@ -7056,5 +7056,15 @@
   "domains.redemption_period_ends": "Fin del periodo de redención",
   "domains.grace_ends_on": "El periodo de gracia termina el {date}.",
   "domains.redemption_ends_on": "El periodo de redención termina el {date}.",
-  "domains.grace_renew_cta": "Renovar antes de que termine la gracia"
+  "domains.grace_renew_cta": "Renovar antes de que termine la gracia",
+  "invoice_gen.title": "Generación de facturas",
+  "invoice_gen.hint": "Cuándo el trabajo diario crea facturas de renovación (WHMCS Invoice Generation).",
+  "invoice_gen.days_before": "Días antes del vencimiento",
+  "invoice_gen.days_hint": "Generar renovaciones de servicios y conceptos este número de días antes del vencimiento (0–365).",
+  "invoice_gen.domain_days_before": "Días de dominio antes del vencimiento",
+  "invoice_gen.domain_days_hint": "Crear facturas de auto-renovación de dominios este número de días antes de la expiración.",
+  "invoice_gen.generate_services": "Generar renovaciones de servicios automáticamente",
+  "invoice_gen.generate_domains": "Generar renovaciones de dominios automáticamente",
+  "invoice_gen.continuous": "Generación continua de facturas",
+  "invoice_gen.continuous_hint": "Seguir creando facturas de renovación aunque haya una factura previa sin pagar."
 }
