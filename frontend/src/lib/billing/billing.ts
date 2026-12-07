@@ -10,8 +10,8 @@ export interface TaxPart { name: string; rate: string; compound: boolean; amount
 export interface InvoiceItem {
   id: string;
   description: string;
-  /** Staff-only; omitted on client invoice reads. */
-  admin_notes?: string;
+  /** Client-visible note shown under the description on PDF and invoice views. */
+  notes?: string;
   quantity: string;
   unit_price: string;
   tax_rate: string;

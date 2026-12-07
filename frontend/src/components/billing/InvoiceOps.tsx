@@ -27,8 +27,8 @@ import { pdfUrl } from "@/lib/billing/credit";
 import { useI18n } from "@/lib/i18n";
 import { Input } from "@/components/ui/input";
 import {
-  ITEM_ADMIN_NOTES_MAX,
   ITEM_DESCRIPTION_MAX,
+  ITEM_NOTES_MAX,
   itemNotesPayload,
 } from "@/components/billing/invoiceItemNotes";
 
@@ -240,7 +240,7 @@ export function InvoiceOpsBar({ inv, items }: { inv: Invoice; items: InvoiceItem
   return <InvoiceActions inv={inv} items={items} pending={false} onRun={() => undefined} />;
 }
 
-/** Edit a line description and staff note (allowed after issue). */
+/** Edit a line description and client-visible note (allowed after issue). */
 export function InvoiceItemEditButton({
   invoiceId,
   item,
@@ -253,14 +253,16 @@ export function InvoiceItemEditButton({
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [description, setDescription] = useState(item.description);
-  const [adminNotes, setAdminNotes] = useState(item.admin_notes ?? "");
-  const body = itemNotesPayload(description, adminNotes);
+  const [notes, setNotes] = useState(item.notes ?? "");
+  const body = itemNotesPayload(description, notes);
   const save = useMutation({
-    mutationFn: () =>
-      api(`/admin/invoices/${invoiceId}/items/${item.id}`, {
+    mutationFn: () => {
+      if (!body) throw new Error("invalid");
+      return api(`/admin/invoices/${invoiceId}/items/${item.id}`, {
         method: "PATCH",
-        body: body!,
-      }),
+        body,
+      });
+    },
     onSuccess: () => {
       setOpen(false);
       toast.success(t("common.saved"));
@@ -276,7 +278,7 @@ export function InvoiceItemEditButton({
         aria-label={t("invoice_ops.edit_line")}
         onClick={() => {
           setDescription(item.description);
-          setAdminNotes(item.admin_notes ?? "");
+          setNotes(item.notes ?? "");
           setOpen(true);
         }}
       >
@@ -299,13 +301,13 @@ export function InvoiceItemEditButton({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor={`item-notes-${item.id}`}>{t("invoice_ops.line_admin_notes")}</Label>
+              <Label htmlFor={`item-notes-${item.id}`}>{t("invoice_ops.line_notes")}</Label>
               <Textarea
                 id={`item-notes-${item.id}`}
-                maxLength={ITEM_ADMIN_NOTES_MAX}
+                maxLength={ITEM_NOTES_MAX}
                 rows={3}
-                value={adminNotes}
-                onChange={(e) => setAdminNotes(e.target.value)}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
               />
             </div>
             <FormError message={err(save.error)} />

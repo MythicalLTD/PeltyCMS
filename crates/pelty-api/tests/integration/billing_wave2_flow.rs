@@ -300,7 +300,7 @@ async fn merge_split_duplicate_notes_and_client_merge() {
     assert_eq!(nt.body["admin_notes"], "called client");
     assert_eq!(nt.body["client_notes"], "Thanks!");
 
-    // Per-line description + staff note remain editable after issue.
+    // Per-line description + client-visible note remain editable after issue.
     let detail = call(
         &app,
         "GET",
@@ -316,7 +316,7 @@ async fn merge_split_duplicate_notes_and_client_merge() {
             &app,
             "PATCH",
             &format!("/api/v1/admin/invoices/{fin}/items/{item_id}"),
-            Some(json!({"description": "Hosting (corrected)", "admin_notes": "VIP line"})),
+            Some(json!({"description": "Hosting (corrected)", "notes": "Includes backup"})),
             &admin.h()
         )
         .await
@@ -332,7 +332,7 @@ async fn merge_split_duplicate_notes_and_client_merge() {
     )
     .await;
     assert_eq!(staff.body["items"][0]["description"], "Hosting (corrected)");
-    assert_eq!(staff.body["items"][0]["admin_notes"], "VIP line");
+    assert_eq!(staff.body["items"][0]["notes"], "Includes backup");
     // Amounts stay locked.
     assert_eq!(
         call(
@@ -355,8 +355,11 @@ async fn merge_split_duplicate_notes_and_client_merge() {
     )
     .await;
     assert_eq!(client.status, StatusCode::OK, "{:?}", client.body);
-    assert_eq!(client.body["items"][0]["description"], "Hosting (corrected)");
-    assert!(client.body["items"][0].get("admin_notes").is_none());
+    assert_eq!(
+        client.body["items"][0]["description"],
+        "Hosting (corrected)"
+    );
+    assert_eq!(client.body["items"][0]["notes"], "Includes backup");
 }
 
 #[tokio::test]

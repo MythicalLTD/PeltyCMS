@@ -219,10 +219,10 @@ pub async fn admin_set_notes(
 pub struct ItemTextBody {
     pub description: String,
     #[serde(default)]
-    pub admin_notes: String,
+    pub notes: String,
 }
 
-/// Edit a line's description and staff note after issue (amounts stay locked).
+/// Edit a line's description and client-visible note after issue (amounts stay locked).
 #[utoipa::path(
     patch,
     path = "/api/v1/admin/invoices/{id}/items/{item_id}",
@@ -235,7 +235,7 @@ pub async fn admin_patch_item(
     Path((id, item_id)): Path<(Uuid, Uuid)>,
     Json(b): Json<ItemTextBody>,
 ) -> ApiResult<Json<Value>> {
-    invoice_ops::set_item_text(&s.pool, id, item_id, &b.description, &b.admin_notes).await?;
+    invoice_ops::set_item_text(&s.pool, id, item_id, &b.description, &b.notes).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),

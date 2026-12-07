@@ -251,6 +251,7 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         .iter()
         .map(|i| Line {
             description: i.description.clone(),
+            notes: i.notes.clone(),
             quantity: i.quantity.normalize().to_string(),
             unit_price: i.unit_price.round_dp(exp).to_string(),
             tax: format!("{}%", i.tax_rate.normalize()),

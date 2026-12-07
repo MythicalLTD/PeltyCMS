@@ -1,7 +1,7 @@
--- Per-line staff notes, and allow description/notes edits after issue.
+-- Per-line client-visible notes, and allow description/notes edits after issue.
 -- Financial fields on finalized invoice lines stay immutable.
 ALTER TABLE invoice_items
-    ADD COLUMN admin_notes TEXT NOT NULL DEFAULT '' CHECK (length(admin_notes) <= 5000);
+    ADD COLUMN notes TEXT NOT NULL DEFAULT '' CHECK (length(notes) <= 5000);
 
 CREATE OR REPLACE FUNCTION invoice_items_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE inv UUID; fin TIMESTAMPTZ;
@@ -12,7 +12,7 @@ BEGIN
         IF TG_OP <> 'UPDATE' THEN
             RAISE EXCEPTION 'items of a finalized invoice are immutable';
         END IF;
-        -- Description and admin_notes may change after issue; money/links may not.
+        -- Description and notes may change after issue; money/links may not.
         IF NEW.invoice_id IS DISTINCT FROM OLD.invoice_id
             OR NEW.quantity IS DISTINCT FROM OLD.quantity
             OR NEW.unit_price IS DISTINCT FROM OLD.unit_price

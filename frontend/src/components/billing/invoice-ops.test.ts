@@ -18,10 +18,10 @@ describe("invoice ops", () => {
     expect(mergeValid(["a", "b"], rows)).toBe(true);
     expect(mergeValid(["a", "x"], rows)).toBe(false);
   });
-  it("validates per-line description and staff notes", () => {
+  it("validates per-line description and client-visible notes", () => {
     expect(itemNotesPayload("  Hosting  ", "  vip  ")).toEqual({
       description: "Hosting",
-      admin_notes: "vip",
+      notes: "vip",
     });
     expect(itemNotesPayload(" ", "")).toBeNull();
     expect(itemNotesPayload("x".repeat(501), "")).toBeNull();

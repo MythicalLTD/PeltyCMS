@@ -8,6 +8,8 @@ use subsetter::GlyphRemapper;
 
 pub struct Line {
     pub description: String,
+    /// Optional client-visible note drawn under the description.
+    pub notes: String,
     pub quantity: String,
     pub unit_price: String,
     pub tax: String,
@@ -276,8 +278,17 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
     header(&mut p, y);
     y -= 20.0;
     let bottom = M + 40.0;
+    let note_lines = |n: &str| -> Vec<String> {
+        n.lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect()
+    };
     for l in &d.lines {
-        if y < bottom {
+        let notes = note_lines(&l.notes);
+        let row_h = 18.0 + notes.len() as f32 * 11.0;
+        if y - row_h < bottom {
             pages.push(std::mem::replace(&mut p, Page { c: Content::new() }));
             y = H - M - 10.0;
             header(&mut p, y);
@@ -296,6 +307,17 @@ pub fn render(d: &InvoiceDoc) -> Vec<u8> {
             .enumerate()
         {
             p.right(&fx, COLS[i] - 4.0, y, 9.0, false, v);
+        }
+        for n in &notes {
+            y -= 11.0;
+            p.text(
+                &fx,
+                M + 4.0,
+                y,
+                8.0,
+                false,
+                &fx.fit(n, 8.0, COLS[0] - M - 80.0),
+            );
         }
         y -= 6.0;
         p.rule(y, 0.88);
@@ -474,6 +496,11 @@ mod tests {
             lines: (0..n)
                 .map(|i| Line {
                     description: format!("Line {i} {}", "x".repeat(200)),
+                    notes: if i % 17 == 0 {
+                        "Extra line note".into()
+                    } else {
+                        String::new()
+                    },
                     quantity: "1".into(),
                     unit_price: "10.00".into(),
                     tax: "19%".into(),

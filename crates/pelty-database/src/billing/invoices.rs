@@ -55,8 +55,8 @@ impl Invoice {
 pub struct Item {
     pub id: Uuid,
     pub description: String,
-    /// Staff-only line note (never shown to clients).
-    pub admin_notes: String,
+    /// Client-visible line note (PDF + client invoice view).
+    pub notes: String,
     pub quantity: Decimal,
     pub unit_price: Decimal,
     pub tax_rate: Decimal,
@@ -318,7 +318,7 @@ pub async fn get_owned(pool: &PgPool, id: Uuid, customer_id: Uuid) -> AppResult<
 
 pub async fn items(pool: &PgPool, invoice_id: Uuid) -> AppResult<Vec<Item>> {
     sqlx::query_as(
-        "SELECT id, description, admin_notes, quantity, unit_price, tax_rate, amount, tax_amount,
+        "SELECT id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount,
                 service_id, period_start, period_end
          FROM invoice_items WHERE invoice_id = $1 ORDER BY sort_order, id",
     )
@@ -396,8 +396,8 @@ pub async fn credit_note(pool: &PgPool, invoice_id: Uuid) -> AppResult<Invoice> 
         .await
         .map_err(db_err)?;
     sqlx::query(
-        "INSERT INTO invoice_items (id, invoice_id, description, admin_notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
-         SELECT gen_random_uuid(), $1, description, admin_notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
+        "INSERT INTO invoice_items (id, invoice_id, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order)
+         SELECT gen_random_uuid(), $1, description, notes, quantity, unit_price, tax_rate, amount, tax_amount, sort_order
          FROM invoice_items WHERE invoice_id = $2",
     )
     .bind(id)

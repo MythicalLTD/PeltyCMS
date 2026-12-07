@@ -81,6 +81,19 @@ async fn invoice_pdf_branding_and_ownership() {
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let id = r.body["invoice"]["id"].as_str().unwrap().to_string();
     let number = r.body["invoice"]["number"].as_str().unwrap().to_string();
+    let item_id = r.body["items"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(
+            &app,
+            "PATCH",
+            &format!("/api/v1/admin/invoices/{id}/items/{item_id}"),
+            Some(json!({"description": "Hosting plan", "notes": "Includes daily backup"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
 
     let url = format!("/api/v1/client/invoices/{id}/pdf");
     let (s, ct, pdf) = get_raw(&app, &url, &alice.h()).await;
@@ -97,6 +110,7 @@ async fn invoice_pdf_branding_and_ownership() {
         "Ștefan cel Mare",
         "București",
         "Hosting plan",
+        "Includes daily backup",
         "Alice",
         &number,
         "Thank you!",

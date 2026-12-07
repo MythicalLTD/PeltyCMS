@@ -80,8 +80,8 @@ export function InvoiceLines({
     <div className="flex min-w-0 items-start gap-2">
       <div className="min-w-0 flex-1">
         <span className="break-words">{i.description}</span>
-        {i.admin_notes ? (
-          <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{i.admin_notes}</p>
+        {i.notes?.trim() ? (
+          <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{i.notes}</p>
         ) : null}
       </div>
       {lineActions?.(i)}

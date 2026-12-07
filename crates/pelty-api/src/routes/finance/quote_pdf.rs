@@ -69,6 +69,7 @@ pub async fn build(s: &AppState, q: &quotes::Quote, locale: &str) -> ApiResult<V
             .iter()
             .map(|i| Line {
                 description: i.description.clone(),
+                notes: String::new(),
                 quantity: i.quantity.normalize().to_string(),
                 unit_price: i.unit_price.round_dp(exp).to_string(),
                 tax: format!("{}%", i.tax_rate.normalize()),
