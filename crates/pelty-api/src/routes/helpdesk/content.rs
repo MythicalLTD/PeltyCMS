@@ -83,6 +83,9 @@ pub struct ArticleBody {
     pub slug: String,
     pub title: String,
     pub body: String,
+    /// SEO meta description (empty clears / leaves unset). Max 300 chars.
+    #[serde(default)]
+    pub meta_description: String,
     #[serde(default)]
     pub locale: Option<String>,
     #[serde(default)]
@@ -183,12 +186,7 @@ pub async fn public_suggest(
 }
 
 fn excerpt(b: &str) -> String {
-    let one: String = b.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.chars().count() <= 180 {
-        one
-    } else {
-        format!("{}…", one.chars().take(180).collect::<String>())
-    }
+    content::body_excerpt(b, 180)
 }
 
 #[utoipa::path(get, path = "/api/v1/public/kb/articles/{slug}", responses((status = 200), (status = 404)))]
@@ -199,7 +197,8 @@ pub async fn public_article(
     let a = content::view_article(&s.pool, &slug)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(Json(json!({ "article": a })))
+    let seo_description = content::article_seo_description(&a.meta_description, &a.body);
+    Ok(Json(json!({ "article": a, "seo_description": seo_description })))
 }
 
 #[utoipa::path(post, path = "/api/v1/public/kb/articles/{slug}/vote", request_body = VoteBody, responses((status = 204), (status = 404)))]
@@ -368,13 +367,18 @@ pub async fn admin_article(
     ))
 }
 
-fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
+fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, String, Option<String>), AppError> {
     if !valid_slug(&b.slug, 120) {
         return Err(AppError::Validation("error.invalid_slug"));
     }
     body(&b.body, 100_000)?;
+    let meta = b.meta_description.trim();
+    if meta.chars().count() > 300 {
+        return Err(AppError::Validation("error.invalid_meta_description"));
+    }
     Ok((
         text(&b.title, 200, "error.invalid_title")?,
+        meta.to_string(),
         content_locale(s, &b.locale)?,
     ))
 }
@@ -385,7 +389,7 @@ pub async fn create_article(
     RequirePermission(u, _): RequirePermission<perms::ContentManage>,
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
-    let (title, locale) = check_article(&s, &b)?;
+    let (title, meta_description, locale) = check_article(&s, &b)?;
     let a = content::create_article(
         &s.pool,
         &ArticleInput {
@@ -393,6 +397,7 @@ pub async fn create_article(
             slug: &b.slug,
             title: &title,
             body: &b.body,
+            meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
         },
@@ -417,7 +422,7 @@ pub async fn update_article(
     Path(id): Path<Uuid>,
     Json(b): Json<ArticleBody>,
 ) -> ApiResult<Json<Value>> {
-    let (title, locale) = check_article(&s, &b)?;
+    let (title, meta_description, locale) = check_article(&s, &b)?;
     let a = content::update_article(
         &s.pool,
         id,
@@ -426,6 +431,7 @@ pub async fn update_article(
             slug: &b.slug,
             title: &title,
             body: &b.body,
+            meta_description: &meta_description,
             locale: locale.as_deref(),
             is_published: b.is_published,
         },
