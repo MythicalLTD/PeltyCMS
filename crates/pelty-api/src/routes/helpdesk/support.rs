@@ -34,6 +34,10 @@ pub fn router() -> Router<AppState> {
             "/admin/ticket-departments/{id}/sla",
             put(set_department_sla),
         )
+        .route(
+            "/admin/ticket-departments/{id}/escalation",
+            put(set_department_escalation),
+        )
         .route("/admin/ticket-escalations", get(rules).post(rule_create))
         .route("/admin/ticket-escalations/run", post(rules_run))
         .route(
@@ -180,7 +184,10 @@ pub async fn staff(
     State(s): State<AppState>,
     _p: RequirePermission<perms::TicketsManage>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "items": support::staff(&s.pool).await? })))
+    Ok(Json(json!({
+        "items": support::staff(&s.pool).await?,
+        "roles": support::staff_roles(&s.pool).await?,
+    })))
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
@@ -273,6 +280,46 @@ pub async fn set_department_sla(
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct DepartmentEscalationBody {
+    /// Minutes without a reply before auto-escalation; null disables.
+    pub escalate_after_minutes: Option<i32>,
+    pub escalate_to_department: Option<Uuid>,
+    /// Staff role (group) to assign from.
+    pub escalate_to_role: Option<Uuid>,
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/ticket-departments/{id}/escalation", request_body = DepartmentEscalationBody, responses((status = 200), (status = 422)))]
+pub async fn set_department_escalation(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartmentEscalationBody>,
+) -> ApiResult<Json<Value>> {
+    support::set_department_escalation(
+        &s.pool,
+        id,
+        b.escalate_after_minutes,
+        b.escalate_to_department,
+        b.escalate_to_role,
+    )
+    .await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.department_escalation_set",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({
+            "after_minutes": b.escalate_after_minutes,
+            "to_department": b.escalate_to_department,
+            "to_role": b.escalate_to_role,
+        }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RuleBody {
     pub name: String,
     pub department_id: Option<Uuid>,
@@ -283,6 +330,8 @@ pub struct RuleBody {
     pub set_priority: Option<String>,
     pub set_department: Option<Uuid>,
     pub assign_to: Option<Uuid>,
+    #[serde(default)]
+    pub assign_role: Option<Uuid>,
     pub add_tag: Option<String>,
     #[serde(default = "yes")]
     pub is_active: bool,
@@ -334,6 +383,15 @@ async fn save_rule(s: &AppState, id: Option<Uuid>, b: RuleBody) -> ApiResult<Jso
             return Err(AppError::Validation("error.invalid_assignee").into());
         }
     }
+    if let Some(role) = b.assign_role {
+        match pelty_database::staff::role(&s.pool, role).await {
+            Ok(_) => {}
+            Err(AppError::NotFound) => {
+                return Err(AppError::Validation("error.unknown_role").into());
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
     let r = EscalationRule {
         id: id.unwrap_or_default(),
         name,
@@ -344,6 +402,7 @@ async fn save_rule(s: &AppState, id: Option<Uuid>, b: RuleBody) -> ApiResult<Jso
         set_priority: b.set_priority,
         set_department: b.set_department,
         assign_to: b.assign_to,
+        assign_role: b.assign_role,
         add_tag,
         is_active: b.is_active,
     };

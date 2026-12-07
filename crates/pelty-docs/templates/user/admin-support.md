@@ -6,7 +6,7 @@
 
 Clients open tickets from the client area (or by email, see below). Staff work them in Admin → Support → **Tickets**: reply, add internal notes that clients never see, change status, assign and close. Ticket statuses and departments are configured in **Support settings**. Clients can rate a closed ticket.
 
-The `tickets.escalate` task (every 5 minutes) applies the escalation rules. Tickets that wait for a client reply can be closed automatically after the configured time.
+The `tickets.escalate` task (every 5 minutes) applies escalation rules and per-department auto-escalation. Each department can set a timeout and a target department and/or staff group (role); unanswered tickets awaiting staff are moved or reassigned once, with an internal audit note on the ticket. Tickets that wait for a client reply can be closed automatically after the configured time.
 
 ## Optional AI suggested replies
 

@@ -228,11 +228,13 @@ pub struct EscalationRule {
     pub set_priority: Option<String>,
     pub set_department: Option<Uuid>,
     pub assign_to: Option<Uuid>,
+    /// Staff role (group); used when `assign_to` is unset.
+    pub assign_role: Option<Uuid>,
     pub add_tag: Option<String>,
     pub is_active: bool,
 }
 
-const RULE_COLS: &str = "id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active";
+const RULE_COLS: &str = "id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, assign_role, add_tag, is_active";
 
 pub async fn rules(pool: &PgPool) -> AppResult<Vec<EscalationRule>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -249,8 +251,8 @@ pub async fn upsert_rule(
     r: &EscalationRule,
 ) -> AppResult<EscalationRule> {
     let q = match id {
-        Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"),
-        None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"),
+        Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, assign_role=$10, add_tag=$11, is_active=$12 WHERE id=$1 RETURNING {RULE_COLS}"),
+        None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, assign_role, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING {RULE_COLS}"),
     };
     sqlx::query_as(sqlx::AssertSqlSafe(q))
         .bind(id)
@@ -262,6 +264,7 @@ pub async fn upsert_rule(
         .bind(&r.set_priority)
         .bind(r.set_department)
         .bind(r.assign_to)
+        .bind(r.assign_role)
         .bind(&r.add_tag)
         .bind(r.is_active)
         .fetch_optional(pool)
@@ -282,10 +285,49 @@ pub async fn delete_rule(pool: &PgPool, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// Active staff user in `role` with `tickets.manage`, preferring the least
+/// loaded open-ticket assignee. `None` when the role has no eligible member.
+async fn pick_role_assignee(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    role: Uuid,
+) -> AppResult<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT u.id FROM users u
+         JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = $1
+         JOIN role_permissions rp ON rp.role_id = ur.role_id
+         JOIN permissions p ON p.id = rp.permission_id AND p.name = 'tickets.manage'
+         WHERE u.is_active
+         ORDER BY (SELECT count(*) FROM tickets t WHERE t.assigned_to = u.id AND t.status <> 'closed'),
+                  u.display_name, u.email
+         LIMIT 1",
+    )
+    .bind(role)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_err)
+}
+
+async fn audit_note(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ticket: Uuid,
+    body: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO ticket_messages (ticket_id, author_id, is_staff, is_internal, body)
+         VALUES ($1, NULL, true, true, $2)",
+    )
+    .bind(ticket)
+    .bind(body)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
 /// Apply every active rule to tickets idle (no reply) for longer than its
-/// threshold. Each rule fires at most once per ticket; returns the number of
-/// (rule, ticket) escalations applied. Safe to run concurrently: the insert
-/// into `ticket_escalations` is the claim.
+/// threshold, then department auto-escalation. Each rule / department pass
+/// fires at most once per ticket; returns the number of escalations applied.
+/// Safe to run concurrently: claim inserts are the lock.
 pub async fn run_escalations(pool: &PgPool) -> AppResult<i64> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     let fired: Vec<(Uuid, Uuid)> = sqlx::query_as(
@@ -302,31 +344,146 @@ pub async fn run_escalations(pool: &PgPool) -> AppResult<i64> {
     .fetch_all(&mut *tx)
     .await
     .map_err(db_err)?;
+    let mut n = fired.len() as i64;
     for (rule, ticket) in &fired {
+        let row: (
+            Option<String>,
+            Option<Uuid>,
+            Option<Uuid>,
+            Option<Uuid>,
+            Option<String>,
+            String,
+        ) = sqlx::query_as(
+            "SELECT set_priority, set_department, assign_to, assign_role, add_tag, name
+                 FROM ticket_escalation_rules WHERE id = $1",
+        )
+        .bind(rule)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let (set_priority, set_department, assign_to, assign_role, add_tag, name) = row;
+        let assignee = match assign_to {
+            Some(u) => Some(u),
+            None => match assign_role {
+                Some(role) => pick_role_assignee(&mut tx, role).await?,
+                None => None,
+            },
+        };
         sqlx::query(
-            "UPDATE tickets t SET priority = COALESCE(r.set_priority, t.priority),
-                department_id = COALESCE(r.set_department, t.department_id),
-                assigned_to = COALESCE(r.assign_to, t.assigned_to),
+            "UPDATE tickets SET priority = COALESCE($2, priority),
+                department_id = COALESCE($3, department_id),
+                assigned_to = COALESCE($4, assigned_to),
                 escalated_at = now()
-             FROM ticket_escalation_rules r WHERE r.id = $1 AND t.id = $2",
+             WHERE id = $1",
         )
-        .bind(rule)
         .bind(ticket)
+        .bind(&set_priority)
+        .bind(set_department)
+        .bind(assignee)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
-        sqlx::query(
-            "INSERT INTO ticket_tags (ticket_id, tag) SELECT $2, add_tag FROM ticket_escalation_rules
-             WHERE id = $1 AND add_tag IS NOT NULL ON CONFLICT DO NOTHING",
-        )
-        .bind(rule)
-        .bind(ticket)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+        if let Some(tag) = add_tag.as_deref().filter(|t| !t.is_empty()) {
+            sqlx::query(
+                "INSERT INTO ticket_tags (ticket_id, tag) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            )
+            .bind(ticket)
+            .bind(tag)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        }
+        let note = format!("Escalation rule \"{name}\" applied.");
+        audit_note(&mut tx, *ticket, &note).await?;
     }
+
+    // Department defaults: unanswered tickets awaiting staff past the timeout.
+    let dept_fired: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "INSERT INTO ticket_department_escalations (ticket_id, from_department_id, to_department_id, to_role_id)
+         SELECT t.id, d.id, d.escalate_to_department, d.escalate_to_role
+         FROM tickets t
+         JOIN ticket_departments d ON d.id = t.department_id
+         JOIN ticket_statuses st ON st.slug = t.status AND st.awaiting_staff
+         WHERE d.escalate_after_minutes IS NOT NULL
+           AND (d.escalate_to_department IS NOT NULL OR d.escalate_to_role IS NOT NULL)
+           AND t.merged_into IS NULL
+           AND t.last_reply_at <= now() - make_interval(mins => d.escalate_after_minutes)
+         ON CONFLICT DO NOTHING
+         RETURNING ticket_id, from_department_id, to_department_id, to_role_id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    for (ticket, from_dep, to_dep, to_role) in &dept_fired {
+        let from_name: String =
+            sqlx::query_scalar("SELECT name FROM ticket_departments WHERE id = $1")
+                .bind(from_dep)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        let assignee = match to_role {
+            Some(role) => pick_role_assignee(&mut tx, *role).await?,
+            None => None,
+        };
+        sqlx::query(
+            "UPDATE tickets SET department_id = COALESCE($2, department_id),
+                assigned_to = COALESCE($3, assigned_to),
+                escalated_at = now()
+             WHERE id = $1",
+        )
+        .bind(ticket)
+        .bind(to_dep)
+        .bind(assignee)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        if assignee.is_some() {
+            sqlx::query(
+                "UPDATE ticket_department_escalations SET assigned_to = $2 WHERE ticket_id = $1",
+            )
+            .bind(ticket)
+            .bind(assignee)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        }
+        sqlx::query(
+            "INSERT INTO ticket_tags (ticket_id, tag) VALUES ($1, 'escalated') ON CONFLICT DO NOTHING",
+        )
+        .bind(ticket)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let dest = match to_dep {
+            Some(id) => {
+                let n: String =
+                    sqlx::query_scalar("SELECT name FROM ticket_departments WHERE id = $1")
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db_err)?;
+                format!("moved to department \"{n}\"")
+            }
+            None => "kept in the same department".to_string(),
+        };
+        let role_bit = match to_role {
+            Some(id) => {
+                let n: String = sqlx::query_scalar("SELECT name FROM roles WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+                format!("; staff group \"{n}\"")
+            }
+            None => String::new(),
+        };
+        let note = format!("Auto-escalated from department \"{from_name}\" ({dest}{role_bit}).");
+        audit_note(&mut tx, *ticket, &note).await?;
+        n += 1;
+    }
+
     tx.commit().await.map_err(db_err)?;
-    Ok(fired.len() as i64)
+    Ok(n)
 }
 
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -474,6 +631,26 @@ pub async fn staff(pool: &PgPool) -> AppResult<Vec<Staff>> {
     .map_err(db_err)
 }
 
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct StaffRole {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// Non-customer roles that grant `tickets.manage` (staff groups for escalation).
+pub async fn staff_roles(pool: &PgPool) -> AppResult<Vec<StaffRole>> {
+    sqlx::query_as(
+        "SELECT DISTINCT r.id, r.name FROM roles r
+         JOIN role_permissions rp ON rp.role_id = r.id
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE p.name = 'tickets.manage' AND r.name <> 'customer'
+         ORDER BY r.name",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn set_department_sla(
     pool: &PgPool,
     id: Uuid,
@@ -495,18 +672,85 @@ pub async fn set_department_sla(
     Ok(())
 }
 
+/// WHMCS-style per-department auto-escalation settings.
+pub async fn set_department_escalation(
+    pool: &PgPool,
+    id: Uuid,
+    after_minutes: Option<i32>,
+    to_department: Option<Uuid>,
+    to_role: Option<Uuid>,
+) -> AppResult<()> {
+    if after_minutes.is_some_and(|m| !(1..=525_600).contains(&m)) {
+        return Err(AppError::Validation("error.invalid_minutes"));
+    }
+    if to_department == Some(id) {
+        return Err(AppError::Validation("error.invalid_department"));
+    }
+    if let Some(dep) = to_department {
+        let ok: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ticket_departments WHERE id = $1)")
+                .bind(dep)
+                .fetch_one(pool)
+                .await
+                .map_err(db_err)?;
+        if !ok {
+            return Err(AppError::Validation("error.invalid_department"));
+        }
+    }
+    if let Some(role) = to_role {
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM roles WHERE id = $1)")
+            .bind(role)
+            .fetch_one(pool)
+            .await
+            .map_err(db_err)?;
+        if !ok {
+            return Err(AppError::Validation("error.unknown_role"));
+        }
+    }
+    // Timeout without a target is useless; clear both when disabled.
+    let (mins, dep, role) = if after_minutes.is_none() {
+        (None, None, None)
+    } else if to_department.is_none() && to_role.is_none() {
+        return Err(AppError::Validation("error.invalid_escalation_target"));
+    } else {
+        (after_minutes, to_department, to_role)
+    };
+    let r = sqlx::query(
+        "UPDATE ticket_departments SET escalate_after_minutes = $2,
+            escalate_to_department = $3, escalate_to_role = $4 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(mins)
+    .bind(dep)
+    .bind(role)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct DepartmentSla {
     pub id: Uuid,
     pub email: String,
     pub sla_first_response_minutes: Option<i32>,
+    pub escalate_after_minutes: Option<i32>,
+    pub escalate_to_department: Option<Uuid>,
+    pub escalate_to_role: Option<Uuid>,
 }
 
 pub async fn department_slas(pool: &PgPool) -> AppResult<Vec<DepartmentSla>> {
-    sqlx::query_as("SELECT id, email, sla_first_response_minutes FROM ticket_departments ORDER BY sort_order, name")
-        .fetch_all(pool)
-        .await
-        .map_err(db_err)
+    sqlx::query_as(
+        "SELECT id, email, sla_first_response_minutes, escalate_after_minutes,
+                escalate_to_department, escalate_to_role
+         FROM ticket_departments ORDER BY sort_order, name",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 /// WHMCS "Close Inactive Tickets": settings stored under this key.

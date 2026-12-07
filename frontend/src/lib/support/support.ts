@@ -15,7 +15,11 @@ export interface Canned { id: string; title: string; body: string; department_id
 export interface Staff { id: string; email: string; display_name: string }
 export interface Rule {
   id: string; name: string; department_id: string | null; statuses: string[]; priority: string | null; after_minutes: number;
-  set_priority: string | null; set_department: string | null; assign_to: string | null; add_tag: string | null; is_active: boolean;
+  set_priority: string | null; set_department: string | null; assign_to: string | null; assign_role: string | null; add_tag: string | null; is_active: boolean;
+}
+export interface DeptEscalation {
+  id: string; email: string; sla_first_response_minutes: number | null;
+  escalate_after_minutes: number | null; escalate_to_department: string | null; escalate_to_role: string | null;
 }
 export interface SlaRow {
   department_id: string; department_name: string; sla_first_response_minutes: number | null; tickets: number; responded: number;
