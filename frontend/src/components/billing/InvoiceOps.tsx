@@ -121,6 +121,7 @@ export function InvoiceActions({
       )}
       {canApplyCredit && (
         <ApplyCreditDialog
+          scope="admin"
           invoiceId={inv.id}
           customerId={inv.customer_id}
           currency={inv.currency}

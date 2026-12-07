@@ -16,8 +16,11 @@ import {
 } from "@/lib/billing/credit";
 import { useI18n } from "@/lib/i18n";
 
-/** Staff: apply some or all of a customer's credit to an unpaid invoice. */
+type Scope = "admin" | "client";
+
+/** Apply some or all available credit to an unpaid invoice (staff or client). */
 export function ApplyCreditDialog({
+  scope,
   invoiceId,
   customerId,
   currency,
@@ -25,8 +28,10 @@ export function ApplyCreditDialog({
   trigger,
   onApplied,
 }: {
+  scope: Scope;
   invoiceId: string;
-  customerId: string;
+  /** Required for admin (loads that customer's credit). */
+  customerId?: string;
   currency: string;
   balance: string;
   trigger?: ReactNode;
@@ -37,17 +42,22 @@ export function ApplyCreditDialog({
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const creditKey = scope === "admin" ? ["admin", "credit", customerId] : ["client", "credit"];
   const credit = useQuery({
-    queryKey: ["admin", "credit", customerId],
-    enabled: open,
-    queryFn: () => api<CreditState>(`/admin/customers/${customerId}/credit`),
+    queryKey: creditKey,
+    enabled: open && (scope === "client" || !!customerId),
+    queryFn: () =>
+      scope === "admin"
+        ? api<CreditState>(`/admin/customers/${customerId}/credit`)
+        : api<CreditState>("/client/credit"),
   });
   const creditBal = creditIn(credit.data, currency);
   const available = applicable(creditBal, balance);
   const money = (v: string) => formatMoney(v, currency, lang);
+  const submitLabel = scope === "admin" ? t("credit.apply_admin") : t("credit.apply", { amount: money(available) });
   const save = useMutation({
     mutationFn: () =>
-      api<{ amount: string; balance: string }>(`/admin/invoices/${invoiceId}/apply-credit`, {
+      api<{ amount: string; balance: string }>(`/${scope}/invoices/${invoiceId}/apply-credit`, {
         method: "POST",
         body: applyCreditBody(amount),
       }),
@@ -56,7 +66,8 @@ export function ApplyCreditDialog({
       setAmount("");
       setError(null);
       toast.success(t("credit.applied", { amount: money(r.amount) }));
-      void qc.invalidateQueries({ queryKey: ["admin"] });
+      void qc.invalidateQueries({ queryKey: [scope] });
+      if (scope === "admin") void qc.invalidateQueries({ queryKey: ["admin", "credit", customerId] });
       onApplied?.();
     },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
@@ -65,18 +76,18 @@ export function ApplyCreditDialog({
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setError(null); setAmount(""); } }}>
       <DialogTrigger asChild>
         {trigger ?? (
-          <Button size="sm" variant="secondary">
-            <CoinsIcon aria-hidden />{t("credit.apply_admin")}
+          <Button size="sm" variant="secondary" data-testid="apply-credit">
+            <CoinsIcon aria-hidden />{submitLabel}
           </Button>
         )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("credit.apply_admin")}</DialogTitle>
+          <DialogTitle>{submitLabel}</DialogTitle>
           <DialogDescription>{t("credit.apply_hint", { amount: money(available) })}</DialogDescription>
         </DialogHeader>
         <form
-          id="apply-credit"
+          id={`apply-credit-${scope}`}
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
@@ -88,10 +99,14 @@ export function ApplyCreditDialog({
           <FormError message={error} />
           <p className="text-sm" data-testid="apply-credit-available">
             <span className="text-muted-foreground">{t("credit.available")}: </span>
-            <span className="font-medium tabular-nums">{money(available)}</span>
+            <span className="font-medium tabular-nums">{money(creditBal)}</span>
+          </p>
+          <p className="text-sm" data-testid="apply-credit-invoice-due">
+            <span className="text-muted-foreground">{t("billing.balance")}: </span>
+            <span className="font-medium tabular-nums">{money(balance)}</span>
           </p>
           <Field
-            id="apply-credit-amount"
+            id={`apply-credit-amount-${scope}`}
             label={t("credit.apply_amount")}
             inputMode="decimal"
             placeholder={t("credit.apply_full")}
@@ -99,10 +114,22 @@ export function ApplyCreditDialog({
             onChange={(e) => setAmount(e.target.value)}
             hint={t("credit.apply_amount_hint")}
           />
+          {available !== "0" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              data-testid="apply-credit-use-full"
+              onClick={() => setAmount(available)}
+            >
+              {t("credit.apply_use_full", { amount: money(available) })}
+            </Button>
+          )}
         </form>
         <DialogFooter>
-          <Button type="submit" form="apply-credit" disabled={save.isPending || available === "0"}>
-            {t("credit.apply_admin")}
+          <Button type="submit" form={`apply-credit-${scope}`} data-testid="apply-credit-submit" disabled={save.isPending || available === "0"}>
+            {submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
