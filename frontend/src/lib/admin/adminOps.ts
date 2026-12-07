@@ -2,7 +2,7 @@ export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_l
 export type Widget = (typeof WIDGETS)[number];
 export interface QuickLink { label: string; url: string }
 export interface Prefs { widgets: Widget[]; quick_links: QuickLink[] }
-export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo"; id: string; date: string; title: string; customer_id: string | null }
+export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo" | "appointment"; id: string; date: string; title: string; customer_id: string | null }
 export interface LoginEntry { id: string; user_id: string; email: string; display_name: string; ip: string | null; user_agent: string | null; created_at: string; last_seen_at: string; state: "active" | "expired" | "revoked" }
 export interface OnlineStaff { user_id: string; email: string; display_name: string; last_seen_at: string }
 export interface Backup { id: string; file_name: string; size_bytes: number | null; status: "queued" | "done" | "failed"; error: string | null; created_at: string }
