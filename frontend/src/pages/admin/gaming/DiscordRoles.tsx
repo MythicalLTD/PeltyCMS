@@ -35,8 +35,11 @@ export function AdminDiscordRolesPage() {
   const [guild, setGuild] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [product, setProduct] = useState("");
+  const [group, setGroup] = useState("");
   const [roles, setRoles] = useState("");
+  const [groupRoles, setGroupRoles] = useState("");
   const [removeOnExpiry, setRemoveOnExpiry] = useState(true);
+  const [groupRemoveOnExpiry, setGroupRemoveOnExpiry] = useState(true);
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "discord-roles"] });
   const saveCfg = useMutation({
@@ -51,6 +54,13 @@ export function AdminDiscordRolesPage() {
     onError: fail,
   });
   const delRule = useMutation({ mutationFn: (p: string) => api(`/admin/discord-roles/rules/${p}`, { method: "DELETE" }), onSuccess: refresh, onError: fail });
+  const saveGroupRule = useMutation({
+    mutationFn: (v: { group: string; role_ids: string[]; remove_on_expiry: boolean }) =>
+      api(`/admin/discord-roles/group-rules/${v.group}`, { method: "PUT", body: { role_ids: v.role_ids, remove_on_expiry: v.remove_on_expiry } }),
+    onSuccess: () => { toast.success(t("common.saved")); setGroup(""); setGroupRoles(""); refresh(); },
+    onError: fail,
+  });
+  const delGroupRule = useMutation({ mutationFn: (g: string) => api(`/admin/discord-roles/group-rules/${g}`, { method: "DELETE" }), onSuccess: refresh, onError: fail });
   const retry = useMutation({ mutationFn: (id: string) => api(`/admin/discord-roles/jobs/${id}/retry`, { method: "POST" }), onSuccess: refresh, onError: fail });
   const run = useMutation({
     mutationFn: () => api<{ done?: number; retry?: number; other?: number; skipped?: string }>("/admin/discord-roles/run", { method: "POST" }),
@@ -63,6 +73,7 @@ export function AdminDiscordRolesPage() {
   const c = cfg.data;
   const g = guild ?? c.guild_id;
   const parsed = parseRoleIds(roles);
+  const parsedGroup = parseRoleIds(groupRoles);
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("discord_roles.title")} description={t("discord_roles.desc")} />
@@ -83,6 +94,45 @@ export function AdminDiscordRolesPage() {
             </div>
             <Button type="submit" disabled={saveCfg.isPending || (g !== "" && !isSnowflake(g))}>{t("common.save")}</Button>
           </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("discord_roles.group_rules")}</CardTitle>
+          <CardDescription>{t("discord_roles.group_rules_hint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <form className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-end" onSubmit={(e) => { e.preventDefault(); if (group && parsedGroup) saveGroupRule.mutate({ group, role_ids: parsedGroup, remove_on_expiry: groupRemoveOnExpiry }); }}>
+            <div className="grid gap-2">
+              <Label htmlFor="dr-group">{t("discord_roles.product_group")}</Label>
+              <NativeSelect id="dr-group" value={group} onChange={(e) => setGroup(e.target.value)}>
+                <option value="">—</option>
+                {(catalog.data?.groups ?? []).map((grp) => <option key={grp.id} value={grp.id}>{grp.name}</option>)}
+              </NativeSelect>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="dr-group-roles">{t("discord_roles.role_ids")}</Label>
+              <Textarea id="dr-group-roles" rows={1} className="font-mono" value={groupRoles} onChange={(e) => setGroupRoles(e.target.value)} aria-invalid={groupRoles !== "" && !parsedGroup} />
+            </div>
+            <Label className="flex items-center gap-2 pb-2"><Switch checked={groupRemoveOnExpiry} onCheckedChange={setGroupRemoveOnExpiry} />{t("discord_roles.remove_on_expiry")}</Label>
+            <Button type="submit" disabled={!group || !parsedGroup || saveGroupRule.isPending}>{t("common.save")}</Button>
+          </form>
+          {(c.group_rules ?? []).length === 0 ? <p className="text-sm text-muted-foreground">{t("discord_roles.no_group_rules")}</p> : (
+            <Table>
+              <TableHeader><TableRow><TableHead>{t("discord_roles.product_group")}</TableHead><TableHead>{t("discord_roles.role_ids")}</TableHead><TableHead>{t("discord_roles.remove_on_expiry")}</TableHead><TableHead /></TableRow></TableHeader>
+              <TableBody>
+                {(c.group_rules ?? []).map((r) => (
+                  <TableRow key={r.group_id}>
+                    <TableCell>{r.group_name}</TableCell>
+                    <TableCell className="font-mono text-xs">{r.role_ids.join(", ")}</TableCell>
+                    <TableCell>{r.remove_on_expiry ? "✓" : "—"}</TableCell>
+                    <TableCell className="text-right"><Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => delGroupRule.mutate(r.group_id)}><TrashIcon aria-hidden /></Button></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 

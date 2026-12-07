@@ -48,15 +48,16 @@ Behind a reverse proxy, make sure the real client address reaches PeltyCMS, or e
 
 **Sessions** lists and revokes active sessions, **Login history** shows sign-ins, and Admin → System & settings → **Audit** records every staff change. With `login_alerts` on, a staff sign-in from a new IP address is audited and notified. Staff can sign in as a client (impersonation) for support; it is audited and has a way back.
 
-The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined:
+The **Audit** page (permission `audit.read`) is append-only: the database refuses updates, deletes and truncation. Filters can be combined (WHMCS-style admin activity log):
 
 - **Search**: free text over the action, target and details (metadata).
 - **Action**: a prefix such as `invoice.` or `auth.`, or one exact action; the picker lists the actions that occur, with their counts.
-- **Actor**: e-mail substring, or click an actor in the list. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
+- **Admin**: pick a staff member (`admin_id`). Clicking an actor in the list sets this filter. **System only** shows entries without a staff or client actor (background jobs, webhooks, the scheduler).
+- **Client**: customer UUID, or e-mail / organization / last-name prefix (`client` / `client_id`). Matches the customer row, their owner acting, `metadata.customer_id`, and invoices, services, tickets and domains they own.
 - **IP**: a full address or a prefix (`10.0.`). **Target**: an exact id. Click either in the list to filter by it.
 - **From / To**: whole days in UTC, both inclusive. The API also accepts RFC 3339 timestamps.
 
-Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` (`action`, `actor`, `actor_id`, `target`, `ip`, `q`, `from`, `to`, `system`) and on `GET /api/v1/admin/audit-logs/export.csv`.
+Click an entry to see its details. **Export CSV** downloads the filtered list, newest first, up to 50,000 rows; the export itself is audited as `audit.exported`. The same filters work on `GET /api/v1/admin/audit-logs` and on `GET /api/v1/admin/audit-logs/export.csv`. Staff names for the Admin picker come from `GET /api/v1/admin/audit-logs/admins` (also `audit.read` only).
 
 ## Single sign-on
 
@@ -114,7 +115,13 @@ Set any heuristic's score to 0 to switch it off. The connection country comes fr
 
 ### HTTP fraud network (optional)
 
-Set **HTTP fraud hook URL** (and optional API key) to POST each screened order as JSON to MaxMind minFraud, FraudLabs Pro, or any custom scorer. The response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Failures are ignored (fail-open) so an outage never blocks sales.
+Choose an **HTTP fraud provider** under Admin → Fraud:
+
+- **Custom JSON endpoint** — POST order context as JSON; the response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Send an optional Bearer API key.
+- **MaxMind minFraud** — posts to the Score API (public URL when the hook URL is empty) with `accountId:licenseKey` Basic auth and maps `risk_score` into the order score.
+- **FraudLabs Pro** — posts form-encoded Screen Order fields (WHMCS-compatible) to the public Screen API when the URL is empty, maps `fraudlabspro_score` into the order score, and treats the same API error codes WHMCS fails on as hook errors.
+
+Failures are ignored (fail-open) so an outage never blocks sales.
 
 ### Review queue
 

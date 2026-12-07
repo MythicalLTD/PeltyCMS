@@ -339,17 +339,22 @@ export function ProductBillingDialog({ productId, productName }: { productId: st
   const [term, setTerm] = useState<string | null>(null);
   const ft = useQuery({ queryKey: ["admin", "product-fixed-term", productId], enabled: open, queryFn: () => api<{ auto_terminate_days: number | null }>(`/admin/catalog/products/${productId}/fixed-term`) });
   const curTerm = term ?? (ft.data?.auto_terminate_days == null ? "" : String(ft.data.auto_terminate_days));
+  const [trial, setTrial] = useState<string | null>(null);
+  const tr = useQuery({ queryKey: ["admin", "product-trial", productId], enabled: open, queryFn: () => api<{ trial_days: number | null }>(`/admin/catalog/products/${productId}/trial`) });
+  const curTrial = trial ?? (tr.data?.trial_days == null ? "" : String(tr.data.trial_days));
   const valid = (cur.trim() === "" || (/^\d+$/.test(cur.trim()) && Number(cur) <= 365))
-    && (curTerm.trim() === "" || (/^\d+$/.test(curTerm.trim()) && Number(curTerm) >= 1 && Number(curTerm) <= 3650));
+    && (curTerm.trim() === "" || (/^\d+$/.test(curTerm.trim()) && Number(curTerm) >= 1 && Number(curTerm) <= 3650))
+    && (curTrial.trim() === "" || (/^\d+$/.test(curTrial.trim()) && Number(curTrial) >= 1 && Number(curTrial) <= 3650));
   const m = useMutation({
     mutationFn: async () => {
       await api(`/admin/catalog/products/${productId}/billing`, { method: "PUT", body: { invoice_days_before: cur.trim() === "" ? null : Number(cur) } });
       await api(`/admin/catalog/products/${productId}/fixed-term`, { method: "PUT", body: { auto_terminate_days: curTerm.trim() === "" ? null : Number(curTerm) } });
+      await api(`/admin/catalog/products/${productId}/trial`, { method: "PUT", body: { trial_days: curTrial.trim() === "" ? null : Number(curTrial) } });
     },
-    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); },
+    onSuccess: () => { setOpen(false); setDays(null); setTerm(null); setTrial(null); },
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); m.reset(); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setDays(null); setTerm(null); setTrial(null); m.reset(); }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><CalendarCheckIcon aria-hidden />{t("billable.renewals")}</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader><DialogTitle>{productName}</DialogTitle><DialogDescription>{t("billable.renewals_desc")}</DialogDescription></DialogHeader>
@@ -362,6 +367,11 @@ export function ProductBillingDialog({ productId, productName }: { productId: st
           <Label htmlFor={`ft-${productId}`}>{t("billable.fixed_term")}</Label>
           <Input id={`ft-${productId}`} inputMode="numeric" value={curTerm} onChange={(e) => setTerm(e.target.value)} />
           <p className="text-xs text-muted-foreground">{t("billable.fixed_term_hint")}</p>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={`tr-${productId}`}>{t("billable.trial_days")}</Label>
+          <Input id={`tr-${productId}`} inputMode="numeric" value={curTrial} onChange={(e) => setTrial(e.target.value)} />
+          <p className="text-xs text-muted-foreground">{t("billable.trial_days_hint")}</p>
         </div>
         <FormError message={errMsg(m.error, tCode)} />
         <DialogFooter><Button disabled={!valid || m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button></DialogFooter>

@@ -99,9 +99,45 @@ async fn tax_rules_vat_reverse_charge_exempt_inclusive_and_compound() {
     .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let r = call(&app, "PUT", "/api/v1/admin/settings/tax", Some(json!({"enabled": true, "inclusive": false, "home_country": "ro", "reverse_charge": true})), &admin.h()).await;
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/tax",
+        Some(json!({
+            "enabled": true,
+            "inclusive": false,
+            "home_country": "ro",
+            "reverse_charge": true,
+            "require_vies": true
+        })),
+        &admin.h(),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    assert_eq!(r.body["home_country"], "RO");
+    assert_eq!(
+        (
+            r.body["home_country"].clone(),
+            r.body["require_vies"].clone()
+        ),
+        (json!("RO"), json!(true))
+    );
+    // Format-only reverse charge path below: turn VIES gating back off.
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/tax",
+        Some(json!({
+            "enabled": true,
+            "inclusive": false,
+            "home_country": "RO",
+            "reverse_charge": true,
+            "require_vies": false
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["require_vies"], false);
     for rule in [
         json!({"name": "TVA", "country": "RO", "rate": "19"}),
         json!({"name": "MwSt", "country": "DE", "rate": "19"}),
