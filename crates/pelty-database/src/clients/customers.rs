@@ -369,3 +369,12 @@ pub async fn update_contact(
     .await
     .map_err(db_err)
 }
+    address_line2, city, region, postal_code, country, tax_id, vat_number, tax_exempt, marketing_opt_out, currency::text AS currency, status, notes, created_at, updated_at, \
+    /// When true, mass-mail / campaigns / marketing recovery mail are skipped.
+    pub marketing_opt_out: bool,
+    /// Customer-facing view: drops staff notes.
+    marketing_opt_out: Option<bool>,
+    if let Some(v) = marketing_opt_out {
+        // Keep customer_email_prefs.marketing mirrored.
+        crate::messaging::campaigns::set_opt_out(pool, id, v).await?;
+        "UPDATE customers SET status = COALESCE($2, status), notes = COALESCE($3, notes), tax_exempt = COALESCE($4, tax_exempt), updated_at = now()

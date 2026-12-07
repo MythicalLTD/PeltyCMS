@@ -605,6 +605,13 @@ async fn contacts_permissions_prefs_history_and_home() {
         .body["marketing"],
         json!(false)
     );
+    assert_eq!(
+        call(&app, "GET", "/api/v1/client/marketing", None, &owner.h())
+            .await
+            .body["opt_out"],
+        true,
+        "email-preferences.marketing=false must set marketing_opt_out"
+    );
 
     // Successful sign-ins are recorded; failed attempts are not.
     let before = call(

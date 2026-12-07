@@ -7476,5 +7476,8 @@
   "tickets.cc_hint": "These addresses get emailed when this ticket receives a reply.",
   "tickets.cc_empty": "No CC recipients yet.",
   "tickets.cc_placeholder": "colleague@example.com",
-  "tickets.cc_add": "Add CC"
+  "tickets.cc_add": "Add CC",
+  "campaign.admin_pref_label": "Receive marketing emails",
+  "campaign.admin_pref_opted_in": "Included in mass mail and campaigns.",
+  "campaign.admin_pref_opted_out": "Opted out — campaigns and abandoned-cart mail are skipped."
 }

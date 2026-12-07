@@ -7469,5 +7469,8 @@
   "tickets.cc_hint": "Aceste adrese primesc email când tichetul primește un răspuns.",
   "tickets.cc_empty": "Niciun destinatar CC încă.",
   "tickets.cc_placeholder": "coleg@exemplu.com",
-  "tickets.cc_add": "Adaugă CC"
+  "tickets.cc_add": "Adaugă CC",
+  "campaign.admin_pref_label": "Primește e-mailuri de marketing",
+  "campaign.admin_pref_opted_in": "Inclus în mass-mail și campanii.",
+  "campaign.admin_pref_opted_out": "Dezabonat — campaniile și e-mailurile de coș abandonat sunt omise."
 }

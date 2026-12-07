@@ -376,18 +376,31 @@ pub async fn finish_if_done(pool: &PgPool, id: Uuid) -> AppResult<bool> {
 /// Public unsubscribe by token: `apply=false` only looks it up (safe for
 /// link scanners), `apply=true` opts the customer out. Returns the masked email.
 pub async fn unsubscribe(pool: &PgPool, token: Uuid, apply: bool) -> AppResult<Option<String>> {
-    let sql = if apply {
-        "UPDATE customers c SET marketing_opt_out = true, updated_at = now() FROM mail_campaign_recipients r \
-         WHERE r.unsub_token = $1 AND c.id = r.customer_id RETURNING c.email::text"
-    } else {
-        "SELECT c.email::text FROM mail_campaign_recipients r JOIN customers c ON c.id = r.customer_id WHERE r.unsub_token = $1"
-    };
-    let email: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+    if !apply {
+        let email: Option<String> = sqlx::query_scalar(
+            "SELECT c.email::text FROM mail_campaign_recipients r JOIN customers c ON c.id = r.customer_id WHERE r.unsub_token = $1",
+        )
         .bind(token)
         .fetch_optional(pool)
         .await
         .map_err(db_err)?;
-    Ok(email.map(|e| mask(&e)))
+        return Ok(email.map(|e| mask(&e)));
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "UPDATE customers c SET marketing_opt_out = true, updated_at = now() FROM mail_campaign_recipients r \
+         WHERE r.unsub_token = $1 AND c.id = r.customer_id RETURNING c.id, c.email::text",
+    )
+    .bind(token)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let Some((customer, email)) = row else {
+        return Ok(None);
+    };
+    sync_email_pref(&mut tx, customer, false).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Some(mask(&email)))
 }
 
 pub fn mask(e: &str) -> String {
@@ -406,13 +419,42 @@ pub async fn opt_out(pool: &PgPool, customer: Uuid) -> AppResult<bool> {
         .ok_or(AppError::NotFound)
 }
 
+/// Source of truth for marketing consent. Also mirrors into
+/// `customer_email_prefs.marketing` so account preferences and abandoned-cart
+/// recovery stay aligned with campaign / mass-mail exclusion.
 pub async fn set_opt_out(pool: &PgPool, customer: Uuid, v: bool) -> AppResult<()> {
-    sqlx::query("UPDATE customers SET marketing_opt_out = $2, updated_at = now() WHERE id = $1")
-        .bind(customer)
-        .bind(v)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let n = sqlx::query(
+        "UPDATE customers SET marketing_opt_out = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(customer)
+    .bind(v)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    sync_email_pref(&mut tx, customer, !v).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+async fn sync_email_pref(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    customer: Uuid,
+    marketing: bool,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO customer_email_prefs (customer_id, marketing) VALUES ($1, $2)
+         ON CONFLICT (customer_id) DO UPDATE SET marketing = $2, updated_at = now()",
+    )
+    .bind(customer)
+    .bind(marketing)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }
 

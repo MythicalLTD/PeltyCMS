@@ -239,7 +239,7 @@ export function MarketingPrefCard() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["client", "marketing"], queryFn: () => api<{ opt_out: boolean }>("/client/marketing") });
-  const set = useMutation({ mutationFn: (opt_out: boolean) => api("/client/marketing", { method: "PUT", body: { opt_out } }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["client", "marketing"] }) });
+  const set = useMutation({ mutationFn: (opt_out: boolean) => api("/client/marketing", { method: "PUT", body: { opt_out } }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["client", "marketing"] }); void qc.invalidateQueries({ queryKey: ["client", "email-prefs"] }); } });
   return (
     <Card>
       <CardHeader><CardTitle>{t("campaign.pref_title")}</CardTitle><CardDescription>{t("campaign.pref_help")}</CardDescription></CardHeader>

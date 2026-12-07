@@ -352,3 +352,19 @@ function OverdueReminderOptOutCard({ customerId, optedOut }: { customerId: strin
         <div className="flex items-start justify-between gap-4">
           <Label htmlFor="od-opt-out">{optedOut ? t("admin.overdue.enable_reminders") : t("admin.overdue.opt_out")}</Label>
           <Switch id="od-opt-out" checked={optedOut} disabled={m.isPending} onCheckedChange={(v) => m.mutate(v)} />
+              <div className="pt-2"><AdminMarketingPref customerId={c.id} optOut={!!c.marketing_opt_out} manage={manage} /></div>
+/** Staff view / toggle of marketing email consent (WHMCS General → Marketing Emails Opt-Out). */
+function AdminMarketingPref({ customerId, optOut, manage }: { customerId: string; optOut: boolean; manage: boolean }) {
+  const set = useMutation({
+    mutationFn: (marketing_opt_out: boolean) => api(`/admin/customers/${customerId}`, { method: "PATCH", body: { marketing_opt_out } }),
+    onSuccess: () => { toast.success(t("common.saved")); void qc.invalidateQueries({ queryKey: workspaceKey(customerId) }); },
+    <div className="flex items-start justify-between gap-3 rounded-md border p-3" data-testid="admin-marketing-pref">
+      <div className="grid gap-0.5">
+        <Label htmlFor={`mkt-${customerId}`}>{t("campaign.admin_pref_label")}</Label>
+        <p className="text-xs text-muted-foreground">{optOut ? t("campaign.admin_pref_opted_out") : t("campaign.admin_pref_opted_in")}</p>
+      <Switch
+        id={`mkt-${customerId}`}
+        checked={!optOut}
+        disabled={!manage || set.isPending}
+        onCheckedChange={(on) => set.mutate(!on)}
+      />

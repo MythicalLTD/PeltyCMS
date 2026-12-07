@@ -523,3 +523,7 @@ pub async fn admin_update(
     ));
     Ok(Json(json!(c)))
 }
+    pub marketing_opt_out: Option<bool>,
+        b.marketing_opt_out,
+        json!({ "status": b.status, "marketing_opt_out": b.marketing_opt_out }),
+        json!({ "customer_id": id, "by_staff": true, "status": b.status }),

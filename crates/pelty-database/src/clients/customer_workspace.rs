@@ -264,3 +264,4 @@ pub async fn activity(
     .ok_or(AppError::NotFound)
                 "sticky DESC,created_at DESC,id DESC",
                 "r.sticky DESC,r.created_at DESC,r.id DESC",
+    sqlx::query_scalar::<_, Value>("SELECT jsonb_build_object('id',id,'email',email,'first_name',first_name,'last_name',last_name,'organization',organization,'status',status,'currency',currency,'phone',phone,'address_line1',address_line1,'address_line2',address_line2,'city',city,'region',region,'postal_code',postal_code,'country',country,'tax_id',tax_id,'marketing_opt_out',marketing_opt_out,'created_at',created_at) FROM customers WHERE id=$1")

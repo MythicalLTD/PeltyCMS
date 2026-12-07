@@ -120,3 +120,5 @@ impl ClientService {
         customers::update_contact(&self.pool, customer_id, id, name, email, phone, is_billing).await
     }
 }
+        marketing_opt_out: Option<bool>,
+        customers::update_admin(&self.pool, id, status, notes, tax_exempt, marketing_opt_out).await

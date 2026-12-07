@@ -7469,5 +7469,8 @@
   "tickets.cc_hint": "These addresses get emailed when this ticket receives a reply.",
   "tickets.cc_empty": "No CC recipients yet.",
   "tickets.cc_placeholder": "colleague@example.com",
-  "tickets.cc_add": "Add CC"
+  "tickets.cc_add": "Add CC",
+  "campaign.admin_pref_label": "Marketingmails ontvangen",
+  "campaign.admin_pref_opted_in": "Opgenomen in massamail en campagnes.",
+  "campaign.admin_pref_opted_out": "Afgemeld — campagnes en verlaten-winkelwagenmail worden overgeslagen."
 }
