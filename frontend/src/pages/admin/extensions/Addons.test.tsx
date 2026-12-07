@@ -74,3 +74,7 @@ describe("AdminAddonsPage maturity", () => {
     expect(within(plainCard).queryByText(HINT)).toBeNull();
   });
 });
+      addon("registrar-cloudflare", "Cloudflare DNS", "mock"),
+    const cfCard = cardFor("Cloudflare DNS");
+    expect(within(cfCard).getByText("Mock-tested only")).toBeTruthy();
+    expect(within(cfCard).getByText(HINT)).toBeTruthy();

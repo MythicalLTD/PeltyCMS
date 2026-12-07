@@ -170,7 +170,15 @@ pub async fn add_staff(
                 password: &pw,
                 display_name: &name,
             };
-            let usr = s.auth.register(input, "customer", u.ip.as_deref()).await?;
+            // Boot with a staff role so the staff password policy applies
+            // (register as customer would use the client policy).
+            let boot = b
+                .roles
+                .iter()
+                .find(|r| r.as_str() != "customer")
+                .map(String::as_str)
+                .unwrap_or("admin");
+            let usr = s.auth.register(input, boot, u.ip.as_deref()).await?;
             if let Err(e) = staff::set_user_roles(&s.pool, u.user_id, usr.id, &b.roles).await {
                 // Don't leave a half-made account behind when a role name was bad.
                 let _ = sqlx::query("DELETE FROM users WHERE id = $1")

@@ -74,26 +74,95 @@ export function AdminSystemHealthPage() {
   );
 }
 
-/** Personal scratchpad for the signed-in staff member. */
+const stickyTone: Record<string, string> = {
+  yellow: "border-amber-300/80 bg-amber-50 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-50",
+  blue: "border-sky-300/80 bg-sky-50 text-sky-950 dark:border-sky-700/60 dark:bg-sky-950/40 dark:text-sky-50",
+  green: "border-emerald-300/80 bg-emerald-50 text-emerald-950 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:text-emerald-50",
+  pink: "border-rose-300/80 bg-rose-50 text-rose-950 dark:border-rose-700/60 dark:bg-rose-950/40 dark:text-rose-50",
+  purple: "border-violet-300/80 bg-violet-50 text-violet-950 dark:border-violet-700/60 dark:bg-violet-950/40 dark:text-violet-50",
+};
+
+const stickyFail = (e: unknown) => toast.error(e instanceof ApiError ? e.message : String(e));
+
+/** Personal scratchpad plus WHMCS-style personal/shared sticky notes. */
 export function AdminMyNotesPage() {
-  const { t } = useI18n();
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin", "my-notes"], queryFn: () => api<{ body: string }>("/admin/my-notes") });
+  const sticky = useQuery({ queryKey: ["admin", "sticky-notes"], queryFn: () => api<{ items: { id: string; body: string; color: string; shared: boolean; mine: boolean; author_name: string | null }[] }>("/admin/sticky-notes") });
   const [body, setBody] = useState("");
   const [seen, setSeen] = useState(q.data);
+  const [note, setNote] = useState("");
+  const [color, setColor] = useState("yellow");
+  const [shared, setShared] = useState(false);
   if (q.data !== seen) {
     setSeen(q.data);
     if (q.data !== undefined) setBody(q.data.body);
   }
+  const refreshSticky = () => { void qc.invalidateQueries({ queryKey: ["admin", "sticky-notes"] }); };
   const save = useMutation({
     mutationFn: () => api("/admin/my-notes", { method: "PUT", body: { body } }),
     onSuccess: () => toast.success(t("common.saved")),
+    onError: stickyFail,
+  });
+  const add = useMutation({
+    mutationFn: () => api("/admin/sticky-notes", { method: "POST", body: { body: note.trim(), color, shared } }),
+    onSuccess: () => { setNote(""); setShared(false); refreshSticky(); toast.success(t("sticky_notes.saved")); },
+    onError: stickyFail,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => api(`/admin/sticky-notes/${id}`, { method: "DELETE" }),
+    onSuccess: refreshSticky,
+    onError: stickyFail,
   });
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("my_notes.title")} description={t("my_notes.description")} />
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-6">
-          <Textarea rows={14} value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} aria-label={t("my_notes.title")} />
+        <CardHeader>
+          <CardTitle>{t("sticky_notes.title")}</CardTitle>
+          <CardDescription>{t("sticky_notes.hint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {!sticky.data ? <Skeleton className="h-24" /> : (sticky.data.items.length === 0 ? <EmptyState title={t("sticky_notes.empty")} /> : (
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {sticky.data.items.map((n) => (
+                <li key={n.id} className={`flex min-h-28 flex-col gap-2 rounded-md border p-3 ${stickyTone[n.color] ?? stickyTone.yellow}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge variant="secondary">{n.shared ? t("sticky_notes.shared") : t("sticky_notes.personal")}</Badge>
+                    <Button size="icon" variant="ghost" className="size-8" aria-label={t("common.delete")} onClick={() => del.mutate(n.id)} disabled={del.isPending || (!n.mine && !n.shared)}><TrashIcon /></Button>
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-sm">{n.body}</p>
+                  {!n.mine && n.author_name && <p className="mt-auto text-xs opacity-70">{n.author_name}</p>}
+                </li>
+              ))}
+            </ul>
+          ))}
+          <div className="flex flex-col gap-2 rounded-md border p-3">
+            <Textarea rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} aria-label={t("sticky_notes.new")} placeholder={t("sticky_notes.new")} />
+            <div className="flex flex-wrap items-center gap-3">
+              <fieldset className="flex flex-wrap gap-1 border-0 p-0">
+              <legend className="sr-only">{t("sticky_notes.color")}</legend>
+                {(["yellow", "blue", "green", "pink", "purple"] as const).map((c) => (
+                  <button key={c} type="button" aria-label={tCode(`sticky_notes.color_${c}`)} aria-pressed={color === c} className={`size-7 rounded-full border-2 ${stickyTone[c]} ${color === c ? "ring-2 ring-ring" : ""}`} onClick={() => setColor(c)} />
+                ))}
+              </fieldset>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={shared} onCheckedChange={(v) => setShared(v === true)} id="my-sticky-shared" />
+                <Label htmlFor="my-sticky-shared">{t("sticky_notes.share")}</Label>
+              </label>
+              <Button className="ml-auto" disabled={!note.trim() || add.isPending} onClick={() => add.mutate()}>{t("sticky_notes.add")}</Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("my_notes.scratchpad")}</CardTitle>
+          <CardDescription>{t("my_notes.scratchpad_hint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Textarea rows={14} value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} aria-label={t("my_notes.scratchpad")} />
           <div className="flex justify-end"><Button onClick={() => save.mutate()} disabled={save.isPending || !q.data}>{t("common.save")}</Button></div>
         </CardContent>
       </Card>

@@ -76,14 +76,30 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         "stripe",
         "paypal",
         "mollie",
+        "payu",
         "razorpay",
         "crypto",
         "paddle",
         "adyen",
+        "klarna",
         "gocardless",
     ] {
         assert!(ids(&r.body).contains(&id.to_string()), "{id} listed");
     }
+    let checkout = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "checkout")
+        .unwrap();
+    assert_eq!(checkout["maturity"].as_str(), Some("sandbox"));
+    let nuvei = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "nuvei")
+        .unwrap();
+    assert_eq!(nuvei["maturity"].as_str(), Some("sandbox"));
     assert!(!r.body.to_string().contains("sk_test_123"));
     let stripe = r.body["items"]
         .as_array()
@@ -97,8 +113,22 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
         .unwrap()
         .iter()
         .any(|s| s["key"] == "min_amount"));
-    assert_eq!(stripe["maturity"], "sandbox");
-    assert!(stripe["capabilities"]["webhooks"].as_bool() == Some(true));
+    let payu = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "payu")
+        .expect("payu gateway listed");
+    assert_eq!(
+        payu["maturity"].as_str(),
+        Some("sandbox"),
+        "PayU addon.json declares sandbox maturity for admin honesty badges"
+    );
+    assert!(payu["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["key"] == "customer_ip"));
 
     // ---- Validation.
     let ah = admin.h();
@@ -291,19 +321,6 @@ async fn admin_config_eligibility_return_flow_and_webhooks() {
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&evt).fetch_one(&st.pool).await.unwrap();
     assert_eq!(n, 1);
 
-    let efw = format!("evt_efw_{}", uuid::Uuid::new_v4().simple());
-    let efw_body = json!({"id": efw, "type": "radar.early_fraud_warning.created", "data": {"object": {"id": "issfr_i", "actionable": true, "charge": "ch_i", "payment_intent": "pi_x", "fraud_type": "misc"}}}).to_string();
-    let (code, _) = raw_post(
-        &app,
-        "/api/v1/webhooks/stripe",
-        &[("stripe-signature", sign("whsec_integration", now, &efw_body))],
-        efw_body,
-    )
-    .await;
-    assert_eq!(code, StatusCode::OK);
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&efw).fetch_one(&st.pool).await.unwrap();
-    assert_eq!(n, 1);
-
     // ---- Test-webhook tool: verifies + parses, never applies.
     macro_rules! tw { ($h:expr, $b:expr) => { call(&app, "POST", "/api/v1/admin/gateways/stripe/test-webhook", Some(json!({"headers": $h, "body": $b})), &ah) }; }
     let tb = json!({"id": "evt_test_1", "type": "charge.refunded", "data": {"object": {"refunded": true, "payment_intent": "pi_t"}}}).to_string();
@@ -492,3 +509,16 @@ async fn custom_gateway_lifecycle() {
         StatusCode::NOT_FOUND
     );
 }
+        "paystack",
+        "worldpay",
+        "twocheckout",
+        "skrill",
+        "checkout",
+        "nuvei",
+    assert_eq!(stripe["maturity"], "sandbox");
+    assert!(stripe["capabilities"]["webhooks"].as_bool() == Some(true));
+    let efw = format!("evt_efw_{}", uuid::Uuid::new_v4().simple());
+    let efw_body = json!({"id": efw, "type": "radar.early_fraud_warning.created", "data": {"object": {"id": "issfr_i", "actionable": true, "charge": "ch_i", "payment_intent": "pi_x", "fraud_type": "misc"}}}).to_string();
+        &[("stripe-signature", sign("whsec_integration", now, &efw_body))],
+        efw_body,
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&efw).fetch_one(&st.pool).await.unwrap();

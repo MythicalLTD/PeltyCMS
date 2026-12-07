@@ -6,7 +6,11 @@ use sqlx::PgPool;
 
 pub const KEY: &str = "billing.invoice_branding";
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InvoiceBranding {
     /// Seller name; empty = the site name.
@@ -19,6 +23,26 @@ pub struct InvoiceBranding {
     pub footer: String,
     /// Accent colour as `#rrggbb`; empty = neutral.
     pub accent: String,
+    /// Optional custom diagonal PDF stamp (e.g. COPY); empty = use status stamp when enabled.
+    pub watermark: String,
+    /// WHMCS-parity: stamp PAID / DRAFT / VOID / REFUNDED from invoice status when
+    /// [`Self::watermark`] is empty.
+    #[serde(default = "default_true")]
+    pub status_watermarks: bool,
+}
+
+impl Default for InvoiceBranding {
+    fn default() -> Self {
+        Self {
+            company_name: String::new(),
+            address: String::new(),
+            tax_id: String::new(),
+            footer: String::new(),
+            accent: String::new(),
+            watermark: String::new(),
+            status_watermarks: true,
+        }
+    }
 }
 
 impl InvoiceBranding {
@@ -28,17 +52,48 @@ impl InvoiceBranding {
             (&mut self.tax_id, 100),
             (&mut self.address, 1000),
             (&mut self.footer, 1000),
+            (&mut self.watermark, 40),
         ] {
             *v = v.trim().to_string();
             if v.chars().count() > max {
                 return Err("error.field_too_long");
             }
         }
+        // Collapse internal whitespace; strip control characters.
+        self.watermark = self
+            .watermark
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         self.accent = self.accent.trim().to_ascii_lowercase();
         if !self.accent.is_empty() && self.rgb().is_none() {
             return Err("error.invalid_color");
         }
         Ok(self)
+    }
+
+    /// Diagonal stamp for an invoice PDF: custom text wins; else status when enabled.
+    pub fn invoice_watermark(&self, status: &str, finalized: bool) -> Option<String> {
+        if !self.watermark.is_empty() {
+            return Some(self.watermark.clone());
+        }
+        if !self.status_watermarks {
+            return None;
+        }
+        let label = match status {
+            "paid" => "PAID",
+            "void" => "VOID",
+            "refunded" => "REFUNDED",
+            "draft" => "DRAFT",
+            // Unfinalized unpaid drafts still use status=draft in some paths; treat
+            // finalized unpaid as no stamp (WHMCS leaves open invoices unmarked).
+            _ if !finalized => "DRAFT",
+            _ => return None,
+        };
+        Some(label.into())
     }
 
     /// Accent as 0..1 RGB.
@@ -113,5 +168,46 @@ mod tests {
         }
         .normalized()
         .is_err());
+        let w = InvoiceBranding {
+            watermark: "  PAID\t  ".into(),
+            ..Default::default()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(w.watermark, "PAID");
+        assert!(InvoiceBranding {
+            watermark: "x".repeat(41),
+            ..Default::default()
+        }
+        .normalized()
+        .is_err());
+        assert!(InvoiceBranding::default().status_watermarks);
+        assert_eq!(
+            InvoiceBranding::default()
+                .invoice_watermark("paid", true)
+                .as_deref(),
+            Some("PAID")
+        );
+        assert_eq!(
+            InvoiceBranding {
+                watermark: "COPY".into(),
+                ..Default::default()
+            }
+            .invoice_watermark("paid", true)
+            .as_deref(),
+            Some("COPY")
+        );
+        assert!(InvoiceBranding {
+            status_watermarks: false,
+            ..Default::default()
+        }
+        .invoice_watermark("paid", true)
+        .is_none());
+        assert!(InvoiceBranding::default()
+            .invoice_watermark("unpaid", true)
+            .is_none());
     }
 }
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+    /// When false, line notes stay on admin/PDF for staff but are hidden from the client area and client PDF.
+    pub show_line_notes_client: bool,

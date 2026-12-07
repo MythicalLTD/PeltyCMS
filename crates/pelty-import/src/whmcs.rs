@@ -231,6 +231,7 @@ pub struct InvoiceItem {
     pub description: String,
     pub amount: Decimal,
     pub taxed: bool,
+    pub notes: String,
 }
 
 /// `tblaccounts`, WHMCS transactions.
@@ -498,8 +499,8 @@ mod mysql_loader {
         for r in sqlx::query("SELECT CAST(id AS SIGNED) id, CAST(userid AS SIGNED) userid, invoicenum, CAST(date AS CHAR) date, CAST(duedate AS CHAR) duedate, CAST(DATE(datepaid) AS CHAR) datepaid, subtotal, credit, tax, tax2, total, taxrate, status FROM tblinvoices").fetch_all(&pool).await? {
             out.invoices.push(Invoice { id: i(&r,"id"), userid: i(&r,"userid"), invoicenum: s(&r,"invoicenum"), date: dt(&r,"date"), duedate: dt(&r,"duedate"), datepaid: dt(&r,"datepaid"), subtotal: d(&r,"subtotal"), credit: d(&r,"credit"), tax: d(&r,"tax"), tax2: d(&r,"tax2"), total: d(&r,"total"), taxrate: d(&r,"taxrate"), status: s(&r,"status") });
         }
-        for r in sqlx::query("SELECT CAST(id AS SIGNED) id, CAST(invoiceid AS SIGNED) invoiceid, type, CAST(relid AS SIGNED) relid, description, amount, CAST(taxed AS SIGNED) taxed FROM tblinvoiceitems").fetch_all(&pool).await? {
-            out.invoice_items.push(InvoiceItem { id: i(&r,"id"), invoiceid: i(&r,"invoiceid"), type_: s(&r,"type"), relid: i(&r,"relid"), description: s(&r,"description"), amount: d(&r,"amount"), taxed: i(&r,"taxed") == 1 });
+        for r in sqlx::query("SELECT CAST(id AS SIGNED) id, CAST(invoiceid AS SIGNED) invoiceid, type, CAST(relid AS SIGNED) relid, description, amount, CAST(taxed AS SIGNED) taxed, CAST(notes AS CHAR) notes FROM tblinvoiceitems").fetch_all(&pool).await? {
+            out.invoice_items.push(InvoiceItem { id: i(&r,"id"), invoiceid: i(&r,"invoiceid"), type_: s(&r,"type"), relid: i(&r,"relid"), description: s(&r,"description"), amount: d(&r,"amount"), taxed: i(&r,"taxed") == 1, notes: s(&r,"notes") });
         }
         for r in sqlx::query("SELECT CAST(id AS SIGNED) id, CAST(userid AS SIGNED) userid, CAST(currency AS SIGNED) currency, gateway, CAST(DATE(date) AS CHAR) date, amountin, amountout, transid, CAST(invoiceid AS SIGNED) invoiceid FROM tblaccounts").fetch_all(&pool).await? {
             out.transactions.push(Transaction { id: i(&r,"id"), userid: i(&r,"userid"), currency: i(&r,"currency"), gateway: s(&r,"gateway"), date: dt(&r,"date"), amountin: d(&r,"amountin"), amountout: d(&r,"amountout"), transid: s(&r,"transid"), invoiceid: i(&r,"invoiceid") });
