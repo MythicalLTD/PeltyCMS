@@ -1,8 +1,11 @@
-//! Authorize.net Accept Hosted: getHostedPaymentPageRequest, signed webhook,
-//! refund. Checkout stores our payment id as `provider_ref` and echoes it via
-//! `refId` / `userFields`; payment webhooks carry the ANET transaction id so
-//! the host can promote `provider_ref` for refunds (`refTransId`). Mock-tested
-//! only — not verified against Authorize.net sandbox or live.
+//! Authorize.net Accept Hosted + CIM stubs (WHMCS-parity shaped):
+//! getHostedPaymentPageRequest, signed webhook, refund, `save_method`
+//! (createCustomerProfile from Accept.js opaque data) and `charge_saved`
+//! (profile authCapture). Checkout stores our payment id as `provider_ref`
+//! and echoes it via `refId` / `userFields`; payment webhooks carry the ANET
+//! transaction id so the host can promote `provider_ref` for refunds
+//! (`refTransId`). Saved methods store `customerProfileId|paymentProfileId`.
+//! Mock-tested only — not verified against Authorize.net sandbox or live.
 use pelty_core::money::Money;
 use pelty_payments::http::{api_base, ct_eq, hmac_sha512, send_json, HttpRequestSpec};
 use pelty_payments::*;
@@ -36,7 +39,7 @@ pub fn descriptor() -> GatewayDescriptor {
             checkout: true,
             webhooks: true,
             refunds: true,
-            recurring: false,
+            recurring: true,
         },
         secrets: &["api_login_id", "transaction_key", "signature_key"],
         settings: SETTINGS,
@@ -86,6 +89,217 @@ impl AuthorizeNetGateway {
             Err(GatewayError::InvalidSignature)
         }
     }
+
+    /// CIM: Accept.js opaqueData → customer + payment profile.
+    fn create_profile_body(
+        &self,
+        email: &str,
+        idem: &str,
+        token: &str,
+    ) -> Result<Value, GatewayError> {
+        let (descriptor, value) = opaque_parts(token)?;
+        let mid: String = idem
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(20)
+            .collect();
+        Ok(json!({
+            "createCustomerProfileRequest": {
+                "merchantAuthentication": self.auth(),
+                "profile": {
+                    "merchantCustomerId": if mid.is_empty() { "pelty".into() } else { mid },
+                    "email": email,
+                    "paymentProfiles": {
+                        "customerType": "individual",
+                        "payment": {
+                            "opaqueData": {
+                                "dataDescriptor": descriptor,
+                                "dataValue": value,
+                            }
+                        }
+                    }
+                },
+                "validationMode": "liveMode"
+            }
+        }))
+    }
+
+    fn get_payment_profile_body(&self, customer: &str, payment: &str) -> Value {
+        json!({
+            "getCustomerPaymentProfileRequest": {
+                "merchantAuthentication": self.auth(),
+                "customerProfileId": customer,
+                "customerPaymentProfileId": payment,
+            }
+        })
+    }
+
+    /// Off-session charge against a stored CIM payment profile.
+    fn charge_profile_body(
+        &self,
+        customer: &str,
+        payment: &str,
+        req: &PaymentRequest,
+    ) -> Result<Value, GatewayError> {
+        let amount = decimal_str(req.amount)?;
+        let ref_id: String = req.payment_id.chars().take(20).collect();
+        Ok(json!({
+            "createTransactionRequest": {
+                "merchantAuthentication": self.auth(),
+                "refId": ref_id,
+                "transactionRequest": {
+                    "transactionType": "authCaptureTransaction",
+                    "amount": amount,
+                    "profile": {
+                        "customerProfileId": customer,
+                        "paymentProfile": { "paymentProfileId": payment }
+                    },
+                    "order": {
+                        "invoiceNumber": req.reference.chars().take(20).collect::<String>(),
+                        "description": req.description.chars().take(255).collect::<String>(),
+                    },
+                    "userFields": {
+                        "userField": [
+                            { "name": "pelty_payment_id", "value": req.payment_id },
+                        ]
+                    }
+                }
+            }
+        }))
+    }
+}
+
+/// Accept.js opaque token: `COMMON.…|dataValue`, or a bare dataValue.
+fn opaque_parts(token: &str) -> Result<(String, String), GatewayError> {
+    let token = token.trim();
+    if token.is_empty() || token.len() > 8192 {
+        return Err(GatewayError::Config("invalid opaque token".into()));
+    }
+    if let Some((desc, val)) = token.split_once('|') {
+        if desc.starts_with("COMMON.") && !val.is_empty() {
+            return Ok((desc.into(), val.into()));
+        }
+    }
+    Ok(("COMMON.ACCEPT.INAPP.PAYMENT".into(), token.into()))
+}
+
+/// Saved method token: `customerProfileId|customerPaymentProfileId`.
+fn profile_parts(token: &str) -> Result<(&str, &str), GatewayError> {
+    let (c, p) = token
+        .split_once('|')
+        .ok_or_else(|| GatewayError::Config("invalid saved token".into()))?;
+    let ok = |s: &str| !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_digit());
+    if ok(c) && ok(p) {
+        Ok((c, p))
+    } else {
+        Err(GatewayError::Config("invalid saved token".into()))
+    }
+}
+
+/// Prefer wrapped `*Response` objects when Authorize.net nests them.
+fn anet_body<'a>(v: &'a Value, wrap: &str) -> &'a Value {
+    v.get(wrap).unwrap_or(v)
+}
+
+fn anet_error(v: &Value) -> Option<String> {
+    let code = v
+        .pointer("/messages/resultCode")
+        .and_then(|c| c.as_str())
+        .unwrap_or("Ok");
+    if code.eq_ignore_ascii_case("Ok") {
+        return None;
+    }
+    Some(
+        v.pointer("/messages/message/0/text")
+            .and_then(|t| t.as_str())
+            .or_else(|| {
+                v.pointer("/messages/message/0/code")
+                    .and_then(|t| t.as_str())
+            })
+            .unwrap_or("Authorize.net error")
+            .into(),
+    )
+}
+
+fn first_payment_profile_id(v: &Value) -> Option<String> {
+    if let Some(s) = obj_str(v, "customerPaymentProfileIdList.0") {
+        return Some(s);
+    }
+    v.get("customerPaymentProfileIdList")
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .and_then(|x| match x {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        })
+}
+
+fn card_from_payment_profile(v: &Value) -> (String, String, u8, u16) {
+    let card = v
+        .pointer("/paymentProfile/payment/creditCard")
+        .or_else(|| v.pointer("/payment/creditCard"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let brand = card
+        .get("cardType")
+        .and_then(|t| t.as_str())
+        .unwrap_or("card")
+        .chars()
+        .take(30)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let last4: String = card
+        .get("cardNumber")
+        .and_then(|n| n.as_str())
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .rev()
+        .take(4)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    let exp = card
+        .get("expirationDate")
+        .and_then(|e| e.as_str())
+        .unwrap_or("");
+    let (exp_year, exp_month) = parse_exp(exp);
+    (brand, last4, exp_month, exp_year)
+}
+
+fn parse_exp(s: &str) -> (u16, u8) {
+    // YYYY-MM or MM/YYYY or MMYY
+    if let Some((y, m)) = s.split_once('-') {
+        let year = y.parse().unwrap_or(0);
+        let month = m.parse().unwrap_or(1);
+        return (year, month.clamp(1, 12));
+    }
+    if let Some((m, y)) = s.split_once('/') {
+        let month = m.parse().unwrap_or(1);
+        let year = y.parse::<u16>().unwrap_or(0);
+        let year = if year < 100 { 2000 + year } else { year };
+        return (year, month.clamp(1, 12));
+    }
+    (0, 1)
+}
+
+fn decline_reason(tr: &Value) -> String {
+    tr.pointer("/transactionResponse/errors/0/errorText")
+        .and_then(|t| t.as_str())
+        .or_else(|| {
+            tr.pointer("/transactionResponse/messages/0/description")
+                .and_then(|t| t.as_str())
+        })
+        .or_else(|| {
+            tr.pointer("/messages/message/0/text")
+                .and_then(|t| t.as_str())
+        })
+        .unwrap_or("declined")
+        .chars()
+        .take(120)
+        .collect()
 }
 
 /// Our payment id when Authorize.net echoes it back (custom / refId / invoice).
@@ -291,6 +505,98 @@ impl PaymentGateway for AuthorizeNetGateway {
             })
         })
     }
+
+    fn save_method<'a>(
+        &'a self,
+        token: &'a str,
+        email: &'a str,
+        idem: &'a str,
+    ) -> BoxFuture<'a, Result<SavedMethod, GatewayError>> {
+        Box::pin(async move {
+            let body = self.create_profile_body(email, idem, token)?;
+            let resp = send_json(self.t.as_ref(), self.post(body)).await?;
+            let created = anet_body(&resp, "createCustomerProfileResponse");
+            if let Some(err) = anet_error(created) {
+                return Err(GatewayError::Provider(err));
+            }
+            let customer = obj_str(created, "customerProfileId").ok_or_else(|| {
+                GatewayError::Provider("Authorize.net did not return a customer profile id".into())
+            })?;
+            let payment = first_payment_profile_id(created).ok_or_else(|| {
+                GatewayError::Provider("Authorize.net did not return a payment profile id".into())
+            })?;
+            let (brand, last4, exp_month, exp_year) = match send_json(
+                self.t.as_ref(),
+                self.post(self.get_payment_profile_body(&customer, &payment)),
+            )
+            .await
+            {
+                Ok(raw) => {
+                    let got = anet_body(&raw, "getCustomerPaymentProfileResponse");
+                    if anet_error(got).is_some() {
+                        ("card".into(), String::new(), 1, 0)
+                    } else {
+                        card_from_payment_profile(got)
+                    }
+                }
+                Err(_) => ("card".into(), String::new(), 1, 0),
+            };
+            Ok(SavedMethod {
+                token: format!("{customer}|{payment}"),
+                brand,
+                last4,
+                exp_month,
+                exp_year,
+            })
+        })
+    }
+
+    fn charge_saved<'a>(
+        &'a self,
+        token: &'a str,
+        req: &'a PaymentRequest,
+    ) -> BoxFuture<'a, Result<ChargeOutcome, GatewayError>> {
+        Box::pin(async move {
+            let (customer, payment) = profile_parts(token)?;
+            let body = self.charge_profile_body(customer, payment, req)?;
+            let resp = send_json(self.t.as_ref(), self.post(body)).await?;
+            let tr = anet_body(&resp, "createTransactionResponse");
+            if let Some(err) = anet_error(tr) {
+                // Soft declines still carry responseCode "2" under Ok; hard
+                // envelope errors (bad profile id, …) surface as Provider.
+                let code = tr
+                    .pointer("/transactionResponse/responseCode")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("");
+                if code == "2" {
+                    return Ok(ChargeOutcome::Declined {
+                        reason: decline_reason(tr),
+                    });
+                }
+                return Err(GatewayError::Provider(err));
+            }
+            let code = tr
+                .pointer("/transactionResponse/responseCode")
+                .and_then(|c| c.as_str())
+                .unwrap_or("");
+            let id = tr
+                .pointer("/transactionResponse/transId")
+                .and_then(|t| t.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_string();
+            Ok(match code {
+                "1" if !id.is_empty() => ChargeOutcome::Succeeded { provider_ref: id },
+                "4" if !id.is_empty() => ChargeOutcome::Pending { provider_ref: id },
+                "2" => ChargeOutcome::Declined {
+                    reason: decline_reason(tr),
+                },
+                _ => ChargeOutcome::Declined {
+                    reason: decline_reason(tr),
+                },
+            })
+        })
+    }
 }
 
 #[cfg(test)]
@@ -438,7 +744,164 @@ mod tests {
     }
 
     #[test]
-    fn advertises_refunds() {
-        assert!(descriptor().capabilities.refunds);
+    fn advertises_refunds_and_recurring() {
+        let c = descriptor().capabilities;
+        assert!(c.refunds && c.recurring);
+    }
+
+    #[tokio::test]
+    async fn save_method_creates_cim_profile() {
+        let t = MockTransport::new();
+        t.push(
+            200,
+            r#"{"customerProfileId":"9001","customerPaymentProfileIdList":["7002"],"messages":{"resultCode":"Ok"}}"#,
+        )
+        .push(
+            200,
+            r#"{"paymentProfile":{"payment":{"creditCard":{"cardNumber":"XXXX4242","expirationDate":"2030-12","cardType":"Visa"}}},"messages":{"resultCode":"Ok"}}"#,
+        );
+        let g = gw(&t);
+        let m = g
+            .save_method(
+                "COMMON.ACCEPT.INAPP.PAYMENT|opaque-nonce-1",
+                "a@example.test",
+                "pm:cus:opaque-nonce-1",
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                m.token.as_str(),
+                m.brand.as_str(),
+                m.last4.as_str(),
+                m.exp_month,
+                m.exp_year
+            ),
+            ("9001|7002", "visa", "4242", 12, 2030)
+        );
+        let reqs = t.requests();
+        assert_eq!(reqs.len(), 2);
+        let create: Value = serde_json::from_str(&reqs[0].body).unwrap();
+        let profile = &create["createCustomerProfileRequest"]["profile"];
+        assert_eq!(profile["email"], "a@example.test");
+        assert_eq!(
+            profile["paymentProfiles"]["payment"]["opaqueData"]["dataValue"],
+            "opaque-nonce-1"
+        );
+        let get: Value = serde_json::from_str(&reqs[1].body).unwrap();
+        assert_eq!(
+            get["getCustomerPaymentProfileRequest"]["customerProfileId"],
+            "9001"
+        );
+        assert_eq!(
+            get["getCustomerPaymentProfileRequest"]["customerPaymentProfileId"],
+            "7002"
+        );
+    }
+
+    #[tokio::test]
+    async fn save_method_bare_opaque_and_provider_error() {
+        let t = MockTransport::new();
+        t.push(
+            200,
+            r#"{"messages":{"resultCode":"Error","message":[{"code":"E00027","text":"bad opaque data"}]}}"#,
+        );
+        let g = gw(&t);
+        assert_eq!(
+            g.save_method("eyJhbGciOi.opaque", "a@x", "k")
+                .await
+                .unwrap_err(),
+            GatewayError::Provider("bad opaque data".into())
+        );
+        let body: Value = serde_json::from_str(&t.requests()[0].body).unwrap();
+        assert_eq!(
+            body["createCustomerProfileRequest"]["profile"]["paymentProfiles"]["payment"]
+                ["opaqueData"]["dataDescriptor"],
+            "COMMON.ACCEPT.INAPP.PAYMENT"
+        );
+        assert_eq!(
+            body["createCustomerProfileRequest"]["profile"]["paymentProfiles"]["payment"]
+                ["opaqueData"]["dataValue"],
+            "eyJhbGciOi.opaque"
+        );
+    }
+
+    #[tokio::test]
+    async fn charge_saved_profile_auth_capture() {
+        let t = MockTransport::new();
+        t.push(
+            200,
+            r#"{"transactionResponse":{"responseCode":"1","transId":"TX-CIM-1"},"messages":{"resultCode":"Ok"}}"#,
+        );
+        let g = gw(&t);
+        assert_eq!(
+            g.charge_saved("9001|7002", &req("19.99", "USD"))
+                .await
+                .unwrap(),
+            ChargeOutcome::Succeeded {
+                provider_ref: "TX-CIM-1".into()
+            }
+        );
+        let v: Value = serde_json::from_str(&t.requests()[0].body).unwrap();
+        let tr = &v["createTransactionRequest"]["transactionRequest"];
+        assert_eq!(tr["transactionType"], "authCaptureTransaction");
+        assert_eq!(tr["amount"], "19.99");
+        assert_eq!(tr["profile"]["customerProfileId"], "9001");
+        assert_eq!(tr["profile"]["paymentProfile"]["paymentProfileId"], "7002");
+        assert_eq!(tr["userFields"]["userField"][0]["value"], "pay_1");
+    }
+
+    #[tokio::test]
+    async fn charge_saved_decline_and_pending() {
+        let t = MockTransport::new();
+        let g = gw(&t);
+        t.push(
+            200,
+            r#"{"transactionResponse":{"responseCode":"2","transId":"0","errors":[{"errorText":"The credit card has expired"}]},"messages":{"resultCode":"Ok"}}"#,
+        );
+        assert_eq!(
+            g.charge_saved("9001|7002", &req("5.00", "USD"))
+                .await
+                .unwrap(),
+            ChargeOutcome::Declined {
+                reason: "The credit card has expired".into()
+            }
+        );
+        t.push(
+            200,
+            r#"{"transactionResponse":{"responseCode":"4","transId":"TX-HOLD"},"messages":{"resultCode":"Ok"}}"#,
+        );
+        assert_eq!(
+            g.charge_saved("9001|7002", &req("5.00", "USD"))
+                .await
+                .unwrap(),
+            ChargeOutcome::Pending {
+                provider_ref: "TX-HOLD".into()
+            }
+        );
+        assert!(g
+            .charge_saved("not-a-profile", &req("5.00", "USD"))
+            .await
+            .is_err());
+        assert!(g
+            .charge_saved("abc|def", &req("5.00", "USD"))
+            .await
+            .is_err());
+    }
+
+    #[test]
+    fn opaque_and_profile_token_helpers() {
+        assert_eq!(
+            opaque_parts("COMMON.ACCEPT.INAPP.PAYMENT|nonce").unwrap(),
+            ("COMMON.ACCEPT.INAPP.PAYMENT".into(), "nonce".into())
+        );
+        assert_eq!(
+            opaque_parts("bare-nonce").unwrap().0,
+            "COMMON.ACCEPT.INAPP.PAYMENT"
+        );
+        assert!(opaque_parts("").is_err());
+        assert_eq!(profile_parts("12|34").unwrap(), ("12", "34"));
+        assert!(profile_parts("12").is_err());
+        assert!(profile_parts("a|b").is_err());
     }
 }
