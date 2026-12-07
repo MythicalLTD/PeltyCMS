@@ -21,3 +21,7 @@ describe("massEndpoint", () => {
     expect(massEndpoint({ key: "auto_renew_on", label: "" }, "/admin/mass/domains")).toBe("/admin/mass/domains");
   });
 });
+import { massBody } from "./MassBar";
+  it("attaches optional reason as value when set", () => {
+    expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "")).toEqual({ ids: ["a"], action: "suspend" });
+    expect(massBody({ key: "suspend", label: "", optionalReason: true }, ["a"], null, "billing")).toEqual({ ids: ["a"], action: "suspend", value: "billing" });

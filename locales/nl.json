@@ -6528,5 +6528,7 @@
   "ops.email_sent": "E-mail in de wachtrij gezet",
   "ops.choose_template": "Kies een sjabloon",
   "error.email_template": "Dat e-mailsjabloon kan zo niet worden verzonden.",
-  "error.email_template_disabled": "Dat e-mailsjabloon is uitgeschakeld."
+  "error.email_template_disabled": "Dat e-mailsjabloon is uitgeschakeld.",
+  "mass.cancel_end_of_period": "Cancel at end of billing period",
+  "mass.reason": "Reason (optional)"
 }

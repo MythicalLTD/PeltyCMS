@@ -6528,5 +6528,7 @@
   "ops.email_sent": "E-mail mis en file d'attente",
   "ops.choose_template": "Choisir un modèle",
   "error.email_template": "Ce modèle d'e-mail ne peut pas être envoyé de cette façon.",
-  "error.email_template_disabled": "Ce modèle d'e-mail est désactivé."
+  "error.email_template_disabled": "Ce modèle d'e-mail est désactivé.",
+  "mass.cancel_end_of_period": "Cancel at end of billing period",
+  "mass.reason": "Reason (optional)"
 }

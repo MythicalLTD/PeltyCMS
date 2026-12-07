@@ -6528,5 +6528,7 @@
   "ops.email_sent": "E-mail pus în coadă",
   "ops.choose_template": "Alege un șablon",
   "error.email_template": "Acel șablon de e-mail nu poate fi trimis în acest fel.",
-  "error.email_template_disabled": "Acel șablon de e-mail este dezactivat."
+  "error.email_template_disabled": "Acel șablon de e-mail este dezactivat.",
+  "mass.cancel_end_of_period": "Anulare la sfârșitul perioadei de facturare",
+  "mass.reason": "Motiv (opțional)"
 }

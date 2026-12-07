@@ -6528,5 +6528,7 @@
   "ops.email_sent": "Email queued",
   "ops.choose_template": "Choose a template",
   "error.email_template": "That email template cannot be sent this way.",
-  "error.email_template_disabled": "That email template is disabled."
+  "error.email_template_disabled": "That email template is disabled.",
+  "mass.cancel_end_of_period": "Cancel at end of billing period",
+  "mass.reason": "Reason (optional)"
 }
