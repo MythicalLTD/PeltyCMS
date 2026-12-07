@@ -36,8 +36,12 @@ pub async fn upsert_canned(
     category: &str,
 ) -> AppResult<CannedReply> {
     let q = match id {
-        Some(_) => "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category",
-        None => "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category",
+        Some(_) => {
+            "UPDATE ticket_canned_replies SET title=$2, body=$3, department_id=$4, category=$5 WHERE id=$1 RETURNING id, title, body, department_id, category"
+        }
+        None => {
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5) RETURNING id, title, body, department_id, category"
+        }
     };
     sqlx::query_as(sqlx::AssertSqlSafe(q))
         .bind(id)
@@ -149,12 +153,13 @@ pub async fn merge(
         Some(false) => return Err(AppError::Validation("error.ticket_merge_customer")),
         Some(true) => {}
     }
-    let (src_no, src_subject): (i32, String) =
-        sqlx::query_as("SELECT number, left(subject, 500) FROM tickets WHERE id = $1")
-            .bind(source)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_err)?;
+    let (src_no, src_subject): (i64, String) = sqlx::query_as(
+        "SELECT number, COALESCE(left(subject, 500), '') FROM tickets WHERE id = $1",
+    )
+    .bind(source)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
     let merge_note = format!("[Merged ticket #{src_no}: {src_subject}]");
     for q in [
         "UPDATE ticket_messages SET ticket_id = $2 WHERE ticket_id = $1",
@@ -271,8 +276,12 @@ pub async fn upsert_rule(
     r: &EscalationRule,
 ) -> AppResult<EscalationRule> {
     let q = match id {
-        Some(_) => format!("UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"),
-        None => format!("INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"),
+        Some(_) => format!(
+            "UPDATE ticket_escalation_rules SET name=$2, department_id=$3, statuses=$4, priority=$5, after_minutes=$6, set_priority=$7, set_department=$8, assign_to=$9, add_tag=$10, is_active=$11 WHERE id=$1 RETURNING {RULE_COLS}"
+        ),
+        None => format!(
+            "INSERT INTO ticket_escalation_rules (id, name, department_id, statuses, priority, after_minutes, set_priority, set_department, assign_to, add_tag, is_active) VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {RULE_COLS}"
+        ),
     };
     sqlx::query_as(sqlx::AssertSqlSafe(q))
         .bind(id)
