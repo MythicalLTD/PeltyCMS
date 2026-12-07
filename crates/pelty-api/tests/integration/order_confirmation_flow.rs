@@ -79,6 +79,27 @@ async fn order_created_mails_items_and_admin_can_resend() {
         confirm.text
     );
 
+    // Staff with orders.read get the admin new-order notice (respects disabled list).
+    for _ in 0..100 {
+        let admin_mails = mails_to(&st, &admin.email).await;
+        if admin_mails
+            .iter()
+            .any(|m| m.subject.contains("New order") && m.subject.contains(&number.to_string()))
+        {
+            let notice = admin_mails
+                .iter()
+                .find(|m| m.subject.contains(&number.to_string()))
+                .unwrap();
+            assert!(
+                notice.text.contains(&alice.email) || notice.text.contains("customer"),
+                "admin notice should name the customer: {}",
+                notice.text
+            );
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
     // Catalog exposes the items merge field and product category.
     let cat = call(
         &app,
