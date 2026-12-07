@@ -98,10 +98,6 @@
 	path = extensions/addons/prov-ispconfig
 	url = https://github.com/PeltyCMS/addon-provisioning-ispconfig.git
 	branch = main
-[submodule "extensions/addons/prov-licensing"]
-	path = extensions/addons/prov-licensing
-	url = https://github.com/PeltyCMS/addon-provisioning-licensing.git
-	branch = main
 [submodule "extensions/addons/prov-linode"]
 	path = extensions/addons/prov-linode
 	url = https://github.com/PeltyCMS/addon-provisioning-linode.git
@@ -129,10 +125,6 @@
 [submodule "extensions/addons/prov-solusvm"]
 	path = extensions/addons/prov-solusvm
 	url = https://github.com/PeltyCMS/addon-provisioning-solusvm.git
-	branch = main
-[submodule "extensions/addons/prov-ssl-reseller"]
-	path = extensions/addons/prov-ssl-reseller
-	url = https://github.com/PeltyCMS/addon-provisioning-ssl-reseller.git
 	branch = main
 [submodule "extensions/addons/prov-virtfusion"]
 	path = extensions/addons/prov-virtfusion

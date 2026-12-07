@@ -1043,12 +1043,32 @@ async fn amp_docker_openstack_ssl() {
             202,
             json!({"server": {"id": "1b2c-3d", "adminPass": "ap"}}),
         ),
+        // Specific /orders/{id}/… routes before POST /orders (prefix match).
         ("POST", "/api/v1/orders/77/resend", 200, json!({})),
+        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
+        (
+            "POST",
+            "/api/v1/orders/77/renew",
+            200,
+            json!({"status": "active", "valid_until": "2028-01-01"}),
+        ),
+        (
+            "POST",
+            "/api/v1/orders/77/login",
+            200,
+            json!({"url": "https://reseller.example/portal/77"}),
+        ),
+        (
+            "POST",
+            "/api/v1/orders/77/reissue",
+            200,
+            json!({"ok": true}),
+        ),
         (
             "GET",
             "/api/v1/orders/77",
             200,
-            json!({"status": "pending_validation", "dcv": {"method": "email"}}),
+            json!({"status": "pending_validation", "dcv": {"method": "email"}, "valid_until": "2027-01-01"}),
         ),
         (
             "POST",
@@ -1056,7 +1076,15 @@ async fn amp_docker_openstack_ssl() {
             201,
             json!({"id": 77, "status": "pending_validation"}),
         ),
-        ("POST", "/api/v1/orders/77/cancel", 200, json!({})),
+        (
+            "GET",
+            "/api/v1/catalog",
+            200,
+            json!({"products": [
+                {"sku": "ssl-dv", "name": "DV", "cost": "4.50", "currency": "usd", "cycle": "annual",
+                 "config": {"product": "positivessl", "validity_months": 12}}
+            ]}),
+        ),
     ])
     .await;
     let reg = pelty_addon_tests_provisioning::builtins();
@@ -1141,6 +1169,12 @@ async fn amp_docker_openstack_ssl() {
     );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();
+    assert!(ssl.custom_actions().contains(&"renew"));
+    assert!(ssl
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "reissue" && a.fields.iter().any(|f| f.key == "csr")));
     let made = run(
         ssl.as_ref(),
         "create",
@@ -1167,6 +1201,23 @@ async fn amp_docker_openstack_ssl() {
             .await
             .is_err()
     );
+    let pem = "-----BEGIN CERTIFICATE REQUEST-----\nMIIBnTCCAQYCAQAwXjELMAkGA1UEBhMCVVMx\n-----END CERTIFICATE REQUEST-----";
+    run_custom(ssl.as_ref(), "reissue", &c, &s, &json!({ "csr": pem }))
+        .await
+        .unwrap();
+    let renewed = run_custom(ssl.as_ref(), "renew", &c, &s, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(renewed["module_data_patch"]["valid_until"], "2028-01-01");
+    assert_eq!(
+        ssl.sso_url(&c, &s, "tok").await.unwrap().unwrap(),
+        "https://reseller.example/portal/77"
+    );
+    let catalog = ssl.catalog(&c).await.unwrap().unwrap();
+    assert_eq!(catalog[0].sku, "ssl-dv");
+    assert_eq!(catalog[0].product_config["ssl_product"], "positivessl");
+    let usage = ssl.usage(&c, &s).await.unwrap().unwrap();
+    assert_eq!(usage["status"], "pending_validation");
     run(ssl.as_ref(), "terminate", &c, &s).await.unwrap();
     let mut csvc = svc(json!({"ssl_product": "x"}), None, json!({}));
     csvc.custom_fields["csr"] = json!("not a csr");
@@ -1190,6 +1241,12 @@ async fn licensing_mints_key_and_reissue_clears_binding() {
         .test_connection(&conn("http://127.0.0.1:1", "short", json!({})))
         .await
         .is_err());
+    assert!(l
+        .sso_url(&c, &svc(json!({}), Some("K"), json!({})), "t")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(l.custom_actions().contains(&"status"));
     let made = run(
         l.as_ref(),
         "create",
@@ -1200,18 +1257,24 @@ async fn licensing_mints_key_and_reissue_clears_binding() {
     .unwrap()
     .unwrap();
     assert!(made.remote_id.starts_with("APP-"));
-    let out = run_custom(
-        l.as_ref(),
-        "reissue",
-        &c,
-        &svc(
-            json!({}),
-            Some(&made.remote_id),
-            json!({"bound_domain": "a.com"}),
-        ),
-        &json!({}),
-    )
-    .await
-    .unwrap();
+    let bound = svc(
+        json!({}),
+        Some(&made.remote_id),
+        json!({"bound_domain": "a.com", "bound_ip": "1.2.3.4"}),
+    );
+    let status = run_custom(l.as_ref(), "status", &c, &bound, &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(status["bound_domain"], "a.com");
+    let usage = l.usage(&c, &bound).await.unwrap().unwrap();
+    assert_eq!(usage["bound_ip"], "1.2.3.4");
+    let out = run_custom(l.as_ref(), "reissue", &c, &bound, &json!({}))
+        .await
+        .unwrap();
     assert!(out["module_data_patch"]["bound_domain"].is_null());
+    assert!(l
+        .client_area()
+        .actions
+        .iter()
+        .any(|a| a.id == "reissue" && a.danger && a.fields.is_empty()));
 }
