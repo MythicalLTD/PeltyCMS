@@ -12,8 +12,9 @@ use time::OffsetDateTime;
 
 pub const PROCESS_JOB: &str = "domains.process";
 pub const DAILY_JOB: &str = "domains.daily";
-/// Days before expiry an auto-renew invoice is raised.
-pub const RENEW_LEAD_DAYS: i64 = 14;
+/// Default days before expiry an auto-renew invoice is raised.
+/// Overridden by Admin → Invoice generation settings.
+pub const RENEW_LEAD_DAYS: i64 = crate::routes::invoice_gen::DEFAULT_DOMAIN_DAYS_BEFORE;
 /// Domains synced with their registrar per daily run.
 pub const SYNC_BATCH: i64 = 200;
 pub const REMINDER_DAYS: &[i64] = &[30, 7, 1];
@@ -171,16 +172,20 @@ pub async fn daily(s: &AppState, today: time::Date) -> AppResult<DailyStats> {
     };
     (st.registrant_reminders, st.registrant_overdue) =
         crate::registrant_verify::daily(s, today).await?;
-    for d in db::due_auto_renew(&s.pool, today, RENEW_LEAD_DAYS).await? {
-        let cur = customers::get(&s.pool, d.customer_id)
-            .await?
-            .map(|c| c.currency)
-            .unwrap_or_default();
-        let Some(t) = db::tld(&s.pool, &d.tld, &cur).await? else {
-            continue;
-        };
-        if db::create_renewal(&s.pool, &d, &t, 1).await?.is_some() {
-            st.renewal_invoices += 1;
+    let gen = crate::routes::invoice_gen::load(s).await.map_err(|e| e.0)?;
+    if gen.generate_domains {
+        let lead = gen.domain_days_before.clamp(0, 365);
+        for d in db::due_auto_renew(&s.pool, today, lead).await? {
+            let cur = customers::get(&s.pool, d.customer_id)
+                .await?
+                .map(|c| c.currency)
+                .unwrap_or_default();
+            let Some(t) = db::tld(&s.pool, &d.tld, &cur).await? else {
+                continue;
+            };
+            if db::create_renewal(&s.pool, &d, &t, 1).await?.is_some() {
+                st.renewal_invoices += 1;
+            }
         }
     }
     let max = REMINDER_DAYS.iter().copied().max().unwrap_or(0);

@@ -15,12 +15,14 @@ Each module's server and product fields are listed on its page in the developer 
 - **Module queue** lists services whose last provisioning action **failed** (`provision_status = failed`). Retry re-enqueues the failed action. In-flight jobs are not listed here; use **Jobs** for the live queue.
 - **Module log** records every call to a panel (success and failure). If a log row cannot be written, the server logs an error so failures are not silent.
 - On a service, staff can run module actions (create, suspend, unsuspend, terminate, change package, plus module-specific custom actions such as **change password**) and see the status.
+- Clients see the same custom actions the module declares (filtered by product `client_actions`), rendered as buttons or short forms from `client_area` action metadata (labels, danger confirm, select/text fields). Product config can override tabs and button chrome under `client_area` without inventing new action ids.
 - Transient panel errors retry; configuration and most 4xx-style panel rejections are permanent and move the service to failed after the last attempt. Staff with `services.manage` get a mail when an action dies.
 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:
 
 - **cPanel / WHM** creates a real session token via the API.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
+- **Softaculous** creates a Remote session via `createSession` and returns the `rsid` login URL.
 
 ## Custom-field kit
 
@@ -58,6 +60,10 @@ Not supported yet on these modules:
 - Automatic account **transfer** between servers (re-create on the target, then terminate the source).
 
 Prefer testing create → change password → suspend → unsuspend → change package → terminate on a staging server before going live.
+
+## Softaculous (auto-installer)
+
+Softaculous Remote (WHMCS Softaculous parity lite) creates Remote users on pay, optionally auto-installs a script when the product sets `soft` (SID) plus FTP fields, and offers client **login** / SSO via Softaculous `createSession`. Suspend and unsuspend are no-ops — Softaculous Remote has no account suspend API. Terminate deletes the Remote user (and removes a known install when `insid` is stored).
 
 ## Provisioning modules
 

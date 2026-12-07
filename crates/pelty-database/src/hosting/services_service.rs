@@ -82,8 +82,9 @@ impl HostingService {
         default_days: i64,
         batch: i64,
         due_days: i64,
+        continuous: bool,
     ) -> AppResult<Vec<Renewal>> {
-        services::bill_due_ahead(&self.pool, today, default_days, batch, due_days).await
+        services::bill_due_ahead(&self.pool, today, default_days, batch, due_days, continuous).await
     }
 
     /// Same as [`services::renew_now`].

@@ -21,7 +21,7 @@ const MAX_AGE = 24 * 60 * 60 * 1000;
 /** Bump to drop every persisted cache after an incompatible change. */
 export const CACHE_BUSTER = "1";
 
-const SENSITIVE = /secret|token|passw|mfa|2fa|totp|backup|recovery|api[-_]?key|credential|sso|saml|oauth|smtp|gateway|settings|session|csrf|webhook|audit|private|key/i;
+const SENSITIVE = /secret|token|passw|mfa|2fa|totp|backup|recovery|api[-_]?key|credential|sso|saml|oauth|smtp|sms|gateway|settings|session|csrf|webhook|audit|private|key/i;
 
 /** Should this query be written to the browser cache? */
 export function persistable(q: Pick<Query, "queryKey" | "state" | "meta">): boolean {
