@@ -36,6 +36,7 @@ members = [
     "netopia",
     "paypal",
     "mollie",
+    "payu",
     "razorpay",
     "gocardless",
     "crypto",
@@ -69,11 +70,14 @@ members = [
     "prov-docker",
     "prov-openstack",
     "prov-ssl-reseller",
+    "prov-mailchannels",
+    "prov-spamexperts",
     "prov-vendor",
     "prov-licensing",
     "prov-convoy",
     "prov-virtfusion",
     "prov-enhance",
+    "prov-softaculous",
     "reg-namecheap",
     "reg-resellerclub",
     "reg-enom",
@@ -103,3 +107,6 @@ lto = true
 strip = true
 codegen-units = 1
 panic = "abort"
+    "skrill",
+    "checkout",
+    "nuvei",

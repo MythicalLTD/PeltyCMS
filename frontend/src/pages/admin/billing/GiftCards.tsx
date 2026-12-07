@@ -20,6 +20,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
+import {
+  GiftBalanceResult,
+  giftBalanceError,
+  normalizeGiftCode,
+  type GiftBalance,
+} from "@/lib/billing/giftBalance";
 import { useI18n } from "@/lib/i18n";
 
 export interface GiftCard {
@@ -60,10 +66,8 @@ export function giftPayload(d: { count: string; currency: string; amount: string
   return { count, currency, amount: d.amount.trim(), note: d.note.trim(), expires_at: d.expires ? new Date(`${d.expires}T23:59:59Z`).toISOString() : null };
 }
 
-/** Normalise a typed gift card code (spaces, lower-case). */
-export function normalizeCode(v: string) {
-  return v.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/(.{4})(?=.)/g, "$1-");
-}
+/** Re-export for existing imports/tests. */
+export const normalizeCode = normalizeGiftCode;
 
 const errOf = (e: unknown, t: (k: "error.internal") => string, tCode: (k: string) => string) => (e ? (e instanceof ApiError ? tCode(e.code) : t("error.internal")) : null);
 
@@ -251,21 +255,64 @@ export function RedeemGiftCardDialog() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
+  const check = useMutation({
+    mutationFn: () => api<GiftBalance>("/public/gift-cards/balance", { method: "POST", body: { code } }),
+  });
   const m = useMutation({
     mutationFn: () => api<{ currency: string; amount: string }>("/client/gift-cards/redeem", { method: "POST", body: { code } }),
     onSuccess: (r) => { setOpen(false); toast.success(t("gift.redeemed", { amount: formatMoney(r.amount, r.currency, lang) })); void qc.invalidateQueries({ queryKey: ["client"] }); },
   });
+  const preview = check.data;
+  const canRedeem = code.length === 19 && (!preview || preview.status === "active");
+  const resetAll = () => { setCode(""); m.reset(); check.reset(); };
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setCode(""); m.reset(); } }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) resetAll(); }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><GiftIcon aria-hidden />{t("gift.redeem")}</Button></DialogTrigger>
       <DialogContent>
-        <DialogHeader><DialogTitle>{t("gift.redeem")}</DialogTitle><DialogDescription>{t("gift.redeem_hint")}</DialogDescription></DialogHeader>
-        <form id="gift-redeem" onSubmit={(e) => { e.preventDefault(); m.mutate(); }} className="grid gap-1.5">
-          <Label htmlFor="gift-code">{t("gift.code")}</Label>
-          <Input id="gift-code" autoComplete="off" className="font-mono" maxLength={19} placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} />
+        <DialogHeader>
+          <DialogTitle>{t("gift.redeem")}</DialogTitle>
+          <DialogDescription>{t("gift.redeem_hint")}</DialogDescription>
+        </DialogHeader>
+        <form
+          id="gift-redeem"
+          onSubmit={(e) => { e.preventDefault(); if (canRedeem) m.mutate(); }}
+          className="grid gap-3"
+        >
+          <div className="grid gap-1.5">
+            <Label htmlFor="gift-redeem-code">{t("gift.code")}</Label>
+            <Input
+              id="gift-redeem-code"
+              autoComplete="off"
+              className="font-mono"
+              maxLength={19}
+              placeholder="XXXX-XXXX-XXXX-XXXX"
+              value={code}
+              onChange={(e) => {
+                setCode(normalizeGiftCode(e.target.value));
+                if (check.data || check.error) check.reset();
+                if (m.error) m.reset();
+              }}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">{t("gift.preview_hint")}</p>
+          {preview && <GiftBalanceResult b={preview} />}
+          {preview && preview.status !== "active" && (
+            <p className="text-sm text-destructive" data-testid="gift-not-redeemable">{t("gift.not_redeemable")}</p>
+          )}
         </form>
-        <FormError message={errOf(m.error, t, tCode)} />
-        <DialogFooter><Button type="submit" form="gift-redeem" disabled={code.length !== 19 || m.isPending}>{t("gift.redeem")}</Button></DialogFooter>
+        <FormError message={giftBalanceError(check.error, t, tCode) ?? errOf(m.error, t, tCode)} />
+        <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="gift-check-before-redeem"
+            disabled={code.length !== 19 || check.isPending}
+            onClick={() => check.mutate()}
+          >
+            {t("gift.check")}
+          </Button>
+          <Button type="submit" form="gift-redeem" disabled={!canRedeem || m.isPending}>{t("gift.redeem")}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

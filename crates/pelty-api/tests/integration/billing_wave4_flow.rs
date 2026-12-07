@@ -112,7 +112,7 @@ async fn promo_addons_limited_cycles_groups_free_domain_and_order_forms() {
     let (rec, left, due) = svc(&st, sid.clone()).await;
     assert_eq!((rec, left), (Decimal::from(7), Some(1)));
     // Renewal 1 (2nd invoice) still discounted, then the full price returns.
-    let n = pelty_database::services::bill_due_ahead(&st.pool, due, 0, 10000, 7)
+    let n = pelty_database::services::bill_due_ahead(&st.pool, due, 0, 10000, 7, true)
         .await
         .unwrap();
     let ren = n
@@ -127,7 +127,7 @@ async fn promo_addons_limited_cycles_groups_free_domain_and_order_forms() {
     assert_eq!(total, Decimal::from(7));
     let (rec, left, due) = svc(&st, sid.clone()).await;
     assert_eq!((rec, left), (Decimal::from(14), None));
-    let n = pelty_database::services::bill_due_ahead(&st.pool, due, 0, 10000, 7)
+    let n = pelty_database::services::bill_due_ahead(&st.pool, due, 0, 10000, 7, true)
         .await
         .unwrap();
     let ren = n
