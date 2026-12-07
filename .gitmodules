@@ -1,7 +1,3 @@
-[submodule "extensions/addons/stripe"]
-	path = extensions/addons/stripe
-	url = https://github.com/PeltyCMS/addon-gateway-stripe.git
-	branch = main
 [submodule "extensions/addons/adyen"]
 	path = extensions/addons/adyen
 	url = https://github.com/PeltyCMS/addon-gateway-adyen.git
@@ -58,10 +54,6 @@
 	path = extensions/addons/prov-cpanel
 	url = https://github.com/PeltyCMS/addon-provisioning-cpanel.git
 	branch = main
-[submodule "extensions/addons/prov-cyberpanel"]
-	path = extensions/addons/prov-cyberpanel
-	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
-	branch = main
 [submodule "extensions/addons/prov-digitalocean"]
 	path = extensions/addons/prov-digitalocean
 	url = https://github.com/PeltyCMS/addon-provisioning-digitalocean.git
@@ -114,10 +106,6 @@
 	path = extensions/addons/prov-pelican
 	url = https://github.com/PeltyCMS/addon-provisioning-pelican.git
 	branch = main
-[submodule "extensions/addons/prov-plesk"]
-	path = extensions/addons/prov-plesk
-	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
-	branch = main
 [submodule "extensions/addons/prov-proxmox"]
 	path = extensions/addons/prov-proxmox
 	url = https://github.com/PeltyCMS/addon-provisioning-proxmox.git
@@ -154,10 +142,6 @@
 	path = extensions/addons/razorpay
 	url = https://github.com/PeltyCMS/addon-gateway-razorpay.git
 	branch = main
-[submodule "extensions/addons/reg-centralnic"]
-	path = extensions/addons/reg-centralnic
-	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
-	branch = main
 [submodule "extensions/addons/reg-enom"]
 	path = extensions/addons/reg-enom
 	url = https://github.com/PeltyCMS/addon-registrar-enom.git
@@ -173,10 +157,6 @@
 [submodule "extensions/addons/reg-namecheap"]
 	path = extensions/addons/reg-namecheap
 	url = https://github.com/PeltyCMS/addon-registrar-namecheap.git
-	branch = main
-[submodule "extensions/addons/reg-opensrs"]
-	path = extensions/addons/reg-opensrs
-	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
 	branch = main
 [submodule "extensions/addons/reg-resellerclub"]
 	path = extensions/addons/reg-resellerclub
@@ -233,4 +213,16 @@
 [submodule "extensions/addons/reg-cloudflare"]
 	path = extensions/addons/reg-cloudflare
 	url = https://github.com/PeltyCMS/addon-registrar-cloudflare.git
+	branch = main
+[submodule "extensions/addons/stripe"]
+	path = extensions/addons/stripe
+	url = https://github.com/PeltyCMS/addon-gateway-stripe.git
+	branch = main
+[submodule "extensions/addons/reg-centralnic"]
+	path = extensions/addons/reg-centralnic
+	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
+	branch = main
+[submodule "extensions/addons/reg-opensrs"]
+	path = extensions/addons/reg-opensrs
+	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
 	branch = main

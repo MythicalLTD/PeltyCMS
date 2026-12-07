@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowsDownUpIcon } from "@phosphor-icons/react";
+import { ArrowsDownUpIcon, XCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,7 @@ import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
-import { OPEN_CHANGE, type Lifecycle } from "@/pages/client/services/ServiceManage";
+import { cancelReasonLabel, OPEN_CHANGE, type Lifecycle } from "@/pages/client/services/ServiceManage";
 
 /** Admin: move a customer's service to another plan (upgrade invoices, downgrade schedules). */
 export function AdminPlanChangeDialog({ service }: { service: Service }) {
@@ -70,6 +70,43 @@ export function AdminPlanChangeDialog({ service }: { service: Service }) {
               </ConfirmAction>
             </div>
           </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Pending client cancellation on the admin services list (includes stored reason). */
+export function AdminCancellationDialog({ service }: { service: Service }) {
+  const { t, tCode, lang } = useI18n();
+  const [open, setOpen] = useState(false);
+  const base = `/admin/services/${service.id}`;
+  const { data } = useQuery({
+    queryKey: ["admin", "services", service.id, "lifecycle"],
+    queryFn: () => api<Lifecycle>(`${base}/lifecycle`),
+    enabled: open,
+  });
+  const c = data?.cancellation;
+  if (["terminated", "cancelled", "fraud"].includes(service.status)) return null;
+  const label = c ? cancelReasonLabel(c) : "";
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost"><XCircleIcon aria-hidden />{t("lifecycle.cancellation")}</Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>{t("lifecycle.cancellation")}</DialogTitle></DialogHeader>
+        {c ? (
+          <>
+            <p className="text-sm">
+              <Badge variant="secondary">{tCode(`lifecycle.cancel_status.${c.status}`)}</Badge>{" "}
+              {tCode(`lifecycle.cancel_kind.${c.kind}`)}
+              {c.effective_date ? ` · ${formatDate(c.effective_date, lang)}` : ""}
+            </p>
+            {label ? <p className="text-sm text-muted-foreground">{t("lifecycle.reason")}: {label}</p> : null}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("lifecycle.no_requests")}</p>
         )}
       </DialogContent>
     </Dialog>

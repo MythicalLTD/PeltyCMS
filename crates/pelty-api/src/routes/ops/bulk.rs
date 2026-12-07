@@ -315,7 +315,7 @@ pub async fn orders_bulk(
                 .await
                 .map(|ids| json!({ "services": ids }))
         } else {
-            match s.orders().cancel(id, false).await {
+            match s.orders().cancel(id, false, u.user_id).await {
                 Ok(_) => {
                     audit::record(
                         &s.pool,
