@@ -69,6 +69,7 @@ mod client_group_pricing;
 mod client_group_rules_flow;
 mod client_groups_flow;
 mod client_search_flow;
+mod client_send_email_flow;
 mod config_options_flow;
 mod contact_form_flow;
 mod content_flow;
