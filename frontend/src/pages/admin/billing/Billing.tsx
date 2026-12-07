@@ -227,7 +227,7 @@ export function AdminInvoicePage() {
     <div className="flex flex-col gap-6">
       <PageHeader title={inv.number ? `${t(docTitleKey(inv.kind))} ${inv.number}` : invoiceLabel(inv, t)}
         badge={<StatusBadge status={inv.status} />} back={{ to: "/admin/invoices", label: t("nav.invoices") }}
-        actions={<InvoiceActions inv={inv} items={data.items} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
+        actions={<InvoiceActions inv={inv} items={data.items} balance={data.balance} pending={a.pending} onRun={(path, body) => a.run(path, body)} />} />
       <FormError message={a.error} />
       {isInvoiceOverdue(inv) && (
         <Alert variant="destructive" data-testid="invoice-overdue">

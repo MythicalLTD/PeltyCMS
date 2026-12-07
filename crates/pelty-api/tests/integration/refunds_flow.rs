@@ -372,7 +372,7 @@ async fn partial_and_full_refunds_via_gateways_issue_credit_notes() {
         &app,
         "POST",
         &format!("/api/v1/admin/customers/{aid}/credit"),
-        Some(json!({"currency": "EUR", "amount": "30"})),
+        Some(json!({"currency": "EUR", "amount": "30", "note": "seed"})),
         &admin.h(),
     )
     .await;

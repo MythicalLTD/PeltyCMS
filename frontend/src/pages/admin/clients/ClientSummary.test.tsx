@@ -116,12 +116,12 @@ describe("unified customer workspace", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Credit" }));
     await screen.findByRole("dialog");
-    fireEvent.change(screen.getByLabelText("Adjustment"), { target: { value: "10.00" } });
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Adjustment" } });
-    fireEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "10.00" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Goodwill credit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add credit" }));
     await screen.findByText("15.00 USD");
     const post = fetcher.mock.calls.find(([u, init]) => u.endsWith("/credit") && init?.method === "POST");
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ currency: "USD", amount: "10.00", note: "Adjustment" });
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ currency: "USD", amount: "10.00", action: "add", note: "Goodwill credit" });
     expect(fetcher.mock.calls.filter(([u]) => u.includes("/workspace"))).toHaveLength(2);
     expect(fetcher.mock.calls.filter(([u]) => u.includes("/activity?"))).toHaveLength(2);
     expect(fetcher.mock.calls.filter(([u, init]) => u.endsWith("/credit") && init?.method === "GET")).toHaveLength(2);
