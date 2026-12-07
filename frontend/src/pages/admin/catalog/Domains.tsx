@@ -192,7 +192,7 @@ function DomainList() {
         columns={[
           selectColumn<Domain>(sel, (x) => x.name),
           { header: t("domains.name"), primary: true, cell: (x) => <Link className="font-medium break-all hover:underline" to={`/admin/domains/${x.id}`}>{x.name}</Link> },
-          { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
+          { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} endsOn={x.status === "grace" ? x.grace_period_ends : x.status === "redemption" ? x.redemption_period_ends : null} /> },
           { header: t("domains.order_kind"), cell: (x) => tCode(`domains.kind.${x.kind}`) },
           { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
         ]} />
@@ -304,7 +304,7 @@ export function AdminDomainPage() {
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button>} />
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} endsOn={d.status === "grace" ? d.grace_period_ends : d.redemption_period_ends} /><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
       <FormError message={error} />
       {d.last_error && <p className="text-sm text-destructive break-words">{d.last_error}</p>}
       <AdminRegistrantCard domainId={id} v={data.registrant_verification} onDone={done} />
@@ -322,6 +322,8 @@ export function AdminDomainPage() {
               <div className="flex gap-2"><Input id="a-exp" type="date" value={exp ?? d.expires_on ?? ""} onChange={(e) => setExp(e.target.value)} />
                 <Button type="submit" disabled={!exp || update.isPending}>{t("common.save")}</Button></div>
             </form>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends ?? null, lang)}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends ?? null, lang)}</span></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-ar">{t("domains.auto_renew")}</Label>
               <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dns">{t("domains.dns_management")}</Label>

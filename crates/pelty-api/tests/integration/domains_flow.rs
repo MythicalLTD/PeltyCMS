@@ -367,6 +367,16 @@ async fn domains_end_to_end() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "grace");
+    // Grace/redemption end dates are stamped from expiry + TLD days (default 30/30).
+    let exp = today - time::Duration::days(1);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (exp + time::Duration::days(30)).to_string()
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (exp + time::Duration::days(60)).to_string()
+    );
     // Sync pulls the registrar's view back.
     let r = call(
         &app,
@@ -377,6 +387,8 @@ async fn domains_end_to_end() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "active", "{:?}", r.body);
+    assert!(r.body["domain"]["grace_period_ends"].is_null());
+    assert!(r.body["domain"]["redemption_period_ends"].is_null());
 
     // Transfer: EPP code required, sealed, bad code fails the order.
     let tname = format!(

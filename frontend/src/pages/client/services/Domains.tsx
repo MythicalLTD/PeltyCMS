@@ -23,15 +23,22 @@ import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
-import { effectivePricing, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
+import { effectivePricing, isLapsedStatus, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
 import { Captcha } from "@/components/Captcha";
 import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
 import { DomainBulkBar } from "@/components/domains/DomainBulkBar";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 
-export function DomainStatus({ status }: { status: string }) {
-  const { tCode } = useI18n();
-  return <Badge variant={statusVariant(status)}>{tCode(`domains.status.${status}`)}</Badge>;
+export function DomainStatus({ status, endsOn }: { status: string; endsOn?: string | null }) {
+  const { t, tCode, lang } = useI18n();
+  const label = endsOn && isLapsedStatus(status)
+    ? `${tCode(`domains.status.${status}`)} · ${formatDate(endsOn, lang)}`
+    : tCode(`domains.status.${status}`);
+  return (
+    <Badge variant={statusVariant(status)} title={endsOn ? t(status === "grace" ? "domains.grace_period_ends" : "domains.redemption_period_ends") : undefined}>
+      {label}
+    </Badge>
+  );
 }
 
 const CONTACT_FIELDS: (keyof Contact)[] = ["name", "organization", "email", "phone", "address", "city", "postal_code", "country"];
@@ -190,7 +197,7 @@ export function ClientDomainsPage() {
           <ListCard<Domain> rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.empty")}
             columns={[
               { header: t("domains.name"), primary: true, cell: (x) => <Link className="font-medium break-all hover:underline" to={`/domains/${x.id}`}>{x.name}</Link> },
-              { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} /> },
+              { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} endsOn={x.status === "grace" ? x.grace_period_ends : x.status === "redemption" ? x.redemption_period_ends : null} /> },
               { header: t("domains.expires"), cell: (x) => formatDate(x.expires_on, lang) },
               { header: t("ssl.title"), cell: (x) => <Link className="inline-flex" to="/ssl" title={t("nav.ssl")}><SslBadge check={ssl.get(x.id)} /></Link> },
               { header: t("domains.auto_renew"), cell: (x) => (x.auto_renew ? t("domains.on") : t("domains.off")) },
@@ -228,7 +235,7 @@ export function ClientDomainPage() {
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<DomainStatus status={d.status} />} />
+      <PageHeader title={d.name} actions={<DomainStatus status={d.status} endsOn={d.status === "grace" ? d.grace_period_ends : d.redemption_period_ends} />} />
       <FormError message={error} />
       <RegistrantAlert domainId={id} v={data.registrant_verification} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -237,12 +244,30 @@ export function ClientDomainPage() {
           <CardContent className="grid gap-3 text-sm">
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.expires")}</span><span>{formatDate(d.expires_on, lang)}</span></div>
+            {d.grace_period_ends && isLapsedStatus(d.status) && (
+              <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends, lang)}</span></div>
+            )}
+            {d.redemption_period_ends && (d.status === "redemption" || d.status === "expired") && (
+              <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends, lang)}</span></div>
+            )}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="d-ar">{t("domains.auto_renew")}</Label>
               <Switch id="d-ar" checked={d.auto_renew} disabled={autoRenew.isPending} onCheckedChange={(v) => autoRenew.mutate(v)} /></div>
             {d.status === "pending" && d.invoice_id && <Button asChild variant="outline"><Link to={`/invoices/${d.invoice_id}`}>{t("domains.pay_invoice")}</Link></Button>}
-            {d.status === "grace" && <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>}
-            {d.status === "redemption" && <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>}
-            {RENEWABLE.includes(d.status) && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
+            {d.status === "grace" && (
+              <div className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+                <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>
+                {d.grace_period_ends && <p className="text-sm font-medium">{t("domains.grace_ends_on", { date: formatDate(d.grace_period_ends, lang) })}</p>}
+                <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.grace_renew_cta")}</Button>
+              </div>
+            )}
+            {d.status === "redemption" && (
+              <div className="grid gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+                <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>
+                {d.redemption_period_ends && <p className="text-sm font-medium text-destructive">{t("domains.redemption_ends_on", { date: formatDate(d.redemption_period_ends, lang) })}</p>}
+                <Button variant="destructive" onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.redemption_renew_cta")}</Button>
+              </div>
+            )}
+            {RENEWABLE.includes(d.status) && d.status !== "grace" && d.status !== "redemption" && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
             {d.status === "active" && (
               <div className="grid gap-2 border-t pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">

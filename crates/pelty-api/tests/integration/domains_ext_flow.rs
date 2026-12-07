@@ -260,6 +260,17 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "grace");
+    let expired_on = today - time::Duration::days(5);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (expired_on + time::Duration::days(10)).to_string(),
+        "{:?}",
+        r.body["domain"]
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (expired_on + time::Duration::days(30)).to_string()
+    );
     let r = call(
         &app,
         "POST",
@@ -290,6 +301,15 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "redemption");
+    let expired_on = today - time::Duration::days(15);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (expired_on + time::Duration::days(10)).to_string()
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (expired_on + time::Duration::days(30)).to_string()
+    );
     sqlx::query("UPDATE domains SET expires_on = $2, synced_at = now() WHERE id = $1")
         .bind(uuid::Uuid::parse_str(&did).unwrap())
         .bind(today - time::Duration::days(31))
@@ -306,6 +326,15 @@ async fn registrar_addons_pricing_dns_lifecycle_bulk_public() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "expired");
+    let expired_on = today - time::Duration::days(31);
+    assert_eq!(
+        r.body["domain"]["grace_period_ends"],
+        (expired_on + time::Duration::days(10)).to_string()
+    );
+    assert_eq!(
+        r.body["domain"]["redemption_period_ends"],
+        (expired_on + time::Duration::days(30)).to_string()
+    );
 
     // Admin bulk: status back to active + lock; client bulk nameservers.
     let r = call(
