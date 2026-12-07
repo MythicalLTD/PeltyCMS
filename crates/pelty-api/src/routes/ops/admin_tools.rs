@@ -26,10 +26,7 @@ pub fn router() -> Router<AppState> {
             "/admin/noticeboard/{id}",
             axum::routing::delete(delete_notice),
         )
-        .route(
-            "/admin/notification-center",
-            get(notification_center_feed),
-        )
+        .route("/admin/notification-center", get(notification_center_feed))
         .route(
             "/admin/notification-center/badges",
             get(notification_center_badges),
