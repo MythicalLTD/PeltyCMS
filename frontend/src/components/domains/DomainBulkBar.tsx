@@ -111,3 +111,34 @@ export function DomainBulkBar({ domains }: { domains: Domain[] }) {
     </div>
   );
 }
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+type BulkAction = "auto_renew" | "lock" | "nameservers" | "renew";
+  const [years, setYears] = useState(1);
+  const selected = domains.filter((d) => sel.includes(d.id));
+      if (open === "renew") body.years = years;
+          <Button type="button" size="sm" variant="outline" disabled={!sel.length} onClick={() => { setYears(1); setOpen("renew"); setError(null); }}>{t("domains.renew")}</Button>
+          {selected.map((d) => (
+              {d.premium && (
+                <span className="text-xs text-muted-foreground">
+                  {t("domains.premium")}
+                  {d.premium_renew_price ? ` · ${d.premium_renew_price}/${t("domains.year")}` : ""}
+                </span>
+              )}
+          {open === "renew" && (
+            <div className="grid gap-3">
+              <p className="text-sm text-muted-foreground">{t("domains.bulk_renew_hint")}</p>
+              <div className="grid gap-2">
+                <Label htmlFor="bulk-years">{t("domains.years")}</Label>
+                <Select value={String(years)} onValueChange={(v) => setYears(Number(v))}>
+                  <SelectTrigger id="bulk-years" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>{[1, 2, 3, 4, 5].map((y) => <SelectItem key={y} value={String(y)}>{t("domains.years_n", { n: y })}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <ul className="grid max-h-32 gap-1 overflow-y-auto text-sm">
+                {selected.map((d) => (
+                  <li key={d.id} className="truncate">
+                    {d.name}
+                    {d.premium ? ` · ${t("domains.premium")}` : ""}
+                  </li>
+                ))}
+              </ul>

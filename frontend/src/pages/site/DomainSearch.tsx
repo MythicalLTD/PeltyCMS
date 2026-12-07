@@ -110,3 +110,20 @@ export function DomainSearchPage() {
     </div>
   );
 }
+import { displayRegisterPrice, effectivePricing, type PublicCheck, type Tld, type WhoisInfo } from "@/lib/store/domains";
+  const { data: tlds, isLoading } = useQuery({ queryKey: ["public", "tlds"], queryFn: () => api<{ items: Tld[] }>("/public/domains/tlds") });
+      return api<{ supported: boolean; results: PublicCheck[] }>(`/public/domains/check?suggest=true&name=${encodeURIComponent(name)}`);
+      <PageHeader title={t("domains.find_title")} description={t("domains.find_hint")} />
+          {check.data?.results.map((r) => {
+            const shown = displayRegisterPrice(r);
+            const priced = r.pricing ? (r.available ? effectivePricing(r.pricing, r.premium) : r.pricing) : null;
+            return (
+                    <Badge variant={r.available ? "default" : "outline"}>{r.available ? t("domains.available") : r.premium_error ? tCode(r.premium_error) : t("domains.taken")}</Badge>
+                    {r.premium && <Badge variant="secondary" data-testid="public-premium-badge">{t("domains.premium")}</Badge>}
+                  {r.premium && priced && (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("domains.premium_badge", { price: formatMoney(r.premium.register_price, priced.currency, lang), renew: formatMoney(r.premium.renew_price, priced.currency, lang) })}</p>
+                  )}
+                {shown && (
+                    <span className="text-sm" data-testid="public-domain-price">{formatMoney(shown.amount, shown.currency, lang)}</span>
+            );
+          })}

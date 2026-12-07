@@ -24,8 +24,9 @@ pub struct AddFundsSettings {
     pub max_balance: Decimal,
     /// Only customers with at least one active service may deposit.
     pub require_active_service: bool,
-    /// Apply available credit to new invoices automatically (WHMCS
-    /// "Credit Auto-Apply"). Off by default.
+    /// Apply available credit to new invoices automatically, and by default
+    /// when a client starts payment (WHMCS "Automatic Credit Use"). Off by
+    /// default; clients can also opt in via their own preference.
     pub auto_apply_credit: bool,
 }
 

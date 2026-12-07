@@ -263,7 +263,15 @@ pub async fn client_accept(
         "quote.accepted",
         json!({ "quote_id": id, "customer_id": cid, "invoice_id": inv }),
     ));
-    Ok(Json(json!({ "invoice_id": inv })))
+    // WHMCS parity: hand the client a checkout URL for the issued invoice.
+    Ok(Json(match inv {
+        Some(iid) => json!({
+            "invoice_id": iid,
+            "payment_url": crate::event_mail::invoice_payment_url(&s.cfg.public_url, iid),
+            "checkout_path": format!("/invoices/{iid}/pay"),
+        }),
+        None => json!({ "invoice_id": Value::Null }),
+    }))
 }
 
 #[utoipa::path(post, path = "/api/v1/client/quotes/{id}/decline", responses((status = 200), (status = 404), (status = 409)))]
@@ -281,3 +289,23 @@ pub async fn client_decline(
     ));
     Ok(Json(json!({ "ok": true })))
 }
+        .route("/admin/quotes/conversion", get(admin_conversion))
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/quotes/conversion",
+    responses((status = 200, body = pelty_database::quotes::ConversionStats), (status = 403))
+)]
+pub async fn admin_conversion(
+    Ok(Json(json!(quotes::conversion_stats(&s.pool).await?)))
+    let acc = quotes::decide(&s.pool, id, cid, true).await?;
+    let acc = acc.expect("accept returns invoice+order");
+        json!({
+            "quote_id": id,
+            "customer_id": cid,
+            "invoice_id": acc.invoice_id,
+            "order_id": acc.order_id,
+        }),
+    Ok(Json(
+        json!({ "invoice_id": acc.invoice_id, "order_id": acc.order_id }),
+    ))
+    quotes::decide(&s.pool, id, cid, false).await?;

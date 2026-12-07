@@ -77,7 +77,7 @@ async fn support_suite_end_to_end() {
         );
     }
 
-    // Rating requires a staff response, and only the owner can rate.
+    // Rating is WHMCS-style: only after close, once, and only the owner.
     let r = call(
         &app,
         "POST",
@@ -124,6 +124,32 @@ async fn support_suite_end_to_end() {
     )
     .await;
     assert_eq!(r.body["ticket"]["first_response_at"], fr);
+    // Still open after staff reply → not rateable yet.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/tickets/{a}/rate"),
+        Some(json!({"rating": 4, "comment": "good"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["error"]["code"], "error.ticket_not_rateable");
+    let r = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/tickets/{a}"),
+        Some(json!({"status": "closed"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["ticket"]["status"], "closed");
+    let mails = mails_to(&state, &cust.email).await;
+    assert!(
+        mails.iter().any(|m| m.subject.contains("How did we do")),
+        "closed tickets request feedback: {:?}",
+        mails.iter().map(|m| &m.subject).collect::<Vec<_>>()
+    );
     let r = call(
         &app,
         "POST",
@@ -160,7 +186,28 @@ async fn support_suite_end_to_end() {
     )
     .await;
     assert_eq!(r.body["ticket"]["rating"], 4);
+    assert_eq!(r.body["ticket"]["rating_comment"], "good");
     assert_eq!(r.body["tags"], json!([]), "clients never see tags");
+    // One rating only.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/tickets/{a}/rate"),
+        Some(json!({"rating": 5, "comment": "again"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["error"]["code"], "error.ticket_not_rateable");
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/tickets/{a}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["ticket"]["rating"], 4);
+    assert_eq!(r.body["ticket"]["rating_comment"], "good");
 
     // Tags.
     let r = call(

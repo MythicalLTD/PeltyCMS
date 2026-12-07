@@ -234,14 +234,28 @@ async fn pending_uploads_capped_and_orphans_purged() {
         .await
         .unwrap();
     for _ in 0..att::MAX_PENDING_PER_USER {
-        att::create_pending(&state.pool, uid, "a.txt", "text/plain", b"hi")
-            .await
-            .unwrap();
+        att::create_pending(
+            &state.pool,
+            uid,
+            "a.txt",
+            "text/plain",
+            b"hi",
+            att::SCAN_SKIPPED,
+        )
+        .await
+        .unwrap();
     }
     assert!(
-        att::create_pending(&state.pool, uid, "a.txt", "text/plain", b"hi")
-            .await
-            .is_err(),
+        att::create_pending(
+            &state.pool,
+            uid,
+            "a.txt",
+            "text/plain",
+            b"hi",
+            att::SCAN_SKIPPED,
+        )
+        .await
+        .is_err(),
         "cap must hold"
     );
     sqlx::query("UPDATE ticket_attachments SET created_at = now() - interval '2 days' WHERE uploaded_by = $1").bind(uid).execute(&state.pool).await.unwrap();

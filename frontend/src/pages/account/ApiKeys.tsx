@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyIcon, GlobeIcon, KeyIcon, PlusIcon, ProhibitIcon, WarningIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
@@ -101,17 +101,31 @@ export function ScopePicker({ available, value, onChange }: { available: string[
 
 /** Edit a live key's scopes (`base` = "/api-keys" or "/admin/api-keys"). */
 export function KeyScopesButton({
-  k, base, available, onSaved,
+  k, base, available = [], fetchAvailable, onSaved,
 }: {
   k: { id: string; scopes: string[] };
   base: string;
-  available: string[];
+  /** Fixed list (personal keys page); omit when using `fetchAvailable`. */
+  available?: string[];
+  /** Load assignable scopes when the dialog opens (admin all-keys list). */
+  fetchAvailable?: () => Promise<string[]>;
   onSaved: () => void;
 }) {
   const { t, tCode } = useI18n();
   const [open, setOpen] = useState(false);
   const [scopes, setScopes] = useState<string[]>([]);
+  const [pickable, setPickable] = useState<string[]>(available);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    if (fetchAvailable) {
+      void fetchAvailable()
+        .then(setPickable)
+        .catch((e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")));
+    } else {
+      setPickable(available);
+    }
+  }, [open, available, fetchAvailable, t, tCode]);
   const save = useMutation({
     mutationFn: () => api(`${base}/${k.id}`, { method: "PATCH", body: { scopes } }),
     onSuccess: () => { toast.success(t("apikeys.scopes_saved")); setOpen(false); onSaved(); },
@@ -119,7 +133,7 @@ export function KeyScopesButton({
   });
   return (
     <>
-      <Button size="sm" variant="ghost" disabled={!available.length} onClick={() => { setScopes([...k.scopes]); setError(null); setOpen(true); }}>
+      <Button size="sm" variant="ghost" disabled={!fetchAvailable && !available.length} onClick={() => { setScopes([...k.scopes]); setPickable(available); setError(null); setOpen(true); }}>
         <KeyIcon aria-hidden />{t("apikeys.edit_scopes")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -129,7 +143,7 @@ export function KeyScopesButton({
             <DialogDescription>{t("apikeys.scope_hint")}</DialogDescription>
           </DialogHeader>
           <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
-            <ScopePicker available={available} value={scopes} onChange={setScopes} />
+            <ScopePicker available={pickable} value={scopes} onChange={setScopes} />
             <FormError message={error} />
             <DialogFooter><Button type="submit" disabled={save.isPending || !scopes.length}>{t("apikeys.save")}</Button></DialogFooter>
           </form>

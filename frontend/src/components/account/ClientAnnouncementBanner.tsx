@@ -73,3 +73,11 @@ export function ClientAnnouncementBanner() {
     </div>
   );
 }
+  pruneDismissed,
+  // Prune while deriving visible rows — avoid setState-in-effect cascading renders.
+  const items = useMemo(() => {
+    const active = q.data?.items ?? [];
+    const tokens = active.length ? pruneDismissed(active) : dismissed;
+    return visibleAnnouncements(active, tokens);
+  }, [q.data?.items, dismissed]);
+                onClick={() => setDismissed(dismissAnnouncement(a))}

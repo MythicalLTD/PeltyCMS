@@ -161,3 +161,131 @@ export function NotificationCenterWidget() {
     </Card>
   );
 }
+import { Link, useSearchParams } from "react-router";
+import { BellRingingIcon, CheckIcon, FunnelXIcon, LifebuoyIcon, ProhibitIcon, ShoppingCartIcon } from "@phosphor-icons/react";
+import { Checkbox } from "@/components/ui/checkbox";
+  feedPath,
+  feedQuery,
+  isNotifKind,
+  parseKindParam,
+  NOTIF_KINDS,
+  const [params, setParams] = useSearchParams();
+  const kind = parseKindParam(params.get("kind"));
+  const unreadOnly = params.get("unread") === "true" || params.get("unread") === "1";
+  const qs = feedQuery({ kind, unread: unreadOnly, limit: 80 });
+  const setFilter = (patch: { kind?: NotifKind | ""; unread?: boolean }) => {
+    const next = new URLSearchParams(params);
+    const nextKind = patch.kind !== undefined ? patch.kind : kind;
+    const nextUnread = patch.unread !== undefined ? patch.unread : unreadOnly;
+    if (nextKind) next.set("kind", nextKind);
+    else next.delete("kind");
+    if (nextUnread) next.set("unread", "true");
+    else next.delete("unread");
+    setParams(next, { replace: true });
+    queryKey: [...feedKey, qs],
+    queryFn: () => api<NotifFeed>(feedPath({ kind, unread: unreadOnly, limit: 80 })),
+    mutationFn: (k?: NotifKind) =>
+        body: k ? { kind: k } : {},
+  const openItem = (item: NotifItem) => {
+    if (item.unread) markOne.mutate(item);
+  const filtered = Boolean(kind || unreadOnly);
+  const activeKindForMark = kind && isNotifKind(kind) ? kind : undefined;
+          <Button
+            disabled={!badges?.total || markAll.isPending}
+            onClick={() => markAll.mutate(activeKindForMark)}
+            data-testid="notif-center-mark-all"
+          >
+            <CheckIcon aria-hidden />
+            {activeKindForMark
+              ? t("notif_center.mark_kind", { kind: tCode(`notif_center.kind.${activeKindForMark}`) })
+              : t("notif_center.mark_all")}
+          <Stat
+            icon={ShoppingCartIcon}
+            label={t("notif_center.kind.order")}
+            value={String(badges.orders)}
+            to="/admin/notification-center?kind=order"
+            tone={badges.orders ? "warning" : "primary"}
+          />
+          <Stat
+            icon={LifebuoyIcon}
+            label={t("notif_center.kind.ticket")}
+            value={String(badges.tickets)}
+            to="/admin/notification-center?kind=ticket"
+            tone={badges.tickets ? "warning" : "primary"}
+          />
+          <Stat
+            icon={ProhibitIcon}
+            label={t("notif_center.kind.cancellation")}
+            value={String(badges.cancellations)}
+            to="/admin/notification-center?kind=cancellation"
+            tone={badges.cancellations ? "danger" : "primary"}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t("notif_center.feed")}>
+              <Button
+                size="sm"
+                variant={kind === "" ? "default" : "outline"}
+                onClick={() => setFilter({ kind: "" })}
+                data-testid="notif-filter-all"
+              >
+                {t("notif_center.filter_all")}
+              {NOTIF_KINDS.map((k) => (
+                <Button
+                  key={k}
+                  size="sm"
+                  variant={kind === k ? "default" : "outline"}
+                  onClick={() => setFilter({ kind: k })}
+                  data-testid={`notif-filter-${k}`}
+                >
+                  {tCode(`notif_center.kind.${k}`)}
+                </Button>
+            </div>
+            <label className="flex min-h-9 items-center gap-2 text-sm">
+              <Checkbox
+                checked={unreadOnly}
+                onCheckedChange={(v) => setFilter({ unread: v === true })}
+                data-testid="notif-filter-unread"
+              />
+              {t("notif_center.filter_unread")}
+            </label>
+            {filtered && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setFilter({ kind: "", unread: false })}
+                data-testid="notif-clear-filters"
+              >
+                <FunnelXIcon aria-hidden />
+                {t("notif_center.clear_filters")}
+            )}
+            <EmptyState
+              icon={BellRingingIcon}
+              title={filtered ? t("notif_center.empty_filtered") : t("notif_center.empty")}
+            />
+                <li
+                  key={`${item.kind}:${item.entity_id}`}
+                  className={`flex flex-col gap-2 py-3 sm:flex-row sm:items-center ${item.unread ? "" : "opacity-70"}`}
+                >
+                      <Link
+                        to={itemHref(item)}
+                        className="min-w-0 truncate font-medium hover:underline"
+                        onClick={() => openItem(item)}
+                      >
+                        {item.title}
+                      </Link>
+                    <Button asChild size="sm" variant="outline">
+                      <Link to={itemHref(item)} onClick={() => openItem(item)}>{t("common.open")}</Link>
+                    </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={markOne.isPending}
+                        onClick={() => markOne.mutate(item)}
+                        data-testid="notif-mark-one"
+                      >
+                        <CheckIcon aria-hidden />
+                        {t("notif_center.mark_read")}
+        <Button asChild variant="link" className="self-start px-0">
+          <Link to="/admin/notification-center">{t("common.view_all")}</Link>
+        </Button>

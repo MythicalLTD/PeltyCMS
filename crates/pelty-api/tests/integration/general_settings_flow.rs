@@ -198,3 +198,7 @@ async fn general_settings_maintenance_and_custom_code() {
     )
     .await;
 }
+    assert_eq!(p.body["ordering"]["hide_owned_recommendations"], true);
+    s["ordering"]["hide_owned_recommendations"] = json!(false);
+    assert_eq!(p.body["ordering"]["hide_owned_recommendations"], false);
+    s["ordering"]["hide_owned_recommendations"] = json!(true);

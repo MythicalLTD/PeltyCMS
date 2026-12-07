@@ -384,6 +384,13 @@ pub fn premium_quote(
     Ok(Some((r, n)))
 }
 
+/// WHMCS-style premium registration total: year 1 at the premium register
+/// price, each extra year at the premium renewal price.
+pub fn premium_registration_total(register: Decimal, renew: Decimal, years: i32) -> Decimal {
+    let y = years.max(1);
+    register + renew * Decimal::from(y - 1)
+}
+
 // ----- per-TLD additional fields -----
 
 #[derive(Debug, Clone, PartialEq, FromRow, Serialize, Deserialize, utoipa::ToSchema)]
@@ -584,6 +591,18 @@ mod tests {
         assert!(premium_quote(&p, "USD", Some(("EUR", "250", "30"))).is_err());
         p.max_price = d("100");
         assert!(premium_quote(&p, "EUR", Some(("EUR", "250", "30"))).is_err());
+        assert_eq!(
+            premium_registration_total(d("275.00"), d("33.00"), 1),
+            d("275.00")
+        );
+        assert_eq!(
+            premium_registration_total(d("275.00"), d("33.00"), 3),
+            d("341.00")
+        );
+        assert_eq!(
+            premium_registration_total(d("275.00"), d("33.00"), 0),
+            d("275.00")
+        );
     }
 
     #[test]

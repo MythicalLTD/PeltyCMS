@@ -42,6 +42,9 @@ async fn notes_fields_and_todos() {
     let nid = r.body["id"].as_str().unwrap().to_string();
     let l = call(&app, "GET", &np, None, &admin.h()).await;
     assert_eq!(l.body["items"][0]["body"], "VIP client");
+    assert_eq!(l.body["items"][0]["sticky"], true);
+    assert!(l.body["items"][0]["pinned_at"].as_str().is_some());
+    // Body-only edits must not clear the pin.
     assert_eq!(
         call(
             &app,
@@ -54,6 +57,9 @@ async fn notes_fields_and_todos() {
         .status,
         StatusCode::OK
     );
+    let after_edit = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(after_edit.body["items"][0]["body"], "VIP");
+    assert_eq!(after_edit.body["items"][0]["sticky"], true);
     assert_eq!(
         call(&app, "DELETE", &format!("{np}/{nid}"), None, &admin.h())
             .await
@@ -333,6 +339,44 @@ async fn notes_fields_and_todos() {
         .unwrap()
         .iter()
         .any(|f| f["id"] == cnp.as_str() && f["show_countries"][0] == "RO"));
+    assert!(listed.body["values"].get(cnp.as_str()).is_none());
+    assert!(listed.body["values"].get(vat.as_str()).is_none());
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/client-fields",
+            Some(json!({
+                "name": "Chain B",
+                "field_type": "text",
+                "show_field_id": typef,
+                "show_field_values": ["NotAnOption"]
+            })),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/admin/client-fields/{typef}"),
+            Some(json!({
+                "name": "Account type",
+                "field_type": "dropdown",
+                "options": ["Personal", "Business"],
+                "show_field_id": vat,
+                "show_field_values": ["RO99"]
+            })),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     // To-dos: staff may manage; customer may not; bad status rejected.
     assert_eq!(
@@ -515,4 +559,196 @@ async fn notes_fields_and_todos() {
         .status,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+}
+
+#[tokio::test]
+async fn pinned_notes_float_to_top_via_pin_endpoint() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let cid = call(&app, "GET", "/api/v1/client/profile", None, &cust.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let np = format!("/api/v1/admin/customers/{cid}/notes");
+
+    let older = call(
+        &app,
+        "POST",
+        &np,
+        Some(json!({"body": "older unpinned"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(older.status, StatusCode::OK, "{:?}", older.body);
+    let older_id = older.body["id"].as_str().unwrap().to_string();
+
+    let newer = call(
+        &app,
+        "POST",
+        &np,
+        Some(json!({"body": "newer unpinned"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(newer.status, StatusCode::OK, "{:?}", newer.body);
+    let newer_id = newer.body["id"].as_str().unwrap().to_string();
+
+    let listed = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(listed.body["items"][0]["id"], newer_id);
+    assert_eq!(listed.body["items"][1]["id"], older_id);
+
+    let pin = call(
+        &app,
+        "PUT",
+        &format!("{np}/{older_id}/pin"),
+        Some(json!({"sticky": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pin.status, StatusCode::OK, "{:?}", pin.body);
+    assert_eq!(pin.body["sticky"], true);
+
+    let pinned_first = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(pinned_first.body["items"][0]["id"], older_id);
+    assert_eq!(pinned_first.body["items"][0]["sticky"], true);
+    assert!(pinned_first.body["items"][0]["pinned_at"]
+        .as_str()
+        .is_some());
+    assert_eq!(pinned_first.body["items"][1]["id"], newer_id);
+    assert_eq!(pinned_first.body["items"][1]["sticky"], false);
+
+    let unpin = call(
+        &app,
+        "PUT",
+        &format!("{np}/{older_id}/pin"),
+        Some(json!({"sticky": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(unpin.status, StatusCode::OK, "{:?}", unpin.body);
+    let restored = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(restored.body["items"][0]["id"], newer_id);
+    assert_eq!(restored.body["items"][1]["sticky"], false);
+    assert!(restored.body["items"][1]["pinned_at"].is_null());
+}
+
+#[tokio::test]
+async fn pinned_notes_float_to_top_via_pin_endpoint() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let cid = call(&app, "GET", "/api/v1/client/profile", None, &cust.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let np = format!("/api/v1/admin/customers/{cid}/notes");
+
+    let older = call(
+        &app,
+        "POST",
+        &np,
+        Some(json!({"body": "older unpinned"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(older.status, StatusCode::OK, "{:?}", older.body);
+    let older_id = older.body["id"].as_str().unwrap().to_string();
+
+    let newer = call(
+        &app,
+        "POST",
+        &np,
+        Some(json!({"body": "newer unpinned"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(newer.status, StatusCode::OK, "{:?}", newer.body);
+    let newer_id = newer.body["id"].as_str().unwrap().to_string();
+
+    let listed = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(listed.body["items"][0]["id"], newer_id);
+    assert_eq!(listed.body["items"][1]["id"], older_id);
+
+    let pin = call(
+        &app,
+        "PUT",
+        &format!("{np}/{older_id}/pin"),
+        Some(json!({"sticky": true})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pin.status, StatusCode::OK, "{:?}", pin.body);
+    assert_eq!(pin.body["sticky"], true);
+
+    let pinned_first = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(pinned_first.body["items"][0]["id"], older_id);
+    assert_eq!(pinned_first.body["items"][0]["sticky"], true);
+    assert!(pinned_first.body["items"][0]["pinned_at"]
+        .as_str()
+        .is_some());
+    assert_eq!(pinned_first.body["items"][1]["id"], newer_id);
+    assert_eq!(pinned_first.body["items"][1]["sticky"], false);
+
+    let unpin = call(
+        &app,
+        "PUT",
+        &format!("{np}/{older_id}/pin"),
+        Some(json!({"sticky": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(unpin.status, StatusCode::OK, "{:?}", unpin.body);
+    let restored = call(&app, "GET", &np, None, &admin.h()).await;
+    assert_eq!(restored.body["items"][0]["id"], newer_id);
+    assert_eq!(restored.body["items"][1]["sticky"], false);
+    assert!(restored.body["items"][1]["pinned_at"].is_null());
+}
+
+#[tokio::test]
+async fn later_pin_ranks_above_earlier_among_sticky_notes() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let cust = sess(&app, &st, "customer").await;
+    let cid = call(&app, "GET", "/api/v1/client/profile", None, &cust.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let np = format!("/api/v1/admin/customers/{cid}/notes");
+    let a = call(&app, "POST", &np, Some(json!({"body": "a"})), &admin.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let b = call(&app, "POST", &np, Some(json!({"body": "b"})), &admin.h())
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for id in [&a, &b] {
+        assert_eq!(
+            call(
+                &app,
+                "PUT",
+                &format!("{np}/{id}/pin"),
+                Some(json!({"sticky": true})),
+                &admin.h()
+            )
+            .await
+            .status,
+            StatusCode::OK
+        );
+    }
+    let items = call(&app, "GET", &np, None, &admin.h()).await.body["items"].clone();
+    assert_eq!(items[0]["id"], b);
+    assert_eq!(items[1]["id"], a);
+    assert!(items[0]["pinned_at"].as_str() >= items[1]["pinned_at"].as_str());
 }

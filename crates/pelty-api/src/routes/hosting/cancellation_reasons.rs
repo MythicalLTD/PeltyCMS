@@ -112,3 +112,24 @@ pub async fn admin_delete(
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+        .route("/admin/cancellation-reasons/{id}/move", post(admin_move))
+    pub sort_order: Option<i32>,
+    if b.label.is_none()
+        && b.requires_note.is_none()
+        && b.enabled.is_none()
+        && b.sort_order.is_none()
+    {
+    cr::patch(
+        id,
+        b.label.as_deref(),
+        b.requires_note,
+        b.enabled,
+        b.sort_order,
+pub struct MoveReason {
+    /// `-1` (up) or `1` (down) in the admin catalog list.
+    pub delta: i32,
+#[utoipa::path(post, path = "/api/v1/admin/cancellation-reasons/{id}/move", request_body = MoveReason, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn admin_move(
+    Json(b): Json<MoveReason>,
+    cr::move_by(&s.pool, id, b.delta).await?;
+        json!({ "delta": b.delta }),

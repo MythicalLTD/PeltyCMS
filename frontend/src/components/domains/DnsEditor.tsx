@@ -81,3 +81,45 @@ export function DnsEditor({ base, disabled }: { base: string; disabled?: boolean
     </form>
   );
 }
+type DnsPayload = {
+  items: DnsRecord[];
+  types?: string[];
+  registrar_supported?: boolean;
+  syncable?: boolean;
+  pushed?: boolean;
+};
+  const { data, error: loadErr } = useQuery({
+    queryKey: key,
+    queryFn: () => api<DnsPayload>(`${base}/dns`),
+    enabled: !disabled,
+    retry: false,
+  const supported = data?.registrar_supported === true || data?.syncable === true;
+    mutationFn: () =>
+      api<DnsPayload>(`${base}/dns`, {
+        method: "PUT",
+        body: {
+          records: rows.map((r) => ({
+            ...r,
+            ttl: Number(r.ttl) || 3600,
+            priority: needsPriority(r.rtype) ? Number(r.priority ?? 10) : null,
+          })),
+        },
+      }),
+    onSuccess: (r) => {
+      qc.setQueryData(key, { ...data, ...r, items: r.items });
+      setRows(r.items);
+      setError(null);
+    },
+    onSuccess: (r) => {
+      qc.setQueryData(key, r);
+      setRows(r.items);
+      setError(null);
+    },
+  const allowAaaa = types.includes("AAAA");
+  const allowCname = types.includes("CNAME");
+      {!supported && <p className="text-sm text-muted-foreground">{t("domains.dns_unsupported")}</p>}
+      {supported && data?.pushed === false && (
+        <p className="text-sm text-muted-foreground">{t("domains.dns_local_only")}</p>
+        {allowAaaa && <Button type="button" variant="outline" disabled={rows.length >= 199} onClick={() => setRows([...rows, { rtype: "AAAA", host: "@", value: "", ttl: 3600 }])}>{t("domains.dns_preset_aaaa")}</Button>}
+        {allowCname && <Button type="button" variant="outline" disabled={rows.length >= 199} onClick={() => setRows([...rows, { rtype: "CNAME", host: "www", value: "", ttl: 3600 }])}>{t("domains.dns_preset_cname")}</Button>}
+        {supported && (

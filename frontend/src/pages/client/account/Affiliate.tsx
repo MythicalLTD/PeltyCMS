@@ -111,3 +111,41 @@ export function ClientAffiliatePage() {
     </div>
   );
 }
+import { referralUrl, type AffiliateDashboard, type AffiliateField, type Commission, type Payout } from "@/lib/p2";
+import { FieldInputs, fieldError } from "@/pages/admin/clients/ClientExtras";
+  const [signupVals, setSignupVals] = useState<Record<string, string>>({});
+  const [editVals, setEditVals] = useState<Record<string, string> | null>(null);
+  const enroll = useMutation({
+    mutationFn: (values: Record<string, string>) => api("/client/affiliate", { method: "POST", body: { values } }),
+    onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: key }); },
+  const saveFields = useMutation({
+    mutationFn: (values: Record<string, string>) => api("/client/affiliate/fields", { method: "PUT", body: { values } }),
+    onSuccess: () => { setError(null); setEditVals(null); toast.success(t("common.saved")); void qc.invalidateQueries({ queryKey: key }); },
+    const fields = (data.fields ?? []) as AffiliateField[];
+    const invalid = fields.some((f) => fieldError(f, signupVals[f.id] ?? "") !== null);
+        <Card><CardContent className="grid gap-4 pt-6">
+          {fields.length > 0 && (
+            <div className="mx-auto w-full max-w-lg grid gap-3">
+              <p className="text-sm text-muted-foreground">{t("affiliate.signup_fields_hint")}</p>
+              <FieldInputs fields={fields} values={signupVals} onChange={setSignupVals} />
+            </div>
+          )}
+          <div className="flex justify-center pb-2">
+            <Button onClick={() => enroll.mutate(signupVals)} disabled={enroll.isPending || invalid}>{t("affiliate.join")}</Button>
+          </div>
+  const fields = data.fields ?? [];
+  const current = editVals ?? data.field_values ?? {};
+  const fieldsInvalid = fields.some((f) => fieldError(f, current[f.id] ?? "") !== null);
+      {fields.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>{t("affiliate.signup_fields")}</CardTitle><CardDescription>{t("affiliate.signup_fields_edit")}</CardDescription></CardHeader>
+          <CardContent className="grid gap-4">
+            <FieldInputs fields={fields} values={current} onChange={setEditVals} />
+            <FormError message={error} />
+            <div className="flex justify-end">
+              <Button disabled={!editVals || fieldsInvalid || saveFields.isPending} onClick={() => editVals && saveFields.mutate(editVals)}>{t("common.save")}</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+        <CardHeader><CardTitle>{t("affiliate.request_payout")}</CardTitle></CardHeader>

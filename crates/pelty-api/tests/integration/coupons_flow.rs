@@ -324,3 +324,16 @@ async fn auto_apply_coupon_discounts_without_code() {
     .await;
     assert_eq!(with_code.status, StatusCode::OK, "{:?}", with_code.body);
 }
+    // Empty products → only global autos; this promo is product-scoped.
+    let empty = call(
+        "/api/v1/client/coupons/auto?currency=EUR",
+    assert_eq!(empty.status, StatusCode::OK);
+    assert!(empty.body.is_null(), "{:?}", empty.body);
+    let other = uuid::Uuid::new_v4();
+    let miss = call(
+        &format!("/api/v1/client/coupons/auto?currency=EUR&products={other}"),
+    assert_eq!(miss.status, StatusCode::OK);
+    assert!(miss.body.is_null(), "scoped promo skips unrelated product");
+        &format!("/api/v1/client/coupons/auto?currency=EUR&products={pid}"),
+        "/api/v1/client/coupons/auto?currency=EUR&products=not-a-uuid",
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);

@@ -5,7 +5,7 @@ use pelty_core::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{FromRow, PgPool};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -17,15 +17,22 @@ fn v() -> AppError {
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct NoteInput {
     pub body: String,
+    /// Create: omit/`null` = unpinned. Update: omit/`null` leaves pin state unchanged.
     #[serde(default)]
+    pub sticky: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct PinNoteInput {
     pub sticky: bool,
 }
 
 pub async fn notes(pool: &PgPool, customer: Uuid) -> AppResult<Value> {
     sqlx::query_scalar(
-        "SELECT COALESCE(json_agg(json_build_object('id', n.id, 'body', n.body, 'sticky', n.sticky, 'created_at', n.created_at,
-                'updated_at', n.updated_at, 'author_id', n.author_id, 'author_email', u.email)
-                ORDER BY n.sticky DESC, n.created_at DESC), '[]'::json)::jsonb
+        "SELECT COALESCE(json_agg(json_build_object('id', n.id, 'body', n.body, 'sticky', n.sticky,
+                'pinned_at', n.pinned_at, 'created_at', n.created_at, 'updated_at', n.updated_at,
+                'author_id', n.author_id, 'author_email', u.email)
+                ORDER BY n.sticky DESC, n.pinned_at DESC NULLS LAST, n.created_at DESC, n.id DESC), '[]'::json)::jsonb
          FROM customer_notes n LEFT JOIN users u ON u.id = n.author_id WHERE n.customer_id = $1",
     )
     .bind(customer)
@@ -49,6 +56,7 @@ pub async fn add_note(
     b: &NoteInput,
 ) -> AppResult<Uuid> {
     let body = note_body(b)?;
+    let sticky = b.sticky.unwrap_or(false);
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customers WHERE id = $1)")
         .bind(customer)
         .fetch_one(pool)
@@ -57,9 +65,17 @@ pub async fn add_note(
     if !exists {
         return Err(AppError::NotFound);
     }
-    sqlx::query_scalar("INSERT INTO customer_notes (customer_id, author_id, body, sticky) VALUES ($1,$2,$3,$4) RETURNING id")
-        .bind(customer).bind(author).bind(body).bind(b.sticky)
-        .fetch_one(pool).await.map_err(db_err)
+    sqlx::query_scalar(
+        "INSERT INTO customer_notes (customer_id, author_id, body, sticky, pinned_at)
+         VALUES ($1,$2,$3,$4, CASE WHEN $4 THEN now() ELSE NULL END) RETURNING id",
+    )
+    .bind(customer)
+    .bind(author)
+    .bind(body)
+    .bind(sticky)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
 }
 
 pub async fn update_note(
@@ -69,9 +85,63 @@ pub async fn update_note(
     b: &NoteInput,
 ) -> AppResult<()> {
     let body = note_body(b)?;
-    let r = sqlx::query("UPDATE customer_notes SET body=$3, sticky=$4, updated_at=now() WHERE id=$1 AND customer_id=$2")
-        .bind(note).bind(customer).bind(body).bind(b.sticky)
-        .execute(pool).await.map_err(db_err)?;
+    let r = match b.sticky {
+        Some(sticky) => sqlx::query(
+            "UPDATE customer_notes SET body=$3, sticky=$4,
+                    pinned_at = CASE
+                        WHEN $4 AND NOT sticky THEN now()
+                        WHEN $4 THEN COALESCE(pinned_at, now())
+                        ELSE NULL
+                    END,
+                    updated_at=now()
+                 WHERE id=$1 AND customer_id=$2",
+        )
+        .bind(note)
+        .bind(customer)
+        .bind(body)
+        .bind(sticky)
+        .execute(pool)
+        .await
+        .map_err(db_err)?,
+        None => sqlx::query(
+            "UPDATE customer_notes SET body=$3, updated_at=now() WHERE id=$1 AND customer_id=$2",
+        )
+        .bind(note)
+        .bind(customer)
+        .bind(body)
+        .execute(pool)
+        .await
+        .map_err(db_err)?,
+    };
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Pin or unpin without rewriting the note body (WHMCS sticky toggle).
+pub async fn set_note_sticky(
+    pool: &PgPool,
+    customer: Uuid,
+    note: Uuid,
+    sticky: bool,
+) -> AppResult<()> {
+    let r = sqlx::query(
+        "UPDATE customer_notes SET sticky=$3,
+            pinned_at = CASE
+                WHEN $3 AND NOT sticky THEN now()
+                WHEN $3 THEN COALESCE(pinned_at, now())
+                ELSE NULL
+            END,
+            updated_at=now()
+         WHERE id=$1 AND customer_id=$2",
+    )
+    .bind(note)
+    .bind(customer)
+    .bind(sticky)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
@@ -301,6 +371,23 @@ fn check_value_req(f: &ClientField, raw: &str, required: bool) -> AppResult<Stri
 const FCOLS: &str = "id, name, description, field_type, options, required, admin_only, sort_order, \
     show_countries, show_field_id, show_field_values, require_countries, require_field_id, require_field_values";
 
+/// Values the client API may expose (peer rules use the full map).
+pub fn client_visible_values(
+    fields: &[ClientField],
+    country: &str,
+    values: &HashMap<Uuid, String>,
+) -> HashMap<Uuid, String> {
+    values
+        .iter()
+        .filter(|(id, _)| {
+            fields
+                .iter()
+                .any(|f| f.id == **id && field_visible(f, country, values))
+        })
+        .map(|(k, v)| (*k, v.clone()))
+        .collect()
+}
+
 pub async fn fields(pool: &PgPool, include_admin_only: bool) -> AppResult<Vec<ClientField>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {FCOLS} FROM client_fields WHERE ($1 OR NOT admin_only) ORDER BY sort_order, name"
@@ -311,29 +398,100 @@ pub async fn fields(pool: &PgPool, include_admin_only: bool) -> AppResult<Vec<Cl
     .map_err(db_err)
 }
 
-async fn peer_field_ok(pool: &PgPool, peer: Option<Uuid>, self_id: Option<Uuid>) -> AppResult<()> {
+async fn field_by_id(pool: &PgPool, id: Uuid) -> AppResult<ClientField> {
+    sqlx::query_as::<_, ClientField>(sqlx::AssertSqlSafe(format!(
+        "SELECT {FCOLS} FROM client_fields WHERE id=$1"
+    )))
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?
+    .ok_or(v())
+}
+
+fn peer_match_values_ok(peer: &ClientField, allowed: &[String]) -> bool {
+    match peer.field_type.as_str() {
+        "dropdown" => allowed.iter().all(|x| peer.options.iter().any(|o| o == x)),
+        "checkbox" => allowed.iter().all(|x| x == "0" || x == "1"),
+        _ => true,
+    }
+}
+
+async fn peer_dep_reaches(pool: &PgPool, start: Uuid, target: Uuid) -> AppResult<bool> {
+    let mut stack = vec![start];
+    let mut seen = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if id == target {
+            return Ok(true);
+        }
+        if !seen.insert(id) {
+            continue;
+        }
+        let f = field_by_id(pool, id).await?;
+        if let Some(p) = f.show_field_id {
+            stack.push(p);
+        }
+        if let Some(p) = f.require_field_id {
+            stack.push(p);
+        }
+    }
+    Ok(false)
+}
+
+async fn peer_field_ok(
+    pool: &PgPool,
+    peer: Option<Uuid>,
+    self_id: Option<Uuid>,
+    match_values: &[String],
+) -> AppResult<()> {
     let Some(peer) = peer else {
         return Ok(());
     };
     if self_id == Some(peer) {
         return Err(v());
     }
-    let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM client_fields WHERE id=$1)")
-        .bind(peer)
-        .fetch_one(pool)
-        .await
-        .map_err(db_err)?;
-    if !ok {
+    let pf = field_by_id(pool, peer).await?;
+    if self_id.is_some_and(|id| pf.show_field_id == Some(id) || pf.require_field_id == Some(id)) {
+        return Err(v());
+    }
+    if let Some(id) = self_id {
+        if peer_dep_reaches(pool, peer, id).await? {
+            return Err(v());
+        }
+    }
+    if !peer_match_values_ok(&pf, match_values) {
         return Err(v());
     }
     Ok(())
 }
 
+/// Drop stored values for fields the client cannot see (country / peer rules).
+pub async fn prune_hidden_values(pool: &PgPool, customer: Uuid) -> AppResult<()> {
+    let fs = fields(pool, false).await?;
+    let country = customer_country(pool, customer).await?;
+    let vals = values(pool, customer).await?;
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    for f in &fs {
+        if field_visible(f, &country, &vals) {
+            continue;
+        }
+        if vals.contains_key(&f.id) {
+            sqlx::query("DELETE FROM customer_field_values WHERE customer_id=$1 AND field_id=$2")
+                .bind(customer)
+                .bind(f.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        }
+    }
+    tx.commit().await.map_err(db_err)
+}
+
 pub async fn create_field(pool: &PgPool, f: &FieldInput) -> AppResult<Uuid> {
     let (opts, show_countries, show_field_values, require_countries, require_field_values) =
         check_field(f)?;
-    peer_field_ok(pool, f.show_field_id, None).await?;
-    peer_field_ok(pool, f.require_field_id, None).await?;
+    peer_field_ok(pool, f.show_field_id, None, &show_field_values).await?;
+    peer_field_ok(pool, f.require_field_id, None, &require_field_values).await?;
     sqlx::query_scalar(
         "INSERT INTO client_fields (
             name, description, field_type, options, required, admin_only, sort_order,
@@ -362,8 +520,8 @@ pub async fn create_field(pool: &PgPool, f: &FieldInput) -> AppResult<Uuid> {
 pub async fn update_field(pool: &PgPool, id: Uuid, f: &FieldInput) -> AppResult<()> {
     let (opts, show_countries, show_field_values, require_countries, require_field_values) =
         check_field(f)?;
-    peer_field_ok(pool, f.show_field_id, Some(id)).await?;
-    peer_field_ok(pool, f.require_field_id, Some(id)).await?;
+    peer_field_ok(pool, f.show_field_id, Some(id), &show_field_values).await?;
+    peer_field_ok(pool, f.require_field_id, Some(id), &require_field_values).await?;
     let r = sqlx::query(
         "UPDATE client_fields SET
             name=$2, description=$3, field_type=$4, options=$5, required=$6, admin_only=$7, sort_order=$8,
@@ -508,6 +666,19 @@ pub async fn set_values(
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
+        }
+    }
+    if !staff {
+        for f in &fs {
+            if field_visible(f, &country, &merged) {
+                continue;
+            }
+            sqlx::query("DELETE FROM customer_field_values WHERE customer_id=$1 AND field_id=$2")
+                .bind(customer)
+                .bind(f.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
         }
     }
     tx.commit().await.map_err(db_err)
@@ -788,6 +959,16 @@ mod tests {
         })
         .is_err());
     }
+    #[test]
+    fn peer_match_values_for_dropdown_and_checkbox() {
+        let mut peer = f("dropdown", false);
+        assert!(peer_match_values_ok(&peer, &["A".into()]));
+        assert!(!peer_match_values_ok(&peer, &["Z".into()]));
+        peer.field_type = "checkbox".into();
+        assert!(peer_match_values_ok(&peer, &["1".into()]));
+        assert!(!peer_match_values_ok(&peer, &["yes".into()]));
+    }
+
     #[test]
     fn conditional_show_and_require() {
         let peer = Uuid::new_v4();

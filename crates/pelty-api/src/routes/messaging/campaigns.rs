@@ -27,6 +27,8 @@ pub fn router() -> Router<AppState> {
             get(detail).put(update).delete(remove),
         )
         .route("/admin/campaigns/{id}/send", post(send))
+        .route("/admin/campaigns/{id}/dry-run", post(dry_run))
+        .route("/admin/campaigns/{id}/progress", get(progress))
         .route("/admin/campaigns/{id}/cancel", post(cancel))
         .route(
             "/admin/campaigns/{id}/schedule",
@@ -34,6 +36,67 @@ pub fn router() -> Router<AppState> {
         )
         .route("/client/marketing", get(my_pref).put(set_pref))
         .route("/unsubscribe/{token}", get(unsub_lookup).post(unsub_apply))
+}
+
+const SAMPLE_N: i64 = 5;
+
+fn sample_json(rows: &[pelty_database::campaigns::SegmentSample]) -> Vec<Value> {
+    rows.iter()
+        .map(|r| {
+            json!({
+                "customer_id": r.customer_id,
+                "email": r.email,
+                "name": format!("{} {}", r.first_name, r.last_name).trim(),
+            })
+        })
+        .collect()
+}
+
+/// Render subject/body with the first sample's merge fields (no send, no footer URL).
+fn render_sample(
+    s: &AppState,
+    subject: &str,
+    body: &str,
+    row: Option<&pelty_database::campaigns::SegmentSample>,
+) -> (String, String) {
+    let (fn_, ln, email, company, city, country) = match row {
+        Some(r) => (
+            r.first_name.as_str(),
+            r.last_name.as_str(),
+            r.email.as_str(),
+            r.company_name.as_str(),
+            r.city.as_str(),
+            r.country.as_str(),
+        ),
+        None => (
+            "Ada",
+            "Lovelace",
+            "ada@example.com",
+            "Analytical Engines",
+            "London",
+            "GB",
+        ),
+    };
+    let name = format!("{fn_} {ln}").trim().to_string();
+    let company_i18n = s.i18n.t(&s.cfg.default_locale, "app.name");
+    let v = crate::mail::vars(&[
+        ("first_name", fn_),
+        ("last_name", ln),
+        ("name", name.as_str()),
+        ("email", email),
+        ("company_name", company),
+        ("city", city),
+        ("country", country),
+        ("company", company_i18n),
+        (
+            "unsubscribe_url",
+            "https://example.invalid/unsubscribe/preview",
+        ),
+    ]);
+    (
+        render(subject, &v, false).replace(['\r', '\n'], " "),
+        render(body, &v, false),
+    )
 }
 
 type Cm = RequirePermission<perms::CampaignsManage>;
@@ -49,9 +112,12 @@ pub async fn preview(
     _p: Cm,
     Json(seg): Json<Segment>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        json!({ "recipients": cp::count_segment(&s.pool, &seg).await? }),
-    ))
+    let recipients = cp::count_segment(&s.pool, &seg).await?;
+    let samples = cp::sample_segment(&s.pool, &seg, SAMPLE_N).await?;
+    Ok(Json(json!({
+        "recipients": recipients,
+        "samples": sample_json(&samples),
+    })))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/campaigns", request_body = CampaignInput, responses((status = 200), (status = 422)))]
@@ -141,6 +207,85 @@ pub async fn send(
     Ok(Json(json!({ "recipients": n })))
 }
 
+/// Count recipients and render a sample message without queueing or sending.
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/{id}/dry-run", responses((status = 200), (status = 404), (status = 409)))]
+pub async fn dry_run(
+    State(s): State<AppState>,
+    _p: Cm,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = cp::get(&s.pool, id).await?;
+    if c.status != "draft" && c.status != "scheduled" {
+        return Err(AppError::Conflict("error.campaign_not_draft").into());
+    }
+    let seg = cp::segment_of(&c);
+    let recipients = cp::count_segment(&s.pool, &seg).await?;
+    let samples = cp::sample_segment(&s.pool, &seg, SAMPLE_N).await?;
+    let (subject, text) = render_sample(&s, &c.subject, &c.body, samples.first());
+    Ok(Json(json!({
+        "dry_run": true,
+        "recipients": recipients,
+        "samples": sample_json(&samples),
+        "subject": subject,
+        "text": text,
+    })))
+}
+
+/// Recipient counters plus the latest `campaign.send` job for live send UX.
+#[utoipa::path(get, path = "/api/v1/admin/campaigns/{id}/progress", responses((status = 200), (status = 404)))]
+pub async fn progress(
+    State(s): State<AppState>,
+    _p: Cm,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let c = cp::get(&s.pool, id).await?;
+    let done = c.sent + c.failed + c.skipped;
+    let percent = if c.total > 0 {
+        ((done as f64 / c.total as f64) * 100.0).round() as i64
+    } else {
+        0
+    };
+    let job =
+        pelty_database::jobs::latest_for_payload_id(&s.pool, JOB_KIND, &id.to_string()).await?;
+    let open_jobs =
+        pelty_database::jobs::open_count_for_payload_id(&s.pool, JOB_KIND, &id.to_string()).await?;
+    let rfc3339 = |t: time::OffsetDateTime| {
+        t.format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default()
+    };
+    // Job's Serialize attrs keep run_at / finished_at as RFC 3339.
+    let job_json = match job {
+        Some(j) => {
+            let v = serde_json::to_value(&j).map_err(AppError::internal)?;
+            Some(json!({
+                "id": v["id"],
+                "status": v["status"],
+                "attempts": v["attempts"],
+                "max_attempts": v["max_attempts"],
+                "last_error": v["last_error"],
+                "result": v["result"],
+                "run_at": v["run_at"],
+                "finished_at": v["finished_at"],
+            }))
+        }
+        None => None,
+    };
+    Ok(Json(json!({
+        "campaign_id": c.id,
+        "status": c.status,
+        "total": c.total,
+        "sent": c.sent,
+        "failed": c.failed,
+        "skipped": c.skipped,
+        "pending": c.pending,
+        "percent": percent,
+        "queued_at": c.queued_at.map(rfc3339),
+        "finished_at": c.finished_at.map(rfc3339),
+        "open_jobs": open_jobs,
+        "job": job_json,
+    })))
+}
+
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ScheduleBody {
     /// RFC 3339 time in the future.
@@ -158,13 +303,7 @@ pub async fn schedule(
     let at =
         time::OffsetDateTime::parse(&b.send_at, &time::format_description::well_known::Rfc3339)
             .map_err(|_| AppError::Validation("error.schedule_in_past"))?;
-    if cp::count_segment(
-        &s.pool,
-        &serde_json::from_value(cp::get(&s.pool, id).await?.segment).unwrap_or_default(),
-    )
-    .await?
-        == 0
-    {
+    if cp::count_segment(&s.pool, &cp::segment_of(&cp::get(&s.pool, id).await?)).await? == 0 {
         return Err(AppError::Conflict("error.campaign_empty").into());
     }
     cp::schedule(&s.pool, id, at).await?;
@@ -368,3 +507,23 @@ pub async fn run_job(s: &AppState, payload: &Value) -> Result<Value, String> {
     enqueue(s, id).await.map_err(|e| e.to_string())?;
     Ok(json!({ "sent": sent, "done": false }))
 }
+use pelty_notifications::template::{render, text_to_html};
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/preview", request_body = Segment, responses((status = 200), (status = 422)))]
+    Ok(Json(json!(cp::preview_segment(&s.pool, &seg).await?)))
+/// Dry-run count for a saved campaign's segment (no queue / no send).
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/{id}/dry-run", responses((status = 200), (status = 404), (status = 422)))]
+    let seg: Segment = serde_json::from_value(c.segment).unwrap_or_default();
+    Ok(Json(json!(cp::preview_segment(&s.pool, &seg).await?)))
+    if cp::count_segment(
+        &serde_json::from_value(cp::get(&s.pool, id).await?.segment).unwrap_or_default(),
+    .await?
+        == 0
+            html: text_to_html(&text),
+use pelty_database::storefront as sf;
+    Ok(Json(
+        json!({ "recipients": cp::count_segment(&s.pool, &seg).await? }),
+    ))
+        .or(sf::cart_recovery_unsubscribe(&s.pool, token, false).await?);
+    let e = e.ok_or(AppError::NotFound)?;
+        .or(sf::cart_recovery_unsubscribe(&s.pool, token, true).await?);
+    let e = e.ok_or(AppError::NotFound)?;

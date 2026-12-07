@@ -597,6 +597,17 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_id_protection<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        Box::pin(async move {
+            match optional(
+                self.op("get_id_protection", json!({ "domain": domain }))
+                    .await,
+            )? {
+                Some(v) => Ok(v),
+                None => Err(registrar::RegistrarError::Unsupported),
+            }
+        })
+    }
     fn replace_dns<'a>(
         &'a self,
         domain: &'a str,
@@ -638,6 +649,32 @@ impl RegistrarModule for WasmRegistrar {
             )
         })
     }
+    fn get_dnssec<'a>(
+        &'a self,
+        domain: &'a str,
+    ) -> BoxFuture<'a, RegistrarResult<registrar::DnssecInfo>> {
+        Box::pin(async move {
+            match optional(self.op("get_dnssec", json!({ "domain": domain })).await)? {
+                Some(v) => Ok(v),
+                None => Err(registrar::RegistrarError::Unsupported),
+            }
+        })
+    }
+    fn replace_ds<'a>(
+        &'a self,
+        domain: &'a str,
+        records: &'a [registrar::DsRecord],
+    ) -> BoxFuture<'a, RegistrarResult<()>> {
+        Box::pin(async move {
+            optional_unit(
+                self.op(
+                    "replace_ds",
+                    json!({ "domain": domain, "records": records }),
+                )
+                .await,
+            )
+        })
+    }
 }
 
 /// Optional registrar ops: older addons answer "unknown op" (= unsupported).
@@ -674,3 +711,24 @@ pub fn register_registrar(
     reg.register_dyn(Arc::new(r));
     Ok(id)
 }
+    fn get_contact_verification<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<registrar::ContactVerification>> {
+            match optional(
+                self.op("get_contact_verification", json!({ "domain": domain }))
+            )? {
+    fn resend_contact_verification<'a>(
+                self.op("resend_contact_verification", json!({ "domain": domain }))
+    fn confirm_contact_verification<'a>(
+                self.op("confirm_contact_verification", json!({ "domain": domain }))
+    fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<registrar::EppMessage>>> {
+        // `null` = empty queue; unknown op = unsupported (older addons).
+            match self.op("poll_message", json!({})).await {
+                Ok(v) if v.is_null() => Ok(None),
+                Ok(v) => serde_json::from_value(v).map(Some).map_err(|e| {
+                    registrar::RegistrarError::Remote(format!("addon: bad reply {e}"))
+                }),
+    fn ack_message<'a>(&'a self, msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
+            async move { optional_unit(self.op("ack_message", json!({ "msg_id": msg_id })).await) },
+    fn get_transfer_status<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<registrar::TransferStatus>> {
+                self.op("get_transfer_status", json!({ "domain": domain }))

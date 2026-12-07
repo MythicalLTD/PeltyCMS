@@ -156,4 +156,9 @@ impl InvoiceService {
     ) -> AppResult<Option<Applied>> {
         invoices::apply_by_ref(&self.pool, gateway, provider_ref).await
     }
+
+    /// Same as [`invoices::payment_target_ids`].
+    pub async fn payment_target_ids(&self, payment_id: Uuid) -> AppResult<Vec<Uuid>> {
+        invoices::payment_target_ids(&self.pool, payment_id).await
+    }
 }

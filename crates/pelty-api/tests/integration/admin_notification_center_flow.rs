@@ -209,3 +209,36 @@ async fn feed_badges_and_mark_read() {
     assert_eq!(kind_only.body["badges"]["orders"], 0);
     assert!(kind_only.body["badges"]["tickets"].as_i64().unwrap() >= 1);
 }
+async fn feed_kind_and_unread_filters() {
+        Some(json!({"currency": "EUR", "items": [{"product_id": pid, "cycle": "monthly", "config": {oid: ch[0]}}]})),
+        "UPDATE customers SET first_name = 'Ada', last_name = 'Lovelace', organization = 'Analytical Engines'
+         WHERE id = $1",
+         VALUES ($1, $2, '00000000-0000-0000-0002-000000000001', 'Filter me', 'open')",
+    let tickets = call(
+        "/api/v1/admin/notification-center?kind=ticket&limit=40",
+    assert_eq!(tickets.status, StatusCode::OK, "{:?}", tickets.body);
+    let items = tickets.body["items"].as_array().unwrap();
+    assert!(!items.is_empty());
+    assert!(items.iter().all(|i| i["kind"] == "ticket"));
+    assert!(
+            .any(|i| i["summary"].as_str() == Some("Ada Lovelace")),
+        "expected customer name in summary: {:?}",
+    let bad = call(
+        "/api/v1/admin/notification-center?kind=invoice",
+        bad.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        bad.body
+    // Mark the order read, then unread=true should hide it while tickets remain.
+    let marked = call(
+        Some(json!({"kind": "order", "entity_id": order_id})),
+    assert_eq!(marked.status, StatusCode::OK, "{:?}", marked.body);
+    let unread = call(
+        "/api/v1/admin/notification-center?unread=true&limit=80",
+    assert_eq!(unread.status, StatusCode::OK, "{:?}", unread.body);
+    let unread_items = unread.body["items"].as_array().unwrap();
+    assert!(unread_items.iter().all(|i| i["unread"] == true));
+    assert!(unread_items.iter().all(|i| i["entity_id"] != order_id));
+    assert!(unread_items
+        .iter()
+        .any(|i| i["entity_id"] == ticket_id.to_string()));
