@@ -22,6 +22,14 @@ Clients can sign in to their panel from the service page with a one-time token (
 - **cPanel / WHM** creates a real session token via the API.
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
 
+### Softaculous / Installatron (cPanel)
+
+WHMCS Extended-style one-click installers on **cPanel / WHM** products:
+
+- Product fields: `auto_installer` (`none`, `softaculous`, `installatron`, or `both`), `installer_enabled` (checkbox), optional `installer_apps` allowlist, and optional `installer_default_app` for a Site Software deep-link.
+- Client actions **Softaculous** / **Installatron** open a WHM `create_user_session` deep-link (`app=Softaculous` / `Installatron`, overridable on the server).
+- Optional server fields `softaculous_url` + API key/pass (Softaculous Remote) and/or `installatron_url` + `installatron_key` enable **vendor catalog sync** of installer apps (`POST /api/v1/admin/servers/{id}/vendor-catalog/sync`).
+
 ## Custom-field kit
 
 Every product and game store package has **Checkout fields** (Admin → Products → a product → **Checkout fields**, or Game servers → **Store packages** → **Checkout fields**). The same kit feeds the checkout form, the provisioning module and in-game delivery commands.

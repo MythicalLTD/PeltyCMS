@@ -54,10 +54,6 @@
 	path = extensions/addons/prov-convoy
 	url = https://github.com/PeltyCMS/addon-provisioning-convoy.git
 	branch = main
-[submodule "extensions/addons/prov-cpanel"]
-	path = extensions/addons/prov-cpanel
-	url = https://github.com/PeltyCMS/addon-provisioning-cpanel.git
-	branch = main
 [submodule "extensions/addons/prov-cyberpanel"]
 	path = extensions/addons/prov-cyberpanel
 	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
