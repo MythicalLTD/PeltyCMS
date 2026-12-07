@@ -12,8 +12,9 @@ Resellers who sell domains next to hosting and need automated register / renew.
 
 - Availability checks against the official **CentralNic Reseller** API
 - Register, renew and transfer domains from Pelty orders
-- Nameserver and contact updates where the API allows
-- TLD costs sync into Pelty pricing
+- Nameserver updates (`ModifyDomain` nameserver0–4)
+- KeyDNS zone get/replace (`QueryDNSZoneRRList` / `ModifyDNSZone`)
+- DNSSEC via KeyDNS `signed=1|0`; disable also sends `DNSSECDELALL=1`
 - Sandboxed WASM registrar — credentials stay in the panel
 
 ## How it works
