@@ -206,7 +206,7 @@ async fn tax_rules_vat_reverse_charge_exempt_inclusive_and_compound() {
     );
 
     // Staff-set exemption.
-    let (_d, ex) = customer(&app, &st, json!({"country": "RO"})).await;
+    let (ex_sess, ex) = customer(&app, &st, json!({"country": "RO"})).await;
     let r = call(
         &app,
         "PATCH",
@@ -239,16 +239,25 @@ async fn tax_rules_vat_reverse_charge_exempt_inclusive_and_compound() {
         "{:?}",
         ws.body["customer"]
     );
+    let prof = call(&app, "GET", "/api/v1/client/profile", None, &ex_sess.h()).await;
     assert_eq!(
-        n(&invoice(
-            &app,
-            &admin,
-            &ex,
-            json!([{"description": "VPS", "quantity": "1", "unit_price": "100.00"}])
-        )
-        .await["tax_total"]),
-        "0"
+        (prof.status, prof.body["tax_exempt"].as_bool()),
+        (StatusCode::OK, Some(true)),
+        "{:?}",
+        prof.body
     );
+    let inv_ex = invoice(
+        &app,
+        &admin,
+        &ex,
+        json!([{"description": "VPS", "quantity": "1", "unit_price": "100.00"}]),
+    )
+    .await;
+    assert_eq!(
+        inv_ex["customer_snapshot"]["tax_exempt"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(n(&inv_ex["tax_total"]), "0");
 
     // Region tier wins over country tier; compound QST on net + GST.
     let (_e, qc) = customer(&app, &st, json!({"country": "CA", "region": "qc"})).await;

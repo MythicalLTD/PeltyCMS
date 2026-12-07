@@ -29,4 +29,9 @@ describe("invoice tax display", () => {
     render(<I18nProvider><InvoiceLines d={d} /></I18nProvider>);
     expect(screen.getByTestId("tax-notes").textContent).toContain("DE123456789");
   });
+  it("shows the tax-exempt notice when frozen on the customer snapshot", () => {
+    const d = { ...base, invoice: { ...base.invoice, tax_total: "0", customer_snapshot: { tax_exempt: true } } };
+    render(<I18nProvider><InvoiceLines d={d} /></I18nProvider>);
+    expect(screen.getByTestId("tax-notes").textContent).toMatch(/tax exempt/i);
+  });
 });
