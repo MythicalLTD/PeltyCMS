@@ -1,5 +1,4 @@
 //! Durable successful client sign-ins (WHMCS Login History parity).
-use crate::clients::customers;
 use crate::db_err;
 use pelty_core::AppResult;
 use serde::Serialize;
@@ -25,7 +24,12 @@ fn clip_ua(ua: Option<&str>) -> Option<String> {
 }
 
 async fn customer_for_login(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Uuid>> {
-    if let Some(id) = sqlx::query_scalar::<_, Uuid>(
+    // Only record against an existing owner/sub-account profile. Never
+    // lazy-create via `customers::id_for_user`: a SAML login can map IdP groups
+    // onto an admin-created customer that shares the email but has no
+    // `owner_user_id` yet; creating a second row would leave that mapping on
+    // the wrong customer.
+    sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM (
              SELECT id FROM customers WHERE owner_user_id = $1
              UNION ALL
@@ -35,26 +39,7 @@ async fn customer_for_login(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Uu
     .bind(user_id)
     .fetch_optional(pool)
     .await
-    .map_err(db_err)?
-    {
-        return Ok(Some(id));
-    }
-    // Staff never get a lazy client profile from a sign-in.
-    let staff: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1 FROM user_roles ur
-             JOIN roles r ON r.id = ur.role_id
-             WHERE ur.user_id = $1 AND r.name <> 'customer'
-         )",
-    )
-    .bind(user_id)
-    .fetch_one(pool)
-    .await
-    .map_err(db_err)?;
-    if staff {
-        return Ok(None);
-    }
-    Ok(Some(customers::id_for_user(pool, user_id).await?))
+    .map_err(db_err)
 }
 
 /// Record a successful sign-in when the user belongs to a customer account
