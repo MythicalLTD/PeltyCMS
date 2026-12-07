@@ -144,3 +144,24 @@ pub async fn after_payment(s: &AppState, invoice_id: Uuid) {
         Err(e) => tracing::error!(error = %e, %invoice_id, "overdue unsuspend failed"),
     }
 }
+//! mails reminders / suspension notices, queues panel actions and emits events.
+            "invoice_reminder",
+        s.emit(DomainEvent::new("invoice.overdue", json!({ "invoice_id": m.invoice_id, "customer_id": m.customer_id, "days_overdue": m.days_overdue })));
+        s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": f.fee_invoice_id, "customer_id": f.customer_id, "late_fee_for": f.invoice_id })));
+        let svc = pelty_database::services::get(&s.pool, x.service_id)
+            .await?
+            .map(|v| v.product_name)
+            .unwrap_or_default();
+        let link = format!("{}/invoices/{}", s.cfg.public_url, x.invoice_id);
+        let reason = s
+            .i18n
+            .t(&s.cfg.default_locale, "overdue.reason")
+            .to_string();
+            x.customer_id,
+            "service_suspended",
+            &[("service", &svc), ("reason", &reason), ("link", &link)],
+        let _ = crate::sms::notify_customer(
+            x.customer_id,
+            "service_suspended",
+            &[("service", &svc), ("reason", &reason), ("link", &link)],
+        .await;

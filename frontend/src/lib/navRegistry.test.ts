@@ -86,3 +86,4 @@ describe("palette helpers", () => {
     expect(hitHref("admin", "invoices", { id: "a" })).toBe("/admin/invoices/a");
   });
 });
+    const old = ["users", "staff", "campaigns", "customers", "client-groups", "products", "orders", "invoices", "billing-tools", "gift-cards", "transactions", "domains", "billable-items", "bundles", "usage-metrics", "currencies", "legal-entities", "tickets", "live-chat", "coupons", "order-forms", "quotes", "affiliates", "downloads", "servers", "module-queue", "module-log", "cancellations", "services", "jobs", "audit", "website", "extensions", "themes", "gateways", "tax", "overdue", "email-templates", "content", "sessions", "general-settings", "mail-settings", "sms-settings", "reports", "gdpr", "fraud", "security", "oauth-clients", "api-keys", "network-status", "system-health", "my-notes", "calendar", "login-history", "backups", "csv-import", "notifications", "todos", "client-fields"];

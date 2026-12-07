@@ -166,6 +166,7 @@ mod service_changes_flow;
 mod service_suspend_email_flow;
 mod setup_wizard_flow;
 mod site_flow;
+mod sms_settings_flow;
 mod smtp_settings_flow;
 mod ssl_flow;
 mod sso_flow;

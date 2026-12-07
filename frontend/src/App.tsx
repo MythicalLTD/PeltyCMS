@@ -101,6 +101,7 @@ const AdminTicketPage = lazy(() => import("@/pages/admin/support/Tickets").then(
 const AdminSupportSettingsPage = lazy(() => import("@/pages/admin/support/SupportSettings").then((m) => ({ default: m.AdminSupportSettingsPage })));
 const AdminJobsPage = lazy(() => import("@/pages/admin/billing/Billing").then((m) => ({ default: m.AdminJobsPage })));
 const AdminMailSettingsPage = lazy(() => import("@/pages/admin/messaging/MailSettings").then((m) => ({ default: m.AdminMailSettingsPage })));
+const AdminSmsSettingsPage = lazy(() => import("@/pages/admin/messaging/SmsSettings").then((m) => ({ default: m.AdminSmsSettingsPage })));
 const AdminTranslationsPage = lazy(() => import("@/pages/admin/settings/Translations").then((m) => ({ default: m.AdminTranslationsPage })));
 const AdminSystemHealthPage = lazy(() => import("@/pages/admin/ops/AdminTools").then((m) => ({ default: m.AdminSystemHealthPage })));
 const AdminClientSummaryPage = lazy(() => import("@/pages/admin/clients/ClientSummary").then((m) => ({ default: m.AdminClientSummaryPage })));
@@ -386,6 +387,7 @@ export function App() {
         <Route path="gdpr" element={<AdminGdprPage />} />
         <Route path="reports" element={<AdminReportsPage />} />
         <Route path="mail-settings" element={<AdminMailSettingsPage />} />
+        <Route path="sms-settings" element={<AdminSmsSettingsPage />} />
         <Route path="sessions" element={<SessionsPage />} />
         <Route path="api-keys" element={<AdminApiKeysPage />} />
         <Route path="webhooks" element={<AdminWebhooksPage />} />

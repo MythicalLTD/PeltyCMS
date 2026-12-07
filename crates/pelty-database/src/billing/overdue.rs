@@ -454,6 +454,23 @@ pub async fn recipient(
     .map_err(db_err)
 }
 
+/// (phone, display name, preferred locale) when the customer has a phone number.
+pub async fn sms_recipient(
+    pool: &PgPool,
+    customer_id: Uuid,
+) -> AppResult<Option<(String, String, Option<String>)>> {
+    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT trim(c.phone), COALESCE(NULLIF(trim(c.first_name || ' ' || c.last_name), ''), c.email::text), u.locale
+         FROM customers c LEFT JOIN users u ON u.id = c.owner_user_id
+         WHERE c.id = $1 AND length(trim(c.phone)) >= 6",
+    )
+    .bind(customer_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(row)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

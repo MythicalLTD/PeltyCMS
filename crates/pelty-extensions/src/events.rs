@@ -352,3 +352,9 @@ mod tests {
         }
     }
 }
+    domain("invoice.created", "An invoice was issued (order, renewal, late fee, debit note, project or billable items).", &[f("invoice_id", "uuid", "Invoice"), o("customer_id", "uuid", "Customer"), o("service_id", "uuid", "Renewed service"), o("renewal", "bool", "Renewal invoice"), o("on_demand", "bool", "Renewal requested early by the client"), o("late_fee_for", "uuid", "Overdue invoice the fee is for"), o("debit_for", "uuid", "Invoice the debit note corrects"), o("number", "string", "Invoice number"), o("project_id", "uuid", "Project"), o("billable", "bool", "From billable items")]),
+    domain("invoice.overdue", "Daily reminder: an invoice is past due.", &[f("invoice_id", "uuid", "Invoice"), f("customer_id", "uuid", "Customer"), f("days_overdue", "int", "Days past due")]),
+    domain("service.cancellation_requested", "A client asked to cancel a service.", &[f("service_id", "uuid", "Service"), f("request_id", "uuid", "Cancellation request"), f("kind", "string", "`immediate` or `end_of_period`"), o("reason", "string", "Reason given")]),
+    domain("sms.sent", "A customer SMS was delivered (invoice due / suspend alerts).", &[f("template", "string", "Template name"), f("to", "string", "E.164 phone"), f("provider", "string", "SMS provider used")]),
+    domain("quote.accepted", "The customer accepted a quote (an invoice is issued).", &[f("quote_id", "uuid", "Quote"), f("customer_id", "uuid", "Customer"), o("invoice_id", "uuid", "Invoice issued for it")]),
+    pre("service.before_cancellation_request", "Before a client's cancellation request is recorded. Cancel to refuse (e.g. a retention flow); kind and reason may be rewritten.", &[f("service_id", "uuid", "Service"), f("kind", "string", "`immediate` or `end_of_period` (modifiable)"), f("reason", "string", "Reason (modifiable)"), f("user_id", "uuid", "Requesting user")], &[("kind", "`immediate` or `end_of_period`"), ("reason", "String of at most 2000 bytes")]),

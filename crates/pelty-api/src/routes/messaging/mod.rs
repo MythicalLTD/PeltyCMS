@@ -12,3 +12,5 @@ pub mod mail_providers;
 pub mod smtp;
 pub mod webhook_endpoints;
 pub mod webhooks;
+//! Messaging HTTP routes: email templates and log, SMTP, SMS, campaigns, link tracking, webhook endpoints and inbound webhooks.
+pub mod sms_settings;
