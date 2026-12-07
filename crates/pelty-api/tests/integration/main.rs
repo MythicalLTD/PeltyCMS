@@ -69,6 +69,7 @@ mod client_group_rules_flow;
 mod client_groups_flow;
 mod client_search_flow;
 mod config_options_flow;
+mod client_announcements_flow;
 mod content_flow;
 mod coupons_flow;
 mod creator_codes_flow;
