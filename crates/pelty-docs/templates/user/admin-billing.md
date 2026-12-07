@@ -36,7 +36,7 @@ Invoices are created for new orders and, by the daily `billing.recurring` task, 
 
 ## Overdue invoices and dunning
 
-The daily `billing.overdue` task sends overdue reminders, suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. The daily `billing.autopay` task charges due invoices to the client's default saved payment method, retries on the configured schedule and mails a dunning notice after each failed attempt.
+The daily `billing.overdue` task sends first, second and third overdue notices (WHMCS Reminder settings parity: days after due, 0 = off; each notice uses its own email template), suspends services and queues the panel actions, following the rules in Admin → Billing → **Overdue**. Pre-due unpaid reminders are configured under Admin → Billing → **Billing tools** → Payment reminders. The daily `billing.autopay` task charges due invoices to the client's default saved payment method, retries on the configured schedule and mails a dunning notice after each failed attempt.
 
 ## Quote expiry reminders
 

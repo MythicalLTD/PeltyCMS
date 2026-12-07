@@ -363,3 +363,5 @@ function ReminderPreviewCard({ preview, grouped, loading }: { preview?: Reminder
             </ul>
           </div>
         ))}
+  notice: number;
+                    <span className="text-muted-foreground">{noticeLabel((r.notice || 1) as 1 | 2 | 3)}: {t("admin.overdue.schedule_day", { days: r.threshold_days })}</span>

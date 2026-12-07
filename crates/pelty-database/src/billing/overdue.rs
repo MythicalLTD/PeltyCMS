@@ -946,3 +946,23 @@ pub async fn preview_reminders(
         .rows_affected()
     let amount = late_fee(cfg, balance, exp);
         "UPDATE overdue_actions SET ref_id = $2 WHERE invoice_id = $1 AND action = 'late_fee'",
+    let notices = cfg.notices();
+    if !cfg.enabled || notices.is_empty() {
+            for (notice, threshold) in &notices {
+                if i64::from(*threshold) > days {
+                let key = (*id, *threshold);
+                    threshold_days: *threshold,
+                    notice: *notice,
+            for (notice, threshold) in cfg.notices() {
+                if mark(pool, id, &format!("reminder:{threshold}"), None).await? {
+                    report.reminders.push(Reminder {
+                        invoice_id: id,
+                        customer_id,
+                        number: number.clone(),
+                        balance,
+                        currency: currency.clone(),
+                        due_date: due,
+                        days_overdue: days,
+                        notice,
+                        threshold_days: threshold,
+                    });
