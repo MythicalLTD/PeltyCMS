@@ -364,7 +364,9 @@ mod step_up_tests {
         ));
         assert!(!password_expired(None, 90, now));
         assert!(force_password_change_allowed("/api/v1/auth/me"));
-        assert!(force_password_change_allowed("/api/v1/auth/password/change"));
+        assert!(force_password_change_allowed(
+            "/api/v1/auth/password/change"
+        ));
         assert!(force_password_change_allowed("/api/v1/client/access"));
         assert!(!force_password_change_allowed("/api/v1/client/invoices"));
         assert!(!force_password_change_allowed("/api/v1/admin/users"));

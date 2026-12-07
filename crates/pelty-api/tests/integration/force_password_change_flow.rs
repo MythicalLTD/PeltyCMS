@@ -31,14 +31,7 @@ async fn admin_force_password_change_gates_until_changed() {
     assert_eq!(me.status, StatusCode::OK, "{:?}", me.body);
     assert_eq!(me.body["must_change_password"], true);
 
-    let blocked = call(
-        &app,
-        "GET",
-        "/api/v1/client/invoices",
-        None,
-        &cust.h(),
-    )
-    .await;
+    let blocked = call(&app, "GET", "/api/v1/client/invoices", None, &cust.h()).await;
     assert_eq!(blocked.status, StatusCode::FORBIDDEN, "{:?}", blocked.body);
     assert_eq!(
         blocked.body["error"]["code"],
@@ -78,14 +71,7 @@ async fn admin_force_password_change_gates_until_changed() {
     assert_eq!(me.status, StatusCode::OK, "{:?}", me.body);
     assert_eq!(me.body["must_change_password"], false);
 
-    let invoices = call(
-        &app,
-        "GET",
-        "/api/v1/client/invoices",
-        None,
-        &cust.h(),
-    )
-    .await;
+    let invoices = call(&app, "GET", "/api/v1/client/invoices", None, &cust.h()).await;
     assert_eq!(invoices.status, StatusCode::OK, "{:?}", invoices.body);
 }
 
@@ -113,11 +99,10 @@ async fn customer_force_password_change_endpoint() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
 
-    let forced: bool =
-        sqlx::query_scalar("SELECT force_password_change FROM users WHERE id = $1")
-            .bind(uid)
-            .fetch_one(&st.pool)
-            .await
-            .unwrap();
+    let forced: bool = sqlx::query_scalar("SELECT force_password_change FROM users WHERE id = $1")
+        .bind(uid)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
     assert!(forced);
 }
