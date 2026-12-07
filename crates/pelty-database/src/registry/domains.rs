@@ -1593,3 +1593,36 @@ pub fn period_ends(expires_on: Date, grace_days: i32, redemption_days: i32) -> (
             (date!(2026 - 01 - 11), date!(2026 - 01 - 31))
             period_ends(exp, 0, 30),
             (date!(2026 - 01 - 01), date!(2026 - 01 - 31))
+    /// Inbound transfer poll: `pending` | `completed` | `failed` (null when N/A).
+    pub transfer_status: Option<String>,
+    pub transfer_status_detail: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option", default)]
+    pub transfer_status_checked_at: Option<OffsetDateTime>,
+    premium, premium_renew_price, extra_fields, transfer_status, transfer_status_detail, transfer_status_checked_at";
+        "UPDATE domains SET status = 'active', registered_on = $2, expires_on = $3, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = COALESCE(transfer_status, 'completed'), transfer_status_checked_at = COALESCE(transfer_status_checked_at, now()), \
+         updated_at = now() WHERE id = $1",
+/// Mark an inbound transfer as accepted by the registrar and awaiting completion.
+pub async fn mark_transferring(pool: &PgPool, id: Uuid, expires_on: Date) -> AppResult<()> {
+        "UPDATE domains SET status = 'transferring', expires_on = $2, last_error = NULL, auth_code_sealed = NULL, \
+         transfer_status = 'pending', transfer_status_detail = NULL, transfer_status_checked_at = now(), updated_at = now() WHERE id = $1",
+/// Persist the latest registrar transfer poll (and optional domain status).
+pub async fn set_transfer_status(
+    status: &str,
+    detail: Option<&str>,
+    domain_status: Option<&str>,
+        "UPDATE domains SET transfer_status = $2, transfer_status_detail = left($3, 500), transfer_status_checked_at = now(), \
+         status = COALESCE($4, status), last_error = CASE WHEN $2 = 'failed' THEN left(COALESCE($3, last_error), 500) ELSE last_error END, \
+         updated_at = now() WHERE id = $1",
+    .bind(detail)
+    .bind(domain_status)
+/// Domains stuck in `transferring`, oldest poll first.
+pub async fn transferring_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Domain>> {
+        "SELECT {COLS} FROM domains WHERE status = 'transferring' \
+         ORDER BY transfer_status_checked_at NULLS FIRST, created_at LIMIT $1"
+        "UPDATE domains SET last_error = left($2, 500), status = CASE WHEN $3 THEN 'failed' ELSE status END, \
+         transfer_status = CASE WHEN $3 AND kind = 'transfer' THEN 'failed' ELSE transfer_status END, \
+         transfer_status_detail = CASE WHEN $3 AND kind = 'transfer' THEN left($2, 500) ELSE transfer_status_detail END, \
+         transfer_status_checked_at = CASE WHEN $3 AND kind = 'transfer' THEN now() ELSE transfer_status_checked_at END, \
+         updated_at = now() WHERE id = $1",
+    .bind(fatal)

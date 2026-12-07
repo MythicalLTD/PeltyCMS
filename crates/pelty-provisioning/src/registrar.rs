@@ -403,3 +403,14 @@ pub struct EppMessage {
     fn poll_message<'a>(&'a self) -> BoxFuture<'a, RegistrarResult<Option<EppMessage>>> {
     /// Acknowledge (dequeue) a previously polled EPP message by id.
     fn ack_message<'a>(&'a self, _msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
+/// Inbound transfer progress as reported by a registrar.
+pub struct TransferStatus {
+    /// `pending`, `completed`, or `failed`.
+    /// Optional registrar message (rejection reason, FOA waiting, …).
+    pub detail: Option<String>,
+    /// ISO date `YYYY-MM-DD` once the transfer has completed.
+    pub expires_on: Option<String>,
+    /// Poll an inbound transfer. Default: unsupported (caller treats a
+    /// successful `transfer` as completed immediately).
+    fn get_transfer_status<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<TransferStatus>> {

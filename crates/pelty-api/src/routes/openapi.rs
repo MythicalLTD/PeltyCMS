@@ -1588,3 +1588,5 @@ mod coverage {
         super::catalog::stock_alerts_get,
         super::catalog::stock_alerts_put,
         pelty_database::catalog::StockAlertSettings,
+        super::domains::client_transfer_status,
+        super::domains::admin_transfer_status,

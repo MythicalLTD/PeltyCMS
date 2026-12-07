@@ -342,3 +342,5 @@ pub fn call_registrar(
         "ack_message" => {
             let msg_id = s("msg_id");
                 m.ack_message(&msg_id).await.map(|_| Value::Null).map_err(e)
+        "get_transfer_status" => block_on(Box::pin(async move {
+            m.get_transfer_status(d).await.map(|r| json!(r)).map_err(e)

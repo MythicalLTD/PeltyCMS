@@ -718,3 +718,6 @@ pub fn register_registrar(
                 }),
     fn ack_message<'a>(&'a self, msg_id: &'a str) -> BoxFuture<'a, RegistrarResult<()>> {
             async move { optional_unit(self.op("ack_message", json!({ "msg_id": msg_id })).await) },
+    fn get_transfer_status<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<registrar::TransferStatus>> {
+                self.op("get_transfer_status", json!({ "domain": domain }))

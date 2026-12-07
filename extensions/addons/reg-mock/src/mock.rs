@@ -625,3 +625,52 @@ fn blank_entry(expires_on: &str, nameservers: Vec<String>, contact: Contact) -> 
             format!("MOCK-{}", {
                 // next_msg was advanced by register+enqueue above
                 3
+    Contact, PremiumQuote, RegistrarError, RegistrarModule, RegistrarResult, RemoteDomain, TldCost,
+    TransferStatus,
+    /// Forced inbound-transfer poll result (`pending` / `failed` / empty = complete).
+    transfer_poll: String,
+    /// Test hook: force the next `get_transfer_status` result (`pending` /
+    /// `failed`, or empty to complete the transfer).
+    pub fn set_transfer_poll(&self, domain: &str, poll: &str) {
+                e.transfer_poll = poll.into();
+                    transfer_poll: String::new(),
+            // Label prefixes drive async poll outcomes for tests:
+            // `xfer-pending-*` stays pending; `xfer-fail-*` fails on poll.
+            let poll = if domain.starts_with("xfer-pending") {
+                "pending"
+            } else if domain.starts_with("xfer-fail") {
+                "failed"
+            } else {
+                ""
+                    status: "transferring".into(),
+                    transfer_poll: poll.into(),
+    fn get_transfer_status<'a>(
+    ) -> BoxFuture<'a, RegistrarResult<TransferStatus>> {
+        self.log(format!("transfer_status {domain}"));
+            match e.transfer_poll.as_str() {
+                "pending" => Ok(TransferStatus {
+                    status: "pending".into(),
+                    detail: Some("awaiting losing registrar approval".into()),
+                    expires_on: None,
+                }),
+                "failed" => Ok(TransferStatus {
+                    status: "failed".into(),
+                    detail: Some("transfer rejected by losing registrar".into()),
+                    expires_on: None,
+                }),
+                _ => {
+                    e.status = "active".into();
+                    e.transfer_poll.clear();
+                    Ok(TransferStatus {
+                        status: "completed".into(),
+                        detail: None,
+                        expires_on: Some(e.expires_on.clone()),
+                    })
+        m.transfer("move.com", "GOOD", "2028-01-01").await.unwrap();
+            m.get_transfer_status("move.com").await.unwrap().status,
+            "completed"
+        m.transfer("xfer-pending.com", "GOOD", "2028-01-01")
+            m.get_transfer_status("xfer-pending.com")
+        m.set_transfer_poll("xfer-pending.com", "");
+            m.get_transfer_status("xfer-pending.com")
+            "completed"

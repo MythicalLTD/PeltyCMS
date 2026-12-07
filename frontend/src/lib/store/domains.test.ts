@@ -72,3 +72,8 @@ describe("premium + extra fields", () => {
     expect(parseTldRowKey(":EUR")).toBeNull();
   });
 });
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, showTransferStatus, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+    expect(statusVariant("transferring")).toBe("outline");
+    expect(statusVariant("completed")).toBe("default");
+    expect(showTransferStatus({ kind: "transfer", status: "transferring", transfer_status: "pending" })).toBe(true);
+    expect(showTransferStatus({ kind: "register", status: "active", transfer_status: null })).toBe(false);

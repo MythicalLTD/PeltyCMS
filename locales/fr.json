@@ -7225,5 +7225,18 @@
   "auth.verify.gate_help": "Ouvrez le lien reçu par e-mail, ou renvoyez-le ci-dessous. Les commandes et nouveaux tickets restent bloqués tant que l’adresse n’est pas confirmée.",
   "error.email_verification_required": "Confirmez votre e-mail avant de commander ou d’ouvrir un ticket",
   "admin.users.unverified": "E-mail non vérifié",
-  "admin.users.marked_verified": "E-mail marqué comme vérifié"
+  "admin.users.marked_verified": "E-mail marqué comme vérifié",
+  "domains.transfer_status_title": "Statut du transfert",
+  "domains.transfer_status_hint": "Interroger le bureau d'enregistrement (en attente, terminé ou échoué).",
+  "domains.transfer_status_refresh": "Actualiser le statut du transfert",
+  "domains.transfer_status_refreshed": "Statut du transfert mis à jour.",
+  "domains.transfer_status_checked": "Vérifié {at}",
+  "domains.transfer_status.pending": "En attente",
+  "domains.transfer_status.completed": "Terminé",
+  "domains.transfer_status.failed": "Échoué",
+  "domains.transfer_pending_title": "Transfert en cours",
+  "domains.transfer_pending_desc": "Le transfert a été soumis et attend le bureau d'enregistrement sortant.",
+  "domains.transfer_failed_title": "Transfert échoué",
+  "domains.transfer_failed_desc": "Le bureau d'enregistrement indique que ce transfert n'a pas pu aboutir.",
+  "error.domain_not_transferring": "Ce domaine n'attend pas un transfert."
 }

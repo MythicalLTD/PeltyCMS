@@ -796,7 +796,103 @@ async fn domains_end_to_end() {
     )
     .await;
     assert_eq!(r.body["domain"]["status"], "active");
+    assert_eq!(r.body["domain"]["transfer_status"], "completed");
+    assert!(r.body["domain"]["transfer_status_checked_at"].is_string());
     assert!(r.body["domain"].get("auth_code_sealed").is_none());
+
+    // Pending / failed transfer polls via the native mock registrar.
+    let mock = std::sync::Arc::new(pelty_addon_registrar_mock::mock::MockRegistrar::default());
+    state.registrars.register_dyn(mock.clone());
+    let pending_name = format!(
+        "xfer-pending-{}.{tld}",
+        &uuid::Uuid::new_v4().simple().to_string()[..6]
+    );
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains",
+        Some(json!({"name": pending_name, "kind": "transfer", "contact": contact, "auth_code": "GOOD-123"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let pid = r.body["domain"]["id"].as_str().unwrap().to_string();
+    pay(
+        &app,
+        &admin,
+        r.body["invoice_id"].as_str().unwrap(),
+        &r.body["total"],
+    )
+    .await;
+    let st = pelty_api::domains::process(&state).await.unwrap();
+    assert!(st.transfers_pending >= 1, "{st:?}");
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/domains/{pid}"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["status"], "transferring");
+    assert_eq!(r.body["domain"]["transfer_status"], "pending");
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/domains/{pid}/transfer-status"),
+        None,
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["status"], "transferring");
+    assert_eq!(r.body["domain"]["transfer_status"], "pending");
+    mock.set_transfer_poll(&pending_name, "");
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{pid}/transfer-status"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["status"], "active");
+    assert_eq!(r.body["domain"]["transfer_status"], "completed");
+
+    let fail_name = format!(
+        "xfer-fail-{}.{tld}",
+        &uuid::Uuid::new_v4().simple().to_string()[..6]
+    );
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/client/domains",
+        Some(json!({"name": fail_name, "kind": "transfer", "contact": contact, "auth_code": "GOOD-123"})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let fid = r.body["domain"]["id"].as_str().unwrap().to_string();
+    pay(
+        &app,
+        &admin,
+        r.body["invoice_id"].as_str().unwrap(),
+        &r.body["total"],
+    )
+    .await;
+    let st = pelty_api::domains::process(&state).await.unwrap();
+    assert!(st.failed >= 1, "{st:?}");
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/domains/{fid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["domain"]["status"], "failed");
+    assert_eq!(r.body["domain"]["transfer_status"], "failed");
 
     let r = call(
         &app,

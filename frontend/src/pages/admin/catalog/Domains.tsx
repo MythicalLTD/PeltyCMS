@@ -472,3 +472,11 @@ import { DnssecEditor } from "@/components/domains/DnssecEditor";
           <CardContent><DnssecEditor base={`/admin/domains/${id}`} /></CardContent>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.grace_period_ends")}</span><span>{formatDate(d.grace_period_ends ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.redemption_period_ends")}</span><span>{formatDate(d.redemption_period_ends ?? null, lang)}</span></div>
+import { AdminTransferStatusCard } from "@/components/domains/TransferStatus";
+import { DOMAIN_STATUSES, statusVariant, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
+import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
+      <AdminTransferStatusCard domainId={id} domain={d} onDone={done} />
+            {d.transfer_status && (
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">{t("domains.transfer_status_title")}</span>
+                <Badge variant={statusVariant(d.transfer_status)}>{tCode(`domains.transfer_status.${d.transfer_status}`)}</Badge>

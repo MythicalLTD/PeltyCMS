@@ -193,3 +193,15 @@ export function yearsRange(t: Tld): number[] {
   for (let y = t.min_years; y <= t.max_years; y++) out.push(y);
   return out;
 }
+  /** Inbound transfer poll: pending | completed | failed. */
+  transfer_status?: string | null;
+  transfer_status_detail?: string | null;
+  transfer_status_checked_at?: string | null;
+export interface RegistrantVerification { domain_id: string; email: string; status: "pending" | "verified" | "overdue"; deadline: string; sent_at: string; reminders: number; verified_at: string | null }
+export const TLD_DEFAULTS = { grace_days: 30, grace_fee: "0.00", redemption_days: 30, redemption_fee: "0.00", id_protection_price: "0.00", dns_management_price: "0.00", epp_required: true, tld_group: "" as const, sort_order: 0 };
+  if (s === "active" || s === "completed") return "default";
+  if (s === "expired" || s === "failed") return "destructive";
+  if (s === "cancelled" || s === "transferring") return "outline";
+/** True when the domain page should show inbound transfer progress. */
+export function showTransferStatus(d: Pick<Domain, "kind" | "status" | "transfer_status">): boolean {
+  return d.kind === "transfer" && (d.status === "transferring" || d.transfer_status === "pending" || d.transfer_status === "failed");

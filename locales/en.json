@@ -7232,5 +7232,18 @@
   "auth.verify.gate_help": "Open the link we emailed you, or resend it below. Ordering and new tickets stay locked until your address is confirmed.",
   "error.email_verification_required": "Confirm your email before ordering or opening a ticket",
   "admin.users.unverified": "Email unverified",
-  "admin.users.marked_verified": "Email marked as verified"
+  "admin.users.marked_verified": "Email marked as verified",
+  "domains.transfer_status_title": "Transfer status",
+  "domains.transfer_status_hint": "Poll the registrar for pending, completed, or failed inbound transfers.",
+  "domains.transfer_status_refresh": "Refresh transfer status",
+  "domains.transfer_status_refreshed": "Transfer status updated.",
+  "domains.transfer_status_checked": "Checked {at}",
+  "domains.transfer_status.pending": "Pending",
+  "domains.transfer_status.completed": "Completed",
+  "domains.transfer_status.failed": "Failed",
+  "domains.transfer_pending_title": "Transfer in progress",
+  "domains.transfer_pending_desc": "Your domain transfer was submitted and is waiting on the losing registrar.",
+  "domains.transfer_failed_title": "Transfer failed",
+  "domains.transfer_failed_desc": "The registrar reported that this transfer could not be completed.",
+  "error.domain_not_transferring": "This domain is not awaiting a transfer."
 }

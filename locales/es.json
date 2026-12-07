@@ -7225,5 +7225,18 @@
   "auth.verify.gate_help": "Abre el enlace del correo o reenvíalo abajo. Los pedidos y tickets nuevos siguen bloqueados hasta confirmar la dirección.",
   "error.email_verification_required": "Confirma tu correo antes de pedir o abrir un ticket",
   "admin.users.unverified": "Correo sin verificar",
-  "admin.users.marked_verified": "Correo marcado como verificado"
+  "admin.users.marked_verified": "Correo marcado como verificado",
+  "domains.transfer_status_title": "Estado de transferencia",
+  "domains.transfer_status_hint": "Consulta al registrador el estado pendiente, completado o fallido de la transferencia.",
+  "domains.transfer_status_refresh": "Actualizar estado de transferencia",
+  "domains.transfer_status_refreshed": "Estado de transferencia actualizado.",
+  "domains.transfer_status_checked": "Consultado {at}",
+  "domains.transfer_status.pending": "Pendiente",
+  "domains.transfer_status.completed": "Completada",
+  "domains.transfer_status.failed": "Fallida",
+  "domains.transfer_pending_title": "Transferencia en curso",
+  "domains.transfer_pending_desc": "La transferencia se envió y espera al registrador de origen.",
+  "domains.transfer_failed_title": "Transferencia fallida",
+  "domains.transfer_failed_desc": "El registrador indicó que esta transferencia no pudo completarse.",
+  "error.domain_not_transferring": "Este dominio no está a la espera de una transferencia."
 }

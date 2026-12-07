@@ -15,6 +15,7 @@ Search for a name at `/domain-search` (or from the store), add it to the cart an
 - See **grace** / **redemption** deadlines after expiry and renew before they end (late fees may apply).
 - Get the **EPP / transfer code** to move the domain elsewhere.
 - Order domain **addons** your provider offers (for example ID protection).
+- Follow an inbound **transfer** (`pending` / `completed` / `failed`) and refresh its status while it is in progress. You also get email when the transfer starts, completes, or fails.
 
 Several domains can be changed at once with the bulk actions.
 

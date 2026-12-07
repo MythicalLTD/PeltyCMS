@@ -370,3 +370,9 @@ import { DnssecEditor } from "@/components/domains/DnssecEditor";
                 <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>
                 {d.redemption_period_ends && <p className="text-sm text-destructive">{t("domains.redemption_ends_on", { date: formatDate(d.redemption_period_ends, lang) })}</p>}
             {RENEWABLE.includes(d.status) && d.status !== "grace" && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
+import { TransferStatusAlert } from "@/components/domains/TransferStatus";
+      <TransferStatusAlert domainId={id} domain={d} onDone={done} />
+            {d.transfer_status && (
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">{t("domains.transfer_status_title")}</span>
+                <Badge variant={statusVariant(d.transfer_status)}>{tCode(`domains.transfer_status.${d.transfer_status}`)}</Badge>

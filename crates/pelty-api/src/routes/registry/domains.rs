@@ -2052,3 +2052,40 @@ pub async fn admin_epp_ack(
         .ok_or(AppError::NotFound)?;
     let stored = ack_stored_message(&s, row, Some(u.user_id), u.ip.as_deref()).await?;
     Ok(Json(json!({ "message": stored })))
+            "/client/domains/{id}/transfer-status",
+            post(client_transfer_status),
+            "/admin/domains/{id}/transfer-status",
+            post(admin_transfer_status),
+fn transfer_pollable(d: &Domain) -> bool {
+    d.kind == "transfer"
+        && (d.status == "transferring"
+            || d.transfer_status.as_deref() == Some("pending")
+            || d.transfer_status.as_deref() == Some("failed"))
+/// Poll the registrar for inbound transfer progress (pending / completed / failed).
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/transfer-status", responses((status = 200), (status = 422)))]
+pub async fn client_transfer_status(
+    if !transfer_pollable(&d) {
+        return Err(AppError::Validation("error.domain_not_transferring").into());
+    let outcome = crate::domains::poll_transfer(&s, &d).await?;
+    let outcome = match outcome {
+        crate::domains::TransferPoll::Pending => "pending",
+        crate::domains::TransferPoll::Completed => "completed",
+        crate::domains::TransferPoll::Failed => "failed",
+        "domain.transfer_status_polled",
+        json!({ "outcome": outcome }),
+        "domain.transfer_status_polled",
+        json!({ "domain_id": id, "outcome": outcome, "by_staff": false }),
+/// Poll the registrar for inbound transfer progress (staff).
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/transfer-status", responses((status = 200), (status = 422)))]
+pub async fn admin_transfer_status(
+    if !transfer_pollable(&d) {
+        return Err(AppError::Validation("error.domain_not_transferring").into());
+    let outcome = crate::domains::poll_transfer(&s, &d).await?;
+    let outcome = match outcome {
+        crate::domains::TransferPoll::Pending => "pending",
+        crate::domains::TransferPoll::Completed => "completed",
+        crate::domains::TransferPoll::Failed => "failed",
+        "domain.transfer_status_polled",
+        json!({ "outcome": outcome, "by": "admin" }),
+        "domain.transfer_status_polled",
+        json!({ "domain_id": id, "outcome": outcome, "by_staff": true }),

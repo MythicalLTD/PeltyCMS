@@ -7225,5 +7225,18 @@
   "auth.verify.gate_help": "Deschide linkul din e-mail sau cere unul nou mai jos. Comenzile și tichetele noi rămân blocate până confirmi adresa.",
   "error.email_verification_required": "Confirmă e-mailul înainte de a comanda sau a deschide un tichet",
   "admin.users.unverified": "E-mail neverificat",
-  "admin.users.marked_verified": "E-mail marcat ca verificat"
+  "admin.users.marked_verified": "E-mail marcat ca verificat",
+  "domains.transfer_status_title": "Stare transfer",
+  "domains.transfer_status_hint": "Interoghează registrarul pentru transferuri în așteptare, finalizate sau eșuate.",
+  "domains.transfer_status_refresh": "Reîmprospătează starea transferului",
+  "domains.transfer_status_refreshed": "Starea transferului a fost actualizată.",
+  "domains.transfer_status_checked": "Verificat {at}",
+  "domains.transfer_status.pending": "În așteptare",
+  "domains.transfer_status.completed": "Finalizat",
+  "domains.transfer_status.failed": "Eșuat",
+  "domains.transfer_pending_title": "Transfer în curs",
+  "domains.transfer_pending_desc": "Transferul a fost trimis și așteaptă registrarul de origine.",
+  "domains.transfer_failed_title": "Transfer eșuat",
+  "domains.transfer_failed_desc": "Registrarul a raportat că acest transfer nu a putut fi finalizat.",
+  "error.domain_not_transferring": "Acest domeniu nu așteaptă un transfer."
 }

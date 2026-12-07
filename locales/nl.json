@@ -7225,5 +7225,18 @@
   "auth.verify.gate_help": "Open de link in de e-mail of stuur die hieronder opnieuw. Bestellen en nieuwe tickets blijven geblokkeerd tot je adres is bevestigd.",
   "error.email_verification_required": "Bevestig je e-mail voordat je bestelt of een ticket opent",
   "admin.users.unverified": "E-mail niet geverifieerd",
-  "admin.users.marked_verified": "E-mail als geverifieerd gemarkeerd"
+  "admin.users.marked_verified": "E-mail als geverifieerd gemarkeerd",
+  "domains.transfer_status_title": "Transferstatus",
+  "domains.transfer_status_hint": "Vraag de registrar om lopende, voltooide of mislukte transfers.",
+  "domains.transfer_status_refresh": "Transferstatus vernieuwen",
+  "domains.transfer_status_refreshed": "Transferstatus bijgewerkt.",
+  "domains.transfer_status_checked": "Gecontroleerd {at}",
+  "domains.transfer_status.pending": "In behandeling",
+  "domains.transfer_status.completed": "Voltooid",
+  "domains.transfer_status.failed": "Mislukt",
+  "domains.transfer_pending_title": "Transfer bezig",
+  "domains.transfer_pending_desc": "De domeintransfer is ingediend en wacht op de verliezende registrar.",
+  "domains.transfer_failed_title": "Transfer mislukt",
+  "domains.transfer_failed_desc": "De registrar meldt dat deze transfer niet kon worden voltooid.",
+  "error.domain_not_transferring": "Dit domein wacht niet op een transfer."
 }

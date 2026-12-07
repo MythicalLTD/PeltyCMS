@@ -7225,5 +7225,18 @@
   "auth.verify.gate_help": "Öffnen Sie den Link in der E-Mail oder senden Sie ihn unten erneut. Bestellungen und neue Tickets bleiben gesperrt, bis die Adresse bestätigt ist.",
   "error.email_verification_required": "Bestätigen Sie Ihre E-Mail vor Bestellung oder Ticket",
   "admin.users.unverified": "E-Mail nicht bestätigt",
-  "admin.users.marked_verified": "E-Mail als bestätigt markiert"
+  "admin.users.marked_verified": "E-Mail als bestätigt markiert",
+  "domains.transfer_status_title": "Transferstatus",
+  "domains.transfer_status_hint": "Transferstatus beim Registrar abfragen (ausstehend, abgeschlossen oder fehlgeschlagen).",
+  "domains.transfer_status_refresh": "Transferstatus aktualisieren",
+  "domains.transfer_status_refreshed": "Transferstatus aktualisiert.",
+  "domains.transfer_status_checked": "Geprüft {at}",
+  "domains.transfer_status.pending": "Ausstehend",
+  "domains.transfer_status.completed": "Abgeschlossen",
+  "domains.transfer_status.failed": "Fehlgeschlagen",
+  "domains.transfer_pending_title": "Transfer läuft",
+  "domains.transfer_pending_desc": "Der Domaintransfer wurde eingereicht und wartet auf den abgebenden Registrar.",
+  "domains.transfer_failed_title": "Transfer fehlgeschlagen",
+  "domains.transfer_failed_desc": "Der Registrar meldet, dass dieser Transfer nicht abgeschlossen werden konnte.",
+  "error.domain_not_transferring": "Diese Domain wartet nicht auf einen Transfer."
 }

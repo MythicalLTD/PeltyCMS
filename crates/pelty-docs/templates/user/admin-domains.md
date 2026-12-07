@@ -6,8 +6,10 @@
 
 Set TLD prices in Admin → Domains (the setup checklist asks for at least one TLD price if you sell domains). Clients search and order domains from **Domain search** and the store; registrations, transfers and renewals are carried out by the domain jobs, not during the web request:
 
-- `domains.process` (every 5 minutes) sends pending registrations and transfers to the registrar.
-- `domains.daily` handles renewals and expiry.
+- `domains.process` (every 5 minutes) sends pending registrations and transfers to the registrar. Accepted transfers stay **transferring** until the registrar reports completed or failed, and clients get the transfer-initiated email.
+- `domains.daily` handles renewals, expiry, and polls in-flight transfer status (`pending` / `completed` / `failed`). Completed and failed transfers also send the matching email templates.
+
+On a domain page, staff can refresh transfer status with **Refresh transfer status**. Clients see the same progress on their domain page.
 
 On the **Pricing** tab you can select extensions and bulk-edit active state, group, or the per-TLD **Allow premium names** flag (WHMCS-style). **Price sync** can preview and apply registrar cost updates with margin rules, and optionally **add missing TLDs** from the registrar that are not yet on your price list. Global premium markup still lives under Price sync → Premium domains.
 
