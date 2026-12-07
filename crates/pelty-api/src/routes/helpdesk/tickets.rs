@@ -289,6 +289,28 @@ async fn notify_customer(s: &AppState, t: &tickets::Ticket) -> ApiResult<()> {
     notify_customer_with(s, t, "ticket_reply").await
 }
 
+/// Ask the customer to rate a closed ticket (once) when the setting is on.
+/// Best-effort: failures are logged. Uses the existing client ticket ratings UI link.
+pub async fn request_feedback(s: &AppState, t: &tickets::Ticket) {
+    match pelty_database::support::get_feedback_request(&s.pool).await {
+        Ok(cfg) if !cfg.enabled => return,
+        Err(e) => {
+            tracing::warn!(error = ?e, ticket = %t.id, "ticket feedback settings failed");
+            return;
+        }
+        Ok(_) => {}
+    }
+    match pelty_database::support::claim_feedback_request(&s.pool, t.id).await {
+        Ok(true) => {
+            if let Err(e) = notify_customer_with(s, t, "ticket_feedback_request").await {
+                tracing::warn!(error = ?e.0, ticket = %t.id, "ticket feedback mail failed");
+            }
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!(error = ?e, ticket = %t.id, "ticket feedback claim failed"),
+    }
+}
+
 /// Mail the ticket's customer with a ticket template (`name`, `ticket_number`, `subject`, `link`).
 pub async fn notify_customer_with(
     s: &AppState,
@@ -545,6 +567,7 @@ pub async fn client_close(
         .get(id, Some(cid))
         .await?
         .ok_or(AppError::NotFound)?;
+    request_feedback(&s, &t).await;
     detail(&s, t, false).await
 }
 
@@ -752,6 +775,9 @@ pub async fn admin_update(
         ));
     }
     let t = s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
+    if b.status.as_deref() == Some("closed") {
+        request_feedback(&s, &t).await;
+    }
     detail(&s, t, true).await
 }
 

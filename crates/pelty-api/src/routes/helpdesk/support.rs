@@ -41,6 +41,10 @@ pub fn router() -> Router<AppState> {
             get(auto_close_get).put(auto_close_put),
         )
         .route(
+            "/admin/settings/ticket-feedback-request",
+            get(feedback_request_get).put(feedback_request_put),
+        )
+        .route(
             "/admin/ticket-escalations/{id}",
             put(rule_update).delete(rule_delete),
         )
@@ -557,7 +561,36 @@ pub async fn auto_close_put(
     Ok(Json(json!(b)))
 }
 
-/// Close idle tickets and mail each customer (`ticket_auto_closed`).
+#[utoipa::path(get, path = "/api/v1/admin/settings/ticket-feedback-request", responses((status = 200), (status = 403)))]
+pub async fn feedback_request_get(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::TicketsManage>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(
+        pelty_database::support::get_feedback_request(&s.pool).await?
+    )))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/ticket-feedback-request", request_body = pelty_database::support::FeedbackRequestSettings, responses((status = 200), (status = 403)))]
+pub async fn feedback_request_put(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
+    Json(b): Json<pelty_database::support::FeedbackRequestSettings>,
+) -> ApiResult<Json<Value>> {
+    pelty_database::support::put_feedback_request(&s.pool, &b).await?;
+    pelty_database::audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.ticket_feedback_request",
+        None,
+        u.ip.as_deref(),
+        json!({ "enabled": b.enabled }),
+    )
+    .await?;
+    Ok(Json(json!(b)))
+}
+
+/// Close idle tickets and mail each customer (`ticket_auto_closed` + optional feedback).
 pub async fn run_auto_close(s: &AppState) -> pelty_core::AppResult<usize> {
     let cfg = pelty_database::support::get_auto_close(&s.pool).await?;
     let ids = pelty_database::support::close_inactive(&s.pool, cfg.hours, &cfg.statuses).await?;
@@ -568,6 +601,7 @@ pub async fn run_auto_close(s: &AppState) -> pelty_core::AppResult<usize> {
             {
                 tracing::warn!(error = ?e.0, ticket = %id, "auto-close mail failed");
             }
+            crate::routes::tickets::request_feedback(s, &t).await;
             s.emit(pelty_extensions::events::DomainEvent::new(
                 "ticket.closed",
                 json!({ "ticket_id": id, "reason": "inactive" }),

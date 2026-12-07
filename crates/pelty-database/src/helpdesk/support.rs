@@ -122,6 +122,20 @@ pub async fn rate(
     Ok(())
 }
 
+/// Claim sending the post-close feedback request mail (once per ticket).
+pub async fn claim_feedback_request(pool: &PgPool, ticket: Uuid) -> AppResult<bool> {
+    let r = sqlx::query(
+        "UPDATE tickets SET feedback_requested_at = now()
+         WHERE id = $1 AND status = 'closed' AND rating IS NULL AND merged_into IS NULL
+           AND feedback_requested_at IS NULL",
+    )
+    .bind(ticket)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(r.rows_affected() == 1)
+}
+
 /// Move every message (and attachment) of `source` into `target`, close the
 /// source and point it at the target. Both must belong to the same customer.
 pub async fn merge(pool: &PgPool, source: Uuid, target: Uuid) -> AppResult<()> {
@@ -511,6 +525,38 @@ pub async fn department_slas(pool: &PgPool) -> AppResult<Vec<DepartmentSla>> {
 
 /// WHMCS "Close Inactive Tickets": settings stored under this key.
 pub const AUTO_CLOSE_KEY: &str = "support.auto_close";
+
+/// Optional post-close CSAT / feedback request email.
+pub const FEEDBACK_REQUEST_KEY: &str = "support.feedback_request";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FeedbackRequestSettings {
+    /// When true, closing a ticket mails `ticket_feedback_request` once.
+    pub enabled: bool,
+}
+
+impl Default for FeedbackRequestSettings {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+pub async fn get_feedback_request(pool: &PgPool) -> AppResult<FeedbackRequestSettings> {
+    Ok(crate::settings::get(pool, FEEDBACK_REQUEST_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn put_feedback_request(pool: &PgPool, s: &FeedbackRequestSettings) -> AppResult<()> {
+    crate::settings::set(
+        pool,
+        FEEDBACK_REQUEST_KEY,
+        serde_json::to_value(s).map_err(|e| AppError::Internal(e.to_string()))?,
+    )
+    .await
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default, deny_unknown_fields)]
