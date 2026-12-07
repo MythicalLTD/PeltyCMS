@@ -105,6 +105,7 @@ function ProfileCard() {
       qc.setQueryData(["client", "profile"], p);
       setDraft(blank(p));
       setError(null);
+      void qc.invalidateQueries({ queryKey: ["client", "fields"] });
       toast.success(t("common.saved"));
     },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),

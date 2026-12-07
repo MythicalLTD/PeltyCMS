@@ -339,6 +339,44 @@ async fn notes_fields_and_todos() {
         .unwrap()
         .iter()
         .any(|f| f["id"] == cnp.as_str() && f["show_countries"][0] == "RO"));
+    assert!(listed.body["values"].get(cnp.as_str()).is_none());
+    assert!(listed.body["values"].get(vat.as_str()).is_none());
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/client-fields",
+            Some(json!({
+                "name": "Chain B",
+                "field_type": "text",
+                "show_field_id": typef,
+                "show_field_values": ["NotAnOption"]
+            })),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/admin/client-fields/{typef}"),
+            Some(json!({
+                "name": "Account type",
+                "field_type": "dropdown",
+                "options": ["Personal", "Business"],
+                "show_field_id": vat,
+                "show_field_values": ["RO99"]
+            })),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     // To-dos: staff may manage; customer may not; bad status rejected.
     assert_eq!(

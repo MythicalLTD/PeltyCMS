@@ -9,6 +9,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
+use pelty_database::client_extras;
 use pelty_database::customers::{self, Profile};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -109,6 +110,7 @@ pub async fn client_update(
         .update_profile(id, &p)
         .await?
         .ok_or(AppError::NotFound)?;
+    client_extras::prune_hidden_values(&s.pool, id).await?;
     pelty_database::audit::record(
         &s.pool,
         Some(u.user_id),
@@ -498,6 +500,7 @@ pub async fn admin_update(
         .update_profile(id, &profile)
         .await?
         .ok_or(AppError::NotFound)?;
+    client_extras::prune_hidden_values(&s.pool, id).await?;
     let c = customers::update_admin(
         &s.pool,
         id,
