@@ -773,3 +773,4 @@ fn item(s: &AppState, d: &GatewayDescriptor, id: &str, row: Option<&GatewayRow>)
         let d = pelty_addon_gateway_stripe::stripe::descriptor();
         let c = d.capabilities;
         assert!(c.checkout && c.webhooks && c.refunds && c.recurring);
+        assert_eq!(maturity("amazon-pay"), "mock");

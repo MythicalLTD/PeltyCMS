@@ -773,3 +773,5 @@ pub async fn call_from(
         pelty_addon_gateway_alipay::alipay::factory,
         pelty_addon_gateway_wechatpay::wechatpay::descriptor(),
         pelty_addon_gateway_wechatpay::wechatpay::factory,
+        pelty_addon_gateway_amazon_pay::amazon_pay::descriptor(),
+        pelty_addon_gateway_amazon_pay::amazon_pay::factory,

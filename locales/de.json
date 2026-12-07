@@ -7815,5 +7815,6 @@
   "addons.desc.gateway.bitpay": "Accept BitPay crypto invoice payments in checkout.",
   "addons.desc.gateway.coinbase": "Accept Coinbase Commerce crypto charges in checkout.",
   "addons.desc.gateway.alipay": "Alipay-Seitenzahlung im PeltyCMS-Checkout akzeptieren.",
-  "addons.desc.gateway.wechatpay": "WeChat-Pay-H5-Checkout in PeltyCMS akzeptieren."
+  "addons.desc.gateway.wechatpay": "WeChat-Pay-H5-Checkout in PeltyCMS akzeptieren.",
+  "addons.desc.gateway.amazon-pay": "Amazon Pay Checkout v2 redirect with signed webhooks and refunds."
 }

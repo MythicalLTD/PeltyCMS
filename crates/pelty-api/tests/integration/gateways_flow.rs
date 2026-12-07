@@ -520,3 +520,4 @@ async fn custom_gateway_lifecycle() {
         "coinbase",
         "alipay",
         "wechatpay",
+        "amazon-pay",

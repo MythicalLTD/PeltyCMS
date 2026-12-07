@@ -1418,3 +1418,21 @@ mod wechatpay {
             r#"{"out_trade_no":"pay_1","trade_state":"SUCCESS","transaction_id":"4200001"}"#,
             .handle_webhook(
                 &hdrs(&[("wechatpay-signature", &sig("v3key", body))]),
+mod amazon_pay {
+        crate::test_util::wasm_factory("amazon-pay", c)
+    use pelty_addon_gateway_amazon_pay::amazon_pay::*;
+    async fn checkout_session_webhook_refund() {
+            "amazon-pay",
+            serde_json::json!({"store_id": "amzn1.application-oa2-client.test"}),
+                ("public_key_id", "PUBLICKEYID"),
+                ("private_key", "PEM_STUB"),
+            r#"{"checkoutSessionId":"cs_1","webCheckoutDetails":{"amazonPayRedirectUrl":"https://payments.amazon.com/checkout/cs_1"}}"#,
+            gw.create_payment(&req("19.99", "USD")).await.unwrap(),
+                url: "https://payments.amazon.com/checkout/cs_1".into(),
+                provider_ref: "cs_1".into()
+        let body = r#"{"NotificationType":"STATE_CHANGE","ObjectType":"CHARGE","ObjectId":"charge_1","ChargePermissionId":"C01","NotificationId":"nid_1","ChargeState":"Captured","MerchantMetadata":{"merchantReferenceId":"p1"}}"#;
+        let sig = "2d5a50d0124ff1e445864f07067be7234471bb13e4c974657e7f52106c850e64";
+                &hdrs(&[("x-amz-pay-webhook-signature", sig)]),
+            (WebhookKind::PaymentSucceeded, Some("charge_1"))
+            r#"{"refundId":"refund_1","statusDetails":{"state":"Refunded"}}"#,
+            .refund("charge_1", money("5.00", "USD"), "rk")

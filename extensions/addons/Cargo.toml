@@ -117,3 +117,4 @@ panic = "abort"
     "coinbase",
     "wechatpay",
     "alipay",
+    "amazon-pay",
