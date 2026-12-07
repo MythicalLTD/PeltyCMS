@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Charge late fee after (days)",
   "admin.overdue.late_fee_fixed": "Late fee, fixed amount",
   "admin.overdue.late_fee_percent": "Late fee, percent of balance",
-  "admin.overdue.late_fee_percent_hint": "Ajouté au montant fixe. La pénalité est facturée en note de débit liée à la facture en retard.",
+  "admin.overdue.late_fee_percent_hint": "Added to the fixed amount. The fee is billed on a separate invoice.",
   "admin.overdue.ran": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended.",
   "admin.overdue.reminder_days": "Reminder days",
   "admin.overdue.reminder_days_hint": "Days after the due date, comma separated, e.g. 1, 7, 14",
@@ -380,7 +380,7 @@
   "apikeys.revoke_all": "Revoke all for user",
   "apikeys.revoked": "Key revoked.",
   "apikeys.save": "Save",
-  "apikeys.scope_hint": "A key can only do what you can, limited to the permissions you tick.",
+  "apikeys.scope_hint": "Une clé ne peut faire que ce que vous pouvez, limitée aux permissions cochées. Vous pouvez les changer plus tard sans la faire tourner.",
   "apikeys.scopes": "Permissions",
   "apikeys.search": "Search by email, name or prefix",
   "apikeys.secret": "API key",
@@ -6909,5 +6909,12 @@
   "addons.desc.gateway.checkout": "Checkout.com Hosted Payments Page redirect checkout.",
   "addons.desc.gateway.nuvei": "Nuvei Payment Page checkout with DMN webhooks and refunds.",
   "admin.overdue.late_fee_interval_days": "Intérêts récurrents tous les (jours)",
-  "admin.overdue.late_fee_interval_hint": "Après la première pénalité, facture à nouveau l’intérêt en pourcentage tous les N jours tant que non payé. 0 = une seule fois."
+  "admin.overdue.late_fee_interval_hint": "Après la première pénalité, facture à nouveau l’intérêt en pourcentage tous les N jours tant que non payé. 0 = une seule fois.",
+  "apikeys.scope_filter": "Filtrer les permissions",
+  "apikeys.select_all_scopes": "Tout sélectionner",
+  "apikeys.clear_scopes": "Effacer",
+  "apikeys.select_read_scopes": "Lecture seule",
+  "apikeys.no_scopes": "Aucune permission correspondante",
+  "apikeys.edit_scopes": "Permissions",
+  "apikeys.scopes_saved": "Permissions enregistrées."
 }
