@@ -848,3 +848,101 @@ type Row = (Uuid, Uuid, String, Decimal, Decimal, String, Date);
             third_overdue_days: 0,
             reminder_days: vec![],
         .is_ok());
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ReminderPreviewItem {
+    pub customer_email: String,
+    pub run_date: Date,
+    /// Days-after-due threshold that would newly fire on `run_date`.
+    /// True when the customer opted out of overdue reminder emails.
+    pub skipped_opt_out: bool,
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ReminderPreview {
+    pub as_of: Date,
+    pub horizon_days: i32,
+    pub items: Vec<ReminderPreviewItem>,
+/// Dry-run: invoices that would receive a reminder on each day in
+/// `[today, today + horizon_days)`. Simulates marks so a threshold appears
+/// only on the first day it would fire. Opted-out clients are listed with
+/// `skipped_opt_out` instead of being omitted.
+pub async fn preview_reminders(
+    today: Date,
+    horizon_days: i32,
+) -> AppResult<ReminderPreview> {
+    let horizon = horizon_days.clamp(1, 90);
+    let mut out = ReminderPreview {
+        enabled: cfg.enabled,
+        as_of: today,
+        horizon_days: horizon,
+        reminder_days: cfg.reminder_days.clone(),
+        items: Vec::new(),
+    if !cfg.enabled || cfg.reminder_days.is_empty() {
+        return Ok(out);
+    let end = today + time::Duration::days(i64::from(horizon));
+    type PreviewRow = (
+        Uuid,
+        Uuid,
+        String,
+        String,
+        Decimal,
+        Decimal,
+        String,
+        Date,
+        bool,
+    );
+    let rows: Vec<PreviewRow> = sqlx::query_as(
+        "SELECT i.id, i.customer_id, c.email::text, COALESCE(i.number, 'PF-' || upper(left(i.id::text, 8))),
+                i.total, i.amount_paid, i.currency::text, i.due_at::date, c.overdue_reminders_opt_out
+         JOIN customers c ON c.id = i.customer_id
+    .bind(end)
+    // Existing reminder marks from the DB, then simulated marks as we walk days.
+    let mut marked: std::collections::HashSet<(Uuid, i32)> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT invoice_id, action FROM overdue_actions WHERE action LIKE 'reminder:%'",
+    .into_iter()
+    .filter_map(|(id, action)| {
+        action
+            .strip_prefix("reminder:")?
+            .parse::<i32>()
+            .ok()
+            .map(|d| (id, d))
+    })
+    .collect();
+    for offset in 0..horizon {
+        let run_date = today + time::Duration::days(i64::from(offset));
+        for (id, customer_id, email, number, total, paid, currency, due, opt_out) in &rows {
+            if *due >= run_date {
+            let days = (run_date - *due).whole_days();
+            let balance = *total - *paid;
+            for &threshold in &cfg.reminder_days {
+                if i64::from(threshold) > days {
+                    continue;
+                let key = (*id, threshold);
+                if !marked.insert(key) {
+                    continue;
+                out.items.push(ReminderPreviewItem {
+                    invoice_id: *id,
+                    customer_id: *customer_id,
+                    customer_email: email.clone(),
+                    due_date: *due,
+                    run_date,
+                    skipped_opt_out: *opt_out,
+    Ok(out)
+    let rows: Vec<(Uuid, Uuid, String, Decimal, Decimal, String, Date, bool)> = sqlx::query_as(
+        "SELECT i.id, i.customer_id, COALESCE(i.number, 'PF-' || upper(left(i.id::text, 8))), i.total, i.amount_paid, i.currency::text, i.due_at::date,
+                c.overdue_reminders_opt_out
+         JOIN customers c ON c.id = i.customer_id
+    for (id, customer_id, number, total, paid, currency, due, opt_out) in rows {
+        // Opted-out clients skip both mark and mail so re-enabling can catch up.
+        if !opt_out {
+            let mut newly = false;
+            for d in cfg.reminder_days.iter().filter(|d| i64::from(**d) <= days) {
+                newly |= mark(pool, id, &format!("reminder:{d}"), None).await?;
+            if newly {
+            if let Some(f) =
+                charge_late_fee(pool, &cfg, id, customer_id, &number, balance, &currency).await?
+            {
+                report.late_fees.push(f);
+    let claimed = sqlx::query("INSERT INTO overdue_actions (invoice_id, action) VALUES ($1, 'late_fee') ON CONFLICT DO NOTHING")
+        .map_err(db_err)?
+        .rows_affected()
+    let amount = late_fee(cfg, balance, exp);
+        "UPDATE overdue_actions SET ref_id = $2 WHERE invoice_id = $1 AND action = 'late_fee'",

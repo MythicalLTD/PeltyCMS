@@ -7457,5 +7457,17 @@
   "error.password_reset_blocked": "Password reset was blocked.",
   "content.featured": "Featured",
   "content.featured_articles": "Featured articles",
-  "content.suggested_articles": "Suggested articles"
+  "content.suggested_articles": "Suggested articles",
+  "admin.overdue.preview_title": "Upcoming reminder runs",
+  "admin.overdue.preview_hint": "Projected overdue notices for the next {days} days. Opted-out clients are listed but will not be emailed.",
+  "admin.overdue.preview_empty": "No reminders scheduled in this window.",
+  "admin.overdue.preview_disabled": "Overdue automation is off; the preview is empty until it is enabled.",
+  "admin.overdue.preview_run_date": "Run date",
+  "admin.overdue.preview_threshold": "Notice day",
+  "admin.overdue.preview_opt_out": "Opted out",
+  "admin.overdue.preview_will_send": "Will send",
+  "admin.overdue.opt_out": "Disable overdue reminders",
+  "admin.overdue.opt_out_hint": "Skip overdue reminder emails for this client. Late fees and suspensions still apply.",
+  "admin.overdue.enable_reminders": "Enable overdue reminders",
+  "admin.overdue.opt_out_badge": "No overdue reminders"
 }

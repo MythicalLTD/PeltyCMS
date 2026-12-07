@@ -333,3 +333,22 @@ interface SubAccountRow { id: string; user_id: string; email: string; name: stri
               <ConfirmAction destructive={false} description={t("client_actions.login_as_user_hint", { email: x.email })} confirmLabel={t("client_actions.login_as")} onConfirm={() => void loginAsUser(x.user_id)}>
                 <Button size="sm" variant="outline" data-testid={`login-as-user-${x.user_id}`}><UserSwitchIcon />{t("client_actions.login_as")}</Button>
               </ConfirmAction>
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { api, ApiError } from "@/lib/api";
+          {manage && <OverdueReminderOptOutCard customerId={c.id} optedOut={!!c.overdue_reminders_opt_out} />}
+function OverdueReminderOptOutCard({ customerId, optedOut }: { customerId: string; optedOut: boolean }) {
+  const { t, tCode } = useI18n();
+  const m = useMutation({
+    mutationFn: (next: boolean) => api(`/admin/customers/${customerId}`, { method: "PATCH", body: { overdue_reminders_opt_out: next } }),
+    onSuccess: () => { toast.success(t("common.saved")); void qc.invalidateQueries({ queryKey: workspaceKey(customerId) }); void qc.invalidateQueries({ queryKey: ["admin", "customers"] }); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+    <Card data-testid="overdue-reminders-opt-out">
+      <CardHeader>
+        <CardTitle>{t("admin.overdue.opt_out")}</CardTitle>
+        <CardDescription>{t("admin.overdue.opt_out_hint")}</CardDescription>
+      </CardHeader>
+        <div className="flex items-start justify-between gap-4">
+          <Label htmlFor="od-opt-out">{optedOut ? t("admin.overdue.enable_reminders") : t("admin.overdue.opt_out")}</Label>
+          <Switch id="od-opt-out" checked={optedOut} disabled={m.isPending} onCheckedChange={(v) => m.mutate(v)} />

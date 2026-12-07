@@ -7450,5 +7450,17 @@
   "error.password_reset_blocked": "Password reset was blocked.",
   "content.featured": "Empfohlen",
   "content.featured_articles": "Empfohlene Artikel",
-  "content.suggested_articles": "Vorgeschlagene Artikel"
+  "content.suggested_articles": "Vorgeschlagene Artikel",
+  "admin.overdue.preview_title": "Bevorstehende Mahnlaufe",
+  "admin.overdue.preview_hint": "Geplante Überfälligkeitsbenachrichtigungen für die nächsten {days} Tage. Abgemeldete Kunden werden gelistet, aber nicht angeschrieben.",
+  "admin.overdue.preview_empty": "In diesem Zeitraum sind keine Erinnerungen geplant.",
+  "admin.overdue.preview_disabled": "Die Überfälligkeitsautomatisierung ist aus; die Vorschau bleibt leer, bis sie aktiviert wird.",
+  "admin.overdue.preview_run_date": "Laufdatum",
+  "admin.overdue.preview_threshold": "Mahntag",
+  "admin.overdue.preview_opt_out": "Abgemeldet",
+  "admin.overdue.preview_will_send": "Wird gesendet",
+  "admin.overdue.opt_out": "Überfälligkeitserinnerungen deaktivieren",
+  "admin.overdue.opt_out_hint": "Keine Überfälligkeits-E-Mails für diesen Kunden. Mahngebühren und Sperrungen gelten weiterhin.",
+  "admin.overdue.enable_reminders": "Überfälligkeitserinnerungen aktivieren",
+  "admin.overdue.opt_out_badge": "Keine Überfälligkeitserinnerungen"
 }

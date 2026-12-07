@@ -7450,5 +7450,17 @@
   "error.password_reset_blocked": "Password reset was blocked.",
   "content.featured": "Recomandat",
   "content.featured_articles": "Articole recomandate",
-  "content.suggested_articles": "Articole sugerate"
+  "content.suggested_articles": "Articole sugerate",
+  "admin.overdue.preview_title": "Următoarele reminder-e",
+  "admin.overdue.preview_hint": "Avize de restanță proiectate pentru următoarele {days} zile. Clienții excluși apar dar nu primesc e-mail.",
+  "admin.overdue.preview_empty": "Niciun reminder programat în această fereastră.",
+  "admin.overdue.preview_disabled": "Automatizarea restanțelor este oprită; previzualizarea rămâne goală până la activare.",
+  "admin.overdue.preview_run_date": "Data rulării",
+  "admin.overdue.preview_threshold": "Ziua avizului",
+  "admin.overdue.preview_opt_out": "Exclus",
+  "admin.overdue.preview_will_send": "Va fi trimis",
+  "admin.overdue.opt_out": "Dezactivează reminder-ele de restanță",
+  "admin.overdue.opt_out_hint": "Omite e-mailurile de restanță pentru acest client. Taxele de întârziere și suspendările se aplică în continuare.",
+  "admin.overdue.enable_reminders": "Activează reminder-ele de restanță",
+  "admin.overdue.opt_out_badge": "Fără reminder-e de restanță"
 }

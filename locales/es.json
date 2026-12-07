@@ -7450,5 +7450,17 @@
   "error.password_reset_blocked": "Password reset was blocked.",
   "content.featured": "Destacado",
   "content.featured_articles": "Artículos destacados",
-  "content.suggested_articles": "Artículos sugeridos"
+  "content.suggested_articles": "Artículos sugeridos",
+  "admin.overdue.preview_title": "Próximos recordatorios",
+  "admin.overdue.preview_hint": "Avisos de mora proyectados para los próximos {days} días. Los clientes dados de baja aparecen pero no reciben correo.",
+  "admin.overdue.preview_empty": "No hay recordatorios programados en esta ventana.",
+  "admin.overdue.preview_disabled": "La automatización de mora está desactivada; la vista previa permanece vacía hasta activarla.",
+  "admin.overdue.preview_run_date": "Fecha de ejecución",
+  "admin.overdue.preview_threshold": "Día del aviso",
+  "admin.overdue.preview_opt_out": "Excluido",
+  "admin.overdue.preview_will_send": "Se enviará",
+  "admin.overdue.opt_out": "Desactivar recordatorios de mora",
+  "admin.overdue.opt_out_hint": "Omitir correos de mora para este cliente. Los recargos y suspensiones siguen aplicando.",
+  "admin.overdue.enable_reminders": "Activar recordatorios de mora",
+  "admin.overdue.opt_out_badge": "Sin recordatorios de mora"
 }

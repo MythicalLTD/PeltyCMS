@@ -96,3 +96,6 @@ export function invoiceLabel(i: { number: string | null; status?: string; id?: s
   if (i.status && i.status !== "draft") return t("billing.proforma_invoice", { id: (i.id ?? "").slice(0, 8) });
   return t("billing.draft_invoice");
 }
+export interface InvoiceItem { id: string; description: string; quantity: string; unit_price: string; tax_rate: string; amount: string; tax_amount: string }
+export interface Order { id: string; number: number; customer_id: string; status: string; currency: string; total: string; invoice_id: string | null; invoice_status?: string | null; created_at: string }
+export interface Customer { id: string; owner_user_id?: string | null; owner_avatar_version?: number | null; email: string; organization: string; first_name: string; last_name: string; country: string; currency: string; status: string; notes?: string; created_at: string; vat_number?: string; tax_exempt?: boolean; overdue_reminders_opt_out?: boolean }

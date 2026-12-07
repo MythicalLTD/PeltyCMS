@@ -7450,5 +7450,17 @@
   "error.password_reset_blocked": "Password reset was blocked.",
   "content.featured": "À la une",
   "content.featured_articles": "Articles à la une",
-  "content.suggested_articles": "Articles suggérés"
+  "content.suggested_articles": "Articles suggérés",
+  "admin.overdue.preview_title": "Prochains rappels",
+  "admin.overdue.preview_hint": "Avis d'impayé projetés pour les {days} prochains jours. Les clients exclus sont listés mais ne seront pas e-mailés.",
+  "admin.overdue.preview_empty": "Aucun rappel prévu dans cette fenêtre.",
+  "admin.overdue.preview_disabled": "L'automatisation des impayés est désactivée ; l'aperçu reste vide tant qu'elle n'est pas activée.",
+  "admin.overdue.preview_run_date": "Date d'exécution",
+  "admin.overdue.preview_threshold": "Jour d'avis",
+  "admin.overdue.preview_opt_out": "Exclu",
+  "admin.overdue.preview_will_send": "Sera envoyé",
+  "admin.overdue.opt_out": "Désactiver les rappels d'impayé",
+  "admin.overdue.opt_out_hint": "Ignorer les e-mails de rappel pour ce client. Frais de retard et suspensions s'appliquent toujours.",
+  "admin.overdue.enable_reminders": "Activer les rappels d'impayé",
+  "admin.overdue.opt_out_badge": "Pas de rappels d'impayé"
 }

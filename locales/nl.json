@@ -7450,5 +7450,17 @@
   "error.password_reset_blocked": "Password reset was blocked.",
   "content.featured": "Uitgelicht",
   "content.featured_articles": "Uitgelichte artikelen",
-  "content.suggested_articles": "Voorgestelde artikelen"
+  "content.suggested_articles": "Voorgestelde artikelen",
+  "admin.overdue.preview_title": "Aankomende herinneringen",
+  "admin.overdue.preview_hint": "Geprojecteerde herinneringen voor de komende {days} dagen. Uitgeschreven klanten staan in de lijst maar krijgen geen mail.",
+  "admin.overdue.preview_empty": "Geen herinneringen gepland in dit venster.",
+  "admin.overdue.preview_disabled": "Achterstallige automatisering staat uit; de preview blijft leeg tot die wordt ingeschakeld.",
+  "admin.overdue.preview_run_date": "Uitvoerdatum",
+  "admin.overdue.preview_threshold": "Herinneringsdag",
+  "admin.overdue.preview_opt_out": "Uitgeschreven",
+  "admin.overdue.preview_will_send": "Wordt verzonden",
+  "admin.overdue.opt_out": "Achterstallige herinneringen uitzetten",
+  "admin.overdue.opt_out_hint": "Geen achterstallige herinneringsmails voor deze klant. Boetes en opschortingen gelden nog steeds.",
+  "admin.overdue.enable_reminders": "Achterstallige herinneringen inschakelen",
+  "admin.overdue.opt_out_badge": "Geen achterstallige herinneringen"
 }

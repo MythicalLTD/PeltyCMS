@@ -72,8 +72,17 @@ impl ClientService {
         status: Option<&str>,
         notes: Option<&str>,
         tax_exempt: Option<bool>,
+        overdue_reminders_opt_out: Option<bool>,
     ) -> AppResult<Option<Customer>> {
-        customers::update_admin(&self.pool, id, status, notes, tax_exempt).await
+        customers::update_admin(
+            &self.pool,
+            id,
+            status,
+            notes,
+            tax_exempt,
+            overdue_reminders_opt_out,
+        )
+        .await
     }
 
     /// Same as [`customers::list`].
