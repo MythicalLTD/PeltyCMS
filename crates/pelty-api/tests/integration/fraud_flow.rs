@@ -160,12 +160,10 @@ async fn fraud_screening_accept_review_reject() {
         (f["score"].clone(), f["reasons"][0]["rule"].clone()),
         (json!(55), json!("test:fr"))
     );
-    assert!(
-        items
-            .iter()
-            .any(|x| x["customer_email"] == de.email.as_str()
-                && x["reasons"][0]["rule"] == "customer_velocity")
-    );
+    assert!(items
+        .iter()
+        .any(|x| x["customer_email"] == de.email.as_str()
+            && x["reasons"][0]["rule"] == "customer_velocity"));
     let rj = call(
         &app,
         "GET",
@@ -174,13 +172,11 @@ async fn fraud_screening_accept_review_reject() {
         &admin.h(),
     )
     .await;
-    assert!(
-        rj.body["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|x| x["customer_email"] == kp.email.as_str() && x["score"] == 100)
-    );
+    assert!(rj.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["customer_email"] == kp.email.as_str() && x["score"] == 100));
     let cust = sess(&app, &st, "customer").await;
     assert_eq!(
         call(&app, "GET", "/api/v1/admin/fraud/checks", None, &cust.h())
@@ -575,12 +571,10 @@ async fn maxmind_http_hook_scores_orders() {
     let reqs = mock.requests();
     assert_eq!(reqs.len(), 1);
     assert!(reqs[0].url.ends_with("/minfraud/v2.0/score"));
-    assert!(
-        reqs[0]
-            .header("authorization")
-            .unwrap()
-            .starts_with("Basic ")
-    );
+    assert!(reqs[0]
+        .header("authorization")
+        .unwrap()
+        .starts_with("Basic "));
     let posted: serde_json::Value = serde_json::from_str(&reqs[0].body).unwrap();
     assert_eq!(posted["billing"]["country"], "DE");
     assert_eq!(posted["email"]["address"], cust.email);
