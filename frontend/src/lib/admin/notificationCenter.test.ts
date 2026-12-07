@@ -67,3 +67,7 @@ const sample: NotifItem[] = [
     expect(filterFeed(sample, { unread: true }).map((x) => x.entity_id)).toEqual(["2", "3", "4"]);
     expect(filterFeed(sample, { kind: "ticket", unread: true }).map((x) => x.entity_id)).toEqual(["2"]);
     expect(sortFeed(sample).map((x) => x.entity_id)).toEqual(["4", "3", "2", "1"]);
+  canUseNotificationCenter,
+    expect(itemHref({ kind: "cancellation", entity_id: "c", href: "" })).toBe("/admin/cancellations?status=pending");
+    expect(canUseNotificationCenter(["admin.access", "todos.manage"])).toBe(true);
+    expect(canUseNotificationCenter(["admin.access"])).toBe(false);

@@ -125,6 +125,10 @@ async fn feed_badges_and_mark_read() {
     assert_eq!(find("order", &order_id)["unread"], true);
     assert_eq!(find("ticket", &ticket_id.to_string())["unread"], true);
     assert_eq!(find("cancellation", &cancel_id.to_string())["unread"], true);
+    assert_eq!(
+        find("cancellation", &cancel_id.to_string())["href"].as_str(),
+        Some("/admin/cancellations?status=pending")
+    );
 
     // Mark one ticket read; badges drop for that kind only for this staff member.
     let mark = call(
@@ -208,6 +212,19 @@ async fn feed_badges_and_mark_read() {
     assert_eq!(kind_only.status, StatusCode::OK, "{:?}", kind_only.body);
     assert_eq!(kind_only.body["badges"]["orders"], 0);
     assert!(kind_only.body["badges"]["tickets"].as_i64().unwrap() >= 1);
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/admin/notification-center/read-all",
+            Some(json!({"kind": "invoice"})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 }
 async fn feed_kind_and_unread_filters() {
         Some(json!({"currency": "EUR", "items": [{"product_id": pid, "cycle": "monthly", "config": {oid: ch[0]}}]})),

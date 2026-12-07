@@ -176,3 +176,12 @@ export function AdminNotificationBell() {
   feedPath,
     queryKey: [...feedKey, "bell"],
     queryFn: () => api<NotifFeed>(feedPath({ limit: 12 })),
+  canUseNotificationCenter,
+import { useMe } from "@/lib/auth";
+function useBadges(enabled: boolean) {
+    refetchInterval: enabled ? 60_000 : false,
+  const { data: me } = useMe();
+  if (!canUseNotificationCenter(me?.permissions)) return null;
+  return <AdminNotificationBellInner />;
+function AdminNotificationBellInner() {
+  const badges = useBadges(true);
