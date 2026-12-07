@@ -15,6 +15,7 @@ import { arr, cells, cyclesOf, isInternal, safeHref, str, type Block } from "@/l
 import { useState } from "react";
 import { fromPrice } from "@/lib/store/storefront";
 import type { CatalogProduct } from "@/pages/client/services/Order";
+import { useStoreCurrency } from "@/pages/store/Store";
 import { cn } from "@/lib/utils";
 
 export const BLOCK_ICONS: Record<string, Icon> = {
@@ -106,12 +107,16 @@ export function money(amount: string, currency: string, lang: string) {
 
 function Pricing({ p }: { p: Record<string, unknown> }) {
   const { t, tCode, lang } = useI18n();
-  const { data } = useQuery({ queryKey: ["catalog"], queryFn: () => api<Catalog>("/catalog") });
+  const { currency: picked } = useStoreCurrency();
+  const { data } = useQuery({
+    queryKey: ["catalog", picked],
+    queryFn: () => api<Catalog>(`/catalog?currency=${encodeURIComponent(picked)}`),
+  });
   const group = str(p.group);
   const gid = data?.groups.find((g) => g.slug === group || g.id === group)?.id;
   const products = (data?.products ?? []).filter((x) => !group || x.group_id === gid).slice(0, 8);
   const highlight = Number(p.highlight ?? -1);
-  const currency = data?.products[0]?.prices[0]?.currency ?? "EUR";
+  const currency = picked || data?.products[0]?.prices[0]?.currency || "EUR";
   return (
     <Section>
       <Heading title={str(p.title)} subtitle={str(p.subtitle)} />
@@ -221,10 +226,14 @@ function Stats({ p }: { p: Record<string, unknown> }) {
 /** Hand-picked products with a billing-cycle switch; buttons deep-link the cycle. */
 function Products({ p }: { p: Record<string, unknown> }) {
   const { t, tCode, lang } = useI18n();
-  const { data } = useQuery({ queryKey: ["catalog"], queryFn: () => api<Catalog>("/catalog") });
+  const { currency: picked } = useStoreCurrency();
+  const { data } = useQuery({
+    queryKey: ["catalog", picked],
+    queryFn: () => api<Catalog>(`/catalog?currency=${encodeURIComponent(picked)}`),
+  });
   const ids = arr<string>(p.product_ids);
   const products = ids.map((id) => data?.products.find((x) => x.id === id || x.slug === id)).filter((x): x is NonNullable<typeof x> => !!x);
-  const currency = products[0]?.prices[0]?.currency ?? "EUR";
+  const currency = picked || products[0]?.prices[0]?.currency || "EUR";
   const cycles = cyclesOf(products, currency);
   const [pick, setPick] = useState<string | null>(null);
   const want = pick ?? str(p.default_cycle);
