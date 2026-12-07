@@ -103,13 +103,11 @@ async fn cancellation_reasons_required_and_stored() {
         &admin.h(),
     )
     .await;
-    assert!(
-        list.body["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["reason"].as_str() == Some("moving"))
-    );
+    assert!(list.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["reason"].as_str() == Some("moving")));
 
     let add = call(
         &app,

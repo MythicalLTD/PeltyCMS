@@ -346,7 +346,11 @@ pub async fn request_change(
         .map_err(|e| unique_conflict(e, "error.change_pending"))?;
         let paid = fin.status == "paid";
         invoice = Some(fin);
-        if paid { "paid" } else { "awaiting_payment" }
+        if paid {
+            "paid"
+        } else {
+            "awaiting_payment"
+        }
     } else {
         let eff = s
             .next_due
@@ -733,7 +737,8 @@ pub struct OptionChange {
     pub applied_at: Option<OffsetDateTime>,
 }
 
-const OPT_COLS: &str = "id, service_id, old_config, new_config, old_amount, new_amount, credit, charge, \
+const OPT_COLS: &str =
+    "id, service_id, old_config, new_config, old_amount, new_amount, credit, charge, \
     period_start, period_end, invoice_id, status, effective_date, created_at, applied_at";
 
 #[derive(Debug, Clone, Serialize)]
@@ -941,7 +946,11 @@ pub async fn request_option_change(
         .map_err(|e| unique_conflict(e, "error.change_pending"))?;
         let paid = fin.status == "paid";
         invoice = Some(fin);
-        if paid { "paid" } else { "awaiting_payment" }
+        if paid {
+            "paid"
+        } else {
+            "awaiting_payment"
+        }
     } else {
         let eff = s
             .next_due
