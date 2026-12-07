@@ -8,8 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 const TONES: &[&str] = &["info", "success", "warning", "danger"];
-const COLS: &str =
-    "id, title, body, tone, link_url, starts_at, ends_at, enabled, dismissible, sort_order, created_at, updated_at";
+const COLS: &str = "id, title, body, tone, link_url, starts_at, ends_at, enabled, dismissible, sort_order, created_at, updated_at";
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct ClientAnnouncement {
@@ -151,13 +150,15 @@ pub async fn update(
 }
 
 pub async fn delete(pool: &PgPool, id: Uuid) -> AppResult<bool> {
-    Ok(sqlx::query("DELETE FROM client_announcements WHERE id = $1")
-        .bind(id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?
-        .rows_affected()
-        > 0)
+    Ok(
+        sqlx::query("DELETE FROM client_announcements WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await
+            .map_err(db_err)?
+            .rows_affected()
+            > 0,
+    )
 }
 
 /// Whether an announcement is currently visible (pure helper for UI/tests).
