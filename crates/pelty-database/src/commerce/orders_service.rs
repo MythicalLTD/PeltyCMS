@@ -136,13 +136,18 @@ impl OrderService {
     }
 
     /// Same as [`orders::cancel`].
-    pub async fn cancel(&self, id: Uuid, fraud: bool) -> AppResult<Order> {
-        orders::cancel(&self.pool, id, fraud).await
+    pub async fn cancel(
+        &self,
+        id: Uuid,
+        fraud: bool,
+        actor: impl Into<Option<Uuid>>,
+    ) -> AppResult<Order> {
+        orders::cancel(&self.pool, id, fraud, actor).await
     }
 
     /// Same as [`orders::reopen`].
-    pub async fn reopen(&self, id: Uuid) -> AppResult<Order> {
-        orders::reopen(&self.pool, id).await
+    pub async fn reopen(&self, id: Uuid, actor: impl Into<Option<Uuid>>) -> AppResult<Order> {
+        orders::reopen(&self.pool, id, actor).await
     }
 
     /// Same as [`orders::delete`].
