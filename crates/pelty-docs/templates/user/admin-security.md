@@ -118,7 +118,7 @@ Choose an **HTTP fraud provider** under Admin → Fraud:
 
 - **Custom JSON endpoint** — POST order context as JSON; the response should be `{ "hits": [ { "rule": "…", "score": 0-100 } ] }` or `{ "score": N, "rule": "…" }`. Send an optional Bearer API key.
 - **MaxMind minFraud** — posts to the Score API (public URL when the hook URL is empty) with `accountId:licenseKey` Basic auth and maps `risk_score` into the order score.
-- **FraudLabs Pro** — posts form-encoded Screen Order fields (WHMCS-compatible) to the public Screen API when the URL is empty, maps `fraudlabspro_score` into the order score, and treats the same API error codes WHMCS fails on as hook errors.
+- **FraudLabs Pro** — posts form-encoded Screen Order fields (WHMCS-compatible) to the public Screen API when the URL is empty, maps `fraudlabspro_score` into the order score, honours `fraudlabspro_status` (`REVIEW` / `REJECT`), stores the FraudLabs transaction id on the check, and treats the same API error codes WHMCS fails on as hook errors.
 
 Failures are ignored (fail-open) so an outage never blocks sales.
 
@@ -130,3 +130,5 @@ The **Review queue** filter lists orders held for review that are still pending.
 - **Reject as fraud** cancels the order with status *Fraud*, releases its coupon use and voids its unpaid invoice.
 
 Approving the order anywhere else (the order page or the approval queue) also closes its review. Decisions record who made them, when, and an optional note; they appear in the audit log as `fraud.review_approved` / `fraud.review_rejected` and fire the `order.fraud_approved` / `order.fraud_rejected` webhook events. Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.
+
+**Clear fraud hold (manual override)** — On the order page, staff can set a *Fraud* order back to *Pending* with a required reason (WHMCS “Set Back to Pending”). That approves the stored fraud check and logs `fraud.hold_cleared`. Marking a held order as fraud from the order page (`POST /api/v1/admin/orders/{id}/cancel` with `fraud: true` and optional `note`) also closes its open review.

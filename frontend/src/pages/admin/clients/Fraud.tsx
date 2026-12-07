@@ -49,7 +49,18 @@ export function fraudHttpProvider(v: string | undefined | null): FraudHttpProvid
   return "custom";
 }
 
-interface Signals { billing_country?: string; geo_country?: string | null; proxy_headers?: string[]; vpn_range?: string | null; email_domain?: string }
+interface HttpHookSignals {
+  fraudlabspro_status?: string;
+  fraudlabspro_id?: string;
+}
+interface Signals {
+  billing_country?: string;
+  geo_country?: string | null;
+  proxy_headers?: string[];
+  vpn_range?: string | null;
+  email_domain?: string;
+  http_hook?: HttpHookSignals;
+}
 export interface FraudCheck {
   id: string;
   order_id: string | null;
@@ -93,6 +104,10 @@ export function AdminFraudPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ["admin", "fraud-settings"], queryFn: () => api<FraudSettings>("/admin/settings/fraud") });
+  const summary = useQuery({
+    queryKey: ["admin", "fraud-summary"],
+    queryFn: () => api<{ http_hook_active?: boolean; http_hook_provider?: string | null }>("/admin/fraud/summary"),
+  });
   const [f, setF] = useState<FraudSettings | null>(null);
   const [countries, setCountries] = useState("");
   const [domains, setDomains] = useState("");
@@ -155,11 +170,13 @@ export function AdminFraudPage() {
             cell: (c) => (
               <span className="flex flex-col gap-1">
                 <span className="flex flex-wrap gap-1">{c.reasons.map((r) => <Badge key={r.rule} variant="outline" className="text-[11px]" title={r.rule}>{rule(r.rule)} +{r.score}</Badge>)}</span>
-                {(c.signals?.geo_country || c.signals?.proxy_headers?.length || c.signals?.vpn_range) && (
+                {(c.signals?.geo_country || c.signals?.proxy_headers?.length || c.signals?.vpn_range || c.signals?.http_hook?.fraudlabspro_status) && (
                   <span className="text-xs text-muted-foreground">
                     {c.signals.geo_country && t("fraud.signal_geo", { geo: c.signals.geo_country, billing: c.signals.billing_country || "-" })}
                     {c.signals.proxy_headers?.length ? ` · ${t("fraud.signal_proxy", { headers: c.signals.proxy_headers.join(", ") })}` : ""}
                     {c.signals.vpn_range ? ` · ${c.signals.vpn_range}` : ""}
+                    {c.signals.http_hook?.fraudlabspro_status ? ` · ${t("fraud.signal_fraudlabs_status", { status: c.signals.http_hook.fraudlabspro_status })}` : ""}
+                    {c.signals.http_hook?.fraudlabspro_id ? ` · ${t("fraud.signal_fraudlabs_id", { id: c.signals.http_hook.fraudlabspro_id })}` : ""}
                   </span>
                 )}
               </span>
@@ -190,7 +207,17 @@ export function AdminFraudPage() {
       />
       {f && (
         <Card>
-          <CardHeader><CardTitle>{t("fraud.settings")}</CardTitle><CardDescription>{t("fraud.settings_hint")}</CardDescription></CardHeader>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {t("fraud.settings")}
+              {summary.data?.http_hook_active && (
+                <Badge variant="outline" className="text-xs font-normal">
+                  {t("fraud.http_hook_active", { provider: t(`fraud.http_hook_provider_${fraudHttpProvider(summary.data.http_hook_provider ?? f.http_hook_provider)}`) })}
+                </Badge>
+              )}
+            </CardTitle>
+            <CardDescription>{t("fraud.settings_hint")}</CardDescription>
+          </CardHeader>
           <CardContent>
             <form
               className="flex flex-col gap-4"
