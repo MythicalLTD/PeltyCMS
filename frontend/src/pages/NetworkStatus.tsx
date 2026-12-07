@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { CheckCircleIcon, PlusIcon, PulseIcon, TrashIcon, WarningIcon, WrenchIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
@@ -40,7 +40,7 @@ const SEVERITY: Record<string, number> = { outage: 3, degraded: 2, maintenance: 
 export function componentHealth(items: NetworkIssue[], now = Date.now()) {
   const g = groupIssues(items, now);
   const open = [...g.active, ...g.scheduled];
-  const names = [...new Set(open.map((i) => i.component.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const names = [...new Set(open.map((i) => i.component.trim()).filter(Boolean))].toSorted((a, b) => a.localeCompare(b));
   return names.map((name) => {
     const related = open.filter((i) => i.component.trim() === name);
     const worst = related.reduce((a, b) => ((SEVERITY[b.kind] ?? 0) > (SEVERITY[a.kind] ?? 0) ? b : a), related[0]!);
@@ -157,19 +157,32 @@ export function NetworkStatusPage() {
 
 /** Public confirm page (POST on click, like campaign unsubscribe). */
 export function StatusConfirmPage() {
-  const { t } = useI18n();
+  const { t, tCode } = useI18n();
   const { token = "" } = useParams();
   const look = useQuery({ queryKey: ["netstatus", "confirm", token], queryFn: () => api<{ email: string; confirmed: boolean }>(`/public/network-status/confirm/${token}`), retry: false });
-  const go = useMutation({ mutationFn: () => api(`/public/network-status/confirm/${token}`, { method: "POST" }) });
+  const [error, setError] = useState<string | null>(null);
+  const go = useMutation({
+    mutationFn: () => api(`/public/network-status/confirm/${token}`, { method: "POST" }),
+    onSuccess: () => setError(null),
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const done = go.isSuccess || !!look.data?.confirmed;
   return (
-    <Card className="w-full max-w-md">
+    <Card>
       <CardHeader>
         <CardTitle>{t("netstatus.confirm_title")}</CardTitle>
         {look.data && <CardDescription>{t("netstatus.confirm_hint", { email: look.data.email })}</CardDescription>}
       </CardHeader>
       <CardContent className="grid gap-3">
+        {look.isLoading && <Skeleton className="h-10 w-full" />}
         {look.isError && <p className="text-sm text-destructive">{t("netstatus.confirm_invalid")}</p>}
-        {(go.isSuccess || look.data?.confirmed) ? <p className="text-sm">{t("netstatus.confirm_done")}</p> : look.data && !look.data.confirmed && (
+        <FormError message={error} />
+        {done ? (
+          <>
+            <p className="text-sm">{t("netstatus.confirm_done")}</p>
+            <Button asChild variant="outline"><Link to="/status">{t("netstatus.back_to_status")}</Link></Button>
+          </>
+        ) : look.data && !look.data.confirmed && (
           <Button disabled={go.isPending} onClick={() => go.mutate()}>{t("netstatus.confirm")}</Button>
         )}
       </CardContent>
@@ -179,19 +192,31 @@ export function StatusConfirmPage() {
 
 /** Public unsubscribe page for status subscribers. */
 export function StatusUnsubscribePage() {
-  const { t } = useI18n();
+  const { t, tCode } = useI18n();
   const { token = "" } = useParams();
   const look = useQuery({ queryKey: ["netstatus", "unsub", token], queryFn: () => api<{ email: string }>(`/public/network-status/unsubscribe/${token}`), retry: false });
-  const go = useMutation({ mutationFn: () => api(`/public/network-status/unsubscribe/${token}`, { method: "POST" }) });
+  const [error, setError] = useState<string | null>(null);
+  const go = useMutation({
+    mutationFn: () => api(`/public/network-status/unsubscribe/${token}`, { method: "POST" }),
+    onSuccess: () => setError(null),
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
   return (
-    <Card className="w-full max-w-md">
+    <Card>
       <CardHeader>
         <CardTitle>{t("netstatus.unsub_title")}</CardTitle>
         {look.data && <CardDescription>{t("netstatus.unsub_hint", { email: look.data.email })}</CardDescription>}
       </CardHeader>
       <CardContent className="grid gap-3">
+        {look.isLoading && <Skeleton className="h-10 w-full" />}
         {look.isError && <p className="text-sm text-destructive">{t("netstatus.unsub_invalid")}</p>}
-        {go.isSuccess ? <p className="text-sm">{t("netstatus.unsub_done")}</p> : look.data && (
+        <FormError message={error} />
+        {go.isSuccess ? (
+          <>
+            <p className="text-sm">{t("netstatus.unsub_done")}</p>
+            <Button asChild variant="outline"><Link to="/status">{t("netstatus.back_to_status")}</Link></Button>
+          </>
+        ) : look.data && (
           <Button disabled={go.isPending} onClick={() => go.mutate()}>{t("netstatus.unsub_confirm")}</Button>
         )}
       </CardContent>
@@ -276,6 +301,78 @@ function PostUpdateDialog({ issue, onDone }: { issue: NetworkIssue; onDone: () =
   );
 }
 
+interface AdminSubscriber {
+  id: string;
+  email: string;
+  locale: string;
+  confirmed_at: string | null;
+  created_at: string;
+}
+
+function AdminSubscribersCard() {
+  const { t, lang } = useI18n();
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin", "netstatus", "subscribers"],
+    queryFn: () => api<{ items: AdminSubscriber[]; confirmed: number; pending: number }>("/admin/network-status/subscribers"),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/admin/network-status/subscribers/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "netstatus"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "netstatus", "subscribers"] });
+    },
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("netstatus.subscribers_title")}</CardTitle>
+        <CardDescription>
+          {data
+            ? t("netstatus.subscribers_summary", { confirmed: data.confirmed, pending: data.pending })
+            : t("netstatus.subscribers_hint")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {isLoading && <Skeleton className="h-16 w-full" />}
+        {data && data.items.length === 0 && <p className="text-sm text-muted-foreground">{t("netstatus.subscribers_none")}</p>}
+        {data && data.items.length > 0 && (
+          <ul className="grid gap-2">
+            {data.items.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="grid gap-0.5">
+                  <span className="font-medium">{s.email}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {s.locale} · {s.confirmed_at ? t("netstatus.subscriber_confirmed") : t("netstatus.subscriber_pending")}
+                    {" · "}
+                    {formatDateTime(s.created_at, lang)}
+                  </span>
+                </div>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button size="icon" variant="ghost" aria-label={t("netstatus.subscriber_remove")} disabled={remove.isPending}>
+                      <TrashIcon aria-hidden />
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{t("netstatus.subscriber_remove_confirm", { email: s.email })}</AlertDialogTitle>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t("action.cancel")}</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => remove.mutate(s.id)}>{t("common.delete")}</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminNetworkStatusPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -289,6 +386,7 @@ export function AdminNetworkStatusPage() {
         description={data ? `${t("netstatus.admin_subtitle")} · ${t("netstatus.subscribers", { count: data.subscribers })}` : t("netstatus.admin_subtitle")}
         actions={<IssueDialog onDone={done} />}
       />
+      <AdminSubscribersCard />
       {isLoading && <Skeleton className="h-24 w-full" />}
       {data && data.items.length === 0 && <EmptyState icon={PulseIcon} title={t("netstatus.none")} />}
       {data?.items.map((i) => (

@@ -31,4 +31,11 @@ describe("network status grouping", () => {
       { name: "EU-1", kind: "outage", status: "investigating" },
     ]);
   });
+
+  it("returns no components when everything is resolved or unnamed", () => {
+    expect(componentHealth([
+      { ...base, id: "1", component: "EU-1", status: "resolved" },
+      { ...base, id: "2", component: "   ", kind: "outage" },
+    ])).toEqual([]);
+  });
 });

@@ -328,6 +328,8 @@ pub const SENSITIVE: &[&str] = &[
     "client_invite",
     "client_welcome",
     "staff_invite",
+    // Confirm link is one-time; never log/resend the body.
+    "status_subscribe_confirm",
 ];
 
 pub const RAW_JOB_KIND: &str = "email.send_raw";

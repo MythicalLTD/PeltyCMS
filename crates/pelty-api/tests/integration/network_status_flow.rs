@@ -303,3 +303,209 @@ async fn network_status_subscribe_confirm_and_notify() {
     .await;
     assert_eq!(admin_list.body["subscribers"], 0);
 }
+
+#[tokio::test]
+async fn network_status_subscribe_edge_cases_and_admin_list() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let staff = sess(&app, &st, "staff").await;
+    let email = format!("status-edge-{}@example.test", uuid::Uuid::new_v4());
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/public/network-status/subscribe",
+            Some(json!({"email": "not-an-email", "locale": "en"})),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!(
+                "/api/v1/public/network-status/confirm/{}",
+                uuid::Uuid::new_v4()
+            ),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!(
+                "/api/v1/public/network-status/unsubscribe/{}",
+                uuid::Uuid::new_v4()
+            ),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/network-status/subscribers",
+            None,
+            &staff.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/public/network-status/subscribe",
+        Some(json!({"email": &email, "locale": "en"})),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    let pending = call(
+        &app,
+        "GET",
+        "/api/v1/admin/network-status/subscribers",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pending.status, StatusCode::OK, "{:?}", pending.body);
+    assert_eq!(pending.body["pending"], 1);
+    assert_eq!(pending.body["confirmed"], 0);
+    let row = pending.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["email"] == email)
+        .expect("pending row");
+    assert!(row["confirmed_at"].is_null());
+    assert!(row["confirm_token"].is_null());
+    assert!(row["unsub_token"].is_null());
+    let pending_id = row["id"].as_str().unwrap().to_string();
+
+    let mails = mails_to(&st, &email).await;
+    let confirm = mails
+        .iter()
+        .find(|m| m.text.contains("/status/confirm/"))
+        .expect("confirm mail");
+    let token = confirm
+        .text
+        .lines()
+        .find(|l| l.contains("/status/confirm/"))
+        .unwrap()
+        .trim()
+        .rsplit('/')
+        .next()
+        .unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/public/network-status/confirm/{token}"),
+            None,
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    // Already confirmed: second subscribe is a no-op for mail.
+    let before = mails_to(&st, &email).await.len();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/api/v1/public/network-status/subscribe",
+            Some(json!({"email": email.to_uppercase(), "locale": "en"})),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(mails_to(&st, &email).await.len(), before);
+
+    let confirmed = call(
+        &app,
+        "GET",
+        "/api/v1/admin/network-status/subscribers",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(confirmed.body["confirmed"], 1);
+    assert_eq!(confirmed.body["pending"], 0);
+    let id = confirmed.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["email"] == email)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(id, pending_id);
+
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/admin/network-status/subscribers/{id}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "DELETE",
+            &format!("/api/v1/admin/network-status/subscribers/{id}"),
+            None,
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let empty = call(
+        &app,
+        "GET",
+        "/api/v1/admin/network-status/subscribers",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(empty.body["confirmed"], 0);
+    assert_eq!(empty.body["pending"], 0);
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/network-issues",
+            None,
+            &admin.h(),
+        )
+        .await
+        .body["subscribers"],
+        0
+    );
+}

@@ -30,6 +30,11 @@ pub fn router() -> Router<AppState> {
         .route("/admin/network-issues", get(admin_list).post(create))
         .route("/admin/network-issues/{id}", put(update).delete(remove))
         .route("/admin/network-issues/{id}/updates", post(add_update))
+        .route("/admin/network-status/subscribers", get(admin_subscribers))
+        .route(
+            "/admin/network-status/subscribers/{id}",
+            axum::routing::delete(admin_remove_subscriber),
+        )
 }
 
 /// Public: open issues plus anything resolved in the last 14 days.
@@ -158,6 +163,39 @@ pub async fn admin_list(
         "items": ns::list(&s.pool, false, 200).await?,
         "subscribers": subscribers,
     })))
+}
+
+/// Staff: list pending and confirmed status-page subscribers (no tokens).
+#[utoipa::path(get, path = "/api/v1/admin/network-status/subscribers", responses((status = 200), (status = 403)))]
+pub async fn admin_subscribers(
+    State(s): State<AppState>,
+    RequirePermission(_u, _): RequirePermission<perms::StatusManage>,
+) -> ApiResult<Json<Value>> {
+    let items = subs::admin_list(&s.pool, 200).await?;
+    Ok(Json(json!({
+        "items": items,
+        "confirmed": items.iter().filter(|r| r.confirmed_at.is_some()).count(),
+        "pending": items.iter().filter(|r| r.confirmed_at.is_none()).count(),
+    })))
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/network-status/subscribers/{id}", responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_remove_subscriber(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::StatusManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    subs::admin_remove(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "network_status.subscriber_removed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/network-issues", request_body = IssueBody, responses((status = 200), (status = 422)))]

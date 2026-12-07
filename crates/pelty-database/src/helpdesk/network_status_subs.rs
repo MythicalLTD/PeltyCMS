@@ -150,6 +150,45 @@ pub async fn confirmed_count(pool: &PgPool) -> AppResult<i64> {
     .map_err(db_err)
 }
 
+/// Staff-facing row without confirm/unsub tokens.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AdminSubscriber {
+    pub id: Uuid,
+    pub email: String,
+    pub locale: String,
+    pub confirmed_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
+}
+
+/// Staff: pending + confirmed subscribers (newest first), capped for the UI.
+pub async fn admin_list(pool: &PgPool, limit: i64) -> AppResult<Vec<AdminSubscriber>> {
+    let limit = limit.clamp(1, 500);
+    sqlx::query_as(
+        "SELECT id, email::text AS email, locale, confirmed_at, created_at
+           FROM network_status_subscribers
+          ORDER BY confirmed_at IS NULL DESC, created_at DESC
+          LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+/// Staff: remove a subscriber by id (pending or confirmed).
+pub async fn admin_remove(pool: &PgPool, id: Uuid) -> AppResult<()> {
+    let n = sqlx::query("DELETE FROM network_status_subscribers WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,11 +196,15 @@ mod tests {
     #[test]
     fn email_and_locale_rules() {
         assert!(valid_email("a@b.co"));
+        assert!(valid_email("A.B+tag@Example.COM"));
         assert!(!valid_email("nope"));
         assert!(!valid_email("a@b"));
+        assert!(!valid_email("a @b.co"));
+        assert!(!valid_email(&format!("{}@x.co", "a".repeat(250))));
         assert!(valid_locale("en"));
         assert!(valid_locale("ro-RO"));
         assert!(!valid_locale(""));
+        assert!(!valid_locale("bad locale"));
         assert!(!valid_locale(&"x".repeat(20)));
     }
 }
