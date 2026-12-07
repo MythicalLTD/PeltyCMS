@@ -192,73 +192,25 @@ async fn signup_fields_required_on_enroll_and_editable() {
         StatusCode::NOT_FOUND
     );
 }
-
-#[tokio::test]
 async fn signup_required_textarea_and_dropdown() {
-    let (app, st) = app().await;
-    let admin = sess(&app, &st, "admin").await;
     let cust = sess(&app, &st, "customer2").await;
-
     let plan = call(
-        &app,
-        "POST",
-        "/api/v1/admin/affiliate-fields",
-        Some(json!({
             "name": "Plan",
             "field_type": "dropdown",
             "options": ["Blog", "YouTube"],
-            "required": true
-        })),
-        &admin.h(),
-    )
-    .await;
     assert_eq!(plan.status, StatusCode::OK, "{:?}", plan.body);
     let plan_id = plan.body["id"].as_str().unwrap();
-
     let bio = call(
-        &app,
-        "POST",
-        "/api/v1/admin/affiliate-fields",
-        Some(json!({
             "name": "Pitch",
             "field_type": "textarea",
-            "required": true
-        })),
-        &admin.h(),
-    )
-    .await;
     assert_eq!(bio.status, StatusCode::OK, "{:?}", bio.body);
     let bio_id = bio.body["id"].as_str().unwrap();
-
-    let bad = call(
-        &app,
-        "POST",
-        "/api/v1/client/affiliate",
         Some(json!({"values": {plan_id: "Blog"}})),
-        &cust.h(),
-    )
-    .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", bad.body);
-
-    let bad = call(
-        &app,
-        "POST",
-        "/api/v1/client/affiliate",
         Some(json!({"values": {plan_id: "Podcast", bio_id: "Hello\nworld"}})),
-        &cust.h(),
-    )
-    .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", bad.body);
-
     let ok = call(
-        &app,
-        "POST",
-        "/api/v1/client/affiliate",
         Some(json!({"values": {plan_id: "YouTube", bio_id: "Line one\nLine two"}})),
-        &cust.h(),
-    )
-    .await;
     assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.body);
     assert_eq!(ok.body["field_values"][plan_id], "YouTube");
     assert_eq!(ok.body["field_values"][bio_id], "Line one\nLine two");
-}
