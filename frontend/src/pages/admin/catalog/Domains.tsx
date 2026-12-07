@@ -29,6 +29,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { DOMAIN_STATUSES, TLD_DEFAULTS, TLD_GROUPS, type Domain, type DomainDetail, type Tld } from "@/lib/store/domains";
 import { DomainStatus } from "@/pages/client/services/Domains";
 import { PriceSyncCard, TldFieldsCard } from "@/pages/admin/catalog/DomainPricingExtras";
+import { parseDays } from "@/pages/admin/billing/BillingTools";
+
+type RenewalReminders = { enabled: boolean; days_before: number[] };
 
 const EMPTY: Tld = { tld: "", currency: "EUR", register_price: "0.00", renew_price: "0.00", transfer_price: "0.00", min_years: 1, max_years: 10, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -257,6 +260,57 @@ function DomainDefaultsCard() {
   );
 }
 
+function DomainRenewalRemindersCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin", "domain-renewal-reminders"],
+    queryFn: () => api<RenewalReminders>("/admin/settings/domain-renewal-reminders"),
+  });
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? true);
+  const [days, setDays] = useState(q.data ? q.data.days_before.join(", ") : "30, 14, 7");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setDays(q.data.days_before.join(", "));
+    }
+  }
+  const save = useMutation({
+    mutationFn: () =>
+      api<RenewalReminders>("/admin/settings/domain-renewal-reminders", {
+        method: "PUT",
+        body: { enabled, days_before: parseDays(days) },
+      }),
+    onSuccess: (v) => {
+      qc.setQueryData(["admin", "domain-renewal-reminders"], v);
+      setDays(v.days_before.join(", "));
+      toast.success(t("common.saved"));
+    },
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("domain_reminders.title")}</CardTitle>
+        <CardDescription>{t("domain_reminders.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xl space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="dr-on">{t("domain_reminders.enabled")}</Label>
+          <Switch id="dr-on" checked={enabled} onCheckedChange={setEnabled} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="dr-days">{t("domain_reminders.days_before")}</Label>
+          <Input id="dr-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="30, 14, 7" />
+        </div>
+        <FormError message={save.error ? (save.error instanceof ApiError ? tCode(save.error.code) : t("error.internal")) : null} />
+        <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AdminDomainsPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -273,9 +327,11 @@ export function AdminDomainsPage() {
           <TabsTrigger value="sync">{t("domains.tab_sync")}</TabsTrigger>
           <TabsTrigger value="fields">{t("domains.tab_fields")}</TabsTrigger>
           <TabsTrigger value="defaults">{t("domains.defaults")}</TabsTrigger>
+          <TabsTrigger value="reminders">{t("domain_reminders.title")}</TabsTrigger>
           <TabsTrigger value="ssl">{t("ssl.title")}</TabsTrigger>
         </TabsList>
         <TabsContent value="ssl"><AdminSslList /></TabsContent>
+        <TabsContent value="reminders"><DomainRenewalRemindersCard /></TabsContent>
         <TabsContent value="defaults"><DomainDefaultsCard /></TabsContent>
         <TabsContent value="sync"><PriceSyncCard /></TabsContent>
         <TabsContent value="fields"><TldFieldsCard /></TabsContent>

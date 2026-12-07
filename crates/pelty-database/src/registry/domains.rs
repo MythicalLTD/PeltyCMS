@@ -1125,6 +1125,66 @@ pub async fn copy_currency(
     Ok(r.rows_affected())
 }
 
+pub const RENEWAL_REMINDER_KEY: &str = "domains.renewal_reminders";
+
+/// WHMCS-style default: notices at 30, 14 and 7 days before expiry.
+pub const DEFAULT_REMINDER_DAYS: &[i32] = &[30, 14, 7];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct RenewalReminderSettings {
+    pub enabled: bool,
+    /// Days before expiry on which a renewal notice is mailed (1..=60).
+    pub days_before: Vec<i32>,
+}
+
+impl Default for RenewalReminderSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            days_before: DEFAULT_REMINDER_DAYS.to_vec(),
+        }
+    }
+}
+
+impl RenewalReminderSettings {
+    pub fn normalized(mut self) -> AppResult<Self> {
+        self.days_before.sort_unstable();
+        self.days_before.dedup();
+        if self.days_before.len() > 5
+            || self.days_before.iter().any(|d| !(1..=60).contains(d))
+            || (self.enabled && self.days_before.is_empty())
+        {
+            return Err(AppError::Validation("error.invalid_reminder_days"));
+        }
+        Ok(self)
+    }
+
+    pub fn as_thresholds(&self) -> Vec<i64> {
+        self.days_before.iter().map(|d| i64::from(*d)).collect()
+    }
+}
+
+pub async fn renewal_reminder_settings(pool: &PgPool) -> AppResult<RenewalReminderSettings> {
+    Ok(crate::settings::get(pool, RENEWAL_REMINDER_KEY)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_renewal_reminder_settings(
+    pool: &PgPool,
+    s: RenewalReminderSettings,
+) -> AppResult<RenewalReminderSettings> {
+    let s = s.normalized()?;
+    crate::settings::set(
+        pool,
+        RENEWAL_REMINDER_KEY,
+        serde_json::to_value(&s).map_err(AppError::internal)?,
+    )
+    .await?;
+    Ok(s)
+}
+
 /// Smallest reminder threshold covering `days_left` (thresholds ascending
 /// or not; `None` if outside all of them or already expired).
 pub fn threshold(days_left: i64, thresholds: &[i64]) -> Option<i64> {
@@ -1215,9 +1275,45 @@ mod tests {
     fn dates_and_thresholds() {
         assert_eq!(add_years(date!(2024 - 02 - 29), 1), date!(2025 - 02 - 28));
         assert_eq!(add_years(date!(2026 - 10 - 29), 2), date!(2028 - 10 - 29));
-        assert_eq!(threshold(5, &[30, 7, 1]), Some(7));
-        assert_eq!(threshold(0, &[30, 7, 1]), Some(1));
-        assert_eq!(threshold(40, &[30, 7, 1]), None);
-        assert_eq!(threshold(-1, &[30, 7, 1]), None);
+        assert_eq!(threshold(5, &[30, 14, 7]), Some(7));
+        assert_eq!(threshold(10, &[30, 14, 7]), Some(14));
+        assert_eq!(threshold(0, &[30, 14, 7]), Some(7));
+        assert_eq!(threshold(40, &[30, 14, 7]), None);
+        assert_eq!(threshold(-1, &[30, 14, 7]), None);
+    }
+
+    #[test]
+    fn renewal_reminder_settings_normalize() {
+        let s = RenewalReminderSettings {
+            enabled: true,
+            days_before: vec![14, 30, 14, 7],
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(s.days_before, vec![7, 14, 30]);
+        assert!(RenewalReminderSettings {
+            enabled: true,
+            days_before: vec![]
+        }
+        .normalized()
+        .is_err());
+        assert!(RenewalReminderSettings {
+            enabled: false,
+            days_before: vec![0]
+        }
+        .normalized()
+        .is_err());
+        assert!(RenewalReminderSettings {
+            enabled: false,
+            days_before: vec![]
+        }
+        .normalized()
+        .is_ok());
+        assert!(RenewalReminderSettings {
+            enabled: true,
+            days_before: vec![61]
+        }
+        .normalized()
+        .is_err());
     }
 }

@@ -487,3 +487,99 @@ async fn domains_end_to_end() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn domain_renewal_reminder_schedule() {
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let cust = sess(&app, &state, "customer").await;
+    let ah = admin.h();
+
+    let r = call(
+        &app,
+        "GET",
+        "/api/v1/admin/settings/domain-renewal-reminders",
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["enabled"], true);
+    assert_eq!(r.body["days_before"], json!([30, 14, 7]));
+
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/domain-renewal-reminders",
+            Some(json!({"enabled": true, "days_before": [0]})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/domain-renewal-reminders",
+        Some(json!({"enabled": true, "days_before": [14, 7, 7]})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["days_before"], json!([7, 14]));
+
+    let uid: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&cust.email)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let cid = pelty_database::customers::id_for_user(&state.pool, uid)
+        .await
+        .unwrap();
+    let today = time::OffsetDateTime::now_utc().date();
+    let soon = today + time::Duration::days(5);
+    let name = format!(
+        "rr-{}.test",
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    );
+    let did: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO domains (customer_id, name, tld, kind, status, registrar, years, expires_on, contact) \
+         VALUES ($1, $2, 'test', 'register', 'active', 'mock', 1, $3, '{}'::jsonb) RETURNING id",
+    )
+    .bind(cid)
+    .bind(&name)
+    .bind(soon)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+
+    let st = pelty_api::domains::daily(&state, today).await.unwrap();
+    assert!(st.reminders >= 1, "{st:?}");
+    let again = pelty_api::domains::daily(&state, today).await.unwrap();
+    assert_eq!(again.reminders, 0, "one claim per threshold");
+    let mails = mails_to(&state, &cust.email).await;
+    assert_eq!(
+        mails.iter().filter(|m| m.text.contains(&name)).count(),
+        1,
+        "one domain_expiry mail"
+    );
+
+    // Disabled schedule skips further domains.
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/domain-renewal-reminders",
+        Some(json!({"enabled": false, "days_before": [7]})),
+        &ah,
+    )
+    .await;
+    sqlx::query("DELETE FROM domain_reminders WHERE domain_id = $1")
+        .bind(did)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let off = pelty_api::domains::daily(&state, today).await.unwrap();
+    assert_eq!(off.reminders, 0, "disabled");
+}

@@ -71,6 +71,10 @@ pub fn router() -> Router<AppState> {
             "/admin/settings/domain-defaults",
             get(get_defaults).put(put_defaults),
         )
+        .route(
+            "/admin/settings/domain-renewal-reminders",
+            get(get_renewal_reminders).put(put_renewal_reminders),
+        )
         .route("/client/domains/check", get(client_check))
         .route("/client/domains", get(client_list).post(client_order))
         .route("/client/domains/{id}", get(client_get))
@@ -1372,6 +1376,35 @@ pub async fn put_defaults(
     )
     .await?;
     Ok(Json(json!(d)))
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/settings/domain-renewal-reminders", responses((status = 200, body = pelty_database::domains::RenewalReminderSettings), (status = 403)))]
+pub async fn get_renewal_reminders(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<pelty_database::domains::RenewalReminderSettings>> {
+    Ok(Json(
+        pelty_database::domains::renewal_reminder_settings(&s.pool).await?,
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/settings/domain-renewal-reminders", request_body = pelty_database::domains::RenewalReminderSettings, responses((status = 200, body = pelty_database::domains::RenewalReminderSettings), (status = 422)))]
+pub async fn put_renewal_reminders(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<pelty_database::domains::RenewalReminderSettings>,
+) -> ApiResult<Json<pelty_database::domains::RenewalReminderSettings>> {
+    let v = pelty_database::domains::set_renewal_reminder_settings(&s.pool, b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "settings.domain_renewal_reminders",
+        None,
+        u.ip.as_deref(),
+        json!(v),
+    )
+    .await?;
+    Ok(Json(v))
 }
 
 // ICANN registrant verification
