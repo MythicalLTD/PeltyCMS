@@ -734,10 +734,7 @@ async fn partial_credit_notes_by_line_and_amount() {
         .as_str()
         .unwrap()
         .to_string();
-    let domain = items
-        .iter()
-        .find(|i| i["description"] == "Domain")
-        .unwrap()["id"]
+    let domain = items.iter().find(|i| i["description"] == "Domain").unwrap()["id"]
         .as_str()
         .unwrap()
         .to_string();
