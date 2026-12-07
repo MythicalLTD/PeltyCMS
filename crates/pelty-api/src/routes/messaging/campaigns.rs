@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
 use pelty_database::campaigns::{self as cp, CampaignInput, Segment};
-use pelty_notifications::template::{render, text_to_html};
+use pelty_notifications::template::{render, render_html, text_to_html};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -471,10 +471,14 @@ pub async fn run_job(s: &AppState, payload: &Value) -> Result<Value, String> {
         ]);
         let footer = s.i18n.t(&locale, "campaign.footer");
         let text = format!("{}\n\n--\n{footer}\n{url}", render(&c.body, &v, false));
+        let html = match c.html.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
+            Some(h) => render_html(h, &v),
+            None => text_to_html(&text),
+        };
         let email = pelty_notifications::Email {
             to: r.email.clone(),
             subject: render(&c.subject, &v, false).replace(['\r', '\n'], " "),
-            html: text_to_html(&text),
+            html,
             text,
             list_unsubscribe: Some(format!(
                 "{}/api/v1/unsubscribe/{}",

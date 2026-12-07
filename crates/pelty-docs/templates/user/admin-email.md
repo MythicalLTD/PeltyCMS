@@ -1,8 +1,8 @@
 # Email and notifications
 
-## SMTP
+## SMTP and HTTP providers
 
-Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients, with its content, and can resend it.
+Admin → System & settings → **Mail (SMTP)** configures outgoing mail (stored under `mail.smtp`). `PELTY_SMTP_URL` and `PELTY_MAIL_FROM` can set it from the environment instead. The same page can switch to **Mailgun** or **Brevo** HTTP API sending (`mail.http`); when an HTTP provider is selected it overrides SMTP for delivery. Those providers ship as mock-maturity addons under `extensions/addons/mail-*` until verified against provider sandboxes. Bounce webhooks are accepted at `/api/v1/webhooks/mail/mailgun` and `/api/v1/webhooks/mail/brevo` (and on each addon's `/bounce` route). Mail is sent by the `email.send` background job, so a slow mail server never slows down a page; Admin → Support → **Email log** keeps every email sent to clients, with its content, and can resend it.
 
 ## Email templates
 
@@ -52,7 +52,7 @@ In-Reply-To is checked first, then References (newest first), then subject ticke
 
 Quoted `>` lines, On … wrote blocks, original-message separators and standard `-- ` signatures are stripped. Empty resulting messages are rejected. MIME attachments are stored on the ticket message, use the same magic-byte type checks and filename sanitization as browser uploads, and respect both configured support file limits and `PELTY_UPLOAD_ATTACHMENT_MB`, with at most five files. Invalid/oversized attachments reject the entire message, not just the file. Supported files are PNG/JPEG/GIF/WebP/PDF/plain text.
 
-Auto-Submitted (anything other than no), bulk/junk/list Precedence, X-Auto-Response-Suppress, delivery reports and mail from a department address are rejected without an auto-reply. Outgoing SMTP mail carries `Auto-Submitted: auto-generated`. Only newly opened accepted tickets receive department acknowledgments; duplicates/replies/rejections do not.
+Auto-Submitted (anything other than no), bulk/junk/list Precedence, X-Auto-Response-Suppress, delivery reports and mail from a department address are rejected without an auto-reply. Delivery-status / mailer-daemon bounces are classified by a lightweight DSN stub (`Final-Recipient`, `Action`, `Status`) and returned in the `bounced` counter; they still log as rejected pipe outcomes and never open or reply to tickets. Full bounce workflows (suppressions, ticket notes) are not wired yet. Outgoing SMTP mail carries `Auto-Submitted: auto-generated`. Only newly opened accepted tickets receive department acknowledgments; duplicates/replies/rejections do not.
 
 Ticket creation, replies, attachment storage, dedupe and a `support.inbound_notify` outbox job commit atomically in the existing Postgres job queue. A failed job insert rolls back intake; duplicates never enqueue another notification job. The worker fans out staff notifications, department acknowledgments and ticket events, with the normal five-attempt retry/backoff and dead-job recovery controls. Run the worker even when intake uses the local MTA pipe.
 
