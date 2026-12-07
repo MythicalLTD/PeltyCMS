@@ -379,3 +379,16 @@ pub async fn decide(
     }
     get(pool, id).await
 }
+    /// Optional HTTP fraud network endpoint (MaxMind / FraudLabs / custom).
+    /// For `custom`, PeltyCMS POSTs the order context as JSON and expects
+    /// For `maxmind` / `fraudlabs`, an empty URL uses the public Score / Screen API.
+    /// Bearer / API key for `custom`. For `maxmind`, use `accountId:licenseKey`
+    /// (Basic auth). For `fraudlabs`, the FraudLabs Pro license key (form field).
+    /// How to shape the HTTP fraud request/response: `custom` (generic JSON),
+    /// `maxmind` (minFraud Score), or `fraudlabs` (FraudLabs Pro Screen Order).
+        if self.http_hook_provider == "fraudlabspro" {
+            self.http_hook_provider = "fraudlabs".into();
+        if !matches!(
+            self.http_hook_provider.as_str(),
+            "custom" | "maxmind" | "fraudlabs"
+        ) {

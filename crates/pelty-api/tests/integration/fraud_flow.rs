@@ -590,3 +590,37 @@ async fn maxmind_http_hook_scores_orders() {
     .await;
     assert_eq!(off.status, StatusCode::OK);
 }
+async fn fraudlabs_http_hook_scores_orders() {
+            "http_hook_provider": "nope"
+    assert_eq!(bad.body["error"]["code"], "error.fraud_http_provider");
+    mock.push(
+        200,
+        r#"{"fraudlabspro_score":61,"fraudlabspro_status":"REVIEW","fraudlabspro_id":"20260101-ABC"}"#,
+            "http_hook_provider": "fraudlabspro",
+            "http_hook_url": "https://api.fraudlabs.test/v2/order/screen",
+            "http_hook_key": "flp-test-key"
+    assert_eq!(r.body["http_hook_provider"], "fraudlabs");
+            Some(json!({"country": "NL", "first_name": "Flp"})),
+        "203.0.113.44",
+        &cust.h(),
+            json!(61),
+            json!([{"rule": "http:fraudlabspro_score", "score": 61}])
+    assert!(reqs[0].url.ends_with("/v2/order/screen"));
+        reqs[0].header("content-type"),
+        Some("application/x-www-form-urlencoded")
+    assert!(reqs[0].body.contains("key=flp-test-key"));
+    assert!(reqs[0].body.contains("ip=203.0.113.44"));
+    assert!(reqs[0].body.contains("bill_country=NL"));
+    assert!(reqs[0].body.contains("email="));
+    assert!(reqs[0].body.contains("format=json"));
+    // Provider API errors fail open (no extra hit).
+    mock.push(200, r#"{"fraudlabspro_error_code":"101"}"#);
+    let cust2 = sess(&app, &st, "customer").await;
+            Some(json!({"country": "BE", "first_name": "Ok"})),
+            &cust2.h()
+        "203.0.113.55",
+        &cust2.h(),
+    let order2 = r.body["order"]["id"].as_str().unwrap().to_string();
+        &format!("/api/v1/admin/fraud/checks?order_id={order2}"),
+    assert_eq!(q.body["items"][0]["score"], json!(0));
+    assert_eq!(q.body["items"][0]["reasons"], json!([]));

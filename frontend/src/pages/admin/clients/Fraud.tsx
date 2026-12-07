@@ -301,3 +301,43 @@ export function AdminFraudPage() {
     </div>
   );
 }
+  /** `custom` (generic JSON), `maxmind` (minFraud Score), or `fraudlabs` (FraudLabs Pro). */
+  http_hook_provider?: "custom" | "maxmind" | "fraudlabs" | string;
+export type FraudHttpProvider = "custom" | "maxmind" | "fraudlabs";
+  if (v === "maxmind") return "maxmind";
+  if (v === "fraudlabs" || v === "fraudlabspro") return "fraudlabs";
+  return "custom";
+                      <SelectItem value="fraudlabs">{t("fraud.http_hook_provider_fraudlabs")}</SelectItem>
+                    {fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_maxmind_hint")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_fraudlabs_hint")
+                        : t("fraud.http_hook_hint")}
+                  hint={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_url_maxmind_hint")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_url_fraudlabs_hint")
+                        : t("fraud.http_hook_url_hint")
+                  }
+                  placeholder={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? "https://minfraud.maxmind.com/minfraud/v2.0/score"
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? "https://api.fraudlabspro.com/v2/order/screen"
+                        : "https://fraud.example/score"
+                  }
+                  label={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_key_maxmind")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_key_fraudlabs")
+                        : t("fraud.http_hook_key")
+                  }
+                  hint={
+                    fraudHttpProvider(f.http_hook_provider) === "maxmind"
+                      ? t("fraud.http_hook_key_maxmind_hint")
+                      : fraudHttpProvider(f.http_hook_provider) === "fraudlabs"
+                        ? t("fraud.http_hook_key_fraudlabs_hint")
+                        : undefined
+                  }
