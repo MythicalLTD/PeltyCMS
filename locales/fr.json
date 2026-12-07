@@ -7559,5 +7559,6 @@
   "domains.dns_local_only": "Enregistré localement. Le bureau d'enregistrement n'a pas accepté la mise à jour distante.",
   "domains.dns_preset_aaaa": "Ajouter AAAA",
   "domains.dns_preset_cname": "Ajouter CNAME",
-  "error.dns_unsupported": "Ce bureau d'enregistrement ne prend pas en charge la synchronisation des zones DNS."
+  "error.dns_unsupported": "Ce bureau d'enregistrement ne prend pas en charge la synchronisation des zones DNS.",
+  "domains.redemption_renew_cta": "Restaurer avant la fin de la rédemption"
 }

@@ -264,3 +264,6 @@ export function renewTotal(renewPrice: string, idProtectionPrice: string, dnsMan
   let total = renewPrice || "0";
   if (privacy && idProtectionPrice && Number(idProtectionPrice) > 0) total = addDecimal(total, idProtectionPrice);
   if (dns && dnsManagementPrice && Number(dnsManagementPrice) > 0) total = addDecimal(total, dnsManagementPrice);
+/** True when the domain is in a post-expiry renew window. */
+export function isLapsedStatus(s: string): boolean {
+  return s === "grace" || s === "redemption" || s === "expired";

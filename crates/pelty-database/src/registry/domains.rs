@@ -1813,3 +1813,4 @@ pub async fn set_renewal_reminder_settings(
             enabled: true,
             days_before: vec![61]
         .normalized()
+        let base = first_year * qty - if free { first_year } else { Decimal::ZERO };

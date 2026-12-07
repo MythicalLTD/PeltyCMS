@@ -700,3 +700,5 @@ function NsTemplatesCard() {
                 <p className="text-xs text-muted-foreground">{t("domains.privacy_renew_price", { amount: formatMoney(pricing.id_protection_price, pricing.currency, lang) })}</p>
               )}
             {pricing && <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.renew_total")}</span><span>{formatMoney(pricing.renew_total, pricing.currency, lang)}</span></div>}
+          { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} endsOn={x.status === "grace" ? x.grace_period_ends : x.status === "redemption" ? x.redemption_period_ends : null} /> },
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} endsOn={d.status === "grace" ? d.grace_period_ends : d.redemption_period_ends} /><Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />

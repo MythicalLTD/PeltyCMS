@@ -7559,5 +7559,6 @@
   "domains.dns_local_only": "Salvat local. Registrarul nu a acceptat actualizarea zonei la distanță.",
   "domains.dns_preset_aaaa": "Adaugă AAAA",
   "domains.dns_preset_cname": "Adaugă CNAME",
-  "error.dns_unsupported": "Acest registrar nu suportă sincronizarea zonelor DNS."
+  "error.dns_unsupported": "Acest registrar nu suportă sincronizarea zonelor DNS.",
+  "domains.redemption_renew_cta": "Restaurează înainte de sfârșitul răscumpărării"
 }

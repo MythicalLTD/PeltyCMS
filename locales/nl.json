@@ -7559,5 +7559,6 @@
   "domains.dns_local_only": "Lokaal opgeslagen. De registrar heeft de externe zone-update niet geaccepteerd.",
   "domains.dns_preset_aaaa": "AAAA toevoegen",
   "domains.dns_preset_cname": "CNAME toevoegen",
-  "error.dns_unsupported": "Deze registrar ondersteunt geen DNS-zonesynchronisatie."
+  "error.dns_unsupported": "Deze registrar ondersteunt geen DNS-zonesynchronisatie.",
+  "domains.redemption_renew_cta": "Herstel vóór einde redemptionperiode"
 }

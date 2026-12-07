@@ -407,3 +407,18 @@ import { EppCodeReveal } from "@/components/domains/EppCodeReveal";
             <div className="flex items-center justify-between gap-2"><Label htmlFor="d-priv">{t("domains.privacy")}{privacyPrice}</Label>
               <Switch id="d-priv" checked={!!d.privacy} disabled={!privacyOk || privacyMut.isPending} onCheckedChange={(v) => privacyMut.mutate(v)} /></div>
             <p className="text-xs text-muted-foreground">{privacyOk ? t("domains.privacy_hint") : t("domains.privacy_unsupported")}</p>
+import { effectivePricing, isLapsedStatus, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
+export function DomainStatus({ status, endsOn }: { status: string; endsOn?: string | null }) {
+  const label = endsOn && isLapsedStatus(status)
+    ? `${tCode(`domains.status.${status}`)} · ${formatDate(endsOn, lang)}`
+    : tCode(`domains.status.${status}`);
+    <Badge variant={statusVariant(status)} title={endsOn ? t(status === "grace" ? "domains.grace_period_ends" : "domains.redemption_period_ends") : undefined}>
+      {label}
+    </Badge>
+              { header: t("billing.status"), cell: (x) => <DomainStatus status={x.status} endsOn={x.status === "grace" ? x.grace_period_ends : x.status === "redemption" ? x.redemption_period_ends : null} /> },
+      <PageHeader title={d.name} actions={<DomainStatus status={d.status} endsOn={d.status === "grace" ? d.grace_period_ends : d.redemption_period_ends} />} />
+            {d.grace_period_ends && isLapsedStatus(d.status) && (
+              <div className="grid gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+                {d.redemption_period_ends && <p className="text-sm font-medium text-destructive">{t("domains.redemption_ends_on", { date: formatDate(d.redemption_period_ends, lang) })}</p>}
+                <Button variant="destructive" onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.redemption_renew_cta")}</Button>
+            {RENEWABLE.includes(d.status) && d.status !== "grace" && d.status !== "redemption" && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
