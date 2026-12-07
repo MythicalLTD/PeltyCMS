@@ -126,7 +126,7 @@ impl Manifest {
             return MATURITIES.iter().copied().find(|&x| x == m);
         }
         match self.kind.as_str() {
-            "gateway" => Some(if self.engine_id() == "manual" {
+            "gateway" => Some(if matches!(self.engine_id(), "manual" | "sepa") {
                 "local"
             } else {
                 "mock"
@@ -1911,6 +1911,8 @@ mod tests {
         };
         assert_eq!(m.effective_maturity(), Some("mock"));
         m.provides = Some("manual".into());
+        assert_eq!(m.effective_maturity(), Some("local"));
+        m.provides = Some("sepa".into());
         assert_eq!(m.effective_maturity(), Some("local"));
         m.maturity = Some("sandbox".into());
         assert_eq!(m.effective_maturity(), Some("sandbox"));

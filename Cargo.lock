@@ -3271,6 +3271,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-wise"
+version = "0.1.0"
+dependencies = [
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pelty-addon-registrar-centralnic"
 version = "0.1.0"
 dependencies = [
@@ -3445,6 +3457,7 @@ dependencies = [
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-wise",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
@@ -3752,6 +3765,7 @@ dependencies = [
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-skrill",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-wise",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
  "pelty-extensions",
@@ -7273,3 +7287,24 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
+name = "pelty-addon-gateway-paysafecard"
+ "pelty-addon-gateway-paysafecard",
+ "pelty-addon-gateway-paysafecard",
+name = "pelty-addon-gateway-bitpay"
+name = "pelty-addon-gateway-coinbase"
+ "pelty-addon-gateway-bitpay",
+ "pelty-addon-gateway-coinbase",
+ "pelty-addon-gateway-bitpay",
+ "pelty-addon-gateway-coinbase",
+name = "pelty-addon-gateway-alipay"
+name = "pelty-addon-gateway-wechatpay"
+ "pelty-addon-gateway-alipay",
+ "pelty-addon-gateway-wechatpay",
+ "pelty-addon-gateway-alipay",
+ "pelty-addon-gateway-wechatpay",
+name = "pelty-addon-gateway-amazon-pay"
+ "pelty-addon-gateway-amazon-pay",
+ "pelty-addon-gateway-amazon-pay",
+name = "pelty-addon-gateway-sepa"
+ "pelty-addon-gateway-sepa",
+ "pelty-addon-gateway-sepa",
