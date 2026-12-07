@@ -751,6 +751,7 @@ use utoipa::OpenApi;
         super::domains::client_dnssec_put,
         super::domains::admin_dnssec,
         super::domains::admin_dnssec_put,
+        super::domains::admin_dnssec_sync,
         super::domains::client_addons,
         super::domains::client_bulk,
         super::domains::admin_bulk,

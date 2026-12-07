@@ -331,8 +331,7 @@ export function AdminDomainPage() {
               <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
               <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dnssec">{t("domains.dnssec")}</Label>
-              <Switch id="a-dnssec" checked={!!d.dnssec} onCheckedChange={(v) => update.mutate({ dnssec: v })} /></div>
+            <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.dnssec")}</span><span>{d.dnssec ? t("domains.dnssec_on") : t("domains.dnssec_off")}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>
@@ -361,7 +360,7 @@ export function AdminDomainPage() {
         </Card>
         <Card>
           <CardHeader><CardTitle>{t("domains.dnssec")}</CardTitle><CardDescription>{t("domains.dnssec_hint")}</CardDescription></CardHeader>
-          <CardContent><DnssecEditor base={`/admin/domains/${id}`} /></CardContent>
+          <CardContent><DnssecEditor base={`/admin/domains/${id}`} showSync domainQueryKey={key} /></CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle>{t("domains.admin_notes")}</CardTitle></CardHeader>

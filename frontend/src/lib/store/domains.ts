@@ -86,7 +86,14 @@ export const needsPriority = (t: string) => t === "MX" || t === "SRV";
 
 export interface DsRecord { id?: string; key_tag: number; algorithm: number; digest_type: number; digest: string }
 export interface DsOption { value: number; label: string }
-export interface DnssecState { enabled: boolean; items: DsRecord[]; algorithms: DsOption[]; digest_types: DsOption[] }
+export interface DnssecState {
+  enabled: boolean;
+  items: DsRecord[];
+  algorithms: DsOption[];
+  digest_types: DsOption[];
+  /** Registrar module loaded and domain active — staff may pull remote DS. */
+  can_sync?: boolean;
+}
 
 export interface PublicCheck { name: string; supported: boolean; available: boolean; pricing?: Tld | null }
 export interface WhoisInfo { registered: boolean; registrar?: string | null; created?: string | null; expires?: string | null; status: string[]; nameservers: string[] }
