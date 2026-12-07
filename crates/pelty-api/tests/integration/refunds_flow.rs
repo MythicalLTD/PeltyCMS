@@ -14,9 +14,12 @@ impl StripeTransport for MockStripe {
         Box::pin(async move {
             assert!(req.url.starts_with("https://api.stripe.com/v1/"));
             let declined = req.body.contains("amount=777&") || req.body.ends_with("amount=777");
+            let pending = req.body.contains("amount=1234&") || req.body.ends_with("amount=1234");
             SENT.lock().unwrap().push(req);
             Ok(if declined {
                 (402, r#"{"error":{"message":"card_declined"}}"#.into())
+            } else if pending {
+                (200, r#"{"id":"re_async_1","status":"pending"}"#.into())
             } else {
                 (
                     200,
@@ -369,7 +372,7 @@ async fn partial_and_full_refunds_via_gateways_issue_credit_notes() {
         &app,
         "POST",
         &format!("/api/v1/admin/customers/{aid}/credit"),
-        Some(json!({"currency": "EUR", "amount": "30"})),
+        Some(json!({"currency": "EUR", "amount": "30", "note": "seed"})),
         &admin.h(),
     )
     .await;
@@ -740,4 +743,118 @@ async fn reversal_can_reopen_invoice_and_suspend_services() {
         .await
         .unwrap();
     assert_eq!(status, "active");
+}
+
+async fn raw_webhook_post(
+    app: &axum::Router,
+    uri: &str,
+    signature: String,
+    body: String,
+) -> (axum::http::StatusCode, String) {
+    let req = axum::http::Request::post(uri)
+        .header("content-type", "application/json")
+        .header("stripe-signature", signature)
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let res = tower::ServiceExt::oneshot(app.clone(), req).await.unwrap();
+    let st = res.status();
+    let bytes = http_body_util::BodyExt::collect(res.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    (st, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn stripe_wh_sign(secret: &str, t: i64, body: &str) -> String {
+    use hmac::{digest::KeyInit, Hmac, Mac};
+    let mut m = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+    m.update(format!("{t}.{body}").as_bytes());
+    format!("t={t},v1={}", hex::encode(m.finalize().into_bytes()))
+}
+
+#[tokio::test]
+async fn stripe_partial_charge_refund_ignored_async_refund_webhook_closes_ledger() {
+    let (app, st) = setup().await;
+    let admin = sess(&app, &st, "admin").await;
+    let aid = call(
+        &app,
+        "PUT",
+        "/api/v1/client/profile",
+        Some(json!({"country": "DE"})),
+        &admin.h(),
+    )
+    .await
+    .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    std::env::set_var("PELTY_TEST_STRIPE_WHSEC", "whsec_mock");
+    pelty_database::raw_execute(
+        &st.pool,
+        "UPDATE payment_gateways SET secret_refs = '{\"webhook_secret\": \"PELTY_TEST_STRIPE_WHSEC\"}'::jsonb WHERE id = 'stripe'",
+    )
+    .await
+    .unwrap();
+
+    let pi = format!("pi_{}", uuid::Uuid::new_v4().simple());
+    let (inv, pay, _total) = paid_invoice(&app, &admin, &aid, "50.00", "19", "stripe", &pi).await;
+    let url = format!("/api/v1/admin/payments/{pay}/refunds");
+
+    // Partial refund accepted async at Stripe → pending in Pelty ledger.
+    let r = call(
+        &app,
+        "POST",
+        &url,
+        Some(json!({"amount": "12.34", "idempotency_key": "async", "reason": "partial"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["status"].as_str(), Some("pending"));
+    assert_eq!(r.body["provider_ref"].as_str(), Some("re_async_1"));
+
+    // charge.refunded with refunded=false must not flip payment (ledger owns partials).
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let partial = json!({"id": format!("evt_{}", uuid::Uuid::new_v4().simple()), "type": "charge.refunded", "data": {"object": {"refunded": false, "payment_intent": pi}}}).to_string();
+    let (code, _) = raw_webhook_post(
+        &app,
+        "/api/v1/webhooks/stripe",
+        stripe_wh_sign("whsec_mock", now, &partial),
+        partial,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let pay_status: String = sqlx::query_scalar("SELECT status FROM payments WHERE id = $1::uuid")
+        .bind(pay.as_str())
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+    assert_eq!(pay_status, "succeeded");
+
+    // refund.updated succeeded settles the pending row (partial; payment stays succeeded).
+    let settled = json!({"id": format!("evt_{}", uuid::Uuid::new_v4().simple()), "type": "refund.updated", "data": {"object": {"id": "re_async_1", "status": "succeeded", "payment_intent": pi}}}).to_string();
+    let (code, body) = raw_webhook_post(
+        &app,
+        "/api/v1/webhooks/stripe",
+        stripe_wh_sign("whsec_mock", now, &settled),
+        settled,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(body.contains("\"payments_updated\":1"), true, "{body}");
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{inv}/refunds"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["refunds"][0]["status"].as_str(), Some("succeeded"));
+    let pay_status: String = sqlx::query_scalar("SELECT status FROM payments WHERE id = $1::uuid")
+        .bind(pay.as_str())
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+    assert_eq!(pay_status, "succeeded");
 }
