@@ -113,7 +113,8 @@ pub fn host_http(
     h: Vec<(String, String)>,
     b: String,
 ) -> Result<(u16, String), String> {
-    pelty_addon_sdk::fetch(m, u, h, b)
+    let (status, body, _) = pelty_addon_sdk::fetch(m, u, h, b)?;
+    Ok((status, body))
 }
 
 /// `application/x-www-form-urlencoded` encoding of `pairs`.

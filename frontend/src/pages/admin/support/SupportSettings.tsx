@@ -23,9 +23,13 @@ import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { ContactTab, MailboxesTab, SpamTab } from "@/pages/admin/support/SupportExt";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
-import { SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
+import { PrioritySlaCard, SlaAtRiskCard, SlaPoliciesCard } from "@/pages/admin/support/TicketSla";
 import { MacrosTab } from "@/pages/admin/support/TicketMacros";
-import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+import {
+  WEEKDAYS, endMinutesToTime, minutesToTime, timeToEndMinutes, timeToMinutes,
+} from "@/lib/support/liveChat";
+import { NativeSelect } from "@/components/ui/native-select";
+import { minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type DepartmentHours, type DepartmentHoursWindow, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
 
 const NONE = "none";
 const opt = (v: string | null) => v ?? NONE;
@@ -54,7 +58,7 @@ function DeptSelect({ value, onChange, anyLabel }: { value: string | null; onCha
 function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: () => void; trigger: React.ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const blank = { title: "", body: "", department_id: null as string | null };
+  const blank = { title: "", body: "", department_id: null as string | null, category: "" };
   const [d, setD] = useState(initial ?? blank);
   const { error, setError, onError } = useErr();
   const save = useMutation({
@@ -62,7 +66,7 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
     onSuccess: () => { setOpen(false); setError(null); onDone(); }, onError,
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ?? blank); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { ...blank, ...initial, category: initial.category ?? "" } : blank); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{initial ? t("support.canned_edit") : t("support.canned_new")}</DialogTitle></DialogHeader>
@@ -70,6 +74,7 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
           <FormError message={error} />
           <div className="grid gap-2"><Label htmlFor="cn-t">{t("support.title_field")}</Label><Input id="cn-t" required maxLength={150} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></div>
           <div className="grid gap-2"><Label>{t("tickets.department")}</Label><DeptSelect value={d.department_id} onChange={(v) => setD({ ...d, department_id: v })} anyLabel={t("support.all_departments")} /></div>
+          <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
           <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} /></div>
           <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
@@ -95,6 +100,7 @@ function CannedTab() {
       </Card>
       <ListCard<Canned> rows={data?.items} rowKey={(c) => c.id} loading={isLoading} columns={[
         { header: t("support.title_field"), primary: true, cell: (c) => <span className="font-medium">{c.title}</span> },
+        { header: t("support.canned_category"), cell: (c) => c.category?.trim() ? c.category : t("tickets.canned_general") },
         { header: t("tickets.department"), cell: (c) => deps.find((d) => d.id === c.department_id)?.name ?? t("support.all_departments") },
         { header: "", cell: (c) => (
           <div className="flex justify-end gap-1">
@@ -199,6 +205,65 @@ function RulesTab() {
 
 interface DeptSla { id: string; email: string; sla_first_response_minutes: number | null }
 
+function patchWindow(hours: DepartmentHoursWindow[], index: number, patch: Partial<DepartmentHoursWindow>): DepartmentHoursWindow[] {
+  return hours.map((row, n) => (n === index ? { ...row, ...patch } : row));
+}
+
+function DeptHoursDialog({ departmentId, name }: { departmentId: string; name: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const { error, setError, onError } = useErr();
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin", "ticket-departments", departmentId, "hours"],
+    queryFn: () => api<DepartmentHours>(`/admin/ticket-departments/${departmentId}/hours`),
+    enabled: open,
+  });
+  const [hours, setHours] = useState<DepartmentHoursWindow[] | null>(null);
+  const cur = hours ?? data?.hours ?? [];
+  const save = useMutation({
+    mutationFn: () => api<DepartmentHours>(`/admin/ticket-departments/${departmentId}/hours`, { method: "PUT", body: { hours: cur } }),
+    onSuccess: () => { setError(null); setHours(null); setOpen(false); }, onError,
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setError(null); setHours(null); } }}>
+      <DialogTrigger asChild><Button size="sm" variant="ghost">{t("support.hours")}</Button></DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader><DialogTitle>{t("support.hours_edit", { name })}</DialogTitle></DialogHeader>
+        <div className="grid gap-3">
+          <FormError message={error} />
+          <p className="text-sm text-muted-foreground">{t("support.hours_hint")}</p>
+          {isLoading && !data ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : (
+            <>
+              {cur.length === 0 && <p className="text-sm text-muted-foreground">{t("support.hours_empty")}</p>}
+              {cur.map((h, i) => (
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end" key={i}>
+                  <label className="flex min-w-[8rem] flex-1 flex-col gap-1 text-sm">
+                    <span>{t("chat.weekday")}</span>
+                    <NativeSelect value={h.day} onChange={(e) => setHours(patchWindow(cur, i, { day: Number(e.target.value) }))}>
+                      {WEEKDAYS.map((day) => <option key={day} value={day}>{t(`chat.day.${day}`)}</option>)}
+                    </NativeSelect>
+                  </label>
+                  <label className="flex min-w-[7rem] flex-col gap-1 text-sm">
+                    <span>{t("chat.start_time")}</span>
+                    <Input type="time" className="h-9 w-full sm:w-auto" value={minutesToTime(h.start_minute)} onChange={(e) => setHours(patchWindow(cur, i, { start_minute: timeToMinutes(e.target.value) }))} />
+                  </label>
+                  <label className="flex min-w-[7rem] flex-col gap-1 text-sm">
+                    <span>{t("chat.end_time")}</span>
+                    <Input type="time" className="h-9 w-full sm:w-auto" value={endMinutesToTime(h.end_minute)} onChange={(e) => setHours(patchWindow(cur, i, { end_minute: timeToEndMinutes(e.target.value) }))} />
+                  </label>
+                  <Button variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setHours(cur.filter((_, n) => n !== i))}>{t("common.delete")}</Button>
+                </div>
+              ))}
+              <Button variant="outline" className="min-h-11 w-full sm:min-h-9 sm:w-auto" disabled={cur.length >= 28} onClick={() => setHours([...cur, { day: 1, start_minute: 540, end_minute: 1020 }])}>{t("support.hours_add")}</Button>
+            </>
+          )}
+        </div>
+        <DialogFooter><Button disabled={save.isPending || isLoading} onClick={() => save.mutate()}>{t("common.save")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptSla; onDone: () => void }) {
   const { t } = useI18n();
   const [email, setEmail] = useState(cur?.email ?? "");
@@ -209,12 +274,13 @@ function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptSla; onDone: 
     onSuccess: onDone, onError,
   });
   return (
-    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[10rem_1fr_8rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+    <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[10rem_1fr_8rem_auto_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <p className="font-medium">{dep.department_name}</p>
       <div className="grid gap-1"><Label className="text-xs">{t("support.pipe_email")}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="support@example.com" /></div>
       <div className="grid gap-1"><Label className="text-xs">{t("support.sla_minutes")}</Label><Input type="number" min={1} value={mins} onChange={(e) => setMins(e.target.value)} /></div>
+      <DeptHoursDialog departmentId={dep.department_id} name={dep.department_name} />
       <Button type="submit" size="sm" variant="outline" disabled={save.isPending}>{t("common.save")}</Button>
-      {error && <div className="sm:col-span-4"><FormError message={error} /></div>}
+      {error && <div className="sm:col-span-5"><FormError message={error} /></div>}
     </form>
   );
 }
@@ -228,6 +294,7 @@ function SlaTab() {
   const refresh = () => void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[1]).startsWith("ticket-") });
   return (
     <div className="flex flex-col gap-4">
+      <PrioritySlaCard />
       <SlaAtRiskCard />
       <SlaPoliciesCard />
       <div className="flex flex-col gap-3">
@@ -250,7 +317,7 @@ function SlaTab() {
         ]} />
       </div>
       <Card>
-        <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_hint")}</CardDescription></CardHeader>
+        <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_hours_hint")}</CardDescription></CardHeader>
         <CardContent className="flex flex-col gap-2">
           {cfg && data?.items.map((d) => <DeptSlaRow key={d.department_id} dep={d} cur={cfg.items.find((c) => c.id === d.department_id)} onDone={refresh} />)}
         </CardContent>
@@ -335,6 +402,54 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const csatDash = (v: string | null, suffix = "") => (v == null ? "-" : `${v}${suffix}`);
 
+interface FeedbackRequestSettings { enabled: boolean }
+
+function FeedbackRequestCard() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { error, setError, onError } = useErr();
+  const { data } = useQuery({
+    queryKey: ["admin", "ticket-feedback-request"],
+    queryFn: () => api<FeedbackRequestSettings>("/admin/settings/ticket-feedback-request"),
+  });
+  const [draft, setDraft] = useState<FeedbackRequestSettings | null>(null);
+  const cur = draft ?? data;
+  const save = useMutation({
+    mutationFn: (b: FeedbackRequestSettings) =>
+      api<FeedbackRequestSettings>("/admin/settings/ticket-feedback-request", { method: "PUT", body: b }),
+    onSuccess: () => {
+      setError(null);
+      setDraft(null);
+      qc.invalidateQueries({ queryKey: ["admin", "ticket-feedback-request"] });
+    },
+    onError,
+  });
+  if (!cur) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("csat.feedback_email")}</CardTitle>
+        <CardDescription>{t("csat.feedback_email_hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <Label className="flex items-center gap-2">
+          <Switch
+            checked={cur.enabled}
+            onCheckedChange={(v) => setDraft({ enabled: v })}
+          />
+          {t("csat.feedback_email_enabled")}
+        </Label>
+        <FormError message={error} />
+        <div>
+          <Button disabled={!draft || save.isPending} onClick={() => save.mutate(cur)}>
+            {t("common.save")}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function SatisfactionTab() {
   const { t, lang } = useI18n();
   const [days, setDays] = useState("30");
@@ -351,6 +466,7 @@ function SatisfactionTab() {
   ];
   return (
     <div className="flex flex-col gap-4">
+      <FeedbackRequestCard />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Select value={days} onValueChange={setDays}>
           <SelectTrigger className="w-full" aria-label={t("csat.period")}><SelectValue /></SelectTrigger>
@@ -480,3 +596,11 @@ export function AdminSupportSettingsPage() {
     </div>
   );
 }
+  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0 };
+  const [d, setD] = useState(blank);
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0 } : blank); }}>
+            <div className="grid gap-2"><Label htmlFor="cn-c">{t("support.canned_category")}</Label><Input id="cn-c" maxLength={100} placeholder={t("tickets.canned_general")} value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} /></div>
+            <div className="grid gap-2"><Label htmlFor="cn-o">{t("support.canned_sort")}</Label><Input id="cn-o" type="number" value={d.sort_order} onChange={(e) => setD({ ...d, sort_order: Number(e.target.value) || 0 })} /></div>
+          <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
+            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {["customer_name", "customer_first_name", "customer_email", "ticket_number", "ticket_subject", "department", "staff_name"].map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
+        { header: t("macros.uses"), cell: (c) => <span className="tabular-nums">{c.uses ?? 0}</span> },

@@ -8,7 +8,9 @@ use axum::extract::{Path, State};
 use axum::routing::post;
 use axum::{Json, Router};
 use pelty_core::AppError;
+use pelty_database::service_changes as cancellations;
 use pelty_database::{audit, client_groups, mass};
+use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::marker::PhantomData;
@@ -28,7 +30,8 @@ pub fn router() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 pub struct MassBody {
     pub ids: Vec<Uuid>,
-    /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel ·
+    /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel |
+    /// cancel_end_of_period ·
     /// tickets: set_status | set_priority | assign · domains: auto_renew_on | auto_renew_off
     pub action: String,
     /// Status, priority, group id or staff id (null clears group / assignee).
@@ -59,6 +62,67 @@ fn as_uuid(v: &Value) -> Result<Option<Uuid>, ApiError> {
 
 fn err_code(e: &ApiError) -> String {
     e.0.code().to_string()
+}
+
+fn service_reason(v: &Value, max: usize) -> String {
+    v.as_str()
+        .unwrap_or("")
+        .chars()
+        .take(max)
+        .collect::<String>()
+}
+
+async fn mass_cancel_end_of_period(
+    s: &AppState,
+    u: &CurrentUser,
+    id: Uuid,
+    reason: &str,
+) -> Result<(), ApiError> {
+    let pre = crate::addon_ext::pre_event(
+        s,
+        "service.before_cancellation_request",
+        json!({ "service_id": id, "kind": "end_of_period", "reason": reason, "user_id": u.user_id }),
+    )
+    .await?;
+    let reason = pre
+        .get("reason")
+        .and_then(Value::as_str)
+        .filter(|r| r.len() <= 2000)
+        .map(str::to_string)
+        .unwrap_or_else(|| reason.to_string());
+    let r = cancellations::request_cancel(&s.pool, id, "end_of_period", &reason, Some(u.user_id))
+        .await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "service.cancellation_requested",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "request_id": r.id, "kind": r.kind, "mass": true }),
+    )
+    .await?;
+    s.emit(DomainEvent::new(
+        "service.cancellation_requested",
+        json!({ "service_id": id, "request_id": r.id, "kind": r.kind, "reason": reason }),
+    ));
+    let d = cancellations::decide(&s.pool, r.id, true, &reason, u.user_id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "service.cancellation_decided",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "request_id": r.id, "status": d.request.status, "mass": true }),
+    )
+    .await?;
+    s.emit(DomainEvent::new(
+        "service.cancellation_decided",
+        json!({ "service_id": id, "request_id": r.id, "status": d.request.status, "approved": true }),
+    ));
+    if d.cancel_now {
+        crate::routes::service_changes::cancel_service(s, id, Some(u.user_id)).await?;
+    }
+    Ok(())
 }
 
 async fn finish(
@@ -146,33 +210,35 @@ pub async fn services(
     Json(b): Json<MassBody>,
 ) -> ApiResult<Json<Value>> {
     let list = ids(&b)?;
-    if !matches!(
-        b.action.as_str(),
-        "suspend" | "unsuspend" | "terminate" | "cancel"
-    ) {
-        return Err(AppError::Validation("error.invalid_action").into());
-    }
-    let reason = b
-        .value
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .take(500)
-        .collect::<String>();
     let mut out = Vec::new();
-    for id in list {
-        // Same path as the single-service action: transition, provisioning hook, event.
-        let body = serde_json::from_value(json!({ "action": b.action, "reason": reason }))
-            .map_err(|_| AppError::Validation("error.validation"))?;
-        let r = crate::routes::billing::admin_service_action(
-            State(s.clone()),
-            perm(&u),
-            Path(id),
-            Json(body),
-        )
-        .await
-        .map(|_| ());
-        out.push(row(id, r));
+    match b.action.as_str() {
+        "cancel_end_of_period" => {
+            let reason = service_reason(&b.value, 2000);
+            for id in list {
+                out.push(row(
+                    id,
+                    mass_cancel_end_of_period(&s, &u, id, &reason).await,
+                ));
+            }
+        }
+        "suspend" | "unsuspend" | "terminate" | "cancel" => {
+            let reason = service_reason(&b.value, 500);
+            for id in list {
+                // Same path as the single-service action: transition, provisioning hook, event.
+                let body = serde_json::from_value(json!({ "action": b.action, "reason": reason }))
+                    .map_err(|_| AppError::Validation("error.validation"))?;
+                let r = crate::routes::billing::admin_service_action(
+                    State(s.clone()),
+                    perm(&u),
+                    Path(id),
+                    Json(body),
+                )
+                .await
+                .map(|_| ());
+                out.push(row(id, r));
+            }
+        }
+        _ => return Err(AppError::Validation("error.invalid_action").into()),
     }
     finish(&s, &u, "service", &b.action, out).await
 }
@@ -226,3 +292,41 @@ pub async fn domains(
     }
     finish(&s, &u, "domain", &b.action, out).await
 }
+    /// customers: set_status | set_group | set_tax_exempt | password_reset · services: suspend | unsuspend | terminate | cancel ·
+fn as_bool(v: &Value) -> Result<bool, ApiError> {
+        Value::Bool(b) => Ok(*b),
+        Value::String(s) if s == "true" => Ok(true),
+        Value::String(s) if s == "false" => Ok(false),
+        "set_tax_exempt" => {
+            let ex = as_bool(&b.value)?;
+                    mass::customer_tax_exempt(&s.pool, id, ex)
+        "password_reset" => {
+                    crate::routes::account::admin_password_reset_for_customer(
+                        &s,
+                        id,
+                        u.ip.as_deref(),
+                    )
+                    .map_err(Into::into),
+    if !matches!(
+        b.action.as_str(),
+        "suspend" | "unsuspend" | "terminate" | "cancel"
+    ) {
+        return Err(AppError::Validation("error.invalid_action").into());
+    let reason = b
+        .value
+        .as_str()
+        .take(500)
+        .collect::<String>();
+        // Same path as the single-service action: transition, provisioning hook, event.
+        let body = serde_json::from_value(json!({ "action": b.action, "reason": reason }))
+        let r = crate::routes::billing::admin_service_action(
+            State(s.clone()),
+            perm(&u),
+            Path(id),
+            Json(body),
+        )
+        .await
+        .map(|_| ());
+    /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel ·
+    /// tickets: set_status | set_priority | assign | set_department · domains: auto_renew_on | auto_renew_off
+        "set_department" => json!({ "department_id": b.value }),

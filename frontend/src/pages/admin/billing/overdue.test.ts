@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupPreviewByRunDate, parseDays, type ReminderPreviewItem } from "./Overdue";
+import { overdueNoticeSchedule, parseDays } from "./Overdue";
 
 describe("parseDays", () => {
   it("splits, trims and drops empties", () => {
@@ -11,6 +11,29 @@ describe("parseDays", () => {
   });
 });
 
+describe("overdueNoticeSchedule", () => {
+  it("omits disabled notices and keeps WHMCS order", () => {
+    expect(
+      overdueNoticeSchedule({
+        first_overdue_days: 1,
+        second_overdue_days: 0,
+        third_overdue_days: 14,
+      }),
+    ).toEqual([
+      { notice: 1, days: 1 },
+      { notice: 3, days: 14 },
+    ]);
+  });
+});
+import { lateFeeThresholds, parseDays } from "./Overdue";
+describe("lateFeeThresholds", () => {
+  it("returns only the first fee when interval is off", () => {
+    expect(lateFeeThresholds(3, 0, 90)).toEqual([3]);
+    expect(lateFeeThresholds(3, 0, 2)).toEqual([]);
+  it("schedules recurring interest days after the first fee", () => {
+    expect(lateFeeThresholds(3, 30, 33)).toEqual([3, 33]);
+    expect(lateFeeThresholds(3, 30, 63)).toEqual([3, 33, 63]);
+import { groupPreviewByRunDate, parseDays, type ReminderPreviewItem } from "./Overdue";
 function previewItem(run_date: string, threshold_days: number): ReminderPreviewItem {
   return {
     invoice_id: "i1",
@@ -26,20 +49,14 @@ function previewItem(run_date: string, threshold_days: number): ReminderPreviewI
     skipped_opt_out: false,
   };
 }
-
 describe("groupPreviewByRunDate", () => {
   it("groups rows by run_date in encounter order", () => {
     const grouped = groupPreviewByRunDate([
       previewItem("2026-01-08", 7),
       previewItem("2026-01-02", 1),
       previewItem("2026-01-08", 14),
-    ]);
     expect(grouped.map((g) => g.run_date)).toEqual(["2026-01-08", "2026-01-02"]);
     expect(grouped[0]?.rows).toHaveLength(2);
     expect(grouped[1]?.rows).toHaveLength(1);
-  });
-
   it("returns empty for no items", () => {
     expect(groupPreviewByRunDate([])).toEqual([]);
-  });
-});

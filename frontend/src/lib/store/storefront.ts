@@ -2,19 +2,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import { newUuid } from "../ids";
 
-export interface StoreLine { product_id: string; cycle: string; config: Record<string, string | number>; addons: string[]; pay_amount?: string; gift_to?: string }
+/** Cart addon: bare id (qty 1) or explicit quantity for multi-qty addons. */
+export type StoreAddon = string | { addon_id: string; quantity: number };
+export interface StoreLine { product_id: string; cycle: string; config: Record<string, string | number>; addons: StoreAddon[]; pay_amount?: string; gift_to?: string }
 export interface StoreCart { id: string; email: string | null; currency: string; country: string; items: StoreLine[]; coupon: string | null; creator_code?: string | null; order_id: string | null }
 export interface TaxPart { name: string; rate: string; compound: boolean; amount: string }
 export interface PreviewLine {
   product_id: string; product_name: string; cycle: string; amount: string; setup_fee: string; labels: string[]; discount: string; sale_discount?: string; sale?: string | null; creator_discount?: string; bundle_discount?: string; upgrade_credit?: string; upgrade_from?: string | null;
-  addons: { addon_id: string; name: string; cycle: string; amount: string; setup_fee: string }[];
+  addons: { addon_id: string; name: string; cycle: string; amount: string; setup_fee: string; quantity?: number }[];
 }
 export interface CartPreview {
   currency: string; lines: PreviewLine[]; subtotal: string; discount: string; group_discount: string; sale_discount?: string; creator_discount?: string; bundle?: string | null; bundle_discount?: string; bundle_owned?: number; bundle_size?: number; upgrade_credit?: string; tax: string; taxes: TaxPart[];
   total: string; inclusive: boolean; coupon: string | null; coupon_error: string | null; creator_code?: string | null; creator_error?: string | null;
 }
 export interface CartView { cart: StoreCart; preview: CartPreview | null; error: string | null }
-export interface Addon { id: string; name: string; description: string; prices: { currency: string; cycle: string; amount: string; setup_fee: string }[] }
+export interface Addon { id: string; name: string; description: string; qty_min?: number; qty_max?: number; prices: { currency: string; cycle: string; amount: string; setup_fee: string }[] }
 export interface OrderField { id: string; name: string; description: string; kind: string; choices: string[]; pattern: string; required: boolean; identity_key?: string | null; module_key?: string | null; field_key?: string | null }
 export interface Extras { addons: Addon[]; fields: OrderField[] }
 export interface Price { currency: string; cycle: string; amount: string; setup_fee: string }

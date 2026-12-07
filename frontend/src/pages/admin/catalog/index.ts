@@ -5,5 +5,6 @@ export * from "./DomainPricingExtras";
 export * from "./Domains";
 export * from "./OrderDetail";
 export * from "./OrderForms";
+export * from "./ProductAddons";
 export * from "./ProductDialog";
 export * from "./ServicePlan";
