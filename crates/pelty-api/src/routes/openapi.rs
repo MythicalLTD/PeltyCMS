@@ -1353,6 +1353,7 @@ use utoipa::OpenApi;
         super::link_tracking::NewLink,
         super::refunds::ReversalSettings,
         super::renewals::RenewalSettings,
+        super::invoice_gen::InvoiceGenGet,
         super::invoice_gen::InvoiceGenSettings,
         super::passkeys::RegisterStart, super::passkeys::RegisterFinish, super::passkeys::LoginStart, super::passkeys::AssertBody,
         super::vendor::ImportBody, super::vendor::MarkupBody,

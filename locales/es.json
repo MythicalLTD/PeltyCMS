@@ -7727,5 +7727,11 @@
   "ssl.renew.lead_days": "Renew lead (days)",
   "ssl.renew.lead_days_hint": "How many days before expiry ssl.daily attempts vendor auto-renew.",
   "ssl.renew.within_days": "List window (days)",
-  "ssl.renew.within_days_hint": "How far ahead admin and client SSL product views include certificates."
+  "ssl.renew.within_days_hint": "How far ahead admin and client SSL product views include certificates.",
+  "invoice_gen.section_billing": "Invoice generation",
+  "invoice_gen.reset_defaults": "Reset to defaults",
+  "invoice_gen.unsaved": "Unsaved changes",
+  "invoice_gen.billing_tools_tab": "Generation",
+  "invoice_gen.generate_services_hint": "Run service and billable renewals in the daily billing task.",
+  "invoice_gen.generate_domains_hint": "Raise domain auto-renew invoices before expiry (domain sync task)."
 }
