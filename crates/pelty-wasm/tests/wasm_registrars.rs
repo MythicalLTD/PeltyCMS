@@ -13,6 +13,11 @@ mod registrars {
     /// Host HTTP for the addon, recorded/scripted by the native mock.
     struct Bridge(MockRegTransport);
     impl pelty_payments::HttpTransport for Bridge {
+        fn offline(&self) -> bool {
+            // Route through the mock Bridge instead of production fetch.
+            true
+        }
+
         fn send(
             &self,
             r: pelty_payments::HttpRequestSpec,

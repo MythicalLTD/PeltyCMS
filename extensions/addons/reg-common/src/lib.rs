@@ -152,7 +152,12 @@ pub fn xml_attr(xml: &str, tag: &str, attr: &str) -> Option<String> {
     let start = xml
         .find(&format!("<{tag} "))
         .or_else(|| xml.find(&format!("<{tag}\n")))?;
-    let end = start + xml[start..].find('>')?;
+    // Callers sometimes pass a slice that already ends before `>`; treat that
+    // as the element too so attribute reads still work.
+    let end = xml[start..]
+        .find('>')
+        .map(|i| start + i)
+        .unwrap_or(xml.len());
     let el = &xml[start..end];
     let key = format!("{attr}=\"");
     let i = el.find(&key)? + key.len();
