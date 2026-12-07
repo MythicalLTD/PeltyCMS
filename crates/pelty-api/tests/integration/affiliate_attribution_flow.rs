@@ -4,6 +4,10 @@ use axum::Router;
 use common::*;
 use pelty_api::AppState;
 use serde_json::json;
+use tokio::sync::Mutex;
+
+/// Shared DB settings key — serialize tests that mutate `affiliates.attribution`.
+static AFF_SETTINGS: Mutex<()> = Mutex::const_new(());
 
 fn ref_cookie(cookies: &[String]) -> Option<String> {
     cookies
@@ -36,6 +40,7 @@ async fn enroll(app: &Router, st: &AppState) -> (Sess, String, String) {
 
 #[tokio::test]
 async fn admin_settings_cookie_days_and_attribution_mode() {
+    let _guard = AFF_SETTINGS.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let cust = sess(&app, &st, "customer").await;
@@ -52,6 +57,16 @@ async fn admin_settings_cookie_days_and_attribution_mode() {
         .status,
         StatusCode::FORBIDDEN
     );
+
+    let reset = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/affiliates",
+        Some(json!({"cookie_days": 90, "mode": "last_click"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(reset.status, StatusCode::OK, "{:?}", reset.body);
 
     let g = call(
         &app,
@@ -104,6 +119,7 @@ async fn admin_settings_cookie_days_and_attribution_mode() {
 
 #[tokio::test]
 async fn first_click_keeps_cookie_last_click_overwrites() {
+    let _guard = AFF_SETTINGS.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let (a1, c1, _) = enroll(&app, &st).await;
@@ -175,6 +191,7 @@ async fn first_click_keeps_cookie_last_click_overwrites() {
 
 #[tokio::test]
 async fn checkout_attribution_respects_last_click_mode() {
+    let _guard = AFF_SETTINGS.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let (pid, oid, ch) = seed_product(&app, &admin).await;
