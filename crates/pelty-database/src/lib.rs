@@ -127,6 +127,7 @@ pub use helpdesk::live_chat;
 #[allow(unused_imports)]
 pub(crate) use helpdesk::live_chat_ext;
 pub use helpdesk::network_status;
+pub use helpdesk::network_status_subs;
 pub use helpdesk::noticeboard;
 pub use helpdesk::projects;
 pub use helpdesk::satisfaction;

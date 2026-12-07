@@ -163,6 +163,8 @@ const UnsubscribePage = lazy(() => import("@/pages/admin/messaging/Campaigns").t
 const AdminTodosPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminTodosPage })));
 const MyDetailsPage = lazy(() => import("@/pages/client/account/MyDetails").then((m) => ({ default: m.MyDetailsPage })));
 const NetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.NetworkStatusPage })));
+const StatusConfirmPage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.StatusConfirmPage })));
+const StatusUnsubscribePage = lazy(() => import("@/pages/NetworkStatus").then((m) => ({ default: m.StatusUnsubscribePage })));
 const DeveloperDocsPage = lazy(() => import("@/pages/admin/extensions/DeveloperDocs").then((m) => ({ default: m.DeveloperDocsPage })));
 const AdminWebhooksPage = lazy(() => import("@/pages/admin/messaging/Webhooks").then((m) => ({ default: m.AdminWebhooksPage })));
 const AdminApiKeysPage = lazy(() => import("@/pages/admin/settings/AllApiKeys").then((m) => ({ default: m.AdminApiKeysPage })));
@@ -275,6 +277,8 @@ export function App() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/verify-registrant" element={<VerifyRegistrantPage />} />
         <Route path="/status" element={<Suspense fallback={<Loading />}><NetworkStatusPage /></Suspense>} />
+        <Route path="/status/confirm/:token" element={<Suspense fallback={<Loading />}><StatusConfirmPage /></Suspense>} />
+        <Route path="/status/unsubscribe/:token" element={<Suspense fallback={<Loading />}><StatusUnsubscribePage /></Suspense>} />
         <Route path="/oauth/authorize" element={<RequireAuth><OAuthAuthorizePage /></RequireAuth>} />
         <Route path="/unsubscribe/:token" element={<Suspense fallback={<Loading />}><UnsubscribePage /></Suspense>} />
       </Route>

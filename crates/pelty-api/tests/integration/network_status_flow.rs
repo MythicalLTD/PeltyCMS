@@ -381,3 +381,67 @@ async fn network_issue_service_linkage_affects_client() {
     assert_eq!(it["affects_me"], false);
     assert!(it["server_id"].is_null());
 }
+    assert_eq!(a.body["subscribers"], 0);
+async fn network_status_subscribe_confirm_and_notify() {
+    let email = format!("status-{}@example.test", uuid::Uuid::new_v4());
+    // Honeypot: pretend success, no confirm mail.
+            "/api/v1/public/network-status/subscribe",
+            Some(json!({"email": email, "website": "http://bot"})),
+            &[]
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'status_subscribe_confirm' AND payload->>'to' = $1",
+    .bind(&email)
+    assert_eq!(pending, 0);
+        "/api/v1/public/network-status/subscribe",
+        Some(json!({"email": &email, "locale": "en"})),
+        &[],
+    let mails = mails_to(&st, &email).await;
+    let confirm = mails
+        .find(|m| m.subject.contains("status subscription") || m.text.contains("/status/confirm/"))
+        .expect("confirm mail");
+    let link = confirm
+        .text
+        .lines()
+        .find(|l| l.contains("/status/confirm/"))
+        .trim();
+    let token = link.rsplit('/').next().unwrap();
+    let look = call(
+        &format!("/api/v1/public/network-status/confirm/{token}"),
+        &[],
+    assert_eq!(look.status, StatusCode::OK);
+    assert_eq!(look.body["email"], email);
+    assert_eq!(look.body["confirmed"], false);
+            &format!("/api/v1/public/network-status/confirm/{token}"),
+            &[]
+    let admin_list = call(
+    assert_eq!(admin_list.body["subscribers"], 1);
+    // Creating an issue mails confirmed subscribers.
+    let created = call(
+            "title": "Edge routing",
+            "component": "Edge",
+            "priority": "critical",
+            "description": "Packet loss on edge"
+    assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+    let got = mails_to(&st, &email).await;
+    let update = got
+        .find(|m| m.text.contains("Packet loss on edge") || m.subject.contains("Edge routing"))
+        .expect("incident mail");
+    assert!(
+        update
+            .list_unsubscribe
+            .as_ref()
+            .is_some_and(|u| u.contains("/api/v1/public/network-status/unsubscribe/")),
+        update.list_unsubscribe
+    let unsub = update
+        .list_unsubscribe
+        .as_ref()
+        .rsplit('/')
+        .next()
+            &format!("/api/v1/public/network-status/unsubscribe/{unsub}"),
+            &[]
+        .body["email"],
+        email
+            &format!("/api/v1/public/network-status/unsubscribe/{unsub}"),
+            &[]
+    let admin_list = call(
+    assert_eq!(admin_list.body["subscribers"], 0);

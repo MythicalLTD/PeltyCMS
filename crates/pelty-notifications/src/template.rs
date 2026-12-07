@@ -414,6 +414,24 @@ pub const TEMPLATES: &[TemplateDef] = &[
         name: "automation_task_tripped",
         vars: &["task", "failures", "error", "link", "company"],
     },
+    TemplateDef {
+        name: "status_subscribe_confirm",
+        vars: &["email", "link", "company"],
+    },
+    TemplateDef {
+        name: "status_issue_update",
+        vars: &[
+            "title",
+            "component",
+            "kind",
+            "status",
+            "message",
+            "link",
+            "unsubscribe_url",
+            "list_unsubscribe",
+            "company",
+        ],
+    },
 ];
 
 /// WHMCS-style template category, used to group the admin list.
@@ -443,6 +461,7 @@ pub fn category(name: &str) -> &'static str {
         | "cancellation_confirmation"
         | "order_confirmation"
         | "upgrade_order_confirmation" => "product",
+        "status_subscribe_confirm" | "status_issue_update" => "general",
         _ => "general",
     }
 }
