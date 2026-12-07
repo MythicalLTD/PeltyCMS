@@ -33,6 +33,7 @@ pub struct MassBody {
     /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel |
     /// cancel_end_of_period ·
     /// tickets: set_status | set_priority | assign · domains: auto_renew_on | auto_renew_off
+    /// (bulk renew uses POST /admin/domains/bulk action=renew)
     pub action: String,
     /// Status, priority, group id or staff id (null clears group / assignee).
     #[serde(default)]

@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Blocare registrar în masă",
   "domains.bulk_nameservers": "Nameserver-e în masă",
   "domains.bulk_renew": "Reînnoire în masă",
-  "domains.bulk_renew_hint": "Creează o factură de reînnoire pentru fiecare domeniu eligibil.",
+  "domains.bulk_renew_hint": "Creează o factură de reînnoire pentru fiecare domeniu selectat. Domeniile premium folosesc prețul premium de reînnoire salvat.",
   "domains.bulk_renew_invoice": "Cel puțin o factură de reînnoire a fost creată.",
   "domains.bulk_apply": "Aplică pe {n}",
   "domains.bulk_done": "{ok} actualizate, {failed} eșuate",
@@ -7477,5 +7477,6 @@
   "products.featured_hint": "Afișează acest produs primul în magazin și formularele de comandă.",
   "store.featured_badge": "Recomandat",
   "store.featured_heading": "Produse recomandate",
-  "store.featured_section_hint": "Pachete evidențiate de echipă ca recomandate."
+  "store.featured_section_hint": "Pachete evidențiate de echipă ca recomandate.",
+  "mass.renew": "Reînnoiește domenii"
 }

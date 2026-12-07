@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Bulk registrar lock",
   "domains.bulk_nameservers": "Bulk nameservers",
   "domains.bulk_renew": "Bulk renew",
-  "domains.bulk_renew_hint": "Creates a renewal invoice per selected domain that can renew.",
+  "domains.bulk_renew_hint": "Maakt per geselecteerd domein een verlengingsfactuur. Premiumdomeinen gebruiken hun opgeslagen premium verlengprijs.",
   "domains.bulk_renew_invoice": "At least one renewal invoice was created.",
   "domains.bulk_apply": "Apply to {n}",
   "domains.bulk_done": "{ok} updated, {failed} failed",
@@ -7477,5 +7477,6 @@
   "products.featured_hint": "Toon dit product eerst in de winkel en bestelformulieren.",
   "store.featured_badge": "Uitgelicht",
   "store.featured_heading": "Uitgelichte producten",
-  "store.featured_section_hint": "Pakketten die door het team zijn uitgelicht."
+  "store.featured_section_hint": "Pakketten die door het team zijn uitgelicht.",
+  "mass.renew": "Domeinen verlengen"
 }

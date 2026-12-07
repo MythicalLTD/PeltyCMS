@@ -9,7 +9,7 @@ import type { Column } from "@/components/ResponsiveTable";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-export interface MassResult { ok: number; failed: number; results: { id: string; ok: boolean; error?: string }[] }
+export interface MassResult { ok: number; failed: number; results: { id: string; ok: boolean; error?: string; result?: { invoice_id?: string } }[] }
 
 /** Selected row ids (kept across pages so a filter + page walk can build a set). */
 export function useSelection() {
@@ -72,6 +72,9 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
       const msg = t("mass.done").replace("{ok}", String(r.ok)).replace("{failed}", String(r.failed));
       if (r.failed > 0) toast.warning(msg, { description: [...new Set(r.results.filter((x) => !x.ok).map((x) => tCode(x.error ?? "error.internal")))].join(", ") });
       else toast.success(msg);
+      if (r.results.some((x) => x.ok && x.result?.invoice_id)) {
+        toast.message(t("domains.bulk_renew_invoice"));
+      }
       sel.clear(); setKey(""); setValue(null);
       void qc.invalidateQueries({ queryKey: invalidate });
     },

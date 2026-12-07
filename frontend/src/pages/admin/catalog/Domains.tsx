@@ -600,3 +600,7 @@ function DomainRenewalRemindersCard() {
         <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
           <TabsTrigger value="reminders">{t("domain_reminders.title")}</TabsTrigger>
         <TabsContent value="reminders"><DomainRenewalRemindersCard /></TabsContent>
+          key: "renew",
+          label: t("mass.renew"),
+          options: [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: t("domains.years_n", { n: y }) })),
+          body: (ids, value) => ({ ids, action: "renew", years: Number(value ?? 1) }),

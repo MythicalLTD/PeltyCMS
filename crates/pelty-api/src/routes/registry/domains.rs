@@ -1247,6 +1247,9 @@ pub struct BulkBody {
     pub value: Option<bool>,
     #[serde(default)]
     pub status: Option<String>,
+    /// Renewal term for `action=renew` (defaults to 1 year).
+    #[serde(default = "one")]
+    pub years: i32,
 }
 
 async fn bulk_one(
@@ -1285,10 +1288,19 @@ async fn bulk_one(
                 .ok_or(AppError::Validation("error.tld_unsupported"))?;
             let inv = s
                 .domains()
-                .create_renewal(d, &t, 1)
+                .create_renewal(d, &t, b.years)
                 .await?
                 .ok_or(AppError::Conflict("error.renewal_exists"))?;
-            Ok(json!({ "invoice_id": inv.id }))
+            s.emit(pelty_extensions::events::DomainEvent::new(
+                "domain.renewal_requested",
+                json!({ "domain_id": d.id, "invoice_id": inv.id, "years": b.years }),
+            ));
+            Ok(json!({
+                "invoice_id": inv.id,
+                "total": inv.total,
+                "years": b.years,
+                "premium": d.premium,
+            }))
         }
         "sync_contacts" => sync_contact_one(s, d).await.map(|_| json!(null)),
         "status" if admin => s

@@ -4878,7 +4878,7 @@
   "domains.bulk_lock": "Bulk registrar lock",
   "domains.bulk_nameservers": "Bulk nameservers",
   "domains.bulk_renew": "Bulk renew",
-  "domains.bulk_renew_hint": "Creates a renewal invoice per selected domain that can renew.",
+  "domains.bulk_renew_hint": "Crée une facture de renouvellement par domaine sélectionné. Les domaines premium utilisent leur prix de renouvellement premium enregistré.",
   "domains.bulk_renew_invoice": "At least one renewal invoice was created.",
   "domains.bulk_apply": "Apply to {n}",
   "domains.bulk_done": "{ok} updated, {failed} failed",
@@ -7477,5 +7477,6 @@
   "products.featured_hint": "Afficher ce produit en premier sur la boutique et les formulaires de commande.",
   "store.featured_badge": "Mis en avant",
   "store.featured_heading": "Produits mis en avant",
-  "store.featured_section_hint": "Offres mises en avant par l’équipe."
+  "store.featured_section_hint": "Offres mises en avant par l’équipe.",
+  "mass.renew": "Renouveler les domaines"
 }

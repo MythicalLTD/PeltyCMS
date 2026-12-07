@@ -761,3 +761,4 @@ pub async fn call_from(
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.autopay')",
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'store.cart_abandon')",
             "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.invoice_generation')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'domains.premium')",
