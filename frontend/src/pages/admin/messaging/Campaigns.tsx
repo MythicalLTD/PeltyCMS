@@ -443,3 +443,55 @@ function SendProgressCell({ c }: { c: Campaign }) {
   const act = useMutation({ mutationFn: ({ id, op }: { id: string; op: "cancel" | "delete" }) => api(op === "delete" ? `/admin/campaigns/${id}` : `/admin/campaigns/${id}/${op}`, { method: op === "delete" ? "DELETE" : "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }) });
         { header: t("campaign.progress"), cell: (c) => <SendProgressCell c={c} /> },
             {c.status === "draft" && <><CampaignDialog c={c} /><SendDialog c={c} /><ScheduleDialog c={c} /></>}
+export interface SegmentStatusCounts { active: number; inactive: number; closed: number }
+export interface SegmentPreview { recipients: number; by_status: SegmentStatusCounts; opted_out: number; dry_run: boolean }
+export interface Segment { statuses: string[]; client_group_id: string | null; client_group_ids: string[]; product_ids: string[]; country: string | null; currency: string | null; with_active_service: boolean; customer_ids?: string[] }
+export interface Campaign { id: string; name: string; subject: string; body: string; segment: Partial<Segment>; status: "draft" | "scheduled" | "sending" | "sent" | "cancelled"; created_at: string; scheduled_at?: string | null; queued_at: string | null; finished_at: string | null; total: number; sent: number; failed: number; skipped: number }
+export const emptySegment = (): Segment => ({ statuses: ["active"], client_group_id: null, client_group_ids: [], product_ids: [], country: null, currency: null, with_active_service: false });
+/** Merge legacy single group into `client_group_ids` and drop duplicates. */
+export function normalizeGroupIds(s: Pick<Segment, "client_group_id" | "client_group_ids">): string[] {
+  const ids = [...(s.client_group_ids ?? [])];
+  if (s.client_group_id && !ids.includes(s.client_group_id)) ids.push(s.client_group_id);
+  return ids;
+/** Normalise a segment for the API: blank strings → null, upper-cased codes, multi-group. */
+  const client_group_ids = normalizeGroupIds(s);
+    client_group_ids,
+    client_group_id: null,
+/** Confirm copy for send / schedule with a dry-run recipient count. */
+export function confirmSendMessage(base: string, preview: Pick<SegmentPreview, "recipients" | "opted_out"> | null | undefined): string {
+  if (!preview) return base;
+  return `${base} (${preview.recipients}${preview.opted_out ? ` · ${preview.opted_out}` : ""})`;
+  const dry = useMutation({ mutationFn: () => api<SegmentPreview>(`/admin/campaigns/${c.id}/dry-run`, { method: "POST" }) });
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setAt(""); go.reset(); dry.reset(); dry.mutate(); } }}>
+        <p className="text-sm text-muted-foreground">{dry.data ? t("campaign.recipients_count", { n: String(dry.data.recipients) }) : "…"}</p>
+        <FormError message={errMsg(go.error ?? dry.error, tCode)} />
+        <DialogFooter><Button disabled={!localToIso(at) || go.isPending || (dry.data?.recipients ?? 0) < 1} onClick={() => go.mutate()}>{t("campaign.schedule")}</Button></DialogFooter>
+  const groupIds = normalizeGroupIds(seg);
+  const toggleGroup = (id: string) => {
+    const next = groupIds.includes(id) ? groupIds.filter((x) => x !== id) : [...groupIds, id];
+    setSeg({ ...seg, client_group_ids: next, client_group_id: null });
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone?.(); if (o) { setName(c?.name ?? ""); setSubject(c?.subject ?? ""); setBody(c?.body ?? ""); const raw = { ...emptySegment(), ...c?.segment }; setSeg({ ...raw, client_group_ids: normalizeGroupIds(raw) }); save.reset(); } }}>
+              <Label>{t("campaign.group")}</Label>
+                <Label className="flex items-center gap-2 font-normal"><Checkbox checked={groupIds.length === 0} onCheckedChange={() => setSeg({ ...seg, client_group_ids: [], client_group_id: null })} />{t("campaign.any")}</Label>
+                {(groups.data?.items ?? []).map((g) => (
+                  <Label key={g.id} className="flex items-center gap-2 font-normal"><Checkbox checked={groupIds.includes(g.id)} onCheckedChange={() => toggleGroup(g.id)} />{g.name}</Label>
+            <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
+            <div className="grid gap-1 text-sm text-muted-foreground">
+              <p>{count.data ? t("campaign.recipients_count", { n: String(count.data.recipients) }) : "…"}</p>
+              {count.data && (
+                <p>{t("campaign.preview_breakdown", {
+                  active: String(count.data.by_status.active),
+                  inactive: String(count.data.by_status.inactive),
+                  closed: String(count.data.by_status.closed),
+                  opted_out: String(count.data.opted_out),
+              )}
+  const sendNow = useMutation({
+    mutationFn: async (id: string) => {
+      const preview = await api<SegmentPreview>(`/admin/campaigns/${id}/dry-run`, { method: "POST" });
+      const msg = t("campaign.confirm_send_count", { n: String(preview.recipients), opted_out: String(preview.opted_out) });
+      if (!window.confirm(msg)) return null;
+      return api(`/admin/campaigns/${id}/send`, { method: "POST" });
+    },
+    onSuccess: (r) => { if (r) void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
+            {c.status === "draft" && <><CampaignDialog c={c} /><Button size="sm" disabled={act.isPending || sendNow.isPending} onClick={() => sendNow.mutate(c.id)}><PaperPlaneTiltIcon aria-hidden />{t("campaign.send")}</Button><ScheduleDialog c={c} /></>}
+      <FormError message={errMsg(act.error ?? sendNow.error, tCode)} />

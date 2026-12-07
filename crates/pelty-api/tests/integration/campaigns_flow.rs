@@ -387,3 +387,13 @@ async fn campaign_segment_queue_send_and_unsubscribe() {
         StatusCode::OK
     );
 }
+    let seg = json!({"client_group_ids": [gid]});
+    let preview = call(
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["recipients"], 2);
+    assert_eq!(preview.body["dry_run"], true);
+    assert_eq!(preview.body["by_status"]["active"], 2);
+    assert_eq!(preview.body["opted_out"], 1);
+    // Legacy single-group filter still works.
+        2
+            Some(json!({"statuses": ["weird"]})),

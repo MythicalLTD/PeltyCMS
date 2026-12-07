@@ -509,3 +509,85 @@ const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.crea
             ..c
         };
         assert!(segment_of(&c).with_active_service);
+    /// Legacy single-group filter; merged into `client_group_ids` when set.
+    /// One or more client groups (WHMCS-style multi-select). Empty = any.
+    pub client_group_ids: Vec<Uuid>,
+/// Dry-run recipient estimate for a segment (no mail is queued).
+pub struct SegmentPreview {
+    pub recipients: i64,
+    /// Matching recipients broken down by customer status.
+    pub by_status: SegmentStatusCounts,
+    /// Would match the same filters but are marketing-opted-out.
+    pub opted_out: i64,
+    pub dry_run: bool,
+pub struct SegmentStatusCounts {
+    pub active: i64,
+    pub inactive: i64,
+    pub closed: i64,
+/// Validate segment filters (statuses, country code). Used by preview + create/update.
+pub fn check_segment(seg: &Segment) -> AppResult<()> {
+    if seg.statuses.iter().any(|s| !STATUSES.contains(&s.as_str())) {
+    if seg
+    check_segment(&i.segment)
+/// Filters over `customers c` excluding opt-out/email/status (those are applied
+/// in SELECT aggregates so preview can report opted-out + by-status).
+/// Binds: $1 statuses, $2 group ids, $3 products, $4 country, $5 currency,
+/// $6 with_active_service, $7 customer_ids.
+const SEG_FILTER: &str = "(cardinality($2::uuid[]) = 0 OR c.client_group_id = ANY($2)) \
+/// Merge legacy `client_group_id` into `client_group_ids`.
+fn group_ids(seg: &Segment) -> Vec<Uuid> {
+    let mut ids = seg.client_group_ids.clone();
+    if let Some(id) = seg.client_group_id {
+        if !ids.contains(&id) {
+            ids.push(id);
+    ids
+    Ok(preview_segment(pool, seg).await?.recipients)
+/// Dry-run estimate: matching recipients, status breakdown, and opted-out skip count.
+pub async fn preview_segment(pool: &PgPool, seg: &Segment) -> AppResult<SegmentPreview> {
+    check_segment(seg)?;
+    let groups = group_ids(seg);
+    let st = statuses(seg);
+    #[derive(FromRow)]
+    struct Row {
+        recipients: i64,
+        active: i64,
+        inactive: i64,
+        closed: i64,
+        opted_out: i64,
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS recipients, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'active')::bigint AS active, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'inactive')::bigint AS inactive, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'closed')::bigint AS closed, \
+            count(*) FILTER (WHERE c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS opted_out \
+         FROM customers c WHERE {SEG_FILTER}"
+    .bind(&st)
+    .bind(&groups)
+    Ok(SegmentPreview {
+        recipients: row.recipients,
+        by_status: SegmentStatusCounts {
+            active: row.active,
+            inactive: row.inactive,
+            closed: row.closed,
+        },
+        opted_out: row.opted_out,
+        dry_run: true,
+    })
+    let groups = group_ids(&seg);
+    let st = statuses(&seg);
+         SELECT $8, c.id, c.email, gen_random_uuid() FROM customers c \
+         WHERE c.marketing_opt_out = false AND c.email <> '' AND c.status = ANY($1) AND {SEG_FILTER}"
+    .bind(&st)
+    .bind(&groups)
+    fn merges_legacy_group_id() {
+        let id = Uuid::nil();
+        let mut seg = Segment {
+            client_group_id: Some(id),
+            ..Segment::default()
+        assert_eq!(group_ids(&seg), vec![id]);
+        seg.client_group_ids = vec![id];
+        assert_eq!(group_ids(&seg), vec![id]);
+        let other = Uuid::from_u128(1);
+        seg.client_group_ids = vec![other];
+        assert_eq!(group_ids(&seg), vec![other, id]);

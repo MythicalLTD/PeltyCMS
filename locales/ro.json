@@ -306,9 +306,9 @@
   "admin_orders.fraud_hint": "Comanda este anulată și marcată ca fraudă.",
   "admin_orders.new": "Comandă nouă",
   "admin_orders.no_fraud": "Nicio verificare de fraudă înregistrată.",
-  "admin_orders.no_notes": "Nicio notă internă încă.",
+  "admin_orders.no_notes": "Nicio notă încă.",
   "admin_orders.note_placeholder": "Notă internă, nevizibilă clientului",
-  "admin_orders.notes": "Note interne",
+  "admin_orders.notes": "Note",
   "admin_orders.refund": "Rambursează",
   "admin_orders.refund_hint": "Se emite o notă de credit pentru factura plătită și comanda este anulată.",
   "admin_orders.score": "Scor {n}/100",
@@ -7157,5 +7157,7 @@
   "client_actions.merge_move.other": "{count} alte înregistrări",
   "client_actions.merge_move.other#one": "1 altă înregistrare",
   "credit.apply_use_full": "Folosește tot disponibilul ({amount})",
-  "error.password_change_required": "You must change your password before continuing."
+  "error.password_change_required": "You must change your password before continuing.",
+  "campaign.preview_breakdown": "Activi {active} · Inactivi {inactive} · Închiși {closed} · Dezabonați {opted_out}",
+  "campaign.confirm_send_count": "Trimiți acum către {n} destinatari potriviți? ({opted_out} dezabonați sunt omisi.)"
 }

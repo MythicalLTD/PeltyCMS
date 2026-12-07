@@ -507,3 +507,15 @@ pub async fn run_job(s: &AppState, payload: &Value) -> Result<Value, String> {
     enqueue(s, id).await.map_err(|e| e.to_string())?;
     Ok(json!({ "sent": sent, "done": false }))
 }
+use pelty_notifications::template::{render, text_to_html};
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/preview", request_body = Segment, responses((status = 200), (status = 422)))]
+    Ok(Json(json!(cp::preview_segment(&s.pool, &seg).await?)))
+/// Dry-run count for a saved campaign's segment (no queue / no send).
+#[utoipa::path(post, path = "/api/v1/admin/campaigns/{id}/dry-run", responses((status = 200), (status = 404), (status = 422)))]
+    let seg: Segment = serde_json::from_value(c.segment).unwrap_or_default();
+    Ok(Json(json!(cp::preview_segment(&s.pool, &seg).await?)))
+    if cp::count_segment(
+        &serde_json::from_value(cp::get(&s.pool, id).await?.segment).unwrap_or_default(),
+    .await?
+        == 0
+            html: text_to_html(&text),
