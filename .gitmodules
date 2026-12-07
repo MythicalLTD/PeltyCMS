@@ -198,9 +198,6 @@
 	path = extensions/addons/gocardless
 	url = https://github.com/PeltyCMS/addon-gateway-gocardless.git
 	branch = main
-[submodule "extensions/addons/netopia"]
-	path = extensions/addons/netopia
-	url = https://github.com/PeltyCMS/addon-gateway-netopia.git
 	branch = main
 [submodule "extensions/addons/prov-solusio"]
 	path = extensions/addons/prov-solusio
