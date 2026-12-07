@@ -9,7 +9,7 @@ use pelty_billing::cycle;
 use pelty_core::{AppError, AppResult};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use std::collections::HashMap;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -508,6 +508,7 @@ pub async fn place_full(
             .await
             .map_err(db_err)?;
     }
+    record_status_change(&mut tx, order_id, None, "pending", None).await?;
     tx.commit().await.map_err(db_err)?;
     Ok((order, invoice))
 }
@@ -663,22 +664,31 @@ pub async fn approve(
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    record_status_change(&mut tx, id, Some("pending"), "active", actor).await?;
     tx.commit().await.map_err(db_err)?;
     Ok(ids)
 }
 
 /// Cancel a pending order and void its invoice if nothing was paid.
-pub async fn cancel(pool: &PgPool, id: Uuid, fraud: bool) -> AppResult<Order> {
+pub async fn cancel(
+    pool: &PgPool,
+    id: Uuid,
+    fraud: bool,
+    actor: impl Into<Option<Uuid>>,
+) -> AppResult<Order> {
+    let actor: Option<Uuid> = actor.into();
     let mut tx = pool.begin().await.map_err(db_err)?;
+    let to = if fraud { "fraud" } else { "cancelled" };
     let o: Order = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE orders SET status = $2 WHERE id = $1 AND status = 'pending' RETURNING {COLS}"
     )))
     .bind(id)
-    .bind(if fraud { "fraud" } else { "cancelled" })
+    .bind(to)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_err)?
     .ok_or(AppError::Conflict("error.order_not_pending"))?;
+    record_status_change(&mut tx, id, Some("pending"), to, actor).await?;
     // Release the coupon use so a cancelled order doesn't burn a limit.
     sqlx::query("UPDATE coupons SET uses = uses - 1 WHERE id = (SELECT coupon_id FROM coupon_redemptions WHERE order_id = $1) AND uses > 0")
         .bind(id)
@@ -702,14 +712,27 @@ pub async fn cancel(pool: &PgPool, id: Uuid, fraud: bool) -> AppResult<Order> {
 /// WHMCS `PendingOrder`: put a cancelled/fraud order back to pending. Its
 /// invoice is reopened only when it was voided with nothing paid; the coupon
 /// redemption released on cancel is not restored.
-pub async fn reopen(pool: &PgPool, id: Uuid) -> AppResult<Order> {
+pub async fn reopen(pool: &PgPool, id: Uuid, actor: impl Into<Option<Uuid>>) -> AppResult<Order> {
+    let actor: Option<Uuid> = actor.into();
     let mut tx = pool.begin().await.map_err(db_err)?;
-    let o: Order = sqlx::query_as(sqlx::AssertSqlSafe(format!("UPDATE orders SET status = 'pending' WHERE id = $1 AND status IN ('cancelled','fraud') RETURNING {COLS}")))
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_err)?
-        .ok_or(AppError::Conflict("error.order_not_cancelled"))?;
+    let from: String =
+        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?
+            .ok_or(AppError::NotFound)?;
+    if from != "cancelled" && from != "fraud" {
+        return Err(AppError::Conflict("error.order_not_cancelled"));
+    }
+    let o: Order = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE orders SET status = 'pending' WHERE id = $1 RETURNING {COLS}"
+    )))
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    record_status_change(&mut tx, id, Some(&from), "pending", actor).await?;
     sqlx::query("UPDATE invoices SET status = 'unpaid' WHERE id = $1 AND status = 'void' AND amount_paid = 0 AND kind = 'invoice'")
         .bind(o.invoice_id)
         .execute(&mut *tx)
@@ -769,4 +792,61 @@ pub async fn items(pool: &PgPool, order_id: Uuid) -> AppResult<Vec<OrderItem>> {
     .fetch_all(pool)
     .await
     .map_err(db_err)
+}
+
+/// Close a paid order after its invoice was credited (refund).
+pub async fn mark_refunded(
+    pool: &PgPool,
+    id: Uuid,
+    actor: impl Into<Option<Uuid>>,
+) -> AppResult<()> {
+    let actor: Option<Uuid> = actor.into();
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let from: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM orders WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let Some(from) = from else {
+        return Err(AppError::NotFound);
+    };
+    if from == "fraud" {
+        tx.commit().await.map_err(db_err)?;
+        return Ok(());
+    }
+    sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if from != "cancelled" {
+        record_status_change(&mut tx, id, Some(&from), "cancelled", actor).await?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+pub(crate) async fn record_status_change(
+    tx: &mut Transaction<'_, Postgres>,
+    order_id: Uuid,
+    from_status: Option<&str>,
+    to_status: &str,
+    actor_id: Option<Uuid>,
+) -> AppResult<()> {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO order_status_history (id, order_id, from_status, to_status, actor_id)
+         VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind(id)
+    .bind(order_id)
+    .bind(from_status)
+    .bind(to_status)
+    .bind(actor_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    Ok(())
 }

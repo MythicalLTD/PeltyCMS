@@ -757,6 +757,7 @@ async fn admin_order_detail_core(s: &AppState, o: orders::Order) -> ApiResult<Va
         "invoice": invoice,
         "fraud": sf::order_fraud(&s.pool, o.id).await?,
         "notes": sf::order_notes(&s.pool, o.id).await?,
+        "status_history": sf::order_status_history(&s.pool, o.id).await?,
         "services": services,
     }))
 }
@@ -870,7 +871,7 @@ pub async fn admin_refund_order(
         return Err(AppError::Conflict("error.order_not_paid").into());
     }
     let cn = s.invoices().credit_note(inv.id).await?;
-    sf::mark_order_refunded(&s.pool, id).await?;
+    sf::mark_order_refunded(&s.pool, id, u.user_id).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
