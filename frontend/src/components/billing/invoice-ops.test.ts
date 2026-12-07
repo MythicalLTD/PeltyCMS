@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeValid, splitValid } from "./InvoiceOps";
+import { creditNotePayload, mergeValid, splitValid } from "./InvoiceOps";
 import { giftPayload, normalizeCode } from "@/pages/admin/billing/GiftCards";
 import { currencyPayload, markupValid } from "@/pages/admin/billing/Currencies";
 
@@ -16,6 +16,15 @@ describe("invoice ops", () => {
     expect(mergeValid(["a"], rows)).toBe(false);
     expect(mergeValid(["a", "b"], rows)).toBe(true);
     expect(mergeValid(["a", "x"], rows)).toBe(false);
+  });
+  it("credit note payload: full, lines, or amount", () => {
+    expect(creditNotePayload("full", [], "")).toEqual({});
+    expect(creditNotePayload("lines", [], "")).toBeNull();
+    expect(creditNotePayload("lines", ["a"], "")).toEqual({ item_ids: ["a"] });
+    expect(creditNotePayload("amount", [], "")).toBeNull();
+    expect(creditNotePayload("amount", [], "-1")).toBeNull();
+    expect(creditNotePayload("amount", [], "0")).toBeNull();
+    expect(creditNotePayload("amount", [], "12.50")).toEqual({ amount: "12.50" });
   });
 });
 

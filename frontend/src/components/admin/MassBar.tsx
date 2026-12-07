@@ -41,6 +41,8 @@ export interface MassAction {
   body?: (ids: string[], value: string | null) => unknown;
   /** Overrides the action name sent to the API. */
   action?: string;
+  /** Overrides the MassBar endpoint for this action only. */
+  endpoint?: string;
 }
 
 /** Pure helper: the request body for one mass action. */
@@ -48,6 +50,11 @@ export function massBody(a: MassAction, ids: string[], value: string | null): un
   if (a.body) return a.body(ids, value);
   const v = value === "__none" ? null : value;
   return { ids, action: a.action ?? a.key, ...(a.options ? { value: v } : {}) };
+}
+
+/** Pure helper: which path a mass action posts to. */
+export function massEndpoint(a: MassAction, fallback: string): string {
+  return a.endpoint ?? fallback;
 }
 
 /** "With selected…" bar shown when at least one row is ticked. */
@@ -60,7 +67,7 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
   const [value, setValue] = useState<string | null>(null);
   const act = actions.find((a) => a.key === key);
   const run = useMutation({
-    mutationFn: () => api<MassResult>(endpoint, { method: "POST", body: massBody(act!, sel.ids, value) }),
+    mutationFn: () => api<MassResult>(massEndpoint(act!, endpoint), { method: "POST", body: massBody(act!, sel.ids, value) }),
     onSuccess: (r) => {
       const msg = t("mass.done").replace("{ok}", String(r.ok)).replace("{failed}", String(r.failed));
       if (r.failed > 0) toast.warning(msg, { description: [...new Set(r.results.filter((x) => !x.ok).map((x) => tCode(x.error ?? "error.internal")))].join(", ") });
@@ -90,3 +97,18 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
     </section>
   );
 }
+import { Input } from "@/components/ui/input";
+  /** Optional free-text reason (sent as `value` when non-empty). */
+  optionalReason?: boolean;
+  body?: (ids: string[], value: string | null, reason?: string) => unknown;
+export function massBody(a: MassAction, ids: string[], value: string | null, reason = ""): unknown {
+  if (a.body) return a.body(ids, value, reason);
+  const base = { ids, action: a.action ?? a.key, ...(a.options ? { value: v } : {}) };
+  if (a.optionalReason && reason.trim()) return { ...base, value: reason.trim() };
+  return base;
+  const [reason, setReason] = useState("");
+    mutationFn: () => api<MassResult>(endpoint, { method: "POST", body: massBody(act!, sel.ids, value, reason) }),
+      sel.clear(); setKey(""); setValue(null); setReason("");
+      <Select value={key} onValueChange={(v) => { setKey(v); setValue(null); setReason(""); }}>
+      {act?.optionalReason && (
+        <Input className="h-8 w-full sm:w-56" placeholder={t("mass.reason")} aria-label={t("mass.reason")} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
