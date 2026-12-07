@@ -16,7 +16,8 @@ import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
-import { blankForm, formPayload, splitList, tldList, type FieldKind, type FormDraft, type FreeDomain, type OrderForm } from "@/lib/store/orderForms";
+import { OrderFormFieldEditor } from "@/components/admin/OrderFormFieldEditor";
+import { blankForm, formPayload, tldList, type FieldKind, type FormDraft, type FreeDomain, type OrderForm } from "@/lib/store/orderForms";
 
 interface ListResp { items: OrderForm[]; groups: { id: string; name: string; order_form_id: string | null }[]; layouts: string[]; steps: string[]; field_kinds: FieldKind[] }
 const KEY = ["admin", "order-forms"];
@@ -48,7 +49,6 @@ function FormDialog({ initial, meta, products, onDone, trigger }: { initial?: Or
   const [d, setD] = useState<FormDraft>(initial ?? blankForm);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof FormDraft>(k: K, v: FormDraft[K]) => setD((x) => ({ ...x, [k]: v }));
-  const setField = (i: number, patch: Partial<FormDraft["fields"][number]>) => set("fields", d.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
   const save = useMutation({
     mutationFn: () => api(initial ? `/admin/order-forms/${initial.id}` : "/admin/order-forms", { method: initial ? "PUT" : "POST", body: formPayload(d) }),
     onSuccess: () => { setOpen(false); setError(null); onDone(); },
@@ -57,7 +57,7 @@ function FormDialog({ initial, meta, products, onDone, trigger }: { initial?: Or
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setD(initial ?? blankForm); setError(null); } }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader><DialogTitle>{initial ? t("order_forms.edit") : t("order_forms.new")}</DialogTitle></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <FormError message={error} />
@@ -86,27 +86,7 @@ function FormDialog({ initial, meta, products, onDone, trigger }: { initial?: Or
             <Picks label={t("order_forms.products")} items={products} value={d.product_ids} onChange={(v) => set("product_ids", v)} />
             <Picks label={t("order_forms.groups")} items={meta.groups} value={d.group_ids} onChange={(v) => set("group_ids", v)} />
           </div>
-          <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label>{t("order_forms.fields")}</Label>
-              <Button type="button" size="sm" variant="outline" onClick={() => set("fields", [...d.fields, { key: `field${d.fields.length + 1}`, label: "", kind: "text", required: false, options: [] }])}><PlusIcon aria-hidden />{t("order_forms.add_field")}</Button>
-            </div>
-            {d.fields.map((f, i) => (
-              <div key={i} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_1fr_9rem_auto]">
-                <Input aria-label={t("order_forms.field_key")} placeholder={t("order_forms.field_key")} className="font-mono" value={f.key} onChange={(e) => setField(i, { key: e.target.value })} />
-                <Input aria-label={t("order_forms.field_label")} placeholder={t("order_forms.field_label")} value={f.label} onChange={(e) => setField(i, { label: e.target.value })} />
-                <Select value={f.kind} onValueChange={(v) => setField(i, { kind: v as FieldKind })}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{meta.field_kinds.map((k) => <SelectItem key={k} value={k}>{tCode(`order_forms.kind.${k}`)}</SelectItem>)}</SelectContent>
-                </Select>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-2 text-sm"><Checkbox checked={f.required} onCheckedChange={(v) => setField(i, { required: v === true })} />{t("order_forms.required")}</label>
-                  <Button type="button" size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => set("fields", d.fields.filter((_, j) => j !== i))}><TrashIcon aria-hidden /></Button>
-                </div>
-                {f.kind === "select" && <Input className="sm:col-span-4" placeholder={t("order_forms.field_options")} value={f.options.join(", ")} onChange={(e) => setField(i, { options: splitList(e.target.value, false) })} />}
-              </div>
-            ))}
-          </div>
+          <OrderFormFieldEditor fields={d.fields} fieldKinds={meta.field_kinds} onChange={(fields) => set("fields", fields)} />
           <div className="flex items-center justify-between rounded-md border p-3">
             <Label htmlFor="of-act">{t("coupons.active")}</Label>
             <Switch id="of-act" checked={d.active} onCheckedChange={(v) => set("active", v)} />

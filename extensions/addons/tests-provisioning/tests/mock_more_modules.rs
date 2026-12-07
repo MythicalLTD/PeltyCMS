@@ -42,7 +42,14 @@ async fn handler(
     });
     for (rm, rp, st, rb) in m.routes.iter() {
         if rm == method.as_str() && path.starts_with(rp.as_str()) {
-            return (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            let mut res =
+                (StatusCode::from_u16(*st).unwrap(), axum::Json(rb.clone())).into_response();
+            // Keystone puts the token only in X-Subject-Token.
+            if path.contains("/auth/tokens") {
+                res.headers_mut()
+                    .insert("x-subject-token", "KS-TOKEN".parse().unwrap());
+            }
+            return res;
         }
     }
     (
@@ -236,6 +243,22 @@ async fn proxmox_lxc_lifecycle_and_console() {
     assert!(
         out["url"].as_str().unwrap().contains("console=lxc")
             && out["url"].as_str().unwrap().contains("vmid=105")
+    );
+    assert_eq!(
+        p.sso_url(&c, &s, "pelty").await.unwrap().unwrap(),
+        out["url"].as_str().unwrap()
+    );
+    let templated = conn(
+        &url,
+        "root@pam!pelty=secret-uuid",
+        json!({
+            "node": "pve1",
+            "sso_url": "{base_url}/gate?vm={remote_id}&token={token}"
+        }),
+    );
+    assert_eq!(
+        p.sso_url(&templated, &s, "SSO").await.unwrap().unwrap(),
+        format!("{url}/gate?vm=105&token=SSO")
     );
     let usage = p.usage(&c, &s).await.unwrap().unwrap();
     assert_eq!(usage["status"], "running");
@@ -1155,6 +1178,50 @@ async fn amp_docker_openstack_ssl() {
             .await
             .unwrap()["url"],
         "https://nova/vnc"
+    );
+    // OpenStack Keystone password login → X-Subject-Token as Nova auth
+    let (mk, urlk) = start(vec![
+        (
+            "POST",
+            "/auth/tokens",
+            201,
+            json!({"token": {"expires_at": "2099-01-01T00:00:00.000000Z"}}),
+        ),
+        (
+            "POST",
+            "/servers",
+            202,
+            json!({"server": {"id": "ks-1", "adminPass": "x"}}),
+        ),
+    ])
+    .await;
+    let ck = conn(
+        &urlk,
+        "s3cret",
+        json!({
+            "auth_url": urlk,
+            "username": "admin",
+            "project_id": "proj-1",
+        }),
+    );
+    let made = run(
+        o.as_ref(),
+        "create",
+        &ck,
+        &svc(
+            json!({"flavor": "m1.tiny", "image": "img"}),
+            None,
+            json!({}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(made.remote_id, "ks-1");
+    assert!(reqs(&mk).iter().any(|x| x.path.starts_with("/auth/tokens")));
+    assert_eq!(
+        find(&reqs(&mk), "POST", "/servers").headers["x-auth-token"],
+        "KS-TOKEN"
     );
     // SSL reseller
     let ssl = reg.get("ssl_reseller").unwrap();
