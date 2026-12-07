@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n-core";
 
 export interface GiftBalance {
   status: "active" | "redeemed" | "expired";
@@ -19,7 +20,11 @@ export interface GiftBalance {
   expires_at: string | null;
 }
 
-function balanceError(err: unknown, t: (k: string) => string, tCode: (c: string) => string): string | null {
+function balanceError(
+  err: unknown,
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+  tCode: (c: string) => string,
+): string | null {
   if (!err) return null;
   if (err instanceof ApiError) {
     if (err.status === 404) return t("error.gift_card_invalid");

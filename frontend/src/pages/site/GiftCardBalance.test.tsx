@@ -7,16 +7,18 @@ import { I18nProvider } from "@/lib/i18n";
 import { GiftCardBalanceBox } from "./GiftCardBalance";
 
 let balanceResponse: { status: number; body: unknown } = { status: 404, body: { error: { code: "error.gift_card_invalid" } } };
+let submittedCode = "";
 
 beforeEach(() => {
   balanceResponse = { status: 404, body: { error: { code: "error.gift_card_invalid" } } };
+  submittedCode = "";
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/i18n")) {
       return new Response(JSON.stringify({ languages: [{ code: "en", name: "English" }] }), { status: 200 });
     }
     if (url.includes("/public/gift-cards/balance")) {
       const submitted = init?.body ? JSON.parse(String(init.body)) as { code: string } : { code: "" };
-      expect(submitted.code).toBe("ABCD-EFGH-JKMN-PQRS");
+      submittedCode = submitted.code;
       return new Response(JSON.stringify(balanceResponse.body), { status: balanceResponse.status });
     }
     return new Response(JSON.stringify({}), { status: 200 });
@@ -47,6 +49,7 @@ describe("GiftCardBalanceBox", () => {
     fireEvent.change(screen.getByLabelText(/gift card code|code/i), { target: { value: "ABCD-EFGH-JKMN-PQRS" } });
     fireEvent.click(screen.getByRole("button", { name: /check balance|check/i }));
     await waitFor(() => {
+      expect(submittedCode).toBe("ABCD-EFGH-JKMN-PQRS");
       expect(document.body.textContent).toMatch(/25[.,]00/);
     });
     expect(document.body.textContent).toMatch(/ready to use/i);
