@@ -8,4 +8,5 @@ pub mod bundles;
 pub mod catalog;
 pub mod data_feeds;
 pub mod order_forms;
+pub mod product_downloads;
 pub mod store;

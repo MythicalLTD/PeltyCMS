@@ -258,6 +258,9 @@ pub fn call_registrar(
         "set_contact" => block_on(Box::pin(async move {
             m.set_contact(d, c).await.map(|_| Value::Null).map_err(e)
         }))?,
+        "get_contact" => block_on(Box::pin(async move {
+            m.get_contact(d).await.map(|c| json!(c)).map_err(e)
+        }))?,
         "info" => block_on(Box::pin(async move {
             m.info(d).await.map(|r| remote_to(&r)).map_err(e)
         }))?,
@@ -276,6 +279,9 @@ pub fn call_registrar(
                 m.set_lock(d, locked).await.map(|_| Value::Null).map_err(e)
             }))?
         }
+        "get_lock" => block_on(Box::pin(async move {
+            m.get_lock(d).await.map(|v| json!(v)).map_err(e)
+        }))?,
         "set_id_protection" => {
             let enabled = input["enabled"].as_bool().unwrap_or(true);
             block_on(Box::pin(async move {
@@ -285,6 +291,9 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
+        "get_id_protection" => block_on(Box::pin(async move {
+            m.get_id_protection(d).await.map(|v| json!(v)).map_err(e)
+        }))?,
         "replace_dns" => {
             let records: Vec<crate::registrar::DnsZoneRecord> =
                 serde_json::from_value(input["records"].clone()).unwrap_or_default();
@@ -307,25 +316,34 @@ pub fn call_registrar(
                     .map_err(e)
             }))?
         }
-        "get_contact_verification" => block_on(Box::pin(async move {
-            m.get_contact_verification(d)
-                .await
-                .map(|r| json!(r))
-                .map_err(e)
+        "get_dnssec" => block_on(Box::pin(async move {
+            m.get_dnssec(d).await.map(|r| json!(r)).map_err(e)
         }))?,
-        "resend_contact_verification" => block_on(Box::pin(async move {
-            m.resend_contact_verification(d)
-                .await
-                .map(|_| Value::Null)
-                .map_err(e)
-        }))?,
-        "confirm_contact_verification" => block_on(Box::pin(async move {
-            m.confirm_contact_verification(d)
-                .await
-                .map(|_| Value::Null)
-                .map_err(e)
-        }))?,
+        "replace_ds" => {
+            let records: Vec<crate::registrar::DsRecord> =
+                serde_json::from_value(input["records"].clone()).unwrap_or_default();
+            block_on(Box::pin(async move {
+                m.replace_ds(d, &records)
+                    .await
+                    .map(|_| Value::Null)
+                    .map_err(e)
+            }))?
+        }
         other => return Err(format!("remote:unknown op {other}")),
     };
     Ok(out.to_string())
 }
+        "get_contact_verification" => block_on(Box::pin(async move {
+            m.get_contact_verification(d)
+                .map(|r| json!(r))
+        "resend_contact_verification" => block_on(Box::pin(async move {
+            m.resend_contact_verification(d)
+        "confirm_contact_verification" => block_on(Box::pin(async move {
+            m.confirm_contact_verification(d)
+        "poll_message" => block_on(Box::pin(async move {
+            m.poll_message().await.map(|m| json!(m)).map_err(e)
+        "ack_message" => {
+            let msg_id = s("msg_id");
+                m.ack_message(&msg_id).await.map(|_| Value::Null).map_err(e)
+        "get_transfer_status" => block_on(Box::pin(async move {
+            m.get_transfer_status(d).await.map(|r| json!(r)).map_err(e)

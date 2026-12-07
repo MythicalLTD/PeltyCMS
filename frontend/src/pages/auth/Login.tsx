@@ -49,6 +49,10 @@ export function LoginPage() {
   }, [params, navigate]);
 
   const done = useCallback((me: Me) => {
+    if (me.must_change_password) {
+      navigate(isStaff(me) ? "/admin/sessions" : "/sessions", { replace: true });
+      return;
+    }
     const from = (loc.state as { from?: string } | null)?.from;
     navigate(from ?? (isStaff(me) ? "/admin" : "/"), { replace: true });
   }, [loc.state, navigate]);

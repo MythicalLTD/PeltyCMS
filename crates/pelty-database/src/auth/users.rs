@@ -1,6 +1,6 @@
 //! User repository: accounts for clients and staff.
 use crate::db_err;
-use pelty_core::AppResult;
+use pelty_core::{AppError, AppResult};
 use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -162,12 +162,40 @@ pub async fn permissions(pool: &PgPool, id: Uuid) -> AppResult<Vec<String>> {
 }
 
 pub async fn set_password(pool: &PgPool, id: Uuid, hash: &str) -> AppResult<()> {
-    sqlx::query("UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1")
+    sqlx::query(
+        "UPDATE users SET password_hash = $2, password_changed_at = now(), force_password_change = false WHERE id = $1",
+    )
+    .bind(id)
+    .bind(hash)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// True when staff marked the account to change its password before continuing.
+pub async fn force_password_change(pool: &PgPool, id: Uuid) -> AppResult<bool> {
+    sqlx::query_scalar("SELECT force_password_change FROM users WHERE id = $1")
         .bind(id)
-        .bind(hash)
-        .execute(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(db_err)?;
+        .map(|v: Option<bool>| v.unwrap_or(false))
+        .map_err(db_err)
+}
+
+/// Admin marks (or clears) the must-change-password gate for a user.
+pub async fn set_force_password_change(pool: &PgPool, id: Uuid, force: bool) -> AppResult<()> {
+    let r = sqlx::query(
+        "UPDATE users SET force_password_change = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(force)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(pelty_core::AppError::NotFound);
+    }
     Ok(())
 }
 
@@ -180,6 +208,35 @@ pub async fn mark_verified(pool: &PgPool, id: Uuid) -> AppResult<()> {
     .await
     .map_err(db_err)?;
     Ok(())
+}
+
+/// When General → Ordering → require_email_verification is on, the customer's
+/// owner must have confirmed their email before ordering or opening tickets
+/// (WHMCS-style gate).
+pub async fn ensure_verified_when_required(pool: &PgPool, customer_id: Uuid) -> AppResult<()> {
+    let cfg = crate::general_settings::load(pool).await?;
+    if !cfg.ordering.require_email_verification {
+        return Ok(());
+    }
+    let verified: Option<bool> = sqlx::query_scalar(
+        "SELECT u.email_verified_at IS NOT NULL
+         FROM customers c JOIN users u ON u.id = c.owner_user_id
+         WHERE c.id = $1",
+    )
+    .bind(customer_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    if verified == Some(true) {
+        Ok(())
+    } else {
+        Err(AppError::Conflict("error.email_verification_required"))
+    }
+}
+
+/// Alias kept for call sites that only place product/domain orders.
+pub async fn ensure_verified_for_order(pool: &PgPool, customer_id: Uuid) -> AppResult<()> {
+    ensure_verified_when_required(pool, customer_id).await
 }
 
 /// Consecutive failures before an account gets locked.
@@ -244,4 +301,28 @@ pub async fn password_changed_at(
         .fetch_optional(pool)
         .await
         .map_err(db_err)
+}
+
+/// Whether this user opted in to new-IP login alerts.
+pub async fn login_alerts(pool: &PgPool, id: Uuid) -> AppResult<bool> {
+    sqlx::query_scalar("SELECT login_alerts FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map(|v: Option<bool>| v.unwrap_or(false))
+        .map_err(db_err)
+}
+
+/// Set the per-user login-alerts preference.
+pub async fn set_login_alerts(pool: &PgPool, id: Uuid, enabled: bool) -> AppResult<()> {
+    let r = sqlx::query("UPDATE users SET login_alerts = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(enabled)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    if r.rows_affected() == 0 {
+        return Err(pelty_core::AppError::NotFound);
+    }
+    Ok(())
 }
