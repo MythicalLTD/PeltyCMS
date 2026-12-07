@@ -3,6 +3,7 @@ use crate::error::ApiResult;
 use crate::extract::{perms, CurrentUser, RequirePermission};
 use crate::routes::customers::customer_of;
 use crate::AppState;
+use axum::extract::Query;
 use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -20,6 +21,7 @@ pub fn router() -> Router<AppState> {
             put(admin_update).delete(admin_delete),
         )
         .route("/client/coupons/check", post(client_check))
+        .route("/client/coupons/auto", get(client_auto))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/coupons", responses((status = 200), (status = 403)))]
@@ -120,7 +122,72 @@ pub async fn client_check(
         return Err(pelty_core::AppError::RateLimited.into());
     }
     let c = coupons::check(&s.pool, &b.code, cid, &b.currency).await?;
-    Ok(Json(
-        json!({ "code": c.code, "kind": c.kind, "value": c.value, "currency": c.currency, "recurring": c.recurring, "product_ids": c.product_ids }),
-    ))
+    Ok(Json(coupon_client_json(&c)))
 }
+
+fn coupon_client_json(c: &coupons::Coupon) -> Value {
+    json!({ "code": c.code, "kind": c.kind, "value": c.value, "currency": c.currency, "recurring": c.recurring, "product_ids": c.product_ids })
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoQuery {
+    pub currency: String,
+}
+
+/// Running auto-apply promo for the signed-in customer (order-form estimate).
+#[utoipa::path(get, path = "/api/v1/client/coupons/auto", params(("currency" = String, Query)), responses((status = 200), (status = 422)))]
+pub async fn client_auto(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Query(q): Query<AutoQuery>,
+) -> ApiResult<Json<Value>> {
+    let cid = customer_of(&s, &u).await?;
+    let c = coupons::best_auto_apply(&s.pool, cid, &q.currency, &[]).await?;
+    Ok(Json(match c {
+        Some(c) => coupon_client_json(&c),
+        None => Value::Null,
+    }))
+}
+    /// Optional cart product ids (comma-separated). When set, only promos that
+    /// apply to at least one line are returned; when omitted/empty, only
+    /// global (unscoped) auto-apply promos are considered.
+    #[serde(default)]
+    pub products: Option<String>,
+/// Parse `products=uuid,uuid` the same way as mass-pay invoice ids.
+pub fn parse_product_ids(raw: Option<&str>) -> Result<Vec<Uuid>, pelty_core::AppError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(vec![]);
+    };
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse()
+                .map_err(|_| pelty_core::AppError::Validation("error.validation"))
+        })
+        .collect()
+#[utoipa::path(
+    get,
+    path = "/api/v1/client/coupons/auto",
+    params(
+        ("currency" = String, Query),
+        ("products" = Option<String>, Query, description = "Comma-separated product UUIDs")
+    ),
+    responses((status = 200), (status = 422))
+)]
+    let products = parse_product_ids(q.products.as_deref())?;
+    let c = coupons::best_auto_apply(&s.pool, cid, &q.currency, &products).await?;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parse_product_ids_accepts_csv_and_empty() {
+        assert!(parse_product_ids(None).unwrap().is_empty());
+        assert!(parse_product_ids(Some("")).unwrap().is_empty());
+        assert!(parse_product_ids(Some("  ")).unwrap().is_empty());
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let got = parse_product_ids(Some(&format!(" {a}, {b} ,"))).unwrap();
+        assert_eq!(got, vec![a, b]);
+        assert!(parse_product_ids(Some("nope")).is_err());
