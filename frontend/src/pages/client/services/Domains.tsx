@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowLeftIcon, CopyIcon, GlobeIcon, KeyIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, CopyIcon, GlobeIcon, KeyIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -217,6 +217,11 @@ export function ClientDomainPage() {
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); };
   const saveNs = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/nameservers`, { method: "PUT", body: { nameservers: parseNameservers(ns ?? "") } }), onSuccess: (r) => { done(r); setNs(null); }, onError: onErr });
   const saveContact = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact`, { method: "PUT", body: { contact, privacy } }), onSuccess: (r) => { done(r); setContact(null); setPrivacy(null); }, onError: onErr });
+  const refreshWhois = useMutation({
+    mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact/sync`, { method: "POST" }),
+    onSuccess: (r) => { done(r); setContact(null); setPrivacy(null); toast.success(t("domains.whois_refreshed")); },
+    onError: onErr,
+  });
   const autoRenew = useMutation({ mutationFn: (v: boolean) => api<DomainDetail>(`/client/domains/${id}/auto-renew`, { method: "PUT", body: { auto_renew: v } }), onSuccess: done, onError: onErr });
   const [epp, setEpp] = useState<string | null>(null);
   const reveal = useMutation({ mutationFn: () => api<{ code: string }>(`/client/domains/${id}/epp`, { method: "POST" }), onSuccess: (r) => { setEpp(r.code); setError(null); }, onError: onErr });
@@ -284,7 +289,12 @@ export function ClientDomainPage() {
         <CardContent><DnsEditor base={`/client/domains/${id}`} disabled={!d.dns_management} /></CardContent>
       </Card></Replaceable>
       <Replaceable section="whois" ctx={{ domain_id: d.id, status: d.status }}><Card>
-        <CardHeader><CardTitle>{t("domains.whois")}</CardTitle></CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle>{t("domains.whois")}</CardTitle>
+          <Button type="button" size="sm" variant="outline" disabled={refreshWhois.isPending || d.status === "pending"} onClick={() => refreshWhois.mutate()}>
+            <ArrowClockwiseIcon aria-hidden />{t("domains.refresh_whois")}
+          </Button>
+        </CardHeader>
         <CardContent>
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); saveContact.mutate(); }}>
             <ContactFields idPrefix="c" value={contact ?? d.contact} onChange={setContact} />

@@ -187,6 +187,8 @@ function DomainList() {
       <MassBar sel={sel} endpoint="/admin/mass/domains" invalidate={["admin", "domains"]} actions={[
         { key: "auto_renew_on", label: t("mass.auto_renew_on") },
         { key: "auto_renew_off", label: t("mass.auto_renew_off") },
+        { key: "sync", label: t("mass.sync"), endpoint: "/admin/domains/bulk" },
+        { key: "sync_contacts", label: t("mass.sync_contacts"), endpoint: "/admin/domains/bulk" },
       ]} />
       <ListCard<Domain> rows={data?.items} rowKey={(x) => x.id} loading={isLoading} emptyIcon={GlobeIcon} emptyTitle={t("domains.empty")}
         columns={[
@@ -299,6 +301,11 @@ export function AdminDomainPage() {
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); };
   const update = useMutation({ mutationFn: (body: Record<string, unknown>) => api<DomainDetail>(`/admin/domains/${id}`, { method: "PATCH", body }), onSuccess: done, onError: onErr });
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
+  const syncWhois = useMutation({
+    mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/contact/sync`, { method: "POST" }),
+    onSuccess: (r) => { done(r); toast.success(t("domains.whois_refreshed")); },
+    onError: onErr,
+  });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
   return (
@@ -341,7 +348,12 @@ export function AdminDomainPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>{t("domains.whois")}</CardTitle></CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <CardTitle>{t("domains.whois")}</CardTitle>
+            <Button type="button" size="sm" variant="outline" onClick={() => syncWhois.mutate()} disabled={syncWhois.isPending}>
+              <ArrowClockwiseIcon aria-hidden />{t("domains.refresh_whois")}
+            </Button>
+          </CardHeader>
           <CardContent className="grid gap-2 text-sm">
             {Object.entries(d.contact).filter(([, v]) => v).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{tCode(`domains.contact.${k}`)}</span><span className="break-all text-right">{String(v)}</span></div>
