@@ -16,8 +16,8 @@ use pelty_provisioning::http::call_raw;
 use pelty_provisioning::http::Method;
 use pelty_provisioning::util::{domain, form, short_username, str_or};
 use pelty_provisioning::{
-    remote_id, BoxFuture, CheckoutField, Created, ModuleInfo, ProvisionError, ProvisionResult,
-    ProvisioningModule, ServerConn, ServiceCtx, fld,
+    fld, remote_id, BoxFuture, CheckoutField, Created, ModuleInfo, ProvisionError, ProvisionResult,
+    ProvisioningModule, ServerConn, ServiceCtx,
 };
 use serde_json::{json, Value};
 
@@ -218,11 +218,7 @@ async fn maybe_install(
 
     let installed = soft_post(
         server,
-        &[
-            ("act", "software"),
-            ("soft", soft),
-            ("useuser", username),
-        ],
+        &[("act", "software"), ("soft", soft), ("useuser", username)],
         &[
             ("softsubmit", "1"),
             ("softdomain", dom.as_str()),
@@ -256,7 +252,11 @@ fn insid_str(svc: &ServiceCtx) -> Option<String> {
         .or_else(|| v.as_u64().map(|n| n.to_string()))
 }
 
-async fn remove_install(server: &ServerConn, svc: &ServiceCtx, username: &str) -> ProvisionResult<()> {
+async fn remove_install(
+    server: &ServerConn,
+    svc: &ServiceCtx,
+    username: &str,
+) -> ProvisionResult<()> {
     let Some(insid) = insid_str(svc) else {
         return Ok(());
     };
@@ -308,7 +308,8 @@ impl ProvisioningModule for Softaculous {
         vec![CheckoutField {
             key: "domain",
             name: "Domain",
-            description: "Primary domain for Softaculous installs (required when auto-install soft is set).",
+            description:
+                "Primary domain for Softaculous installs (required when auto-install soft is set).",
             kind: "text",
             choices: &[],
             pattern: r"^([a-zA-Z0-9-]{1,63}\.)+[a-zA-Z]{2,63}$",
@@ -389,11 +390,7 @@ impl ProvisioningModule for Softaculous {
             let owner = str_or(&server.config, "owner", "root");
             soft_get(
                 server,
-                &[
-                    ("act", "listuser"),
-                    ("deluser", u),
-                    ("delowner", owner),
-                ],
+                &[("act", "listuser"), ("deluser", u), ("delowner", owner)],
             )
             .await
             .map(|_| ())

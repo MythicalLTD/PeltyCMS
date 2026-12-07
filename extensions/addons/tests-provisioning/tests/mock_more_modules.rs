@@ -1232,7 +1232,12 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
                 "redirect_url": "https://soft.test/index.php?rsid=sess-soft-1"
             }),
         ),
-        ("POST", "/index.php", 200, json!({"done": true, "insid": "26_1001"})),
+        (
+            "POST",
+            "/index.php",
+            200,
+            json!({"done": true, "insid": "26_1001"}),
+        ),
     ])
     .await;
     let reg = pelty_addon_tests_provisioning::builtins();
@@ -1270,7 +1275,9 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     let adduser = find(&r, "POST", "/index.php");
     assert!(
         adduser.path.contains("api_key=TESTAPIKEYREMOTE")
-            && adduser.path.contains("api_pass=PASSPASSPASSPASSPASSPASSPASSPASS")
+            && adduser
+                .path
+                .contains("api_pass=PASSPASSPASSPASSPASSPASSPASSPASS")
             && adduser.path.contains("api=json")
             && adduser.path.contains("act=adduser"),
         "{}",
@@ -1297,7 +1304,9 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     );
     let install = r
         .iter()
-        .find(|x| x.method == "POST" && x.path.contains("act=software") && x.path.contains("soft=26"))
+        .find(|x| {
+            x.method == "POST" && x.path.contains("act=software") && x.path.contains("soft=26")
+        })
         .expect("software install");
     assert!(
         install.body.contains("softsubmit=1")
@@ -1317,10 +1326,7 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     let login = run_custom(p.as_ref(), "login", &c, &s, &json!({}))
         .await
         .unwrap();
-    assert_eq!(
-        login["url"],
-        "https://soft.test/index.php?rsid=sess-soft-1"
-    );
+    assert_eq!(login["url"], "https://soft.test/index.php?rsid=sess-soft-1");
     let sso = p.sso_url(&c, &s, "tok").await.unwrap().unwrap();
     assert!(sso.contains("rsid=sess-soft-1"), "{sso}");
 
@@ -1328,9 +1334,7 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
     let after = reqs(&m);
     assert!(
         after.iter().any(|x| {
-            x.method == "POST"
-                && x.path.contains("act=remove")
-                && x.body.contains("insid=26_1001")
+            x.method == "POST" && x.path.contains("act=remove") && x.body.contains("insid=26_1001")
         }),
         "expected remove install"
     );
@@ -1351,19 +1355,10 @@ async fn softaculous_remote_user_install_sso_and_terminate() {
         json!({"error": {"username": "user already exists"}}),
     )])
     .await;
-    let c2 = conn(
-        &url2,
-        "KEY",
-        json!({"api_pass": "PASS"}),
-    );
-    let e = run(
-        p.as_ref(),
-        "create",
-        &c2,
-        &svc(json!({}), None, json!({})),
-    )
-    .await
-    .unwrap_err();
+    let c2 = conn(&url2, "KEY", json!({"api_pass": "PASS"}));
+    let e = run(p.as_ref(), "create", &c2, &svc(json!({}), None, json!({})))
+        .await
+        .unwrap_err();
     assert!(
         matches!(e, ProvisionError::Rejected { .. }) && e.to_string().contains("already exists"),
         "{e}"
