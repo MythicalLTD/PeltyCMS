@@ -346,6 +346,7 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
                     services: has("services"),
                     invoices: has("invoices"),
                     tickets: has("tickets"),
+                    domains: has("domains"),
                 },
                 false,
             )
@@ -356,6 +357,7 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
                 services: true,
                 invoices: true,
                 tickets: true,
+                domains: true,
             },
             true,
         ),
@@ -365,15 +367,12 @@ async fn access(s: &AppState, u: &CurrentUser) -> ApiResult<(Uuid, sf::HomeScope
 #[utoipa::path(get, path = "/api/v1/client/access", responses((status = 200), (status = 401)))]
 pub async fn client_access(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     let (_, sc, owner) = access(&s, &u).await?;
-    let extra = match sf::contact_for_user(&s.pool, u.user_id).await? {
-        Some(c) => (
-            c.permissions.iter().any(|p| p == "orders"),
-            c.permissions.iter().any(|p| p == "domains"),
-        ),
-        None => (true, true),
+    let orders = match sf::contact_for_user(&s.pool, u.user_id).await? {
+        Some(c) => c.permissions.iter().any(|p| p == "orders"),
+        None => true,
     };
     Ok(Json(
-        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": extra.0, "domains": extra.1 }),
+        json!({ "owner": owner, "services": sc.services, "invoices": sc.invoices, "tickets": sc.tickets, "orders": orders, "domains": sc.domains }),
     ))
 }
 

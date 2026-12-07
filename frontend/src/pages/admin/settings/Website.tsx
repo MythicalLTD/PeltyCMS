@@ -27,6 +27,8 @@ import {
   BLOCK_TYPES, FONTS, moveBlock, newBlock, normalizeConfig, normalizePages, productLanding, SOCIAL_NETWORKS,
   type Block, type FooterColumn, type SiteConfig, type SiteLink, type SitePage,
 } from "@/lib/admin/site";
+import { HOME_WIDGETS } from "@/lib/client/homeWidgets";
+import type { TranslationKey } from "@/lib/i18n-core";
 
 const LONG = new Set(["subtitle", "text", "body", "a", "caption"]);
 
@@ -110,6 +112,26 @@ function SettingsTab() {
           </div>
           <div className="flex flex-col gap-2"><Label htmlFor="s-home">{t("site.admin.homepage")}</Label><Input id="s-home" value={c.homepage} onChange={(e) => set("homepage", e.target.value)} /></div>
           <div className="flex items-center gap-3 self-end py-2"><Switch id="s-store" checked={c.show_store_in_nav} onCheckedChange={(v) => set("show_store_in_nav", v)} /><Label htmlFor="s-store">{t("site.admin.show_store")}</Label></div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle>{t("site.admin.client_widgets")}</CardTitle><CardDescription>{t("site.admin.client_widgets_hint")}</CardDescription></CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          {HOME_WIDGETS.map((id) => {
+            const on = c.client_dashboard_widgets.includes(id);
+            const toggle = (v: boolean) => {
+              const next = v
+                ? [...HOME_WIDGETS.filter((w) => w === id || c.client_dashboard_widgets.includes(w))]
+                : c.client_dashboard_widgets.filter((w) => w !== id);
+              set("client_dashboard_widgets", next.length ? next : [...HOME_WIDGETS]);
+            };
+            return (
+              <div key={id} className="flex items-center gap-3">
+                <Switch id={`s-hw-${id}`} checked={on} onCheckedChange={toggle} />
+                <Label htmlFor={`s-hw-${id}`}>{t(`site.admin.widget.${id}` as TranslationKey)}</Label>
+              </div>
+            );
+          })}
         </CardContent>
       </Card>
       <Card>

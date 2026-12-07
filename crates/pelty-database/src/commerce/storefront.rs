@@ -926,6 +926,7 @@ pub struct HomeScope {
     pub services: bool,
     pub invoices: bool,
     pub tickets: bool,
+    pub domains: bool,
 }
 
 async fn json_rows(pool: &PgPool, sql: &str, customer: Uuid, on: bool) -> AppResult<Value> {
@@ -941,8 +942,9 @@ async fn json_rows(pool: &PgPool, sql: &str, customer: Uuid, on: bool) -> AppRes
     .map_err(db_err)
 }
 
-/// Client home: active services, unpaid invoices, open tickets, latest
-/// announcements and suggested knowledge-base articles (locale-aware).
+/// Client home: active services, unpaid invoices, open tickets, domains
+/// expiring within 60 days, latest announcements and suggested knowledge-base
+/// articles (locale-aware). Matches the WHMCS client-area home panels.
 pub async fn home(
     pool: &PgPool,
     customer: Uuid,
@@ -960,8 +962,8 @@ pub async fn home(
     .await?;
     let invoices = json_rows(
         pool,
-        "SELECT id, number, currency::text AS currency, total, amount_paid, due_at, (due_at < now()) AS overdue
-         FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at, id LIMIT 5",
+        "SELECT id, number, currency::text AS currency, total, amount_paid, due_at, (due_at IS NOT NULL AND due_at < now()) AS overdue
+         FROM invoices WHERE customer_id = $1 AND status = 'unpaid' ORDER BY due_at NULLS LAST, id LIMIT 5",
         customer,
         scope.invoices,
     )
@@ -969,9 +971,21 @@ pub async fn home(
     let tickets = json_rows(
         pool,
         "SELECT id, number, subject, status, priority, last_reply_at FROM tickets
-         WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC, id LIMIT 5",
+         WHERE customer_id = $1 AND status <> 'closed' ORDER BY last_reply_at DESC NULLS LAST, id LIMIT 5",
         customer,
         scope.tickets,
+    )
+    .await?;
+    // WHMCS-style "Domains Expiring Soon": active domains within the next 60 days.
+    let domains = json_rows(
+        pool,
+        "SELECT id, name, expires_on, auto_renew, (expires_on - CURRENT_DATE) AS days_left
+         FROM domains
+         WHERE customer_id = $1 AND status = 'active' AND expires_on IS NOT NULL
+           AND expires_on >= CURRENT_DATE AND expires_on <= CURRENT_DATE + 60
+         ORDER BY expires_on, id LIMIT 5",
+        customer,
+        scope.domains,
     )
     .await?;
     let announcements: Value = sqlx::query_scalar(
@@ -1001,7 +1015,7 @@ pub async fn home(
     .await
     .map_err(db_err)?;
     Ok(serde_json::json!({
-        "services": services, "invoices": invoices, "tickets": tickets,
+        "services": services, "invoices": invoices, "tickets": tickets, "domains": domains,
         "announcements": announcements, "kb": kb,
     }))
 }

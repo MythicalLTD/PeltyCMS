@@ -294,6 +294,9 @@ async fn contacts_permissions_prefs_history_and_home() {
         h.body["services"].is_array()
             && h.body["kb"].is_array()
             && h.body["announcements"].is_array()
+            && h.body["domains"].is_array()
+            && h.body["tickets"].is_array()
+            && h.body["invoices"].is_array()
     );
     assert_eq!(h.body["owner"], json!(true));
 
@@ -378,7 +381,10 @@ async fn contacts_permissions_prefs_history_and_home() {
     );
     let hc = call(&app, "GET", "/api/v1/client/home", None, &ch).await;
     assert!(
-        hc.body["services"].is_null() && hc.body["invoices"].is_array(),
+        hc.body["services"].is_null()
+            && hc.body["invoices"].is_array()
+            && hc.body["domains"].is_null()
+            && hc.body["tickets"].is_null(),
         "{:?}",
         hc.body
     );

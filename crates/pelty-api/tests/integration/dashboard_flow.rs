@@ -93,3 +93,62 @@ async fn admin_dashboard_handles_undated_unpaid_invoices() {
         }
     }
 }
+
+#[tokio::test]
+async fn client_dashboard_counts_open_tickets_and_domains_expiring() {
+    let (app, state) = app().await;
+    let client = sess(&app, &state, "customer").await;
+    let profile = call(&app, "GET", "/api/v1/client/profile", None, &client.h()).await;
+    assert_eq!(profile.status, StatusCode::OK, "{}", profile.body);
+    let customer: Uuid = profile.body["id"].as_str().unwrap().parse().unwrap();
+
+    let empty = call(&app, "GET", "/api/v1/client/dashboard", None, &client.h()).await;
+    assert_eq!(empty.status, StatusCode::OK, "{}", empty.body);
+    assert_eq!(empty.body["open_tickets"], 0);
+    assert_eq!(empty.body["domains_expiring"], 0);
+
+    sqlx::query(
+        "INSERT INTO tickets (id, customer_id, department_id, subject, status, priority)
+         VALUES ($1, $2, (SELECT id FROM ticket_departments ORDER BY id LIMIT 1), 'Help', 'open', 'medium')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(customer)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO domains (id, customer_id, name, tld, kind, status, registrar, years, expires_on, auto_renew)
+         VALUES ($1, $2, 'soon.example', 'example', 'register', 'active', 'mock', 1, CURRENT_DATE + 10, true)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(customer)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    // Far-future domain should not count as expiring.
+    sqlx::query(
+        "INSERT INTO domains (id, customer_id, name, tld, kind, status, registrar, years, expires_on, auto_renew)
+         VALUES ($1, $2, 'later.example', 'example', 'register', 'active', 'mock', 1, CURRENT_DATE + 120, false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(customer)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    let d = call(&app, "GET", "/api/v1/client/dashboard", None, &client.h()).await;
+    assert_eq!(d.status, StatusCode::OK, "{}", d.body);
+    assert_eq!(d.body["open_tickets"], 1);
+    assert_eq!(d.body["domains_expiring"], 1);
+
+    let home = call(&app, "GET", "/api/v1/client/home", None, &client.h()).await;
+    assert_eq!(home.status, StatusCode::OK, "{}", home.body);
+    let domains = home.body["domains"].as_array().unwrap();
+    assert_eq!(domains.len(), 1);
+    assert_eq!(domains[0]["name"], "soon.example");
+    assert_eq!(domains[0]["days_left"], 10);
+    assert_eq!(domains[0]["auto_renew"], true);
+    assert_eq!(home.body["tickets"].as_array().unwrap().len(), 1);
+}
