@@ -63,3 +63,33 @@ export function applyKbSeo(opts: { title: string; description: string; siteName?
     document.head.appendChild(el);
   }
   el.setAttribute("content", desc.slice(0, META_DESCRIPTION_MAX));
+export interface KbRelatedArticle { id: string; slug: string; title: string; category_id: string }
+export const RELATED_ARTICLES_MAX = 20;
+/** Dedupes, drops self, preserves order, caps at RELATED_ARTICLES_MAX. */
+export function normalizeRelatedIds(ids: string[], selfId?: string | null): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    const v = id.trim();
+    if (!v || v === selfId || seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+    if (out.length >= RELATED_ARTICLES_MAX) break;
+  return out;
+export type ArticleDraft = {
+  related_ids?: string[];
+};
+/** Body for POST/PUT admin KB articles (locale null = all languages). */
+export function articlePayload(d: ArticleDraft, selfId?: string | null): {
+  locale: string | null;
+  is_published: boolean;
+  related_ids: string[];
+} {
+    category_id: String(d.category_id),
+    slug: String(d.slug),
+    title: String(d.title),
+    body: String(d.body),
+    related_ids: normalizeRelatedIds(d.related_ids ?? [], selfId),
+export function toggleRelatedId(ids: string[], id: string, on: boolean): string[] {
+  if (on) return normalizeRelatedIds([...ids, id]);
+  return ids.filter((x) => x !== id);

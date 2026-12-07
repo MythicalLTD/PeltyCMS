@@ -584,3 +584,31 @@ pub async fn delete_announcement(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+//! frontend renders them as text, never as raw HTML.
+    /// Manual related article IDs (order preserved). Omitted = leave unchanged
+    /// on update; empty list clears. Create defaults to none.
+    pub related_ids: Option<Vec<Uuid>>,
+    let related = content::related_articles(&s.pool, &a, public_locale(&s, &q.locale), 8).await?;
+    Ok(Json(json!({ "article": a, "related": related })))
+    let a = content::article(&s.pool, id)
+    let related_ids = content::related_ids(&s.pool, id).await?;
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+fn check_related_ids(ids: &Option<Vec<Uuid>>) -> Result<Option<Vec<Uuid>>, AppError> {
+    match ids {
+        Some(ids) if ids.len() > 20 => Err(AppError::Validation("error.validation")),
+        Some(ids) => Ok(Some(ids.clone())),
+fn check_article(s: &AppState, b: &ArticleBody) -> Result<(String, Option<String>), AppError> {
+    let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, a.id, ids).await?;
+    let related_ids = content::related_ids(&s.pool, a.id).await?;
+        json!({ "slug": a.slug, "related": related_ids.len() }),
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))
+    let (title, locale) = check_article(&s, &b)?;
+    let related = check_related_ids(&b.related_ids)?;
+    if let Some(ids) = related.as_deref() {
+        content::set_related_ids(&s.pool, id, ids).await?;
+    let related_ids = content::related_ids(&s.pool, id).await?;
+        json!({ "published": a.is_published, "related": related_ids.len() }),
+    Ok(Json(json!({ "article": a, "related_ids": related_ids })))

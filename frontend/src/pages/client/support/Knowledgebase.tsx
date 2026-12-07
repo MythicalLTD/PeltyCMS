@@ -139,3 +139,44 @@ import { applyKbSeo, type Announcement, type KbArticle, type KbCategory, type Kb
                   <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(true)} data-testid="kb-vote-yes"><ThumbsUpIcon aria-hidden />{t("content.yes")}</Button>
                   <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(false)} data-testid="kb-vote-no"><ThumbsDownIcon aria-hidden />{t("content.no")}</Button>
               <CardContent className="text-sm leading-7 whitespace-pre-wrap break-words">{a.body}</CardContent>
+import type { Announcement, KbArticle, KbCategory, KbListItem, KbRelatedArticle } from "@/lib/support/content";
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["kb", "article", slug, lang],
+    queryFn: () => api<{ article: KbArticle; related: KbRelatedArticle[] }>(`/public/kb/articles/${encodeURIComponent(slug)}?locale=${encodeURIComponent(lang)}`),
+    retry: false,
+  });
+  const related = data?.related ?? [];
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-2xl">{data.article.title}</CardTitle>
+              <CardDescription>{t("content.updated_on", { date: formatDate(data.article.updated_at, lang) })}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-6">
+              <div className="text-sm leading-7 whitespace-pre-wrap break-words">{data.article.body}</div>
+              <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+                {vote.isSuccess ? <span className="text-sm text-muted-foreground">{t("content.thanks_feedback")}</span> : (
+                  <>
+                    <span className="text-sm text-muted-foreground">{t("content.was_helpful")}</span>
+                    <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(true)}><ThumbsUpIcon aria-hidden />{t("content.yes")}</Button>
+                    <Button size="sm" variant="outline" disabled={vote.isPending} onClick={() => vote.mutate(false)}><ThumbsDownIcon aria-hidden />{t("content.no")}</Button>
+                  </>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+          {related.length > 0 && (
+            <section className="flex flex-col gap-3" aria-labelledby="kb-related-heading">
+              <h2 id="kb-related-heading" className="text-lg font-semibold tracking-tight">{t("content.related_articles")}</h2>
+              <ul className="grid gap-3 *:min-w-0 md:grid-cols-2">
+                {related.map((a) => (
+                  <li key={a.id}>
+                    <Link to={`/kb/${a.slug}`} className="block rounded-xl border bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                      {a.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>

@@ -258,6 +258,211 @@ async fn kb_publish_search_votes_and_permissions() {
 }
 
 #[tokio::test]
+async fn kb_related_articles_manual_and_category_fallback() {
+    let (app, state) = app().await;
+    let admin = sess(&app, &state, "admin").await;
+    let tag = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/categories",
+        Some(json!({"slug": format!("rel-{tag}"), "name": format!("Related {tag}")})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let cat = r.body["id"].as_str().unwrap().to_string();
+
+    let mk = |slug: &str, title: &str, published: bool| {
+        json!({
+            "category_id": cat,
+            "slug": slug,
+            "title": title,
+            "body": format!("Body for {title}"),
+            "is_published": published,
+        })
+    };
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/articles",
+        Some(mk(&format!("main-{tag}"), &format!("Main {tag}"), true)),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let main_id = r.body["article"]["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["related_ids"], json!([]));
+
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/articles",
+        Some(mk(&format!("peer-{tag}"), &format!("Peer {tag}"), true)),
+        &admin.h(),
+    )
+    .await;
+    let peer_id = r.body["article"]["id"].as_str().unwrap().to_string();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/articles",
+        Some(mk(&format!("draft-{tag}"), &format!("Draft {tag}"), false)),
+        &admin.h(),
+    )
+    .await;
+    let draft_id = r.body["article"]["id"].as_str().unwrap().to_string();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/kb/articles",
+        Some(mk(&format!("other-{tag}"), &format!("Other {tag}"), true)),
+        &admin.h(),
+    )
+    .await;
+    let other_id = r.body["article"]["id"].as_str().unwrap().to_string();
+
+    // Category fallback when no manual links.
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/kb/articles/main-{tag}"),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let related = r.body["related"].as_array().unwrap();
+    let slugs: Vec<_> = related
+        .iter()
+        .map(|a| a["slug"].as_str().unwrap())
+        .collect();
+    assert!(slugs.contains(&format!("peer-{tag}").as_str()), "{slugs:?}");
+    assert!(
+        slugs.contains(&format!("other-{tag}").as_str()),
+        "{slugs:?}"
+    );
+    assert!(!slugs.iter().any(|s| s.contains("draft")), "{slugs:?}");
+    assert!(
+        !slugs.iter().any(|s| *s == format!("main-{tag}")),
+        "{slugs:?}"
+    );
+
+    // Manual links win (draft excluded from public related).
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/kb/articles/{main_id}"),
+        Some(json!({
+            "category_id": cat,
+            "slug": format!("main-{tag}"),
+            "title": format!("Main {tag}"),
+            "body": "updated",
+            "is_published": true,
+            "related_ids": [other_id, draft_id, peer_id, main_id],
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["related_ids"], json!([other_id, draft_id, peer_id]));
+
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/kb/articles/{main_id}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["related_ids"], json!([other_id, draft_id, peer_id]));
+
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/kb/articles/main-{tag}"),
+        None,
+        &[],
+    )
+    .await;
+    let related = r.body["related"].as_array().unwrap();
+    assert_eq!(related.len(), 2, "{:?}", r.body);
+    assert_eq!(related[0]["slug"], format!("other-{tag}"));
+    assert_eq!(related[1]["slug"], format!("peer-{tag}"));
+
+    // Clearing manual links restores category fallback.
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/kb/articles/{main_id}"),
+        Some(json!({
+            "category_id": cat,
+            "slug": format!("main-{tag}"),
+            "title": format!("Main {tag}"),
+            "body": "updated",
+            "is_published": true,
+            "related_ids": [],
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["related_ids"], json!([]));
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/kb/articles/main-{tag}"),
+        None,
+        &[],
+    )
+    .await;
+    assert!(
+        r.body["related"].as_array().unwrap().len() >= 2,
+        "{:?}",
+        r.body
+    );
+
+    // Shared tags beat same-category peers when no manual links are set.
+    let tag_name = format!("billing-{tag}");
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/admin/kb/articles/{main_id}/tags"),
+            Some(json!({"tags": [&tag_name]})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/admin/kb/articles/{other_id}/tags"),
+            Some(json!({"tags": [&tag_name]})),
+            &admin.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/public/kb/articles/main-{tag}"),
+        None,
+        &[],
+    )
+    .await;
+    let related = r.body["related"].as_array().unwrap();
+    assert_eq!(related.len(), 1, "{:?}", r.body);
+    assert_eq!(related[0]["slug"], format!("other-{tag}"));
+}
+
+#[tokio::test]
 async fn announcements_publish_schedule_and_locale() {
     let (app, state) = app().await;
     let admin = sess(&app, &state, "admin").await;

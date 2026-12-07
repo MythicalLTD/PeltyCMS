@@ -3170,10 +3170,10 @@
   "impersonation.stop": "Return to admin",
   "nav.security": "Security",
   "security.title": "Security",
-  "security.hint": "Staff and client password policy, sessions, captcha, IP rules and API access.",
+  "security.hint": "Password and session policy, captcha, IP rules and API access.",
   "security.saved": "Saved.",
-  "security.policy": "Staff password & sessions",
-  "security.policy_hint": "Staff password rules, session lifetimes and the login rate limit. Leave session fields empty to use the server defaults shown. Client passwords use the Client password policy below.",
+  "security.policy": "Password & sessions",
+  "security.policy_hint": "Leave session fields empty to use the server defaults shown.",
   "security.pw_min": "Minimum password length",
   "security.login_rate": "Sign-in attempts per minute per IP",
   "security.session_idle": "Session idle timeout (minutes)",
@@ -7214,5 +7214,8 @@
   "domains.epp_msg_qdate": "Queue date",
   "security.client_policy": "Client password policy",
   "security.client_policy_hint": "Minimum length and complexity for client registration, password resets and sub-accounts. Independent of the staff password rules above.",
-  "audit.event.security.client_password_policy_updated": "Client password policy updated"
+  "audit.event.security.client_password_policy_updated": "Client password policy updated",
+  "content.related_articles": "Gerelateerde artikelen",
+  "content.related_hint": "Optionele handmatige koppelingen op de artikelpagina. Zonder selectie worden overeenkomende tags of dezelfde categorie gebruikt.",
+  "content.related_none": "Maak een ander artikel om het hier te koppelen."
 }
