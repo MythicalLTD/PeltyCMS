@@ -36,3 +36,6 @@ Hosts who want customers to pay invoices without leaving Pelty checkout.
 
 Bugs and questions for this addon → Issues on this repo.  
 PeltyCMS core → https://github.com/MythicalLTD/PeltyCMS
+- Radar early fraud warnings and charge disputes flag as `payment.disputed` (WHMCS-parity)
+## Maturity
+**sandbox** — Checkout, refunds, disputes and `radar.early_fraud_warning.*` mapping are covered by mock signed-webhook tests. Not verified against live Stripe Radar.
