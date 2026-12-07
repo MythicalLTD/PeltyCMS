@@ -28,3 +28,16 @@ export function crossSells(recs: Recommendations | undefined, cart: CartLine[], 
   const inCart = new Set(cart.map((c) => c.product_id));
   return (recs?.cross_sell ?? []).filter((id) => !inCart.has(id) && id !== current).slice(0, n);
 }
+
+/**
+ * Product ids to ask the catalog recommendations endpoint for: the product
+ * being configured (first, for upsells) plus every cart line.
+ */
+export function recommendationSources(cart: CartLine[], current: string | null): string[] {
+  const out: string[] = [];
+  if (current) out.push(current);
+  for (const line of cart) {
+    if (!out.includes(line.product_id)) out.push(line.product_id);
+  }
+  return out;
+}

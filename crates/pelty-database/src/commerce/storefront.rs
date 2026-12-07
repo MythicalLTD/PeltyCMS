@@ -32,8 +32,7 @@ pub struct Cart {
     pub updated_at: OffsetDateTime,
 }
 
-const CART_COLS: &str =
-    "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
+const CART_COLS: &str = "id, customer_id, email, currency::text AS currency, country, items, coupon, creator_code, order_id, updated_at";
 
 #[derive(Debug, Clone)]
 pub struct CartInput {
@@ -386,7 +385,11 @@ pub async fn preview(
                 Err(e) => return Err(e),
             }
         }
-        None => None,
+        None => {
+            let products: Vec<Uuid> = items.iter().map(|i| i.product_id).collect();
+            coupons::best_auto_apply(pool, customer.unwrap_or(Uuid::nil()), &currency, &products)
+                .await?
+        }
     };
     let mut creator_error = None;
     let creator = match creator.map(str::trim).filter(|c| !c.is_empty()) {
@@ -908,13 +911,37 @@ pub async fn order_fraud(pool: &PgPool, order: Uuid) -> AppResult<Option<Value>>
 }
 
 /// Close a paid order after its invoice was credited (refund).
-pub async fn mark_order_refunded(pool: &PgPool, order: Uuid) -> AppResult<()> {
-    sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = $1 AND status <> 'fraud'")
-        .bind(order)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-    Ok(())
+pub async fn mark_order_refunded(
+    pool: &PgPool,
+    order: Uuid,
+    actor: impl Into<Option<Uuid>>,
+) -> AppResult<()> {
+    crate::orders::mark_refunded(pool, order, actor).await
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct OrderStatusEvent {
+    pub id: Uuid,
+    pub from_status: Option<String>,
+    pub to_status: String,
+    pub actor_id: Option<Uuid>,
+    pub actor: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+pub async fn order_status_history(pool: &PgPool, order: Uuid) -> AppResult<Vec<OrderStatusEvent>> {
+    sqlx::query_as(
+        "SELECT h.id, h.from_status, h.to_status, h.actor_id, u.display_name AS actor, h.created_at
+         FROM order_status_history h
+         LEFT JOIN users u ON u.id = h.actor_id
+         WHERE h.order_id = $1
+         ORDER BY h.created_at, h.id",
+    )
+    .bind(order)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
 }
 
 // client home widgets

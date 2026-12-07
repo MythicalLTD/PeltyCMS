@@ -834,6 +834,19 @@ pub struct NoteBody {
     pub body: String,
 }
 
+/// Staff-only order notes timeline (never returned on client/headless order views).
+#[utoipa::path(get, path = "/api/v1/admin/orders/{id}/notes", responses((status = 200), (status = 404)))]
+pub async fn admin_list_notes(
+    State(s): State<AppState>,
+    _p: crate::extract::RequirePermission<crate::extract::perms::OrdersManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    s.orders().get(id).await?.ok_or(AppError::NotFound)?;
+    Ok(Json(
+        json!({ "items": sf::order_notes(&s.pool, id).await? }),
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/admin/orders/{id}/notes", request_body = NoteBody, responses((status = 200), (status = 404), (status = 422)))]
 pub async fn admin_add_note(
     State(s): State<AppState>,
@@ -844,6 +857,19 @@ pub async fn admin_add_note(
     Json(b): Json<NoteBody>,
 ) -> ApiResult<Json<Value>> {
     let nid = sf::add_order_note(&s.pool, id, u.user_id, &b.body).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "order.note_added",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "note": nid }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "order.note_added",
+        json!({ "order_id": id, "note_id": nid, "by": u.user_id }),
+    ));
     Ok(Json(json!({ "id": nid })))
 }
 
@@ -868,7 +894,10 @@ pub async fn admin_refund_order(
     if inv.status != "paid" {
         return Err(AppError::Conflict("error.order_not_paid").into());
     }
-    let cn = s.invoices().credit_note(inv.id).await?;
+    let cn = s
+        .invoices()
+        .credit_note(inv.id, &pelty_database::invoices::CreditNoteOpts::default())
+        .await?;
     sf::mark_order_refunded(&s.pool, id).await?;
     audit::record(
         &s.pool,
@@ -889,3 +918,6 @@ pub async fn admin_refund_order(
     ));
     Ok(Json(json!({ "credit_note": cn })))
 }
+        "status_history": sf::order_status_history(&s.pool, o.id).await?,
+    let cn = s.invoices().credit_note(inv.id).await?;
+    sf::mark_order_refunded(&s.pool, id, u.user_id).await?;

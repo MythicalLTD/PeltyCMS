@@ -31,6 +31,7 @@ pub const CLIENT_ACTIONS: &[&str] = &[
     "reset_password",
     "login",
     "reissue",
+    "renew",
     "status",
     "download",
     "resend_validation",
@@ -53,6 +54,7 @@ const CLIENT_DATA: &[&str] = &[
     "bound_ip",
     "bound_directory",
     "expires_at",
+    "valid_until",
 ];
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(25);
@@ -164,7 +166,8 @@ async fn run_custom(
     actor: Uuid,
     source: &str,
 ) -> ApiResult<Value> {
-    if action.is_empty() || action.len() > 64 || params.to_string().len() > 8192 {
+    // Allow PEM CSR / certificate payloads on reissue/download-style actions.
+    if action.is_empty() || action.len() > 64 || params.to_string().len() > 32_768 {
         return Err(AppError::Validation("error.invalid_module_action").into());
     }
     let l = crate::provision::load(s, sid).await.map_err(job_err)?;
@@ -433,7 +436,8 @@ pub async fn client_action(
         for k in allowed_keys {
             if let Some(v) = obj.get(k) {
                 match v {
-                    Value::String(s) if s.len() <= 512 => {
+                    // PEM CSRs routinely exceed 512 bytes; keep under the action payload cap.
+                    Value::String(s) if s.len() <= 16_384 => {
                         params.insert(k.to_string(), Value::String(s.clone()));
                     }
                     Value::Number(n) => {
