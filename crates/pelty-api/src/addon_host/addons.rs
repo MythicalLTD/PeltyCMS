@@ -1996,3 +1996,8 @@ mod tests {
         assert_eq!(builtin_id("gateway", "custom_http"), "gateway-custom-http");
     }
 }
+    fn cloudflare_manifest_maturity_is_mock() {
+        let raw = include_str!("../../../../extensions/addons/reg-cloudflare/addon.json");
+        let m: Manifest = serde_json::from_str(raw).unwrap();
+        assert_eq!(m.maturity.as_deref(), Some("mock"));
+    /// `sandbox`, or `live`. Omitted provider modules default to `mock`.
