@@ -202,7 +202,6 @@
 	path = extensions/addons/gocardless
 	url = https://github.com/PeltyCMS/addon-gateway-gocardless.git
 	branch = main
-	branch = main
 [submodule "extensions/addons/google-analytics"]
 	path = extensions/addons/google-analytics
 	url = https://github.com/PeltyCMS/addon-integration-google-analytics.git
