@@ -7169,5 +7169,14 @@
   "stock_alerts.enabled": "Send low stock alerts",
   "stock_alerts.threshold": "Alert threshold (units)",
   "stock_alerts.threshold_hint": "0–1000000. Matches the storefront “low” badge default of 5.",
-  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000"
+  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000",
+  "quotes.conversion.title": "Conversion des devis",
+  "quotes.conversion.sent": "Ouverts (envoyés)",
+  "quotes.conversion.accepted": "Acceptés",
+  "quotes.conversion.declined": "Refusés",
+  "quotes.conversion.expired": "Expirés",
+  "quotes.conversion.with_order": "Avec commande",
+  "quotes.conversion.rate": "Taux de conversion",
+  "quotes.linked_order": "Commande liée",
+  "quotes.view_order": "Voir la commande"
 }

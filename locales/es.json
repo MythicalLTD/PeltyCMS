@@ -7169,5 +7169,14 @@
   "stock_alerts.enabled": "Send low stock alerts",
   "stock_alerts.threshold": "Alert threshold (units)",
   "stock_alerts.threshold_hint": "0–1000000. Matches the storefront “low” badge default of 5.",
-  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000"
+  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000",
+  "quotes.conversion.title": "Conversión de presupuestos",
+  "quotes.conversion.sent": "Abiertos (enviados)",
+  "quotes.conversion.accepted": "Aceptados",
+  "quotes.conversion.declined": "Rechazados",
+  "quotes.conversion.expired": "Caducados",
+  "quotes.conversion.with_order": "Con pedido",
+  "quotes.conversion.rate": "Tasa de conversión",
+  "quotes.linked_order": "Pedido vinculado",
+  "quotes.view_order": "Ver pedido"
 }

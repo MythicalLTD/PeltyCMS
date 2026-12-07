@@ -7169,5 +7169,14 @@
   "stock_alerts.enabled": "Send low stock alerts",
   "stock_alerts.threshold": "Alert threshold (units)",
   "stock_alerts.threshold_hint": "0–1000000. Matches the storefront “low” badge default of 5.",
-  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000"
+  "error.invalid_stock_threshold": "Stock alert threshold must be between 0 and 1000000",
+  "quotes.conversion.title": "Offerteconversie",
+  "quotes.conversion.sent": "Open (verzonden)",
+  "quotes.conversion.accepted": "Geaccepteerd",
+  "quotes.conversion.declined": "Afgewezen",
+  "quotes.conversion.expired": "Verlopen",
+  "quotes.conversion.with_order": "Met bestelling",
+  "quotes.conversion.rate": "Conversieratio",
+  "quotes.linked_order": "Gekoppelde bestelling",
+  "quotes.view_order": "Bestelling bekijken"
 }
