@@ -91,7 +91,7 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
     cell.get_or_init(|| async {
         for sql in [
             // Global settings with a non-default value in some suite.
-            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'security.captcha')",
             // addon_power_flow's external-login user: wrong-password checks
             // of earlier runs lock it out for a while.
             "UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE email = 'alice@ext.test'",
@@ -605,6 +605,14 @@ pub fn gateways(mut r: pelty_payments::GatewayRegistry) -> pelty_payments::Gatew
     r.register(
         pelty_addon_gateway_adyen::adyen::descriptor(),
         pelty_addon_gateway_adyen::adyen::factory,
+    );
+    r.register(
+        pelty_addon_gateway_worldpay::worldpay::descriptor(),
+        pelty_addon_gateway_worldpay::worldpay::factory,
+    );
+    r.register(
+        pelty_addon_gateway_twocheckout::twocheckout::descriptor(),
+        pelty_addon_gateway_twocheckout::twocheckout::factory,
     );
     r.register(
         pelty_addon_gateway_manual::manual::descriptor(),

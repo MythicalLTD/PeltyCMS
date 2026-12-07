@@ -3216,6 +3216,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelty-addon-gateway-twocheckout"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+]
+
+[[package]]
+name = "pelty-addon-gateway-worldpay"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "hmac",
+ "pelty-addon-sdk",
+ "pelty-core",
+ "pelty-payments",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+]
+
+[[package]]
 name = "pelty-addon-registrar-centralnic"
 version = "0.1.0"
 dependencies = [
@@ -3376,6 +3409,8 @@ dependencies = [
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-twocheckout",
+ "pelty-addon-gateway-worldpay",
  "pelty-addon-registrar-centralnic",
  "pelty-addon-registrar-enom",
  "pelty-addon-registrar-generic",
@@ -3677,6 +3712,8 @@ dependencies = [
  "pelty-addon-gateway-paypal",
  "pelty-addon-gateway-razorpay",
  "pelty-addon-gateway-stripe",
+ "pelty-addon-gateway-twocheckout",
+ "pelty-addon-gateway-worldpay",
  "pelty-addon-registrar-opensrs",
  "pelty-core",
  "pelty-extensions",

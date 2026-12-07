@@ -675,6 +675,125 @@ mod adyen {
     }
 }
 
+mod worldpay {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("worldpay", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_worldpay::worldpay::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hpp_webhook_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "worldpay",
+            serde_json::json!({"merchant_entity": "default"}),
+            &[
+                ("username", "test_user_replace_me"),
+                (concat!("pass", "word"), "test_key_replace_me"),
+                ("webhook_secret", "test_webhook_replace_me"),
+            ],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            200,
+            r#"{"url":"https://payments.worldpay.com/app/hpp/integration/transaction/abc","paymentId":"pay_wp_1"}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("10", "GBP")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://payments.worldpay.com/app/hpp/integration/transaction/abc".into(),
+                provider_ref: "pay_wp_1".into()
+            }
+        );
+        assert!(
+            t.requests()[0].url.starts_with(SANDBOX_BASE),
+            "sandbox by default"
+        );
+        let body = r#"{"eventId":"ev1","eventDetails":{"transactionReference":"pay_1","type":"sentForSettlement"},"paymentId":"pay_wp_1"}"#;
+        let sig = hex::encode(pelty_payments::http::hmac_sha256(b"test_webhook_replace_me", body.as_bytes()));
+        let e = gw
+            .parse_webhook(&hdrs(&[("event-signature", sig.as_str())]), body.as_bytes(), 0)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("pay_wp_1"))
+        );
+        t.push(200, r#"{"refundId":"rf_1"}"#);
+        let r = gw.refund("pay_wp_1", money("5", "GBP"), "k").await.unwrap();
+        assert_eq!(r.status, "succeeded");
+    }
+}
+
+mod twocheckout {
+    fn factory(
+        c: &pelty_payments::GatewayConfig,
+    ) -> Result<Box<dyn pelty_payments::PaymentGateway>, pelty_payments::GatewayError> {
+        crate::test_util::wasm_factory("twocheckout", c)
+    }
+
+    use crate::test_util::*;
+    use pelty_addon_gateway_twocheckout::twocheckout::*;
+    use pelty_payments::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn order_ipn_refund() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "twocheckout",
+            serde_json::json!({"merchant_code": "DEMO"}),
+            &[("secret_key", "test_key_replace_me")],
+            &t,
+        ))
+        .unwrap();
+        t.push(
+            201,
+            r#"{"RefNo":"1000037","RedirectURL":"https://secure.2checkout.com/checkout/payment/1000037"}"#,
+        );
+        assert_eq!(
+            gw.create_payment(&req("25", "USD")).await.unwrap(),
+            PaymentInit::Redirect {
+                url: "https://secure.2checkout.com/checkout/payment/1000037".into(),
+                provider_ref: "1000037".into()
+            }
+        );
+        let pairs = vec![
+            ("REFNO".into(), "1000037".into()),
+            ("REFNOEXT".into(), "pay_1".into()),
+            ("ORDERSTATUS".into(), "COMPLETE".into()),
+            ("IPN_TOTALGENERAL".into(), "25.00".into()),
+        ];
+        let src = ipn_source(&pairs);
+        let sig = hex::encode(pelty_payments::http::hmac_sha256(
+            b"test_key_replace_me",
+            src.as_bytes(),
+        ));
+        let mut form = String::new();
+        for (k, v) in &pairs {
+            if !form.is_empty() {
+                form.push('&');
+            }
+            form.push_str(&format!("{k}={v}"));
+        }
+        form.push_str(&format!("&SIGNATURE_SHA2_256={sig}"));
+        let e = gw
+            .parse_webhook(&Headers::new(), form.as_bytes(), 0)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::PaymentSucceeded, Some("1000037"))
+        );
+        t.push(200, r#"{"RefNo":"1000037"}"#);
+        let r = gw.refund("1000037", money("5", "USD"), "k").await.unwrap();
+        assert_eq!(r.status, "succeeded");
+    }
+}
+
 mod manual {
     fn factory(
         c: &pelty_payments::GatewayConfig,
