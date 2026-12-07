@@ -438,3 +438,14 @@ function AdminTaxIdsEdit({ customerId, taxId, vatNumber, country }: { customerId
         </DialogContent>
       </Dialog>
     </>
+import { notePinBody, notePinPath, sortNotesByPin } from "@/lib/admin/clientNotes";
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: workspaceKey(id) }),
+      qc.invalidateQueries({ queryKey: activityKey(id) }),
+      qc.invalidateQueries({ queryKey: ["admin", "notes", id] }),
+    ]);
+  const notesSorted = sortNotesByPin(d.notes);
+  const pinnedNotes = notesSorted.filter((n) => n.sticky);
+              {pinnedNotes.length === 0 ? <span className="text-muted-foreground">-</span> : pinnedNotes.map((n) => <p key={n.id} className="whitespace-pre-wrap rounded-md border p-2">{n.body}</p>)}
+          {notesSorted.length === 0 ? <p className="text-sm text-muted-foreground">-</p> : notesSorted.map((n) => (
