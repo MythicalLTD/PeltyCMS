@@ -20,6 +20,8 @@ Each module's server and product fields are listed on its page in the developer 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:
 
 - **cPanel / WHM** creates a real session token via the API.
+- **Convoy / VirtFusion / Enhance** call the panel's native SSO API.
+- **Pterodactyl / Pelican** use a Paymenter/WemX-style `sso_secret` plugin when configured (optional `sso_path`, default `/sso`), or a configured `sso_url` template; otherwise the client is sent to the panel login (or their server page when the identifier is known).
 - **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
 
 ## Custom-field kit
