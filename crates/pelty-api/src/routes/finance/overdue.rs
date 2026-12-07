@@ -1,12 +1,13 @@
 //! Admin overdue automation settings and a manual run.
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::{
     audit,
-    overdue::{self, OverdueSettings},
+    overdue::{self, OverdueSettings, ReminderPreview},
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 
@@ -23,6 +24,7 @@ pub fn router() -> Router<AppState> {
             get(get_settings).put(put_settings),
         )
         .route("/admin/overdue/run", post(run_now))
+        .route("/admin/overdue/reminder-preview", get(reminder_preview))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/settings/overdue", responses((status = 200, body = OverdueSettings), (status = 403)))]
@@ -70,4 +72,28 @@ pub async fn run_now(
     )
     .await?;
     Ok(Json(r))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct ReminderPreviewQuery {
+    /// How many calendar days ahead to project (1–90, default 14).
+    pub days: Option<i32>,
+}
+
+/// Dry-run of upcoming overdue reminder notices (no marks, no mail).
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/overdue/reminder-preview",
+    params(("days" = Option<i32>, Query, description = "Horizon in days (1–90)")),
+    responses((status = 200, body = ReminderPreview), (status = 403))
+)]
+pub async fn reminder_preview(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::SettingsManage>,
+    Query(q): Query<ReminderPreviewQuery>,
+) -> ApiResult<Json<ReminderPreview>> {
+    let today = OffsetDateTime::now_utc().date();
+    Ok(Json(
+        overdue::preview_reminders(&s.pool, today, q.days.unwrap_or(14)).await?,
+    ))
 }

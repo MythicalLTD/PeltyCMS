@@ -504,10 +504,10 @@ pub async fn customer_summary(pool: &PgPool, id: Uuid) -> AppResult<Value> {
                 FROM invoices WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 200) r),
           'transactions', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT p.id, p.gateway, p.provider_ref, p.amount::text AS amount, p.currency, p.status, p.created_at
                 FROM payments p JOIN customers c ON c.owner_user_id=p.user_id WHERE c.id=$1 ORDER BY p.created_at DESC LIMIT 200) r),
-          'credit_ledger', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT id, amount::text AS amount, currency, kind, note, created_at FROM credit_ledger WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 200) r),
+          'credit_ledger', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT id, amount::text AS amount, currency, kind, note, invoice_id::text, created_at FROM credit_ledger WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 200) r),
           'tickets', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT id, number, subject, status, priority, last_reply_at FROM tickets WHERE customer_id=$1 ORDER BY last_reply_at DESC LIMIT 200) r),
-          'notes', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT n.id, n.body, n.sticky, n.created_at, u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id
-                WHERE n.customer_id=$1 ORDER BY n.sticky DESC, n.created_at DESC) r),
+          'notes', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT n.id, n.body, n.sticky, n.pinned_at, n.created_at, u.email::text AS author FROM customer_notes n LEFT JOIN users u ON u.id=n.author_id
+                WHERE n.customer_id=$1 ORDER BY n.sticky DESC, n.pinned_at DESC NULLS LAST, n.created_at DESC, n.id DESC) r),
           'log', (SELECT COALESCE(json_agg(r),'[]') FROM (SELECT a.id, a.action, a.target, a.ip, a.created_at, u.email::text AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
                 WHERE a.target=$1::text OR a.actor_id=(SELECT owner_user_id FROM customers WHERE id=$1)
                    OR a.target IN (SELECT id::text FROM invoices WHERE customer_id=$1 UNION ALL SELECT id::text FROM services WHERE customer_id=$1)

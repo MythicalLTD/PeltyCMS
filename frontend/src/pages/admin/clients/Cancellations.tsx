@@ -133,3 +133,56 @@ function CancellationReasonsAdminCard() {
     </Card>
   );
 }
+import { ArrowDownIcon, ArrowUpIcon, PencilSimpleIcon, TrashIcon, XCircleIcon } from "@phosphor-icons/react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+  const [edit, setEdit] = useState<CancellationReason | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+  const [editRequiresNote, setEditRequiresNote] = useState(false);
+  const items = q.data?.items ?? [];
+    mutationFn: (x: { id: string; enabled?: boolean; label?: string; requires_note?: boolean }) =>
+      api(`/admin/cancellation-reasons/${x.id}`, {
+        method: "PATCH",
+        body: {
+          ...(x.enabled !== undefined ? { enabled: x.enabled } : {}),
+          ...(x.label !== undefined ? { label: x.label } : {}),
+          ...(x.requires_note !== undefined ? { requires_note: x.requires_note } : {}),
+        },
+      }),
+    onSuccess: () => { setEdit(null); done(); },
+  const move = useMutation({
+    mutationFn: (x: { id: string; delta: number }) =>
+      api(`/admin/cancellation-reasons/${x.id}/move`, { method: "POST", body: { delta: x.delta } }),
+  const openEdit = (x: CancellationReason) => {
+    setEdit(x);
+    setEditLabel(x.label);
+    setEditRequiresNote(x.requires_note);
+  };
+          {items.length === 0 && <li className="p-3 text-sm text-muted-foreground">{t("lifecycle.cancel_reasons_none")}</li>}
+          {items.map((x, i) => (
+                <Button size="sm" variant="ghost" aria-label={t("ops.up")} disabled={i === 0 || move.isPending} onClick={() => move.mutate({ id: x.id, delta: -1 })}>
+                  <ArrowUpIcon aria-hidden />
+                <Button size="sm" variant="ghost" aria-label={t("ops.down")} disabled={i >= items.length - 1 || move.isPending} onClick={() => move.mutate({ id: x.id, delta: 1 })}>
+                  <ArrowDownIcon aria-hidden />
+                <Button size="sm" variant="ghost" aria-label={t("common.edit")} onClick={() => openEdit(x)}>
+                  <PencilSimpleIcon aria-hidden />
+      <Dialog open={edit !== null} onOpenChange={(o) => { if (!o) setEdit(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>{t("common.edit")}</DialogTitle></DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-2">
+              <Label htmlFor="cr-edit-label">{t("lifecycle.cancel_reason_label")}</Label>
+              <Input id="cr-edit-label" value={editLabel} maxLength={200} onChange={(e) => setEditLabel(e.target.value)} />
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={editRequiresNote} onCheckedChange={(v) => setEditRequiresNote(v === true)} />
+              {t("lifecycle.cancel_reason_requires_note")}
+            </label>
+          <DialogFooter>
+            <Button
+              disabled={!editLabel.trim() || patch.isPending}
+              onClick={() => edit && patch.mutate({ id: edit.id, label: editLabel, requires_note: editRequiresNote })}
+            >
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>

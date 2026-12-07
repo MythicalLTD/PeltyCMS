@@ -1,10 +1,10 @@
 //! Branded invoice PDF download (client: own invoices; staff: any) and the
 //! branding settings.
+use crate::AppState;
 use crate::error::ApiResult;
-use crate::extract::{perms, CurrentUser, RequirePermission};
+use crate::extract::{CurrentUser, RequirePermission, perms};
 use crate::pdf::{self, InvoiceDoc, Line};
 use crate::routes::customers::customer_of;
-use crate::AppState;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
@@ -12,9 +12,9 @@ use axum::routing::get;
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::branding::{self, InvoiceBranding};
-use pelty_database::{audit, invoices, overdue};
+use pelty_database::{audit, invoices};
 use rust_decimal::Decimal;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -254,6 +254,7 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         .iter()
         .map(|i| Line {
             description: i.description.clone(),
+            notes: i.notes.clone(),
             quantity: i.quantity.normalize().to_string(),
             unit_price: i.unit_price.round_dp(exp).to_string(),
             tax: format!("{}%", i.tax_rate.normalize()),
@@ -337,6 +338,7 @@ pub async fn build(s: &AppState, inv: &invoices::Invoice, locale: &str) -> ApiRe
         accent: b.rgb(),
         page_label: t("pdf.page"),
         logo: logo(s).await,
+        watermark: b.invoice_watermark(&inv.status, inv.finalized_at.is_some()),
     };
     Ok(pdf::render(&doc))
 }
@@ -384,11 +386,7 @@ pub async fn client_pdf(
     if inv.finalized_at.is_none() {
         return Err(AppError::NotFound.into());
     }
-    let locale = overdue::recipient(&s.pool, cid)
-        .await?
-        .and_then(|r| r.2)
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::customer_locale(&s, cid).await?;
     let bytes = build(&s, &inv, &locale).await?;
     Ok(respond(&inv, bytes))
 }
@@ -400,11 +398,7 @@ pub async fn admin_pdf(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Response> {
     let inv = s.invoices().get(id).await?.ok_or(AppError::NotFound)?;
-    let locale = overdue::recipient(&s.pool, inv.customer_id)
-        .await?
-        .and_then(|r| r.2)
-        .filter(|l| s.i18n.has(l))
-        .unwrap_or_else(|| s.cfg.default_locale.clone());
+    let locale = crate::mail::customer_locale(&s, inv.customer_id).await?;
     let bytes = build(&s, &inv, &locale).await?;
     Ok(respond(&inv, bytes))
 }

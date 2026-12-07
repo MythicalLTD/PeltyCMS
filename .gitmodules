@@ -226,3 +226,11 @@
 	path = extensions/addons/prov-plesk
 	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
 	branch = main
+[submodule "extensions/addons/prov-licensing"]
+	path = extensions/addons/prov-licensing
+	url = https://github.com/PeltyCMS/addon-provisioning-licensing.git
+	branch = main
+[submodule "extensions/addons/prov-ssl-reseller"]
+	path = extensions/addons/prov-ssl-reseller
+	url = https://github.com/PeltyCMS/addon-provisioning-ssl-reseller.git
+	branch = main

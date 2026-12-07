@@ -60,3 +60,13 @@ describe("transactions filters", () => {
     expect(txQuery({ q: " INV-1 ", status: "", gateway: "", currency: "", from: "2026-01-01", to: "" }, 2)).toBe("/admin/transactions?q=INV-1&from=2026-01-01&page=2");
   });
 });
+import { mergeValid, splitValid } from "./InvoiceOps";
+import { itemNotesPayload } from "./invoiceItemNotes";
+  it("validates per-line description and client-visible notes", () => {
+    expect(itemNotesPayload("  Hosting  ", "  vip  ")).toEqual({
+      description: "Hosting",
+      notes: "vip",
+    });
+    expect(itemNotesPayload(" ", "")).toBeNull();
+    expect(itemNotesPayload("x".repeat(501), "")).toBeNull();
+    expect(itemNotesPayload("ok", "n".repeat(5001))).toBeNull();

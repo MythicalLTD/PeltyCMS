@@ -104,6 +104,8 @@ async fn scrub_leftovers(pool: &sqlx::PgPool) {
             "DELETE FROM tax_rules",
             // Client custom fields are global (a required one blocks every profile save).
             "DELETE FROM client_fields",
+            // Affiliate signup fields are global (a required one blocks enroll).
+            "DELETE FROM affiliate_fields",
             // Jobs left queued by earlier suites or killed runs (hundreds of
             // retrying mails) would starve tests that pump the queue.
             "UPDATE jobs SET status = 'dead' WHERE status IN ('queued', 'running')",
@@ -755,3 +757,8 @@ pub async fn call_from(
         pelty_addon_gateway_checkout::checkout::factory,
         pelty_addon_gateway_nuvei::nuvei::descriptor(),
         pelty_addon_gateway_nuvei::nuvei::factory,
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'affiliates')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.autopay')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'store.cart_abandon')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'billing.invoice_generation')",
+            "DELETE FROM system_settings WHERE key IN ('orders.approval', 'billing.tax', 'domains.premium')",

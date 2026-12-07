@@ -9,7 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use pelty_database::audit;
-use pelty_database::client_extras::{self as cx, FieldInput, NoteInput, TodoInput};
+use pelty_database::client_extras::{self as cx, FieldInput, NoteInput, PinNoteInput, TodoInput};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
             "/admin/customers/{id}/notes",
             get(list_notes).post(add_note),
         )
+        .route("/admin/customers/{id}/notes/{note}/pin", put(pin_note))
         .route(
             "/admin/customers/{id}/notes/{note}",
             put(update_note).delete(delete_note),
@@ -89,6 +90,30 @@ pub async fn update_note(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/customers/{id}/notes/{note}/pin", request_body = PinNoteInput, responses((status = 200), (status = 404)))]
+pub async fn pin_note(
+    State(s): State<AppState>,
+    RequirePermission(u, _): Cm,
+    Path((id, note)): Path<(Uuid, Uuid)>,
+    Json(b): Json<PinNoteInput>,
+) -> ApiResult<Json<Value>> {
+    cx::set_note_sticky(&s.pool, id, note, b.sticky).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        if b.sticky {
+            "customer.note_pinned"
+        } else {
+            "customer.note_unpinned"
+        },
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "note": note, "sticky": b.sticky }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true, "sticky": b.sticky })))
 }
 
 #[utoipa::path(delete, path = "/api/v1/admin/customers/{id}/notes/{note}", responses((status = 200), (status = 404)))]

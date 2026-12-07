@@ -136,7 +136,10 @@ export function GameStorePage({ home = false }: { home?: boolean }) {
               <li key={p.id} data-testid="package" className={grid ? "store-card relative grid grid-cols-[3.5rem_minmax(0,1fr)] content-start gap-x-3 gap-y-2 overflow-hidden rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:border-primary/60" : "grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 py-3 sm:grid-cols-[3.5rem_minmax(0,1fr)_auto] sm:gap-x-4 sm:px-4"}>
                 {grid ? <Cover src={p.image_url} name={p.name} sale={saleFor(sales, p.id, p.group_id)?.percent} /> : <Thumb src={p.image_url} name={p.name} />}
                 <div className={grid ? "col-span-2 min-w-0" : "min-w-0"}>
-                  <h2 className="truncate text-base font-medium"><Link to={`/store/p/${p.id}`} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{p.name}</Link></h2>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h2 className="truncate text-base font-medium"><Link to={`/store/p/${p.id}`} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{p.name}</Link></h2>
+                    {p.featured && <Badge variant="secondary">{t("store.featured_badge")}</Badge>}
+                  </div>
                   {p.description && <p className="line-clamp-2 text-sm text-muted-foreground sm:line-clamp-1">{descriptionSummary(p.description) || p.description}</p>}
                   <PackageRuleBadges r={rule} />
                   <UpgradeBadge credit={credits[p.id]} currency={currency} />

@@ -219,3 +219,54 @@ export function AdminQuotesPage() {
     </div>
   );
 }
+import { FileTextIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Quote, QuoteConversionStats, QuoteItem } from "@/lib/p2";
+function NewQuote({ onDone }: { onDone: () => void }) {
+  const [customer, setCustomer] = useState("");
+  const [currency, setCurrency] = useState("EUR");
+  const [subject, setSubject] = useState("");
+  const [notes, setNotes] = useState("");
+  const [valid, setValid] = useState(inDays(30));
+  const [items, setItems] = useState<QuoteItem[]>([line()]);
+    mutationFn: () => api("/admin/quotes", { method: "POST", body: { customer_id: customer, currency, subject, notes, valid_until: valid, items } }),
+    onSuccess: () => { setOpen(false); setItems([line()]); setSubject(""); setNotes(""); onDone(); },
+  const setItem = (i: number, k: keyof QuoteItem, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm"><PlusIcon aria-hidden />{t("quotes.new")}</Button></DialogTrigger>
+        <DialogHeader><DialogTitle>{t("quotes.new")}</DialogTitle></DialogHeader>
+            <CustomerPicker value={customer} onChange={setCustomer} /></div>
+            <div className="grid gap-2 sm:col-span-2"><Label htmlFor="q-sub">{t("quotes.subject")}</Label><Input id="q-sub" required value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
+            <div className="grid gap-2"><Label htmlFor="q-cur">{t("billing.currency")}</Label><Input id="q-cur" maxLength={3} className="uppercase" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></div>
+          <div className="grid gap-2"><Label htmlFor="q-valid">{t("quotes.valid_until")}</Label><Input id="q-valid" type="date" required value={valid} onChange={(e) => setValid(e.target.value)} /></div>
+            {items.map((it, i) => (
+                <Button type="button" variant="ghost" size="icon" aria-label={t("common.delete")} disabled={items.length === 1} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}><TrashIcon aria-hidden /></Button>
+            <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setItems((xs) => [...xs, line()])}><PlusIcon aria-hidden />{t("quotes.add_line")}</Button>
+          <div className="grid gap-2"><Label htmlFor="q-notes">{t("quotes.notes")}</Label><Textarea id="q-notes" value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+          <DialogFooter><Button type="submit" disabled={save.isPending || !customer}>{t("common.save")}</Button></DialogFooter>
+        {q.order_id && <p className="text-sm text-muted-foreground">{t("quotes.linked_order")}: <a className="underline-offset-4 hover:underline" href={`/admin/orders/${q.order_id}`}>{q.order_id.slice(0, 8)}…</a></p>}
+function ConversionSummary() {
+  const s = useQuery({ queryKey: ["admin", "quotes", "conversion"], queryFn: () => api<QuoteConversionStats>("/admin/quotes/conversion") });
+  const d = s.data;
+  if (!d) return null;
+  const cells: [string, string | number][] = [
+    [t("quotes.conversion.sent"), d.sent],
+    [t("quotes.conversion.accepted"), d.accepted],
+    [t("quotes.conversion.declined"), d.declined],
+    [t("quotes.conversion.expired"), d.expired],
+    [t("quotes.conversion.with_order"), d.with_order],
+    [t("quotes.conversion.rate"), `${d.conversion_rate}%`],
+  ];
+    <section aria-label={t("quotes.conversion.title")} className="grid gap-2 rounded-md border bg-muted/30 p-3 sm:grid-cols-3 lg:grid-cols-6">
+      <p className="sm:col-span-3 lg:col-span-6 text-sm font-medium">{t("quotes.conversion.title")}</p>
+      {cells.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="tabular-nums text-lg font-semibold">{value}</p>
+        </div>
+      ))}
+    </section>
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["admin", "quotes"] });
+      <ConversionSummary />
+      <DataTable<Quote> title={t("quotes.title")} path="/admin/quotes" queryKey={["admin", "quotes"]} toolbar={<NewQuote onDone={refresh} />} emptyIcon={FileTextIcon} emptyTitle={t("quotes.empty")}

@@ -27,3 +27,5 @@ describe("fraud page helpers", () => {
     expect(fraudHttpProvider("other")).toBe("custom");
   });
 });
+    expect(fraudHttpProvider("fraudlabs")).toBe("fraudlabs");
+    expect(fraudHttpProvider("fraudlabspro")).toBe("fraudlabs");

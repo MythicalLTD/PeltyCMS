@@ -282,3 +282,75 @@ function FeedbackCell({ yes, no }: { yes: number; no: number }) {
                 <Label htmlFor="art-meta">{t("content.meta_description")}</Label>
                 <Textarea id="art-meta" rows={3} maxLength={300} value={String(art.d.meta_description ?? "")} onChange={(e) => setA("meta_description", e.target.value)} data-testid="art-meta-description" />
                 <p className="text-xs text-muted-foreground">{t("content.meta_description_hint")}</p>
+import { Checkbox } from "@/components/ui/checkbox";
+import { articlePayload, toggleRelatedId, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
+type Draft = Record<string, string | boolean | string[]>;
+  const openArt = async (a?: KbArticle) => {
+    saveArt.reset();
+    let related: string[] = [];
+    if (a?.id) {
+      try {
+        const detail = await api<{ related_ids: string[] }>(`/admin/kb/articles/${a.id}`);
+        related = detail.related_ids ?? [];
+      } catch { related = []; }
+    }
+    setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false, related_ids: related } });
+  const setA = (k: string, v: string | boolean | string[]) => setArt((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
+  const relatedIds = (art?.d.related_ids as string[] | undefined) ?? [];
+  const otherArticles = (arts.data?.items ?? []).filter((a) => a.id !== art?.id);
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveArt.run(art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles", art.id ? "PUT" : "POST", articlePayload({ category_id: String(art.d.category_id), slug: String(art.d.slug), title: String(art.d.title), body: String(art.d.body), locale: String(art.d.locale ?? ""), is_published: Boolean(art.d.is_published), related_ids: relatedIds }, art.id)); }}>
+                <Label>{t("content.related_articles")}</Label>
+                <p className="text-xs text-muted-foreground">{t("content.related_hint")}</p>
+                {otherArticles.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t("content.related_none")}</p>
+                ) : (
+                  <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                    {otherArticles.map((a) => (
+                      <label key={a.id} className="flex items-start gap-2 text-sm">
+                        <Checkbox
+                          className="mt-0.5"
+                          checked={relatedIds.includes(a.id)}
+                          onCheckedChange={(v) => setA("related_ids", toggleRelatedId(relatedIds, a.id, v === true))}
+                        />
+                        <span className="min-w-0">
+                          <span className="font-medium">{a.title}</span>
+                          <span className="block text-xs text-muted-foreground">{a.slug}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+import { articlePayload, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
+  const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false, is_featured: a?.is_featured ?? false } }); };
+            { header: t("content.title"), cell: (a) => (
+              <span className="inline-flex flex-wrap items-center gap-2 font-medium">
+                {a.title}
+                {a.is_featured && <Badge variant="secondary">{t("content.featured")}</Badge>}
+              </span>
+            ), primary: true },
+            <form className="flex flex-col gap-4" onSubmit={(e) => {
+              e.preventDefault();
+              saveArt.run(
+                art.id ? `/admin/kb/articles/${art.id}` : "/admin/kb/articles",
+                art.id ? "PUT" : "POST",
+                articlePayload({
+                  category_id: String(art.d.category_id),
+                  slug: String(art.d.slug),
+                  title: String(art.d.title),
+                  body: String(art.d.body),
+                  locale: art.d.locale ?? "",
+                  is_published: Boolean(art.d.is_published),
+                  is_featured: Boolean(art.d.is_featured),
+                }),
+              );
+            }}>
+              <div className="flex items-center gap-3">
+                <Switch id="content-featured" checked={Boolean(art.d.is_featured)} onCheckedChange={(v) => setA("is_featured", v)} />
+                <Label htmlFor="content-featured">{t("content.featured")}</Label>
+import { articlePayload, feedbackSummary, helpfulRate, kbMetaDescription, META_DESCRIPTION_MAX, type Announcement, type KbArticle, type KbCategory } from "@/lib/support/content";
+                <div className="flex items-baseline justify-between gap-2">
+                  <Label htmlFor="art-meta">{t("content.meta_description")}</Label>
+                  <span className="text-xs text-muted-foreground tabular-nums">{String(art.d.meta_description ?? "").trim().length}/{META_DESCRIPTION_MAX}</span>
+                <Textarea id="art-meta" rows={3} maxLength={META_DESCRIPTION_MAX} value={String(art.d.meta_description ?? "")} onChange={(e) => setA("meta_description", e.target.value)} data-testid="art-meta-description" />
+                {!String(art.d.meta_description ?? "").trim() && String(art.d.body).trim() && (
+                  <p className="text-xs text-muted-foreground" data-testid="meta-preview">{t("content.meta_preview", { preview: kbMetaDescription({ meta_description: "", body: String(art.d.body) }) })}</p>

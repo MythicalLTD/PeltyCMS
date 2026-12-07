@@ -579,6 +579,80 @@ pub async fn services_with_module_metrics(pool: &PgPool, limit: i64) -> AppResul
     .map_err(db_err)
 }
 
+#[derive(Debug, Clone, FromRow, Serialize)]
+struct SeriesBucket {
+    bucket: OffsetDateTime,
+    key: String,
+    name: String,
+    unit: String,
+    aggregate: String,
+    quantity: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SeriesMetric {
+    pub key: String,
+    pub name: String,
+    pub unit: String,
+    pub aggregate: String,
+}
+
+/// Time-bucketed raw usage samples for bandwidth/disk/CPU charts.
+pub async fn usage_series(
+    pool: &PgPool,
+    service_id: Uuid,
+    days: i32,
+    step: &str,
+) -> AppResult<(i32, String, Vec<SeriesMetric>, Vec<serde_json::Map<String, serde_json::Value>>)> {
+    let days = days.clamp(1, 90);
+    let trunc = if step == "day" { "day" } else { "hour" };
+    let since = OffsetDateTime::now_utc() - Duration::days(days as i64);
+    let rows: Vec<SeriesBucket> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT date_trunc('{trunc}', r.recorded_at) AS bucket, m.key, m.name, m.unit, m.aggregate,
+         CASE WHEN m.aggregate = 'max' THEN max(r.quantity) ELSE sum(r.quantity) END AS quantity
+         FROM usage_records r JOIN usage_metrics m ON m.id = r.metric_id
+         WHERE r.service_id = $1 AND r.recorded_at >= $2
+         GROUP BY 1, m.key, m.name, m.unit, m.aggregate ORDER BY 1, m.key"
+    )))
+    .bind(service_id)
+    .bind(since)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+
+    let mut metrics: Vec<SeriesMetric> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for r in &rows {
+        if seen.insert(r.key.clone()) {
+            metrics.push(SeriesMetric {
+                key: r.key.clone(),
+                name: r.name.clone(),
+                unit: r.unit.clone(),
+                aggregate: r.aggregate.clone(),
+            });
+        }
+    }
+
+    let mut by_bucket: std::collections::BTreeMap<OffsetDateTime, serde_json::Map<String, serde_json::Value>> =
+        std::collections::BTreeMap::new();
+    for r in rows {
+        let at = r
+            .bucket
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default();
+        let entry = by_bucket.entry(r.bucket).or_default();
+        if !entry.contains_key("at") {
+            entry.insert("at".into(), serde_json::Value::String(at));
+        }
+        entry.insert(
+            r.key,
+            serde_json::Value::String(r.quantity.normalize().to_string()),
+        );
+    }
+    let series: Vec<_> = by_bucket.into_values().collect();
+    Ok((days, trunc.into(), metrics, series))
+}
+
 /// Record one sample per module metric from a usage object. Idempotent per
 /// hour (`module:<key>:<YYYY-MM-DDTHH>`); zero/missing values are skipped.
 pub async fn record_samples(

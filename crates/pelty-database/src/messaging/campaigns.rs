@@ -376,18 +376,31 @@ pub async fn finish_if_done(pool: &PgPool, id: Uuid) -> AppResult<bool> {
 /// Public unsubscribe by token: `apply=false` only looks it up (safe for
 /// link scanners), `apply=true` opts the customer out. Returns the masked email.
 pub async fn unsubscribe(pool: &PgPool, token: Uuid, apply: bool) -> AppResult<Option<String>> {
-    let sql = if apply {
-        "UPDATE customers c SET marketing_opt_out = true, updated_at = now() FROM mail_campaign_recipients r \
-         WHERE r.unsub_token = $1 AND c.id = r.customer_id RETURNING c.email::text"
-    } else {
-        "SELECT c.email::text FROM mail_campaign_recipients r JOIN customers c ON c.id = r.customer_id WHERE r.unsub_token = $1"
-    };
-    let email: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+    if !apply {
+        let email: Option<String> = sqlx::query_scalar(
+            "SELECT c.email::text FROM mail_campaign_recipients r JOIN customers c ON c.id = r.customer_id WHERE r.unsub_token = $1",
+        )
         .bind(token)
         .fetch_optional(pool)
         .await
         .map_err(db_err)?;
-    Ok(email.map(|e| mask(&e)))
+        return Ok(email.map(|e| mask(&e)));
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "UPDATE customers c SET marketing_opt_out = true, updated_at = now() FROM mail_campaign_recipients r \
+         WHERE r.unsub_token = $1 AND c.id = r.customer_id RETURNING c.id, c.email::text",
+    )
+    .bind(token)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let Some((customer, email)) = row else {
+        return Ok(None);
+    };
+    sync_email_pref(&mut tx, customer, false).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Some(mask(&email)))
 }
 
 pub fn mask(e: &str) -> String {
@@ -406,13 +419,42 @@ pub async fn opt_out(pool: &PgPool, customer: Uuid) -> AppResult<bool> {
         .ok_or(AppError::NotFound)
 }
 
+/// Source of truth for marketing consent. Also mirrors into
+/// `customer_email_prefs.marketing` so account preferences and abandoned-cart
+/// recovery stay aligned with campaign / mass-mail exclusion.
 pub async fn set_opt_out(pool: &PgPool, customer: Uuid, v: bool) -> AppResult<()> {
-    sqlx::query("UPDATE customers SET marketing_opt_out = $2, updated_at = now() WHERE id = $1")
-        .bind(customer)
-        .bind(v)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let n = sqlx::query(
+        "UPDATE customers SET marketing_opt_out = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(customer)
+    .bind(v)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    sync_email_pref(&mut tx, customer, !v).await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+async fn sync_email_pref(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    customer: Uuid,
+    marketing: bool,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO customer_email_prefs (customer_id, marketing) VALUES ($1, $2)
+         ON CONFLICT (customer_id) DO UPDATE SET marketing = $2, updated_at = now()",
+    )
+    .bind(customer)
+    .bind(marketing)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }
 
@@ -460,3 +502,134 @@ mod tests {
         assert_eq!(mask("bad"), "***");
     }
 }
+    /// Recipients still waiting in the send queue (`pending` status).
+    pub pending: i64,
+        || !n(&i.body, 50000)
+/// A few matching customers for dry-run / segment preview (admins already see emails).
+pub struct SegmentSample {
+/// Up to `limit` recipients matching `seg` (same filters as `count_segment` / queue).
+pub async fn sample_segment(
+    seg: &Segment,
+    limit: i64,
+) -> AppResult<Vec<SegmentSample>> {
+    let limit = limit.clamp(0, 20);
+        "SELECT c.id AS customer_id, c.email::text AS email, c.first_name, c.last_name, \
+         c.organization AS company_name, c.city, c.country \
+         FROM customers c WHERE {SEG_WHERE} ORDER BY c.email LIMIT $8"
+    .bind(limit)
+/// Parse the saved segment JSON on a campaign (empty object → default filters).
+pub fn segment_of(c: &Campaign) -> Segment {
+    serde_json::from_value(c.segment.clone()).unwrap_or_default()
+const COLS: &str = "m.id, m.name, m.subject, m.body, m.segment, m.status, m.created_at, m.queued_at, m.finished_at, m.scheduled_at, \
+    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'skipped') AS skipped, \
+    (SELECT count(*) FROM mail_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'pending') AS pending";
+    sqlx::query("INSERT INTO mail_campaigns (id, name, subject, body, segment, created_by) VALUES ($1,$2,$3,$4,$5,$6)")
+    let r = sqlx::query("UPDATE mail_campaigns SET name = $2, subject = $3, body = $4, segment = $5 WHERE id = $1 AND status = 'draft'")
+    fn segment_roundtrip_defaults() {
+        let c = Campaign {
+            id: Uuid::nil(),
+            name: "n".into(),
+            subject: "s".into(),
+            body: "b".into(),
+            segment: serde_json::json!({}),
+            status: "draft".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            queued_at: None,
+            finished_at: None,
+            scheduled_at: None,
+            total: 0,
+            sent: 0,
+            failed: 0,
+            skipped: 0,
+            pending: 0,
+        };
+        assert_eq!(segment_of(&c), Segment::default());
+        let mut seg = Segment::default();
+        seg.with_active_service = true;
+        let c = Campaign {
+            segment: serde_json::to_value(&seg).unwrap(),
+            ..c
+        };
+        assert!(segment_of(&c).with_active_service);
+    /// Legacy single-group filter; merged into `client_group_ids` when set.
+    /// One or more client groups (WHMCS-style multi-select). Empty = any.
+    pub client_group_ids: Vec<Uuid>,
+/// Dry-run recipient estimate for a segment (no mail is queued).
+pub struct SegmentPreview {
+    pub recipients: i64,
+    /// Matching recipients broken down by customer status.
+    pub by_status: SegmentStatusCounts,
+    /// Would match the same filters but are marketing-opted-out.
+    pub opted_out: i64,
+    pub dry_run: bool,
+pub struct SegmentStatusCounts {
+    pub active: i64,
+    pub inactive: i64,
+    pub closed: i64,
+/// Validate segment filters (statuses, country code). Used by preview + create/update.
+pub fn check_segment(seg: &Segment) -> AppResult<()> {
+    if seg.statuses.iter().any(|s| !STATUSES.contains(&s.as_str())) {
+    if seg
+    check_segment(&i.segment)
+/// Filters over `customers c` excluding opt-out/email/status (those are applied
+/// in SELECT aggregates so preview can report opted-out + by-status).
+/// Binds: $1 statuses, $2 group ids, $3 products, $4 country, $5 currency,
+/// $6 with_active_service, $7 customer_ids.
+const SEG_FILTER: &str = "(cardinality($2::uuid[]) = 0 OR c.client_group_id = ANY($2)) \
+/// Merge legacy `client_group_id` into `client_group_ids`.
+fn group_ids(seg: &Segment) -> Vec<Uuid> {
+    let mut ids = seg.client_group_ids.clone();
+    if let Some(id) = seg.client_group_id {
+        if !ids.contains(&id) {
+            ids.push(id);
+    ids
+    Ok(preview_segment(pool, seg).await?.recipients)
+/// Dry-run estimate: matching recipients, status breakdown, and opted-out skip count.
+pub async fn preview_segment(pool: &PgPool, seg: &Segment) -> AppResult<SegmentPreview> {
+    check_segment(seg)?;
+    let groups = group_ids(seg);
+    let st = statuses(seg);
+    #[derive(FromRow)]
+    struct Row {
+        recipients: i64,
+        active: i64,
+        inactive: i64,
+        closed: i64,
+        opted_out: i64,
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS recipients, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'active')::bigint AS active, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'inactive')::bigint AS inactive, \
+            count(*) FILTER (WHERE NOT c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1) AND c.status = 'closed')::bigint AS closed, \
+            count(*) FILTER (WHERE c.marketing_opt_out AND c.email <> '' AND c.status = ANY($1))::bigint AS opted_out \
+         FROM customers c WHERE {SEG_FILTER}"
+    .bind(&st)
+    .bind(&groups)
+    Ok(SegmentPreview {
+        recipients: row.recipients,
+        by_status: SegmentStatusCounts {
+            active: row.active,
+            inactive: row.inactive,
+            closed: row.closed,
+        },
+        opted_out: row.opted_out,
+        dry_run: true,
+    })
+    let groups = group_ids(&seg);
+    let st = statuses(&seg);
+         SELECT $8, c.id, c.email, gen_random_uuid() FROM customers c \
+         WHERE c.marketing_opt_out = false AND c.email <> '' AND c.status = ANY($1) AND {SEG_FILTER}"
+    .bind(&st)
+    .bind(&groups)
+    fn merges_legacy_group_id() {
+        let id = Uuid::nil();
+        let mut seg = Segment {
+            client_group_id: Some(id),
+            ..Segment::default()
+        assert_eq!(group_ids(&seg), vec![id]);
+        seg.client_group_ids = vec![id];
+        assert_eq!(group_ids(&seg), vec![id]);
+        let other = Uuid::from_u128(1);
+        seg.client_group_ids = vec![other];
+        assert_eq!(group_ids(&seg), vec![other, id]);
