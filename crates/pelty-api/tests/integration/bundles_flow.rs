@@ -154,7 +154,6 @@ async fn bundles_and_recommendations() {
     g.ordering.product_cross_selling = true;
     g.ordering.cross_sell_max = 3;
     g.ordering.cross_sell_in_cart = true;
-    g.ordering.hide_owned_recommendations = true;
     pelty_database::general_settings::save(&state.pool, &g)
         .await
         .unwrap();
@@ -242,58 +241,10 @@ async fn bundles_and_recommendations() {
     )
     .await;
     assert_eq!(r.body["cross_sell"].as_array().unwrap().len(), 1);
-
-    // Owned products are stripped from cross-sell when the setting is on.
     g.ordering.cross_sell_max = 3;
-    g.ordering.hide_owned_recommendations = true;
     pelty_database::general_settings::save(&state.pool, &g)
         .await
         .unwrap();
-    // Ensure the customer row exists, then mark `c` as already owned.
-    call(&app, "GET", "/api/v1/client/services", None, &cust.h()).await;
-    sqlx::query(
-        "INSERT INTO services (id, customer_id, product_id, status, cycle, currency, recurring_amount)
-         SELECT gen_random_uuid(), c.id, $2::uuid, 'active', 'monthly', c.currency, 0
-         FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1",
-    )
-    .bind(&cust.email)
-    .bind(uuid::Uuid::parse_str(&c).unwrap())
-    .execute(&state.pool)
-    .await
-    .unwrap();
-    let r = call(
-        &app,
-        "GET",
-        &format!("/api/v1/catalog/recommendations?products={a}"),
-        None,
-        &cust.h(),
-    )
-    .await;
-    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
-    assert_eq!(r.body["cross_sell"], json!([b]), "{:?}", r.body);
-    // Guests (no session) still see owned targets; toggle off restores them for the owner.
-    let r = call(
-        &app,
-        "GET",
-        &format!("/api/v1/catalog/recommendations?products={a}"),
-        None,
-        &[],
-    )
-    .await;
-    assert_eq!(r.body["cross_sell"], json!([c, b]), "{:?}", r.body);
-    g.ordering.hide_owned_recommendations = false;
-    pelty_database::general_settings::save(&state.pool, &g)
-        .await
-        .unwrap();
-    let r = call(
-        &app,
-        "GET",
-        &format!("/api/v1/catalog/recommendations?products={a}"),
-        None,
-        &cust.h(),
-    )
-    .await;
-    assert_eq!(r.body["cross_sell"], json!([c, b]), "{:?}", r.body);
 
     assert_eq!(
         call(
@@ -308,3 +259,32 @@ async fn bundles_and_recommendations() {
         StatusCode::OK
     );
 }
+    // Admin list badges: tallies per source product.
+        "/api/v1/admin/catalog/recommendation-counts",
+    let counts = r.body["items"].as_array().unwrap();
+    let row = counts
+        .find(|x| x["product_id"] == a)
+        .expect("counts for a");
+    assert_eq!(row["upsell"], 1);
+    assert_eq!(row["cross_sell"], 2);
+            "GET",
+            "/api/v1/admin/catalog/recommendation-counts",
+    g.ordering.hide_owned_recommendations = true;
+    // Owned products are stripped from cross-sell when the setting is on.
+    g.ordering.hide_owned_recommendations = true;
+    // Ensure the customer row exists, then mark `c` as already owned.
+    sqlx::query(
+        "INSERT INTO services (id, customer_id, product_id, status, cycle, currency, recurring_amount)
+         SELECT gen_random_uuid(), c.id, $2::uuid, 'active', 'monthly', c.currency, 0
+         FROM customers c JOIN users u ON u.id = c.owner_user_id WHERE u.email = $1",
+    .bind(&cust.email)
+    .bind(uuid::Uuid::parse_str(&c).unwrap())
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(r.body["cross_sell"], json!([b]), "{:?}", r.body);
+    // Guests (no session) still see owned targets; toggle off restores them for the owner.
+        &[],
+    assert_eq!(r.body["cross_sell"], json!([c, b]), "{:?}", r.body);
+    g.ordering.hide_owned_recommendations = false;
+    assert_eq!(r.body["cross_sell"], json!([c, b]), "{:?}", r.body);

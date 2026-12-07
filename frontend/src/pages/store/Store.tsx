@@ -7,7 +7,7 @@ import { ProductReviews } from "@/components/store/ProductReviews";
 import { RelatedProducts } from "@/components/store/RelatedProducts";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowFatLinesUpIcon, ArrowLeftIcon, CreditCardIcon, GiftIcon, PackageIcon, PlusIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, TrashIcon, UserCircleIcon } from "@phosphor-icons/react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -29,62 +29,53 @@ import { formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
 import { SsoButtons } from "@/components/account/SsoButtons";
+import { EmailVerifyOrderGate, useEmailVerifyBlocksOrder } from "@/components/account/VerifyBanner";
 import { Captcha } from "@/components/Captcha";
 import { GuestCheckoutCard, useGuestCheckout } from "@/components/store/GuestCheckout";
 import { badIdentity, PlayerDetailsCard } from "@/components/store/PlayerDetails";
 import { identityBody, identityDisplay, knownIdentity, missingRequired, type IdentityGame } from "@/lib/store/checkoutFields";
 import { addonPrice, fieldErrors, fromPrice, inputProps, resetCartId, selectedForConfig, useStoreCart, type Extras, type StoreLine } from "@/lib/store/storefront";
-import { recommendationSources, type Recommendations } from "@/lib/store/cart";
-import { usePublicGeneral } from "@/lib/admin/general";
+import { mergeCrossSells, type Recommendations } from "@/lib/store/cart";
 import { detectCurrency, giftNameValid, payAmountValid, pricedCurrencies, usePackageRules } from "@/lib/storeRules";
 import { PackageRuleBadges, ruleBlocks } from "@/components/store/PackageRuleBadges";
 import { UpgradeBadge } from "@/components/store/UpgradeBadge";
 import { useTierUpgrades } from "@/lib/tiers";
 import { CountrySelect } from "@/components/geo/CountryRegionFields";
 import { defaultConfig, OptionField, stockState, type CatalogProduct, type ConfigSel } from "@/pages/client/services/Order";
-
-function useCrossSellPrefs() {
-  const general = usePublicGeneral();
-  const ordering = general.data?.ordering;
-  return {
-    on: ordering?.product_cross_selling !== false,
-    max: Math.min(10, Math.max(1, ordering?.cross_sell_max ?? 3)),
-    inCart: ordering?.cross_sell_in_cart !== false,
-  };
-}
+import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
 
 const GW = { stripe: "billing.pay_card", paypal: "billing.pay_paypal", manual: "billing.pay_manual" } as const;
 const gwKey = (g: string) => (g in GW ? GW[g as keyof typeof GW] : null);
 
 interface Group { id: string; name: string; slug: string }
-interface Catalog { groups: Group[]; products: (CatalogProduct & { slug: string })[] }
+interface Catalog { groups: Group[]; products: (CatalogProduct & { slug: string; prices: (CatalogProduct["prices"][number] & { converted?: boolean })[] })[] }
 
-export function useCatalog() {
-  return useQuery({ queryKey: ["catalog"], queryFn: () => api<Catalog>("/catalog") });
-}
-function useCurrencies() {
-  return useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
+/** Public catalog; pass the active display currency so the host fills converted prices. */
+export function useCatalog(currency?: string | null) {
+  const qs = currency ? `?currency=${encodeURIComponent(currency)}` : "";
+  return useQuery({ queryKey: ["catalog", currency ?? ""], queryFn: () => api<Catalog>(`/catalog${qs}`) });
 }
 
-/** Active currency: the cart's, else the visitor's last pick, else the first enabled one. */
+/** Active currency: the cart's, else the visitor's last pick / host cookie, else region or default. */
 export function useStoreCurrency() {
   const { view, save } = useStoreCart();
   const { data: cur } = useCurrencies();
-  const { data: catalog } = useCatalog();
+  // Base catalog (no conversion) for region auto-detect of currencies that are actually sold.
+  const { data: catalog } = useQuery({ queryKey: ["catalog", ""], queryFn: () => api<Catalog>("/catalog") });
   const { lang } = useI18n();
-  const [picked, setPicked] = useState<string | null>(() => localStorage.getItem("pelty.currency"));
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<string | null>(() => readStoredCurrency());
   const { enabled } = useModules();
-  // First visit with the game store look on: the browser region's currency, when packages are priced in it.
   const sold = catalog ? pricedCurrencies(cur?.items.map((c) => c.code) ?? [], catalog.products) : [];
   const auto = enabled.has("gaming_storefront") ? detectCurrency(typeof navigator === "undefined" ? [] : navigator.languages ?? [], sold) : null;
-  const fallback = picked ?? auto ?? cur?.items[0]?.code ?? "EUR";
+  const fallback = picked ?? cur?.preferred ?? auto ?? cur?.items.find((c) => c.is_default)?.code ?? cur?.items[0]?.code ?? "EUR";
   const currency = view?.cart.order_id ? fallback : view?.cart.currency ?? fallback;
   const set = (c: string) => {
-    localStorage.setItem("pelty.currency", c);
     setPicked(c);
+    void persistCurrency(c).then(() => { void qc.invalidateQueries({ queryKey: ["catalog"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); });
     if (view && !view.cart.order_id) save.mutate({ ...view.cart, currency: c, locale: lang });
   };
-  return { currency, set, options: cur?.items.map((c) => c.code) ?? [] };
+  return { currency, set, options: cur?.items.map((c) => c.code) ?? [], currencies: cur?.items ?? [] };
 }
 
 export function CurrencySelect() {
@@ -99,6 +90,13 @@ export function CurrencySelect() {
   );
 }
 
+/** Split catalog products into featured-first / rest (API already sorts; this keeps the section split stable after client filters). */
+export function partitionFeatured<T extends { featured?: boolean }>(items: T[]): { featured: T[]; rest: T[] } {
+  const featured = items.filter((p) => p.featured);
+  const rest = items.filter((p) => !p.featured);
+  return { featured, rest };
+}
+
 /** Public product groups and product cards (`/store`, `/store/:group`). */
 function StockBadge({ p }: { p: CatalogProduct }) {
   const { t } = useI18n();
@@ -107,14 +105,34 @@ function StockBadge({ p }: { p: CatalogProduct }) {
   return <Badge className="w-fit" variant={st === "out" ? "destructive" : st === "in" ? "secondary" : "outline"}>{t(st === "backorder" ? "stock.backorder_badge" : `stock.${st}`, { n: p.stock_qty ?? 0 })}</Badge>;
 }
 
+function ProductCard({ p, currency, lang }: { p: CatalogProduct & { slug?: string }; currency: string; lang: string }) {
+  const { t } = useI18n();
+  const from = fromPrice(p.prices, currency);
+  return (
+    <Card className="flex flex-col" data-testid={p.featured ? "featured-product" : "catalog-product"}>
+      <CardHeader>
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>{p.name}</CardTitle>
+          {p.featured && <Badge variant="secondary">{t("store.featured_badge")}</Badge>}
+        </div>
+        <StockBadge p={p} />
+        {p.description && <CardDescription className="line-clamp-3">{p.description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="mt-auto">{from && <p className="text-lg font-semibold tabular-nums">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</p>}</CardContent>
+      <CardFooter><Button asChild className="w-full"><Link to={`/store/p/${p.id}`}><PackageIcon aria-hidden />{t("store.configure")}</Link></Button></CardFooter>
+    </Card>
+  );
+}
+
 export function StorePage() {
   const { t, lang } = useI18n();
   const { group } = useParams();
-  const { data, isLoading } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data, isLoading } = useCatalog(currency);
   const groups = (data?.groups ?? []).filter((g) => data?.products.some((p) => p.group_id === g.id));
   const active = groups.find((g) => g.slug === group) ?? null;
   const products = (data?.products ?? []).filter((p) => (!active || p.group_id === active.id) && fromPrice(p.prices, currency));
+  const { featured, rest } = partitionFeatured(products);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -133,17 +151,23 @@ export function StorePage() {
       {!isLoading && products.length === 0 ? (
         <EmptyState icon={StorefrontIcon} title={t("store.empty")} />
       ) : (
-        <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
-          {products.map((p) => {
-            const from = fromPrice(p.prices, currency);
-            return (
-              <Card key={p.id} className="flex flex-col">
-                <CardHeader><CardTitle>{p.name}</CardTitle><StockBadge p={p} />{p.description && <CardDescription className="line-clamp-3">{p.description}</CardDescription>}</CardHeader>
-                <CardContent className="mt-auto">{from && <p className="text-lg font-semibold tabular-nums">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</p>}</CardContent>
-                <CardFooter><Button asChild className="w-full"><Link to={`/store/p/${p.id}`}><PackageIcon aria-hidden />{t("store.configure")}</Link></Button></CardFooter>
-              </Card>
-            );
-          })}
+        <div className="flex flex-col gap-6">
+          {featured.length > 0 && (
+            <section aria-labelledby="store-featured-heading" className="flex flex-col gap-3">
+              <div>
+                <h2 id="store-featured-heading" className="text-lg font-semibold tracking-tight">{t("store.featured_heading")}</h2>
+                <p className="text-sm text-muted-foreground">{t("store.featured_section_hint")}</p>
+              </div>
+              <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
+                {featured.map((p) => <ProductCard key={p.id} p={p} currency={currency} lang={lang} />)}
+              </div>
+            </section>
+          )}
+          {(rest.length > 0 || featured.length === 0) && (
+            <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
+              {(featured.length > 0 ? rest : products).map((p) => <ProductCard key={p.id} p={p} currency={currency} lang={lang} />)}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -155,28 +179,29 @@ export function StoreProductPage() {
   const { t, tCode, lang } = useI18n();
   const { id = "" } = useParams();
   const nav = useNavigate();
-  const { data } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data } = useCatalog(currency);
   const { view, save } = useStoreCart();
   const product = data?.products.find((p) => p.id === id);
   const extras = useQuery({ queryKey: ["catalog", "extras", id], queryFn: () => api<Extras>(`/catalog/products/${id}/extras`), enabled: !!product });
-  const recsPref = useCrossSellPrefs();
   const { data: recs } = useQuery({
     queryKey: ["catalog", "recs", id],
     queryFn: () => api<Recommendations>(`/catalog/products/${id}/recommendations`),
-    enabled: !!product && recsPref.on,
+    enabled: !!product,
   });
   const related = (recs?.cross_sell ?? [])
     .map((rid) => data?.products.find((p) => p.id === rid))
     .filter((p): p is CatalogProduct & { slug: string } => !!p && !!fromPrice(p.prices, currency))
-    .slice(0, recsPref.max);
+    .slice(0, 3);
   const cycles = product ? product.prices.filter((p) => p.currency === currency) : [];
   const loc = useLocation();
   const wanted = new URLSearchParams(loc.search).get("cycle") ?? "";
   const [cycle, setCycle] = useState(wanted);
   const [config, setConfig] = useState<ConfigSel>({});
-  const [addons, setAddons] = useState<string[]>([]);
+  /** Selected addon id → quantity (0 omitted). */
+  const [addons, setAddons] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
+  const [seeded, setSeeded] = useState("");
   const rule = usePackageRules()(id);
   const sales = useSales();
   const { enabled: mods } = useModules();
@@ -192,6 +217,8 @@ export function StoreProductPage() {
     if (product) {
       setConfig(defaultConfig(product.options));
       setCycle((c) => (product.prices.some((p) => p.currency === currency && p.cycle === c) ? c : product.prices.find((p) => p.currency === currency)?.cycle ?? ""));
+      setAddons({});
+      setSeeded("");
     }
   }
   if (data && !product) return <EmptyState icon={PackageIcon} title={t("store.not_found")} />;
@@ -202,9 +229,25 @@ export function StoreProductPage() {
   const canGift = mods.has("gaming_storefront") && (rule?.giftable ?? true);
   const giftOk = !gift || giftNameValid(giftTo);
   const available = (extras.data?.addons ?? []).filter((a) => addonPrice(a, currency, cycle));
+  const addonSelection = Object.entries(addons)
+    .filter(([, q]) => q > 0)
+    .map(([addonId, quantity]) => (quantity === 1 ? addonId : { addon_id: addonId, quantity }));
+  // Seed required addons (qty_min > 0) once extras load.
+  const reqKey = available.map((a) => `${a.id}:${a.qty_min ?? 0}`).join("|");
+  if (reqKey && reqKey !== seeded) {
+    setSeeded(reqKey);
+    setAddons((prev) => {
+      const next = { ...prev };
+      for (const a of available) {
+        const min = a.qty_min ?? 0;
+        if (min > 0 && !(next[a.id] && next[a.id]! >= min)) next[a.id] = min;
+      }
+      return next;
+    });
+  }
   const add = () => {
     const base = view && !view.cart.order_id ? view.cart : { items: [] as StoreLine[], country: "", coupon: null, email: null };
-    const line: StoreLine = { product_id: product.id, cycle, config, addons };
+    const line: StoreLine = { product_id: product.id, cycle, config, addons: addonSelection };
     if (pwyw && pay.trim()) line.pay_amount = pay.trim();
     if (canGift && gift) line.gift_to = giftTo.trim();
     save.mutate({ ...base, currency, items: [...base.items, line], locale: lang }, {
@@ -270,13 +313,52 @@ export function StoreProductPage() {
             <fieldset className="grid gap-2 sm:col-span-2"><legend className="mb-2 text-sm font-medium">{t("store.addons")}</legend>
               {available.map((a) => {
                 const p = addonPrice(a, currency, cycle)!;
-                const on = addons.includes(a.id);
+                const min = a.qty_min ?? 0;
+                const max = a.qty_max ?? 1;
+                const qty = addons[a.id] ?? 0;
+                const multi = max > 1;
                 return (
-                  <label key={a.id} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border p-3">
-                    <Checkbox checked={on} onCheckedChange={(v) => setAddons((x) => (v ? [...x, a.id] : x.filter((y) => y !== a.id)))} className="mt-0.5" />
-                    <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium">{a.name}</span>{a.description && <span className="text-xs text-muted-foreground">{a.description}</span>}</span>
-                    <span className="text-sm tabular-nums">{formatMoney(p.amount, currency, lang)}</span>
-                  </label>
+                  <div key={a.id} className="flex min-h-11 items-start gap-3 rounded-md border p-3">
+                    {multi ? (
+                      <div className="grid gap-1">
+                        <Label htmlFor={`addon-qty-${a.id}`} className="sr-only">{t("store.addon_qty")}</Label>
+                        <Input
+                          id={`addon-qty-${a.id}`}
+                          type="number"
+                          min={min}
+                          max={max}
+                          className="h-9 w-20 tabular-nums"
+                          value={qty}
+                          onChange={(e) => {
+                            const n = Math.max(min, Math.min(max, Number(e.target.value) || 0));
+                            setAddons((x) => {
+                              const next = { ...x };
+                              if (n <= 0 && min === 0) delete next[a.id];
+                              else next[a.id] = n;
+                              return next;
+                            });
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <Checkbox
+                        checked={qty > 0}
+                        disabled={min > 0}
+                        onCheckedChange={(v) => setAddons((x) => {
+                          const next = { ...x };
+                          if (v) next[a.id] = 1;
+                          else delete next[a.id];
+                          return next;
+                        })}
+                        className="mt-0.5"
+                      />
+                    )}
+                    <span className="grid flex-1 gap-0.5">
+                      <span className="text-sm font-medium">{a.name}{min > 0 ? " *" : ""}</span>
+                      {a.description && <span className="text-xs text-muted-foreground">{a.description}</span>}
+                    </span>
+                    <span className="text-sm tabular-nums">{formatMoney(p.amount, currency, lang)}{multi && qty > 1 ? ` × ${qty}` : ""}</span>
+                  </div>
                 );
               })}
             </fieldset>
@@ -328,21 +410,18 @@ export function CartPage() {
   const nav = useNavigate();
   const { view, loading, save } = useStoreCart(loc.search);
   const { data: catalog } = useCatalog();
-  const recsPref = useCrossSellPrefs();
   const [code, setCode] = useState("");
   const [creator, setCreator] = useState("");
   const { enabled } = useModules();
   const [error, setError] = useState<string | null>(null);
   const cart = view && !view.cart.order_id ? view.cart : null;
-  const sourceIds = useMemo(
-    () => recommendationSources((cart?.items ?? []).map((l) => ({ product_id: l.product_id, cycle: l.cycle, config: {} })), null),
-    [cart?.items],
-  );
-  const wantRecs = recsPref.on && recsPref.inCart && sourceIds.length > 0;
-  const { data: recs } = useQuery({
-    queryKey: ["catalog", "recs", sourceIds.join(",")],
-    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(sourceIds.join(","))}`),
-    enabled: wantRecs,
+  const sourceIds = useMemo(() => [...new Set((cart?.items ?? []).map((l) => l.product_id))], [cart?.items]);
+  const recQueries = useQueries({
+    queries: sourceIds.map((pid) => ({
+      queryKey: ["catalog", "recs", pid],
+      queryFn: () => api<Recommendations>(`/catalog/products/${pid}/recommendations`),
+      enabled: !!cart && sourceIds.length > 0,
+    })),
   });
   const update = (patch: Partial<NonNullable<typeof cart>>) => cart && save.mutate({ ...cart, ...patch, locale: lang }, {
     onSuccess: () => setError(null),
@@ -352,17 +431,11 @@ export function CartPage() {
   if (!cart || cart.items.length === 0) {
     return <EmptyState icon={ShoppingCartIcon} title={t("store.cart_empty")} description={t("store.cart_empty_hint")} action={<Button asChild><Link to="/store"><StorefrontIcon aria-hidden />{t("store.browse")}</Link></Button>} />;
   }
+  const lists = recQueries.map((q) => q.data).filter((r): r is Recommendations => !!r);
+  const related = mergeCrossSells(lists, cart.items.map((l) => l.product_id), 3)
+    .map((id) => catalog?.products.find((p) => p.id === id))
+    .filter((p): p is CatalogProduct & { slug: string } => !!p && !!fromPrice(p.prices, cart.currency));
   const p = view!.preview;
-  const related = wantRecs
-    ? (recs?.cross_sell ?? [])
-      .map((id) => catalog?.products.find((x) => x.id === id))
-      .filter((prod): prod is CatalogProduct & { slug: string } => !!prod && !!fromPrice(prod.prices, cart.currency))
-      .slice(0, recsPref.max)
-    : [];
-  const addRelated = (prod: CatalogProduct) => {
-    const cycle = fromPrice(prod.prices, cart.currency)?.cycle ?? "monthly";
-    update({ items: [...cart.items, { product_id: prod.id, cycle, config: defaultConfig(prod.options), addons: [] }] });
-  };
   return (
     <div className="grid gap-4 *:min-w-0 lg:grid-cols-[1fr_22rem]">
       <div className="grid gap-4">
@@ -378,7 +451,7 @@ export function CartPage() {
                   <p className="text-xs text-muted-foreground">{tCode(`cycle.${l.cycle}`)}{line && line.labels.length > 0 ? ` · ${line.labels.join(", ")}` : ""}</p>
                   {l.gift_to && <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="cart-gift"><GiftIcon aria-hidden />{t("rules.gift_for", { name: l.gift_to })}</p>}
                   {line && Number(line.upgrade_credit ?? 0) > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="cart-upgrade-line"><ArrowFatLinesUpIcon aria-hidden />{t("tiers.line", { from: line.upgrade_from ?? "", amount: formatMoney(line.upgrade_credit ?? "0", p!.currency, lang) })}</p>}
-                  {line?.addons.map((a) => <p key={a.addon_id} className="text-xs text-muted-foreground">+ {a.name} · {formatMoney(a.amount, p!.currency, lang)}</p>)}
+                  {line?.addons.map((a) => <p key={a.addon_id} className="text-xs text-muted-foreground">+ {a.name}{(a.quantity ?? 1) > 1 ? ` × ${a.quantity}` : ""} · {formatMoney(a.amount, p!.currency, lang)}</p>)}
                 </div>
                 {line && <span className="text-sm tabular-nums">{formatMoney((Number(line.amount) + Number(line.setup_fee)).toFixed(2), p!.currency, lang)}</span>}
                 <Button size="icon" variant="ghost" className="size-9" aria-label={t("cart.remove")} disabled={save.isPending} onClick={() => update({ items: cart.items.filter((_, j) => j !== i) })}><TrashIcon aria-hidden /></Button>
@@ -387,7 +460,7 @@ export function CartPage() {
           })}
         </CardContent>
       </Card>
-      <RelatedProducts title={t("cross_sell.title")} products={related} currency={cart.currency} onAdd={addRelated} />
+      <RelatedProducts title={t("cross_sell.title")} products={related} currency={cart.currency} />
       </div>
       <Card className="h-fit lg:sticky lg:top-20">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
@@ -471,23 +544,10 @@ export function CheckoutPage() {
   const { t, tCode } = useI18n();
   const nav = useNavigate();
   const { data: me } = useMe();
+  const emailGate = useEmailVerifyBlocksOrder();
   const { id, view, loading } = useStoreCart();
-  const { data: catalog } = useCatalog();
-  const recsPref = useCrossSellPrefs();
   const cart = view && !view.cart.order_id ? view.cart : null;
   const productIds = useMemo(() => [...new Set(cart?.items.map((l) => l.product_id) ?? [])], [cart]);
-  const wantCheckoutRecs = recsPref.on && recsPref.inCart && productIds.length > 0;
-  const { data: checkoutRecs } = useQuery({
-    queryKey: ["catalog", "recs", "checkout", productIds.join(",")],
-    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(productIds.join(","))}`),
-    enabled: wantCheckoutRecs,
-  });
-  const checkoutRelated = wantCheckoutRecs
-    ? (checkoutRecs?.cross_sell ?? [])
-      .map((rid) => catalog?.products.find((p) => p.id === rid))
-      .filter((p): p is CatalogProduct & { slug: string } => !!p && !!cart && !!fromPrice(p.prices, cart.currency))
-      .slice(0, recsPref.max)
-    : [];
   // `combine` keeps the result stable between renders (no effect loop below).
   const extras = useQueries({ queries: productIds.map((p) => ({ queryKey: ["catalog", "extras", p], queryFn: () => api<Extras>(`/catalog/products/${p}/extras`) })), combine: (rs) => rs.map((r) => r.data) });
   const [gateway, setGateway] = useState<string | null>(null);
@@ -569,6 +629,7 @@ export function CheckoutPage() {
         ) : (
           <>
             <Card><CardHeader><CardTitle>{t("store.account_step")}</CardTitle><CardDescription>{t("store.signed_in_as", { email: me.email })}</CardDescription></CardHeader></Card>
+            <EmailVerifyOrderGate />
             <PlayerDetailsCard games={idGames} typed={typed} shown={shown} missing={missingIds}
               onChange={(g, f, v) => setTyped((x) => ({ ...x, [g]: { ...x[g], [f]: v } }))} />
           </>
@@ -610,7 +671,6 @@ export function CheckoutPage() {
           );
         })}
         <PluginSlot slot="client.checkout.step" ctx={{ currency: view?.preview?.currency ?? "", gateway: chosen ?? "" }} />
-        <RelatedProducts title={t("cross_sell.title")} products={checkoutRelated} currency={cart.currency} />
         <Card>
           <CardHeader><CardTitle>{t("store.payment_method")}</CardTitle></CardHeader>
           <CardContent>
@@ -634,8 +694,82 @@ export function CheckoutPage() {
           <Totals view={view!} />
         </CardContent>
         {(me || !guest) && <div className="px-6"><Captcha form="checkout" signedIn={!!me} /></div>}
-        <CardFooter><Button className="w-full" disabled={!me || !view!.preview || place.isPending} onClick={submit}><ShoppingCartIcon aria-hidden />{t("store.place_order")}</Button></CardFooter>
+        <CardFooter><Button className="w-full" disabled={!me || emailGate || !view!.preview || place.isPending} onClick={submit}><ShoppingCartIcon aria-hidden />{t("store.place_order")}</Button></CardFooter>
       </Card>
     </div>
   );
 }
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { recommendationSources, type Recommendations } from "@/lib/store/cart";
+import { usePublicGeneral } from "@/lib/admin/general";
+function useCrossSellPrefs() {
+  const general = usePublicGeneral();
+  const ordering = general.data?.ordering;
+  return {
+    on: ordering?.product_cross_selling !== false,
+    max: Math.min(10, Math.max(1, ordering?.cross_sell_max ?? 3)),
+    inCart: ordering?.cross_sell_in_cart !== false,
+interface Catalog { groups: Group[]; products: (CatalogProduct & { slug: string })[] }
+export function useCatalog() {
+  return useQuery({ queryKey: ["catalog"], queryFn: () => api<Catalog>("/catalog") });
+function useCurrencies() {
+  return useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies") });
+/** Active currency: the cart's, else the visitor's last pick, else the first enabled one. */
+  const [picked, setPicked] = useState<string | null>(() => localStorage.getItem("pelty.currency"));
+  // First visit with the game store look on: the browser region's currency, when packages are priced in it.
+  const fallback = picked ?? auto ?? cur?.items[0]?.code ?? "EUR";
+    localStorage.setItem("pelty.currency", c);
+  return { currency, set, options: cur?.items.map((c) => c.code) ?? [] };
+  const { data, isLoading } = useCatalog();
+        <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
+          {products.map((p) => {
+            const from = fromPrice(p.prices, currency);
+              <Card key={p.id} className="flex flex-col">
+                <CardHeader><CardTitle>{p.name}</CardTitle><StockBadge p={p} />{p.description && <CardDescription className="line-clamp-3">{p.description}</CardDescription>}</CardHeader>
+                <CardContent className="mt-auto">{from && <p className="text-lg font-semibold tabular-nums">{t("order.from", { price: formatMoney(from.amount, currency, lang) })}</p>}</CardContent>
+                <CardFooter><Button asChild className="w-full"><Link to={`/store/p/${p.id}`}><PackageIcon aria-hidden />{t("store.configure")}</Link></Button></CardFooter>
+              </Card>
+  const { data } = useCatalog();
+  const recsPref = useCrossSellPrefs();
+    enabled: !!product && recsPref.on,
+    .slice(0, recsPref.max);
+  const [addons, setAddons] = useState<string[]>([]);
+    const line: StoreLine = { product_id: product.id, cycle, config, addons };
+                const on = addons.includes(a.id);
+                  <label key={a.id} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border p-3">
+                    <Checkbox checked={on} onCheckedChange={(v) => setAddons((x) => (v ? [...x, a.id] : x.filter((y) => y !== a.id)))} className="mt-0.5" />
+                    <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium">{a.name}</span>{a.description && <span className="text-xs text-muted-foreground">{a.description}</span>}</span>
+                    <span className="text-sm tabular-nums">{formatMoney(p.amount, currency, lang)}</span>
+  const recsPref = useCrossSellPrefs();
+  const sourceIds = useMemo(
+    () => recommendationSources((cart?.items ?? []).map((l) => ({ product_id: l.product_id, cycle: l.cycle, config: {} })), null),
+    [cart?.items],
+  const wantRecs = recsPref.on && recsPref.inCart && sourceIds.length > 0;
+    queryKey: ["catalog", "recs", sourceIds.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(sourceIds.join(","))}`),
+    enabled: wantRecs,
+  const related = wantRecs
+    ? (recs?.cross_sell ?? [])
+      .map((id) => catalog?.products.find((x) => x.id === id))
+      .filter((prod): prod is CatalogProduct & { slug: string } => !!prod && !!fromPrice(prod.prices, cart.currency))
+      .slice(0, recsPref.max)
+    : [];
+  const addRelated = (prod: CatalogProduct) => {
+    const cycle = fromPrice(prod.prices, cart.currency)?.cycle ?? "monthly";
+    update({ items: [...cart.items, { product_id: prod.id, cycle, config: defaultConfig(prod.options), addons: [] }] });
+                  {line?.addons.map((a) => <p key={a.addon_id} className="text-xs text-muted-foreground">+ {a.name} · {formatMoney(a.amount, p!.currency, lang)}</p>)}
+      <RelatedProducts title={t("cross_sell.title")} products={related} currency={cart.currency} onAdd={addRelated} />
+  const recsPref = useCrossSellPrefs();
+  const wantCheckoutRecs = recsPref.on && recsPref.inCart && productIds.length > 0;
+  const { data: checkoutRecs } = useQuery({
+    queryKey: ["catalog", "recs", "checkout", productIds.join(",")],
+    queryFn: () => api<Recommendations>(`/catalog/recommendations?products=${encodeURIComponent(productIds.join(","))}`),
+    enabled: wantCheckoutRecs,
+  const checkoutRelated = wantCheckoutRecs
+    ? (checkoutRecs?.cross_sell ?? [])
+      .map((rid) => catalog?.products.find((p) => p.id === rid))
+      .filter((p): p is CatalogProduct & { slug: string } => !!p && !!cart && !!fromPrice(p.prices, cart.currency))
+      .slice(0, recsPref.max)
+    : [];
+        <RelatedProducts title={t("cross_sell.title")} products={checkoutRelated} currency={cart.currency} />
+        <CardFooter><Button className="w-full" disabled={!me || !view!.preview || place.isPending} onClick={submit}><ShoppingCartIcon aria-hidden />{t("store.place_order")}</Button></CardFooter>

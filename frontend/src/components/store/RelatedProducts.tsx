@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { fromPrice } from "@/lib/store/storefront";
 import type { CatalogProduct } from "@/pages/client/services/Order";
 
-/** Storefront / cart / checkout cross-sell cards with art, price, and an action. */
+/** Storefront / cart cross-sell cards with art, price, and an action. */
 export function RelatedProducts({
   title,
   products,
@@ -49,3 +49,4 @@ export function RelatedProducts({
     </Card>
   );
 }
+/** Storefront / cart / checkout cross-sell cards with art, price, and an action. */
