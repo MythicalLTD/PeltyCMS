@@ -28,7 +28,7 @@ pub fn router() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 pub struct MassBody {
     pub ids: Vec<Uuid>,
-    /// customers: set_status | set_group · services: suspend | unsuspend | terminate | cancel ·
+    /// customers: set_status | set_group | set_tax_exempt | password_reset · services: suspend | unsuspend | terminate | cancel ·
     /// tickets: set_status | set_priority | assign · domains: auto_renew_on | auto_renew_off
     pub action: String,
     /// Status, priority, group id or staff id (null clears group / assignee).
@@ -53,6 +53,15 @@ fn as_uuid(v: &Value) -> Result<Option<Uuid>, ApiError> {
             .parse()
             .map(Some)
             .map_err(|_| AppError::Validation("error.validation").into()),
+        _ => Err(AppError::Validation("error.validation").into()),
+    }
+}
+
+fn as_bool(v: &Value) -> Result<bool, ApiError> {
+    match v {
+        Value::Bool(b) => Ok(*b),
+        Value::String(s) if s == "true" => Ok(true),
+        Value::String(s) if s == "false" => Ok(false),
         _ => Err(AppError::Validation("error.validation").into()),
     }
 }
@@ -132,6 +141,31 @@ pub async fn customers(
                         }
                     });
                 out.push(row(id, r));
+            }
+        }
+        "set_tax_exempt" => {
+            let ex = as_bool(&b.value)?;
+            for id in list {
+                out.push(row(
+                    id,
+                    mass::customer_tax_exempt(&s.pool, id, ex)
+                        .await
+                        .map_err(Into::into),
+                ));
+            }
+        }
+        "password_reset" => {
+            for id in list {
+                out.push(row(
+                    id,
+                    crate::routes::account::admin_password_reset_for_customer(
+                        &s,
+                        id,
+                        u.ip.as_deref(),
+                    )
+                    .await
+                    .map_err(Into::into),
+                ));
             }
         }
         _ => return Err(AppError::Validation("error.invalid_action").into()),
