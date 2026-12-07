@@ -17,15 +17,22 @@ fn v() -> AppError {
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct NoteInput {
     pub body: String,
+    /// Create: omit/`null` = unpinned. Update: omit/`null` leaves pin state unchanged.
     #[serde(default)]
+    pub sticky: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct PinNoteInput {
     pub sticky: bool,
 }
 
 pub async fn notes(pool: &PgPool, customer: Uuid) -> AppResult<Value> {
     sqlx::query_scalar(
-        "SELECT COALESCE(json_agg(json_build_object('id', n.id, 'body', n.body, 'sticky', n.sticky, 'created_at', n.created_at,
-                'updated_at', n.updated_at, 'author_id', n.author_id, 'author_email', u.email)
-                ORDER BY n.sticky DESC, n.created_at DESC), '[]'::json)::jsonb
+        "SELECT COALESCE(json_agg(json_build_object('id', n.id, 'body', n.body, 'sticky', n.sticky,
+                'pinned_at', n.pinned_at, 'created_at', n.created_at, 'updated_at', n.updated_at,
+                'author_id', n.author_id, 'author_email', u.email)
+                ORDER BY n.sticky DESC, n.pinned_at DESC NULLS LAST, n.created_at DESC, n.id DESC), '[]'::json)::jsonb
          FROM customer_notes n LEFT JOIN users u ON u.id = n.author_id WHERE n.customer_id = $1",
     )
     .bind(customer)
@@ -49,6 +56,7 @@ pub async fn add_note(
     b: &NoteInput,
 ) -> AppResult<Uuid> {
     let body = note_body(b)?;
+    let sticky = b.sticky.unwrap_or(false);
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customers WHERE id = $1)")
         .bind(customer)
         .fetch_one(pool)
@@ -57,9 +65,17 @@ pub async fn add_note(
     if !exists {
         return Err(AppError::NotFound);
     }
-    sqlx::query_scalar("INSERT INTO customer_notes (customer_id, author_id, body, sticky) VALUES ($1,$2,$3,$4) RETURNING id")
-        .bind(customer).bind(author).bind(body).bind(b.sticky)
-        .fetch_one(pool).await.map_err(db_err)
+    sqlx::query_scalar(
+        "INSERT INTO customer_notes (customer_id, author_id, body, sticky, pinned_at)
+         VALUES ($1,$2,$3,$4, CASE WHEN $4 THEN now() ELSE NULL END) RETURNING id",
+    )
+    .bind(customer)
+    .bind(author)
+    .bind(body)
+    .bind(sticky)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
 }
 
 pub async fn update_note(
@@ -69,9 +85,63 @@ pub async fn update_note(
     b: &NoteInput,
 ) -> AppResult<()> {
     let body = note_body(b)?;
-    let r = sqlx::query("UPDATE customer_notes SET body=$3, sticky=$4, updated_at=now() WHERE id=$1 AND customer_id=$2")
-        .bind(note).bind(customer).bind(body).bind(b.sticky)
-        .execute(pool).await.map_err(db_err)?;
+    let r = match b.sticky {
+        Some(sticky) => sqlx::query(
+            "UPDATE customer_notes SET body=$3, sticky=$4,
+                    pinned_at = CASE
+                        WHEN $4 AND NOT sticky THEN now()
+                        WHEN $4 THEN COALESCE(pinned_at, now())
+                        ELSE NULL
+                    END,
+                    updated_at=now()
+                 WHERE id=$1 AND customer_id=$2",
+        )
+        .bind(note)
+        .bind(customer)
+        .bind(body)
+        .bind(sticky)
+        .execute(pool)
+        .await
+        .map_err(db_err)?,
+        None => sqlx::query(
+            "UPDATE customer_notes SET body=$3, updated_at=now() WHERE id=$1 AND customer_id=$2",
+        )
+        .bind(note)
+        .bind(customer)
+        .bind(body)
+        .execute(pool)
+        .await
+        .map_err(db_err)?,
+    };
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Pin or unpin without rewriting the note body (WHMCS sticky toggle).
+pub async fn set_note_sticky(
+    pool: &PgPool,
+    customer: Uuid,
+    note: Uuid,
+    sticky: bool,
+) -> AppResult<()> {
+    let r = sqlx::query(
+        "UPDATE customer_notes SET sticky=$3,
+            pinned_at = CASE
+                WHEN $3 AND NOT sticky THEN now()
+                WHEN $3 THEN COALESCE(pinned_at, now())
+                ELSE NULL
+            END,
+            updated_at=now()
+         WHERE id=$1 AND customer_id=$2",
+    )
+    .bind(note)
+    .bind(customer)
+    .bind(sticky)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
