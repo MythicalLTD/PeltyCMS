@@ -106,7 +106,7 @@ pub const REPORTS: &[Def] = &[
                 SELECT origin_order, currency, sum(amount) AS net FROM paid WHERE origin_order IS NOT NULL GROUP BY 1, 2),
               weights AS (
                 SELECT oi.id, oi.order_id, oi.product_id,
-                       oi.amount + oi.setup_fee + COALESCE((SELECT sum(a.amount + a.setup_fee) FROM order_item_addons a WHERE a.order_item_id = oi.id), 0) AS w
+                       oi.amount + oi.setup_fee + COALESCE((SELECT sum((a.amount + a.setup_fee) * a.quantity) FROM order_item_addons a WHERE a.order_item_id = oi.id), 0) AS w
                 FROM order_items oi WHERE oi.order_id IN (SELECT origin_order FROM order_net)),
               totals AS (SELECT order_id, sum(w) AS tw FROM weights GROUP BY 1),
               x AS (

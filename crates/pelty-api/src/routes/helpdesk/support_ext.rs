@@ -1,7 +1,9 @@
 //! Support extensions: department piping/auto-reply settings, spam rules,
-//! ticket time tracking, KB tags, announcements RSS and the contact form.
+//! ticket time tracking (billable hours → invoice), KB tags, announcements RSS
+//! and the contact form.
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
+use crate::routes::billing::DUE_DAYS;
 use crate::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::header;
@@ -11,6 +13,8 @@ use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::support_ext::{self as db, DeptUpdate, PROTOCOLS, SPAM_KINDS};
 use pelty_database::{audit, content, support, tickets};
+use pelty_extensions::events::DomainEvent;
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -34,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/support/spam-rules/{id}", delete(del_spam))
         .route("/admin/tickets/{id}/time", get(time_list).post(time_add))
         .route("/admin/tickets/{id}/time/{entry}", delete(time_del))
+        .route("/admin/tickets/{id}/invoice-time", post(invoice_time))
         .route(
             "/admin/tickets/{id}/watchers",
             get(get_watchers).put(put_watchers),
@@ -69,9 +74,9 @@ pub async fn departments(
     let out: Vec<Value> = rows
         .into_iter()
         .map(|d| {
-            let has = !d.pipe_password.is_empty();
             let mut v = json!(d);
-            v["has_password"] = json!(has);
+            v["has_password"] = json!(!d.pipe_password.is_empty());
+            v["has_inbound_token"] = json!(!d.pipe_webhook_secret.is_empty());
             v
         })
         .collect();
@@ -255,9 +260,17 @@ pub async fn time_list(
         .filter(|r| r.billable)
         .map(|r| i64::from(r.minutes))
         .sum();
-    Ok(Json(
-        json!({ "entries": rows, "total_minutes": total, "billable_minutes": billable }),
-    ))
+    let unbilled: i64 = rows
+        .iter()
+        .filter(|r| r.billable && r.invoice_id.is_none())
+        .map(|r| i64::from(r.minutes))
+        .sum();
+    Ok(Json(json!({
+        "entries": rows,
+        "total_minutes": total,
+        "billable_minutes": billable,
+        "unbilled_minutes": unbilled,
+    })))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -267,6 +280,10 @@ pub struct TimeBody {
     pub note: String,
     #[serde(default)]
     pub billable: bool,
+    /// Optional hourly rate for this entry (client currency).
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub hourly_rate: Option<Decimal>,
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/tickets/{id}/time", responses((status = 200), (status = 422)))]
@@ -276,24 +293,34 @@ pub async fn time_add(
     Path(id): Path<Uuid>,
     Json(b): Json<TimeBody>,
 ) -> ApiResult<Json<Value>> {
-    if !(1..=1440).contains(&b.minutes) || b.note.len() > 500 {
+    if !(1..=1440).contains(&b.minutes) || b.note.chars().count() > 500 {
         return Err(AppError::Validation("error.invalid_time_entry").into());
     }
     s.tickets().get(id, None).await?.ok_or(AppError::NotFound)?;
-    let eid = db::add_time(&s.pool, id, u.user_id, b.minutes, b.note.trim(), b.billable).await?;
+    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let eid = db::add_time(
+        &s.pool,
+        id,
+        u.user_id,
+        b.minutes,
+        b.note.trim(),
+        b.billable,
+        rate,
+    )
+    .await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
         "ticket.time_added",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "entry": eid, "minutes": b.minutes, "billable": b.billable }),
+        json!({ "entry": eid, "minutes": b.minutes, "billable": b.billable, "hourly_rate": rate.to_string() }),
     )
     .await?;
     Ok(Json(json!({ "id": eid })))
 }
 
-#[utoipa::path(delete, path = "/api/v1/admin/tickets/{id}/time/{entry}", responses((status = 200)))]
+#[utoipa::path(delete, path = "/api/v1/admin/tickets/{id}/time/{entry}", responses((status = 200), (status = 409)))]
 pub async fn time_del(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::TicketsManage>,
@@ -310,6 +337,45 @@ pub async fn time_del(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Default, Deserialize, utoipa::ToSchema)]
+pub struct InvoiceTimeBody {
+    /// Fallback hourly rate for entries logged without a rate.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub hourly_rate: Option<Decimal>,
+}
+
+/// Bill all unbilled billable ticket time onto one invoice.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/tickets/{id}/invoice-time",
+    request_body = InvoiceTimeBody,
+    responses((status = 200), (status = 404), (status = 409), (status = 422))
+)]
+pub async fn invoice_time(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::InvoicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<InvoiceTimeBody>,
+) -> ApiResult<Json<Value>> {
+    let rate = b.hourly_rate.unwrap_or(Decimal::ZERO);
+    let inv = db::invoice_time(&s.pool, id, rate, DUE_DAYS).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "ticket.time_invoiced",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "invoice_id": inv }),
+    )
+    .await?;
+    s.emit(DomainEvent::new(
+        "invoice.created",
+        json!({ "invoice_id": inv, "ticket_id": id }),
+    ));
+    Ok(Json(json!({ "invoice_id": inv })))
 }
 
 // ---- Watchers ----
@@ -563,6 +629,13 @@ pub fn valid_email(e: &str) -> bool {
         })
 }
 
+/// Public contact form: tighter than the login budget (bots hammer this).
+const CONTACT_IP_PER_MIN: u32 = 5;
+const CONTACT_EMAIL_PER_MIN: u32 = 3;
+/// Sustained hourly caps (on top of the short in-memory window).
+const CONTACT_IP_PER_HOUR: i64 = 10;
+const CONTACT_EMAIL_PER_HOUR: i64 = 5;
+
 #[utoipa::path(post, path = "/api/v1/public/contact", responses((status = 200), (status = 422), (status = 429)))]
 pub async fn contact_submit(
     State(s): State<AppState>,
@@ -571,7 +644,10 @@ pub async fn contact_submit(
     Json(b): Json<ContactBody>,
 ) -> ApiResult<Json<Value>> {
     let ip = ip_of(&ext);
-    if !s.auth_limiter.check(&format!("contact:{ip}")) {
+    if !s
+        .auth_limiter
+        .check_n(&format!("contact:{ip}"), CONTACT_IP_PER_MIN)
+    {
         return Err(AppError::RateLimited.into());
     }
     crate::captcha::require(&s, &headers, "contact", Some(&ip)).await?;
@@ -589,9 +665,23 @@ pub async fn contact_submit(
     {
         return Err(AppError::Validation("error.invalid_contact").into());
     }
+    if !s
+        .auth_limiter
+        .check_n(&format!("contact:email:{email}"), CONTACT_EMAIL_PER_MIN)
+    {
+        return Err(AppError::RateLimited.into());
+    }
+    // Honeypot: bots fill the hidden field — reject without storing (still 200
+    // so scrapers cannot tell they were caught). Spam-rule hits are kept as spam.
+    if !b.website.trim().is_empty() {
+        return Ok(Json(json!({ "ok": true })));
+    }
+    let (ip_hits, email_hits) = db::contact_recent(&s.pool, &ip, &email).await?;
+    if ip_hits >= CONTACT_IP_PER_HOUR || email_hits >= CONTACT_EMAIL_PER_HOUR {
+        return Err(AppError::RateLimited.into());
+    }
     let rules = db::spam_rules(&s.pool).await?;
-    // Honeypot hits and spam-rule matches are stored as spam, answered as success.
-    let spam = !b.website.is_empty() || db::spam_match(&rules, &email, &b.subject, msg).is_some();
+    let spam = db::spam_match(&rules, &email, &b.subject, msg).is_some();
     let subject = if b.subject.trim().is_empty() {
         "(no subject)"
     } else {
@@ -813,7 +903,7 @@ pub async fn inbound_email(
     .await
     .map_err(AppError::Internal)?;
     Ok(Json(
-        json!({"opened": stats.opened, "replied": stats.replied, "rejected": stats.rejected, "duplicate": stats.duplicate, "spam": stats.spam}),
+        json!({"opened": stats.opened, "replied": stats.replied, "rejected": stats.rejected, "duplicate": stats.duplicate, "spam": stats.spam, "bounced": stats.bounced}),
     ))
 }
 
