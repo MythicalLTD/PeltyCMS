@@ -24,7 +24,7 @@ const features = tableFeatures({});
  * `Card`s below md (no sideways scrolling on phones). Columns with an empty
  * header become the card's footer actions.
  */
-export function ResponsiveTable<T extends RowData>({ columns: own, rows, rowKey, loading, emptyIcon, emptyTitle, emptyDescription }: {
+export function ResponsiveTable<T extends RowData>({ columns: own, rows, rowKey, loading, emptyIcon, emptyTitle, emptyDescription, rowClassName }: {
   emptyIcon?: Icon;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -32,6 +32,8 @@ export function ResponsiveTable<T extends RowData>({ columns: own, rows, rowKey,
   rows: T[] | undefined;
   rowKey: (row: T) => string | number;
   loading?: boolean;
+  /** Optional per-row class (e.g. overdue SLA highlighting). */
+  rowClassName?: (row: T) => string | undefined;
 }) {
   const { t } = useI18n();
   const addon = useRowActionsColumn(rowKey);
@@ -67,7 +69,7 @@ export function ResponsiveTable<T extends RowData>({ columns: own, rows, rowKey,
           </TableHeader>
           <TableBody>
             {table.getRowModel().rows.map((r) => (
-              <TableRow key={r.id}>
+              <TableRow key={r.id} className={rowClassName?.(r.original)}>
                 {r.getAllCells().map((c) => <TableCell key={c.id} className={cn("pointer-coarse:[&_a]:inline-flex pointer-coarse:[&_a]:min-h-11 pointer-coarse:[&_a]:items-center", meta(c.column.id)?.className)}>{flexRender(c.column.columnDef.cell, c.getContext())}</TableCell>)}
               </TableRow>
             ))}
@@ -83,7 +85,7 @@ export function ResponsiveTable<T extends RowData>({ columns: own, rows, rowKey,
           const actions = cells.filter((c, i) => i !== primaryIdx && !meta(c.column.id)?.header);
           return (
             <li key={r.id}>
-              <Card className="gap-3 py-4">
+              <Card className={cn("gap-3 py-4", rowClassName?.(r.original))}>
                 <CardHeader className="px-4"><CardTitle className="min-w-0 break-words [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">{p && flexRender(p.column.columnDef.cell, p.getContext())}</CardTitle></CardHeader>
                 <CardContent className="px-4">
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">

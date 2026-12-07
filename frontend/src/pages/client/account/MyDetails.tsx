@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
+import { normalizeVat, vatHint } from "@/lib/billing/vat";
 import { useI18n } from "@/lib/i18n";
 import { CountryRegionFields } from "@/components/geo/CountryRegionFields";
 import { ClientAccountFields } from "@/pages/admin/clients/ClientExtras";
@@ -71,9 +72,14 @@ function ProfileCard() {
     if (data !== undefined) setDraft(blank(data));
   }
   const set = (k: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft((d) => (d ? { ...d, [k]: e.target.value } : d));
+  const hint = draft ? vatHint(draft.country, draft.vat_number) : "empty";
   const save = useMutation({
     mutationFn: () => {
       if (!draft) throw new Error("missing");
+      const vat = normalizeVat(draft.country, draft.vat_number);
+      if (vat && vatHint(draft.country, vat) === "invalid") {
+        throw new ApiError(422, "error.invalid_vat_number", "invalid vat");
+      }
       // Always send strings so empty clears; omit currency (COALESCE keeps the account currency).
       return api<Profile>("/client/profile", {
         method: "PUT",
@@ -89,7 +95,7 @@ function ProfileCard() {
           postal_code: draft.postal_code.trim(),
           country: draft.country.trim().toUpperCase(),
           tax_id: draft.tax_id.trim(),
-          vat_number: draft.vat_number.trim(),
+          vat_number: vat,
         },
       });
     },
@@ -100,6 +106,15 @@ function ProfileCard() {
       toast.success(t("common.saved"));
     },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const verify = useMutation({
+    mutationFn: () => api<{ valid: boolean; name?: string | null }>("/client/vat/verify", { method: "POST" }),
+    onSuccess: (r) => {
+      const name = (r.name ?? "").trim();
+      if (r.valid) toast.success(name ? t("vat.valid_named", { name }) : t("vat.valid"));
+      else toast.error(t("vat.invalid"));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   if (isLoading || !draft) return <Skeleton className="h-64" />;
   return (
@@ -128,10 +143,33 @@ function ProfileCard() {
               onRegion={(r) => setDraft((d) => (d ? { ...d, region: r } : d))}
             />
           </div>
-          <Field id="pr-tax" label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} autoComplete="off" value={draft.tax_id} onChange={set("tax_id")} placeholder="RO12345678" />
-          <Field id="pr-vat" label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} autoComplete="off" spellCheck={false} value={draft.vat_number} onChange={set("vat_number")} placeholder="DE123456789" />
+          <Field id="pr-tax" label={t("profile.tax_id")} maxLength={40} value={draft.tax_id} onChange={set("tax_id")} />
+          <div className="grid gap-1.5">
+            <Field
+              id="pr-vat"
+              label={t("profile.vat")}
+              maxLength={40}
+              value={draft.vat_number}
+              onChange={set("vat_number")}
+              onBlur={() => setDraft((d) => (d ? { ...d, vat_number: normalizeVat(d.country, d.vat_number) } : d))}
+              hint={hint === "invalid" ? undefined : t("profile.vat_hint")}
+              error={hint === "invalid" ? t("profile.vat_format_invalid") : undefined}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={verify.isPending || hint === "empty" || hint === "invalid" || save.isPending}
+                onClick={() => verify.mutate()}
+              >
+                {verify.isPending ? t("vat.verifying") : t("vat.verify")}
+              </Button>
+              <p className="text-xs text-muted-foreground">{t("profile.vat_verify_hint")}</p>
+            </div>
+          </div>
           <div className="sm:col-span-2"><FormError message={error} /></div>
-          <div className="flex justify-end sm:col-span-2"><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
+          <div className="flex justify-end sm:col-span-2"><Button type="submit" disabled={save.isPending || hint === "invalid"}>{t("common.save")}</Button></div>
         </form>
       </CardContent>
     </Card>
@@ -237,3 +275,7 @@ export function MyDetailsPage() {
     </div>
   );
 }
+          vat_number: draft.vat_number.trim(),
+          <Field id="pr-tax" label={t("profile.tax_id")} hint={t("profile.tax_id_hint")} maxLength={40} autoComplete="off" value={draft.tax_id} onChange={set("tax_id")} placeholder="RO12345678" />
+          <Field id="pr-vat" label={t("profile.vat")} hint={t("profile.vat_hint")} maxLength={40} autoComplete="off" spellCheck={false} value={draft.vat_number} onChange={set("vat_number")} placeholder="DE123456789" />
+          <div className="flex justify-end sm:col-span-2"><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>

@@ -12,7 +12,9 @@ use uuid::Uuid;
 const COLS: &str = "s.id, s.customer_id, s.product_id, p.name AS product_name, s.status, s.cycle, s.currency::text AS currency, \
     s.recurring_amount, s.next_due_date, s.suspend_reason, s.activated_at, s.terminated_at, s.created_at, \
     COALESCE((SELECT jsonb_object_agg(e.k, CASE WHEN EXISTS (SELECT 1 FROM product_custom_fields pf WHERE pf.product_id = s.product_id AND pf.kind = 'password' AND pf.id::text = e.k) \
-    THEN to_jsonb('********'::text) ELSE e.v END) FROM jsonb_each(s.custom_fields) AS e(k, v)), '{}'::jsonb) AS custom_fields, s.config";
+    THEN to_jsonb('********'::text) ELSE e.v END) FROM jsonb_each(s.custom_fields) AS e(k, v)), '{}'::jsonb) AS custom_fields, s.config, \
+    (EXISTS (SELECT 1 FROM usage_metrics um WHERE um.product_id = s.product_id AND um.active) \
+      OR EXISTS (SELECT 1 FROM usage_periods up WHERE up.service_id = s.id)) AS has_usage";
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Service {
@@ -36,6 +38,8 @@ pub struct Service {
     pub custom_fields: serde_json::Value,
     /// Configurable-option selections (option_id → choice id or qty).
     pub config: serde_json::Value,
+    /// True when the product has active usage metrics or the service already has usage periods.
+    pub has_usage: bool,
 }
 
 pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<Option<Service>> {
@@ -152,6 +156,7 @@ pub async fn bill_due(
         due_days,
         batch,
         due_days,
+        true,
     )
     .await
 }
@@ -159,12 +164,15 @@ pub async fn bill_due(
 /// Like [`bill_due`], but each service is invoiced `products.invoice_days_before`
 /// days ahead of its due date (falling back to `default_days`). The client's
 /// pending `next_invoice` billable items are added to the renewal invoice.
+/// When `continuous` is false, services with an unpaid renewal invoice are skipped
+/// (WHMCS Continuous Invoice Generation off).
 pub async fn bill_due_ahead(
     pool: &PgPool,
     today: Date,
     default_days: i64,
     batch: i64,
     due_days: i64,
+    continuous: bool,
 ) -> AppResult<Vec<Renewal>> {
     type DueRow = (Uuid, Uuid, String, String, Decimal, Date, String);
     let due: Vec<DueRow> = sqlx::query_as(
@@ -173,11 +181,16 @@ pub async fn bill_due_ahead(
          WHERE s.status IN ('active','suspended') AND s.cycle <> 'one_time'
            AND s.next_due_date <= $1::date + COALESCE(p.invoice_days_before, $3::int)
            AND (s.cancel_at IS NULL OR s.next_due_date < s.cancel_at)
+           AND ($4 OR NOT EXISTS (
+                 SELECT 1 FROM invoice_items ii
+                 JOIN invoices i ON i.id = ii.invoice_id
+                 WHERE ii.service_id = s.id AND i.status = 'unpaid' AND i.kind = 'invoice'))
          ORDER BY s.next_due_date, s.id LIMIT $2",
     )
     .bind(today)
     .bind(batch)
     .bind(default_days.clamp(0, 365) as i32)
+    .bind(continuous)
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
@@ -241,21 +254,41 @@ async fn renew_locked(
     .map_err(db_err)?;
     if !already {
         let inv = invoices::create_draft(tx, cust, cur, None).await?;
-        invoices::add_items(
-            tx,
-            inv,
-            cur,
-            &[NewItem {
-                description: format!("{pname} ({start}, {end})"),
-                quantity: Decimal::ONE,
-                unit_price: amount,
-                tax_rate: Decimal::ZERO,
-                service_id: Some(sid),
-                period: Some((start, end)),
-                auto_tax: true,
-            }],
+        let mut lines = vec![NewItem {
+            description: format!("{pname} ({start}, {end})"),
+            quantity: Decimal::ONE,
+            unit_price: amount,
+            tax_rate: Decimal::ZERO,
+            service_id: Some(sid),
+            period: Some((start, end)),
+            auto_tax: true,
+        }];
+        // Client-group % off renewals (WHMCS parity): looked up at bill time
+        // from the customer's current group, same as cart / first invoice.
+        let group: Option<(String, Decimal)> = sqlx::query_as(
+            "SELECT g.name, g.discount_percent FROM customers c JOIN client_groups g ON g.id = c.client_group_id
+             WHERE c.id = $1 AND g.discount_percent > 0",
         )
-        .await?;
+        .bind(cust)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        if let Some((name, pct)) = group {
+            let exp = invoices::exponent(tx, cur).await?;
+            let d = crate::coupons::line_discount("percent", pct, amount, exp);
+            if d > Decimal::ZERO {
+                lines.push(NewItem {
+                    description: format!("Client group discount: {name} ({}%)", pct.normalize()),
+                    quantity: Decimal::ONE,
+                    unit_price: -d,
+                    tax_rate: Decimal::ZERO,
+                    service_id: None,
+                    period: None,
+                    auto_tax: true,
+                });
+            }
+        }
+        invoices::add_items(tx, inv, cur, &lines).await?;
         crate::billable::attach_next(tx, cust, cur, inv).await?;
         invoices::finalize(tx, inv, due_days).await?;
         created = Some(inv);

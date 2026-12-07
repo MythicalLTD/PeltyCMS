@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::audit;
-use pelty_database::service_changes as db;
+use pelty_database::{cancellation_reasons as cancel_reasons, service_changes as db};
 use pelty_extensions::events::DomainEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -41,6 +41,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/services/{id}/change",
             post(admin_change).delete(admin_cancel_change),
+        )
+        .route(
+            "/admin/services/{id}/options/quote",
+            post(admin_quote_options),
+        )
+        .route(
+            "/admin/services/{id}/options/change",
+            post(admin_change_options).delete(admin_cancel_option_change),
         )
         .route("/admin/cancellations", get(admin_cancellations))
         .route("/admin/cancellations/{id}/decide", post(admin_decide))
@@ -92,11 +100,13 @@ async fn lifecycle(s: &AppState, id: Uuid) -> ApiResult<Value> {
         }
         None => vec![],
     };
+    let cancellation_reasons = cancel_reasons::list_enabled(&s.pool).await?;
     Ok(json!({
         "options": options,
         "changes": changes,
         "option_changes": option_changes,
         "cancellation": cancellation,
+        "cancellation_reasons": cancellation_reasons,
         "config": config,
         "product_options": product_options,
     }))
@@ -138,6 +148,8 @@ pub struct ChangeBody {
 pub struct CancelBody {
     /// `immediate` or `end_of_period`.
     pub kind: String,
+    #[serde(default)]
+    pub reason_id: Option<Uuid>,
     #[serde(default)]
     pub reason: String,
 }
@@ -234,17 +246,22 @@ pub async fn client_request_cancel(
     let pre = crate::addon_ext::pre_event(
         &s,
         "service.before_cancellation_request",
-        json!({ "service_id": id, "kind": b.kind, "reason": b.reason, "user_id": u.user_id }),
+        json!({ "service_id": id, "kind": b.kind, "reason_id": b.reason_id, "reason": b.reason, "user_id": u.user_id }),
     )
     .await?;
     let kind = crate::addon_ext::pre_choice(&pre, "kind", &["immediate", "end_of_period"], &b.kind);
+    let reason_id = pre
+        .get("reason_id")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse().ok())
+        .or(b.reason_id);
     let reason = pre
         .get("reason")
         .and_then(Value::as_str)
         .filter(|r| r.len() <= 2000)
         .map(str::to_string)
-        .unwrap_or(b.reason);
-    let r = db::request_cancel(&s.pool, id, &kind, &reason, Some(u.user_id)).await?;
+        .unwrap_or_else(|| b.reason.clone());
+    let r = db::request_cancel(&s.pool, id, &kind, reason_id, &reason, Some(u.user_id)).await?;
     audit::record(
         &s.pool,
         Some(u.user_id),
@@ -256,7 +273,7 @@ pub async fn client_request_cancel(
     .await?;
     s.emit(DomainEvent::new(
         "service.cancellation_requested",
-        json!({ "service_id": id, "request_id": r.id, "kind": r.kind, "reason": reason }),
+        json!({ "service_id": id, "request_id": r.id, "kind": r.kind, "reason_id": r.reason_id, "reason": r.reason }),
     ));
     Ok(Json(json!({ "cancellation": r })))
 }
@@ -391,19 +408,7 @@ pub async fn client_change_options(
     Json(b): Json<OptionChangeBody>,
 ) -> ApiResult<Json<Value>> {
     owned(&s, &u, id).await?;
-    let (change, invoice) =
-        db::request_option_change(&s.pool, id, b.config, Some(u.user_id), today(), DUE_DAYS)
-            .await?;
-    audit::record(
-        &s.pool,
-        Some(u.user_id),
-        "service.option_change",
-        Some(&id.to_string()),
-        u.ip.as_deref(),
-        json!({ "change_id": change.id, "status": change.status }),
-    )
-    .await?;
-    Ok(Json(json!({ "change": change, "invoice": invoice })))
+    do_option_change(&s, id, b.config, u.user_id, u.ip.as_deref()).await
 }
 
 #[utoipa::path(delete, path = "/api/v1/client/services/{id}/options/change", responses((status = 200), (status = 404)))]
@@ -414,5 +419,77 @@ pub async fn client_cancel_option_change(
 ) -> ApiResult<Json<Value>> {
     owned(&s, &u, id).await?;
     db::cancel_option_change(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "service.option_change_cancelled",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn do_option_change(
+    s: &AppState,
+    id: Uuid,
+    config: Value,
+    actor: Uuid,
+    ip: Option<&str>,
+) -> ApiResult<Json<Value>> {
+    let (change, invoice) =
+        db::request_option_change(&s.pool, id, config, Some(actor), today(), DUE_DAYS).await?;
+    audit::record(
+        &s.pool,
+        Some(actor),
+        "service.option_change",
+        Some(&id.to_string()),
+        ip,
+        json!({ "change_id": change.id, "status": change.status }),
+    )
+    .await?;
+    Ok(Json(json!({ "change": change, "invoice": invoice })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/services/{id}/options/quote", request_body = OptionChangeBody, responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_quote_options(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OptionChangeBody>,
+) -> ApiResult<Json<Value>> {
+    s.hosting().get(id).await?.ok_or(AppError::NotFound)?;
+    let q = db::quote_options(&s.pool, id, &b.config, today()).await?;
+    Ok(Json(json!(q)))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/services/{id}/options/change", request_body = OptionChangeBody, responses((status = 200), (status = 403), (status = 409), (status = 422)))]
+pub async fn admin_change_options(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OptionChangeBody>,
+) -> ApiResult<Json<Value>> {
+    s.hosting().get(id).await?.ok_or(AppError::NotFound)?;
+    do_option_change(&s, id, b.config, u.user_id, u.ip.as_deref()).await
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/services/{id}/options/change", responses((status = 200), (status = 403), (status = 404)))]
+pub async fn admin_cancel_option_change(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    db::cancel_option_change(&s.pool, id).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "service.option_change_cancelled",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }

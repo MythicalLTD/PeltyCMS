@@ -28,6 +28,10 @@ pub fn router() -> Router<AppState> {
             "/admin/invoices/{id}/notes",
             get(admin_notes).put(admin_set_notes),
         )
+        .route(
+            "/admin/invoices/{id}/items/{item_id}",
+            axum::routing::patch(admin_patch_item),
+        )
         .route("/client/invoices/merge", post(client_merge))
         .route("/admin/gift-cards", get(gift_list).post(gift_create))
         .route("/admin/gift-cards/{id}/disable", post(gift_disable))
@@ -210,6 +214,40 @@ pub async fn admin_set_notes(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemTextBody {
+    pub description: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+/// Edit a line's description and client-visible note after issue (amounts stay locked).
+#[utoipa::path(
+    patch,
+    path = "/api/v1/admin/invoices/{id}/items/{item_id}",
+    request_body = ItemTextBody,
+    responses((status = 200), (status = 404), (status = 422))
+)]
+pub async fn admin_patch_item(
+    State(s): State<AppState>,
+    RequirePermission(u, _): Im,
+    Path((id, item_id)): Path<(Uuid, Uuid)>,
+    Json(b): Json<ItemTextBody>,
+) -> ApiResult<Json<Value>> {
+    invoice_ops::set_item_text(&s.pool, id, item_id, &b.description, &b.notes).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "invoice.item_text_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "item_id": item_id }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[utoipa::path(get, path = "/api/v1/admin/gift-cards", responses((status = 200), (status = 403)))]
 pub async fn gift_list(State(s): State<AppState>, _p: Im) -> ApiResult<Json<Value>> {
     Ok(Json(
@@ -318,7 +356,7 @@ pub async fn gift_redeem(
 
 /// Check a gift card's balance without redeeming it (no sign-in needed).
 /// Rate limited per IP; unknown and disabled codes are both 404.
-#[utoipa::path(post, path = "/api/v1/public/gift-cards/balance", request_body = RedeemBody, responses((status = 200), (status = 404), (status = 429)))]
+#[utoipa::path(post, path = "/api/v1/public/gift-cards/balance", request_body = RedeemBody, responses((status = 200, body = gift_cards::Balance), (status = 404), (status = 429)))]
 pub async fn gift_balance(
     State(s): State<AppState>,
     ext: axum::http::Extensions,

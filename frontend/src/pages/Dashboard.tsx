@@ -27,7 +27,7 @@ import type { TranslationKey } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
 
 interface Upcoming { id: string; product_name: string; next_due_date: string; currency: string; recurring_amount: string }
-interface ClientDashboard { active_services: number; unpaid_invoices: number; overdue_invoices: number; due: CurrencyTotal[]; upcoming: Upcoming[]; spend_series: MonthRevenue[] }
+interface ClientDashboard { active_services: number; unpaid_invoices: number; overdue_invoices: number; open_tickets: number; domains_expiring: number; due: CurrencyTotal[]; upcoming: Upcoming[]; spend_series: MonthRevenue[] }
 
 function RecentInvoices() {
   const { t, lang } = useI18n();
@@ -197,12 +197,14 @@ export function DashboardPage() {
         quick_actions: <Replaceable section="quick-actions"><QuickActions /></Replaceable>,
         quotes: <PendingQuotesCallout />,
         addons: <><PluginWidgets slot="client.dashboard" /><PluginSlot slot="client.dashboard" /></>,
-        stats: <Replaceable section="stats"><div className="grid gap-3 *:min-w-0 sm:grid-cols-3 sm:gap-4">
+        stats: <Replaceable section="stats"><div className="grid gap-3 *:min-w-0 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 sm:gap-4">
           <Stat icon={HardDrivesIcon} label={t("dashboard.active_services")} value={data ? formatNumber(data.active_services, lang) : "…"} to="/services" tone="success" />
           <Stat icon={FileTextIcon} label={t("dashboard.unpaid_invoices")} value={data ? formatNumber(data.unpaid_invoices, lang) : "…"} to="/invoices"
             tone={data?.unpaid_invoices ? "warning" : "primary"}
             sub={data && data.due.length > 0 && t("dashboard.total_due", { amount: data.due.map((c) => formatMoney(c.amount, c.currency, lang)).join(" · ") })} />
           <Stat icon={WarningIcon} label={t("dashboard.overdue")} value={data ? formatNumber(data.overdue_invoices, lang) : "…"} to="/invoices" tone={data?.overdue_invoices ? "danger" : "primary"} />
+          <Stat icon={LifebuoyIcon} label={t("dashboard.open_tickets")} value={data ? formatNumber(data.open_tickets, lang) : "…"} to="/tickets" tone={data?.open_tickets ? "warning" : "primary"} />
+          <Stat icon={GlobeIcon} label={t("dashboard.domains_expiring")} value={data ? formatNumber(data.domains_expiring, lang) : "…"} to="/domains" tone={data?.domains_expiring ? "warning" : "primary"} />
         </div></Replaceable>,
         spend_chart: <RevenueChart series={data?.spend_series ?? []} title={t("dashboard.spend_chart")} hint={t("dashboard.spend_chart_hint")} />,
         recent_invoices: <RecentInvoices />,
