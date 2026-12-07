@@ -10,7 +10,7 @@ import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Service } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
-import { OPEN_CHANGE, type Lifecycle } from "@/pages/client/services/ServiceManage";
+import { OPEN_CHANGE, QuoteSummary, applyPlanLabel, type Lifecycle, type PlanQuote } from "@/pages/client/services/ServiceManage";
 
 /** Admin: move a customer's service to another plan (upgrade invoices, downgrade schedules). */
 export function AdminPlanChangeDialog({ service }: { service: Service }) {
@@ -18,16 +18,22 @@ export function AdminPlanChangeDialog({ service }: { service: Service }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState("");
+  const [planQuote, setPlanQuote] = useState<PlanQuote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const base = `/admin/services/${service.id}`;
   const key = ["admin", "services", service.id, "lifecycle"];
   const { data } = useQuery({ queryKey: key, queryFn: () => api<Lifecycle>(`${base}/lifecycle`), enabled: open });
-  const done = () => { setError(null); setTarget(""); void qc.invalidateQueries({ queryKey: ["admin"] }); };
+  const done = () => { setError(null); setTarget(""); setPlanQuote(null); void qc.invalidateQueries({ queryKey: ["admin"] }); };
   const fail = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
+  const quotePlan = useMutation({
+    mutationFn: () => api<PlanQuote>(`${base}/change/quote`, { method: "POST", body: { product_id: target } }),
+    onSuccess: (q) => setPlanQuote(q),
+    onError: fail,
+  });
   const change = useMutation({ mutationFn: () => api(`${base}/change`, { method: "POST", body: { product_id: target } }), onSuccess: done, onError: fail });
   const undo = useMutation({ mutationFn: () => api(`${base}/change`, { method: "DELETE" }), onSuccess: done, onError: fail });
   const pending = data?.changes.find((c) => OPEN_CHANGE.includes(c.status));
-  const opt = data?.options.find((o) => o.product_id === target);
+  const quotedForTarget = planQuote && planQuote.to_product_id === target ? planQuote : null;
   const money = (v: string) => formatMoney(v, service.currency, lang);
   if (["terminated", "cancelled", "fraud"].includes(service.status)) return null;
   return (
@@ -52,21 +58,17 @@ export function AdminPlanChangeDialog({ service }: { service: Service }) {
           <p className="text-sm text-muted-foreground">{t("lifecycle.no_options")}</p>
         ) : (
           <div className="flex flex-col gap-3">
-            <Select value={target} onValueChange={setTarget}>
+            <Select value={target} onValueChange={(v) => { setTarget(v); setPlanQuote(null); }}>
               <SelectTrigger aria-label={t("lifecycle.change_plan")}><SelectValue placeholder={t("lifecycle.choose_plan")} /></SelectTrigger>
               <SelectContent>
                 {data?.options.map((o) => <SelectItem key={o.product_id} value={o.product_id}>{o.name} · {money(o.amount)} ({tCode(`lifecycle.kind.${o.kind}`)})</SelectItem>)}
               </SelectContent>
             </Select>
-            {opt && (
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">{t("lifecycle.due_now")}</dt><dd className="font-medium tabular-nums">{money(opt.due_now)}</dd>
-                {opt.effective_date && <><dt className="text-muted-foreground">{t("lifecycle.effective")}</dt><dd>{formatDate(opt.effective_date, lang)}</dd></>}
-              </dl>
-            )}
-            <div>
+            {quotedForTarget && <QuoteSummary quote={quotedForTarget} money={money} lang={lang} t={t} />}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={!target || quotePlan.isPending} onClick={() => quotePlan.mutate()}>{t("lifecycle.quote_plan")}</Button>
               <ConfirmAction description={t("lifecycle.admin_confirm")} onConfirm={() => change.mutate()}>
-                <Button size="sm" disabled={!opt || change.isPending}>{opt?.kind === "downgrade" ? t("lifecycle.schedule_downgrade") : t("lifecycle.upgrade_now")}</Button>
+                <Button size="sm" disabled={!quotedForTarget || change.isPending}>{applyPlanLabel(quotedForTarget?.kind, t)}</Button>
               </ConfirmAction>
             </div>
           </div>

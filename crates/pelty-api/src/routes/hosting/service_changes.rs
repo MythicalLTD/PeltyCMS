@@ -22,6 +22,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/client/services/{id}/lifecycle", get(client_lifecycle))
         .route(
+            "/client/services/{id}/change/quote",
+            post(client_quote_change),
+        )
+        .route(
             "/client/services/{id}/change",
             post(client_change).delete(client_cancel_change),
         )
@@ -38,6 +42,10 @@ pub fn router() -> Router<AppState> {
             post(client_request_cancel).delete(client_withdraw_cancel),
         )
         .route("/admin/services/{id}/lifecycle", get(admin_lifecycle))
+        .route(
+            "/admin/services/{id}/change/quote",
+            post(admin_quote_change),
+        )
         .route(
             "/admin/services/{id}/change",
             post(admin_change).delete(admin_cancel_change),
@@ -191,6 +199,18 @@ pub async fn client_lifecycle(
     Ok(Json(lifecycle(&s, id).await?))
 }
 
+#[utoipa::path(post, path = "/api/v1/client/services/{id}/change/quote", request_body = ChangeBody, responses((status = 200), (status = 404), (status = 409), (status = 422)))]
+pub async fn client_quote_change(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ChangeBody>,
+) -> ApiResult<Json<Value>> {
+    owned(&s, &u, id).await?;
+    let q = db::quote_change(&s.pool, id, b.product_id, today()).await?;
+    Ok(Json(json!(q)))
+}
+
 #[utoipa::path(post, path = "/api/v1/client/services/{id}/change", request_body = ChangeBody, responses((status = 200), (status = 404), (status = 409), (status = 422)))]
 pub async fn client_change(
     State(s): State<AppState>,
@@ -293,6 +313,18 @@ pub async fn admin_lifecycle(
 ) -> ApiResult<Json<Value>> {
     s.hosting().get(id).await?.ok_or(AppError::NotFound)?;
     Ok(Json(lifecycle(&s, id).await?))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/services/{id}/change/quote", request_body = ChangeBody, responses((status = 200), (status = 403), (status = 404), (status = 409), (status = 422)))]
+pub async fn admin_quote_change(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ChangeBody>,
+) -> ApiResult<Json<Value>> {
+    s.hosting().get(id).await?.ok_or(AppError::NotFound)?;
+    let q = db::quote_change(&s.pool, id, b.product_id, today()).await?;
+    Ok(Json(json!(q)))
 }
 
 #[utoipa::path(post, path = "/api/v1/admin/services/{id}/change", request_body = ChangeBody, responses((status = 200), (status = 403), (status = 409), (status = 422)))]
