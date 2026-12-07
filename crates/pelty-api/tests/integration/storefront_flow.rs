@@ -277,6 +277,126 @@ async fn public_cart_preview_checkout_status_and_recovery() {
 }
 
 #[tokio::test]
+async fn cart_abandon_settings_and_disabled_skip() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let ah = admin.h();
+
+    let g = call(
+        &app,
+        "GET",
+        "/api/v1/admin/settings/cart-abandon",
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(g.status, StatusCode::OK, "{:?}", g.body);
+    assert_eq!(g.body["enabled"], json!(true));
+    assert_eq!(g.body["idle_hours"], json!(2));
+
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/cart-abandon",
+            Some(json!({"enabled": true, "idle_hours": 0})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/api/v1/admin/settings/cart-abandon",
+            Some(json!({"enabled": true, "idle_hours": 169})),
+            &ah
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": false, "idle_hours": 6})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body, json!({"enabled": false, "idle_hours": 6}));
+
+    let (pid, _, _) = seed_product(&app, &admin).await;
+    let idle = uuid4();
+    let mail = email();
+    let item = json!({"product_id": pid, "cycle": "monthly", "config": {}});
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            &format!("/api/v1/store/carts/{idle}"),
+            Some(json!({"currency": "EUR", "items": [item], "email": mail, "locale": "en"})),
+            &[],
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    pelty_database::raw_execute(
+        &st.pool,
+        &format!("UPDATE carts SET updated_at = now() - interval '10 hours' WHERE id = '{idle}'"),
+    )
+    .await
+    .unwrap();
+
+    assert!(pelty_api::routes::store::schedule_recovery(&st)
+        .await
+        .unwrap()
+        .is_none());
+    let (n, cfg) = pelty_api::routes::store::run_recovery_configured(&st)
+        .await
+        .unwrap();
+    assert!(!cfg.enabled);
+    assert_eq!(n, 0);
+    assert!(mails_to(&st, &mail).await.is_empty());
+
+    let run = call(&app, "POST", "/api/v1/admin/cart-abandon/run", None, &ah).await;
+    assert_eq!(run.status, StatusCode::OK, "{:?}", run.body);
+    assert_eq!(run.body["reminded"], json!(0));
+    assert_eq!(run.body["enabled"], json!(false));
+
+    let on = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": true, "idle_hours": 4})),
+        &ah,
+    )
+    .await;
+    assert_eq!(on.status, StatusCode::OK);
+    let (n, cfg) = pelty_api::routes::store::run_recovery_configured(&st)
+        .await
+        .unwrap();
+    assert!(cfg.enabled);
+    assert_eq!(cfg.idle_hours, 4);
+    assert_eq!(n, 1);
+    assert_eq!(mails_to(&st, &mail).await.len(), 1);
+
+    call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/cart-abandon",
+        Some(json!({"enabled": true, "idle_hours": 2})),
+        &ah,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn contacts_permissions_prefs_history_and_home() {
     let (app, st) = app().await;
     let owner = sess(&app, &st, "customer").await;
