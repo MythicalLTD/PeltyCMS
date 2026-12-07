@@ -33,7 +33,8 @@ Clients can sign in to their panel from the service page with a one-time token (
 
 WHMCS Extended-style one-click installers on **cPanel / WHM** products:
 
-- Product fields: `auto_installer` (`none`, `softaculous`, `installatron`, or `both`), `installer_enabled` (checkbox), optional `installer_apps` allowlist, and optional `installer_default_app` for a Site Software deep-link.
+- Product fields: `auto_installer` (`none`, `softaculous`, `installatron`, or `both`), `installer_enabled` (checkbox), optional `installer_apps` allowlist, optional `installer_default_app` for a Site Software deep-link, and optional `installer_sso_prefer` when both installers are enabled.
+- Installatron catalog SKUs are stored as `itra.<app>` in vendor catalog sync so they do not collide with Softaculous entries on the same server.
 - Client actions **Softaculous** / **Installatron** open a WHM `create_user_session` deep-link (`app=Softaculous` / `Installatron`, overridable on the server).
 - Optional server fields `softaculous_url` + API key/pass (Softaculous Remote) and/or `installatron_url` + `installatron_key` enable **vendor catalog sync** of installer apps (`POST /api/v1/admin/servers/{id}/vendor-catalog/sync`).
 
