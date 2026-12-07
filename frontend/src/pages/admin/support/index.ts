@@ -8,6 +8,8 @@ export * from "./OpenTicketDialog";
 export * from "./Projects";
 export * from "./SupportExt";
 export * from "./SupportSettings";
+export * from "./TicketFollowups";
 export * from "./TicketMacros";
 export * from "./TicketSla";
 export * from "./Tickets";
+export * from "./ClientAnnouncements";
