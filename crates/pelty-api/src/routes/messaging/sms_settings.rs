@@ -155,8 +155,7 @@ fn e164_ish(p: &str) -> bool {
     let p = p.trim();
     p.len() >= 6
         && p.len() <= 20
-        && p
-            .chars()
+        && p.chars()
             .enumerate()
             .all(|(i, c)| c.is_ascii_digit() || (i == 0 && c == '+'))
 }
@@ -287,8 +286,7 @@ pub async fn put_sms(
     }
     if st.enabled {
         build(&s, &st).map_err(|_| AppError::Validation("error.sms_invalid"))?;
-    } else if st.provider == "twilio"
-        && (!st.twilio_from.is_empty() && !e164_ish(&st.twilio_from))
+    } else if st.provider == "twilio" && (!st.twilio_from.is_empty() && !e164_ish(&st.twilio_from))
     {
         return Err(AppError::Validation("error.sms_invalid").into());
     } else if st.provider == "http" && !st.http_url.is_empty() && !https_url(&st.http_url) {

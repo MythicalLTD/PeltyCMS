@@ -68,10 +68,8 @@ impl TwilioSms {
         use base64::Engine;
         format!(
             "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(format!(
-                "{}:{}",
-                self.account_sid, self.auth_token
-            ))
+            base64::engine::general_purpose::STANDARD
+                .encode(format!("{}:{}", self.account_sid, self.auth_token))
         )
     }
 
@@ -200,12 +198,7 @@ impl MemorySms {
 impl SmsSender for MemorySms {
     fn send<'a>(&'a self, msg: &'a SmsMessage) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            if let Some(err) = self
-                .fail
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .clone()
-            {
+            if let Some(err) = self.fail.lock().unwrap_or_else(|p| p.into_inner()).clone() {
                 return Err(err);
             }
             self.sent
@@ -247,10 +240,12 @@ impl SmsHttp for MemorySmsHttp {
         body: String,
     ) -> BoxFuture<'_, Result<(u16, String), String>> {
         Box::pin(async move {
-            self.sent
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .push((method.into(), url, headers, body));
+            self.sent.lock().unwrap_or_else(|p| p.into_inner()).push((
+                method.into(),
+                url,
+                headers,
+                body,
+            ));
             Ok((self.status, self.body.clone()))
         })
     }

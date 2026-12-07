@@ -33,13 +33,7 @@ pub async fn recipient(
 }
 
 /// Queue a templated SMS when the transport is enabled and a phone exists.
-pub async fn enqueue(
-    s: &AppState,
-    name: &str,
-    locale: &str,
-    to: &str,
-    v: Vars,
-) -> AppResult<()> {
+pub async fn enqueue(s: &AppState, name: &str, locale: &str, to: &str, v: Vars) -> AppResult<()> {
     if !TEMPLATES.contains(&name) {
         return Err(AppError::Validation("error.unknown_template"));
     }
@@ -118,11 +112,7 @@ pub async fn deliver(s: &AppState, payload: &Value) -> Result<Value, String> {
 }
 
 /// Send immediately with an explicit sender (admin test).
-pub async fn send_now(
-    sender: Arc<dyn SmsSender>,
-    to: &str,
-    body: &str,
-) -> Result<(), String> {
+pub async fn send_now(sender: Arc<dyn SmsSender>, to: &str, body: &str) -> Result<(), String> {
     sender
         .send(&SmsMessage {
             to: to.to_string(),
