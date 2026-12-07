@@ -257,9 +257,58 @@ async fn saved_methods_autopay_retries_and_dunning() {
     )
     .await;
     assert_eq!(
-        (r.status, r.body["retry_days"].clone()),
-        (StatusCode::OK, json!([0, 2, 5]))
+        (
+            r.status,
+            r.body["retry_days"].clone(),
+            r.body["process_days_before_due"].clone(),
+            r.body["attempt_only_once"].clone(),
+            r.body["retry_every_week_for"].clone()
+        ),
+        (
+            StatusCode::OK,
+            json!([0, 2, 5]),
+            json!(0),
+            json!(false),
+            json!(0)
+        )
     );
+    // WHMCS weekly capture: process 1 day before due, then weekly for 2 weeks.
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/autopay",
+        Some(json!({
+            "enabled": true,
+            "process_days_before_due": 1,
+            "attempt_only_once": false,
+            "retry_every_week_for": 2,
+            "retry_days": [],
+            "cc_expiry_notice_day": 0
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["retry_days"].clone()),
+        (StatusCode::OK, json!([-1, 6, 13]))
+    );
+    // Restore the custom schedule used by the rest of the test.
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/autopay",
+        Some(json!({
+            "enabled": true,
+            "process_days_before_due": 0,
+            "attempt_only_once": false,
+            "retry_every_week_for": 0,
+            "retry_days": [0, 2, 5],
+            "cc_expiry_notice_day": 0
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["retry_days"], json!([0, 2, 5]));
 
     let run = |d: &'static str| {
         let app = app.clone();
@@ -400,5 +449,186 @@ async fn saved_methods_autopay_retries_and_dunning() {
     let c = invoice_due(&app, &st, &admin, &aid, "1.00").await;
     run("2026-01-10").await;
     assert!(attempts(&st, &c).await.is_empty());
+
+    // Before-due capture + attempt-only-once (WHMCS Payment Capture).
     DECLINE.store(false, Ordering::SeqCst);
+    call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/customers/{aid}/auto-pay"),
+        Some(json!({"enabled": true})),
+        &admin.h(),
+    )
+    .await;
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/settings/autopay",
+        Some(json!({
+            "enabled": true,
+            "process_days_before_due": 2,
+            "attempt_only_once": true,
+            "retry_every_week_for": 0,
+            "retry_days": [],
+            "cc_expiry_notice_day": 1
+        })),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(
+        (
+            r.status,
+            r.body["retry_days"].clone(),
+            r.body["cc_expiry_notice_day"].clone()
+        ),
+        (StatusCode::OK, json!([-2]), json!(1))
+    );
+    let early = invoice_due(&app, &st, &admin, &aid, "9.00").await;
+    run("2026-01-07").await;
+    assert!(attempts(&st, &early).await.is_empty());
+    run("2026-01-08").await;
+    assert_eq!(
+        attempts(&st, &early).await,
+        vec![(0, "succeeded".into(), None)]
+    );
+    let r = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/invoices/{early}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.body["invoice"]["status"], "paid");
+    // No second attempt even days later.
+    run("2026-01-20").await;
+    assert_eq!(attempts(&st, &early).await.len(), 1);
+
+    let audit: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'settings.autopay'")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+    assert!(audit >= 1);
+}
+
+#[tokio::test]
+async fn autopay_reclaims_stuck_and_uses_non_expired_card() {
+    let (_, mut st) = app().await;
+    let mut reg = GatewayRegistry::default();
+    reg.register(
+        pelty_addon_gateway_stripe::stripe::descriptor(),
+        mock_factory,
+    );
+    reg.register(
+        pelty_addon_gateway_manual::manual::descriptor(),
+        pelty_addon_gateway_manual::manual::factory,
+    );
+    st.gateways = Arc::new(reg);
+    pelty_database::raw_execute(&st.pool, "INSERT INTO payment_gateways (id, enabled) VALUES ('stripe', TRUE) ON CONFLICT (id) DO UPDATE SET enabled = TRUE").await.unwrap();
+    let app = pelty_api::router(st.clone());
+    let admin = sess(&app, &st, "admin").await;
+    let alice = sess(&app, &st, "customer").await;
+    let aid = call(
+        &app,
+        "PUT",
+        "/api/v1/client/profile",
+        Some(json!({"country": "DE", "first_name": "Alice"})),
+        &alice.h(),
+    )
+    .await
+    .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let base = "/api/v1/client/billing/payment-methods";
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            base,
+            Some(json!({"gateway": "stripe", "token": "pm_card_expired"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    sqlx::query(
+        "UPDATE payment_methods SET exp_month = 1, exp_year = 2020, is_default = true WHERE customer_id = $1::uuid",
+    )
+    .bind(&aid)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            base,
+            Some(json!({"gateway": "stripe", "token": "pm_card_visa"})),
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    call(
+        &app,
+        "PUT",
+        "/api/v1/client/billing/auto-pay",
+        Some(json!({"enabled": true})),
+        &alice.h(),
+    )
+    .await;
+    let inv = invoice_due(&app, &st, &admin, &aid, "3.00").await;
+    let stuck = uuid::Uuid::new_v4();
+    let backup: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM payment_methods WHERE customer_id = $1::uuid AND NOT is_default LIMIT 1",
+    )
+    .bind(&aid)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO autopay_attempts (id, invoice_id, customer_id, payment_method_id, attempt, status, next_retry, updated_at)
+         VALUES ($1, $2::uuid, $3::uuid, $4, 0, 'processing', NULL, '2020-01-01T00:00:00Z')",
+    )
+    .bind(stuck)
+    .bind(&inv)
+    .bind(&aid)
+    .bind(backup)
+    .execute(&st.pool)
+    .await
+    .unwrap();
+    DECLINE.store(false, Ordering::SeqCst);
+    CHARGES.lock().unwrap().clear();
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/autopay/run",
+        Some(json!({"date": "2026-01-10"})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["reclaimed_stuck"].as_u64().unwrap() >= 1);
+    assert_eq!(attempts(&st, &inv).await[0].1, "succeeded");
+    assert!(
+        CHARGES
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .body
+            .contains("payment_method=pm_card_visa")
+    );
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM invoices WHERE id = $1::uuid AND last_capture_attempt_at IS NOT NULL",
+    )
+    .bind(&inv)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
 }

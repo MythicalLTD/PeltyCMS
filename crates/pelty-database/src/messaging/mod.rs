@@ -8,4 +8,5 @@ pub mod email_templates;
 pub mod event_mail;
 pub mod link_tracking;
 pub mod plugin_webhooks;
+pub mod sms_log;
 pub mod webhook_endpoints;

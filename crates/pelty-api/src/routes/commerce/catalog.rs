@@ -2,21 +2,30 @@
 use crate::error::ApiResult;
 use crate::extract::{perms, RequirePermission};
 use crate::AppState;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use pelty_core::AppError;
 use pelty_database::addons::{self, AddonInput, FieldInput};
 use pelty_database::catalog::{self, OptionInput, Price, ProductInput};
+use pelty_database::currencies::{self as cur, DisplayPrice};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx;
 use uuid::Uuid;
 
+/// Guest/client display currency (readable by the SPA; mirrors `pelty_lang`).
+pub const CURRENCY_COOKIE: &str = "pelty_currency";
+const CURRENCY_MAX_AGE: i64 = 60 * 60 * 24 * 365;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/catalog", get(public_catalog))
         .route("/currencies", get(list_currencies))
+        .route("/currencies/preference", put(set_currency_preference))
         .route(
             "/admin/catalog/groups",
             get(admin_groups).post(create_group),
@@ -29,8 +38,12 @@ pub fn router() -> Router<AppState> {
         .route("/admin/catalog/products/{id}/prices", put(set_prices))
         .route("/admin/catalog/products/{id}/options", post(add_option))
         .route(
+            "/admin/catalog/products/{id}/options/order",
+            put(reorder_options),
+        )
+        .route(
             "/admin/catalog/products/{id}/options/{option}",
-            axum::routing::delete(delete_option),
+            put(update_option).delete(delete_option),
         )
         .route("/catalog/products/{id}/extras", get(product_extras))
         .route(
@@ -61,8 +74,19 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-#[utoipa::path(get, path = "/api/v1/catalog", responses((status = 200)))]
-pub async fn public_catalog(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct CatalogQuery {
+    /// When set (or when the `pelty_currency` cookie is present), missing
+    /// product prices in that currency are filled from the default via rates.
+    pub currency: Option<String>,
+}
+
+#[utoipa::path(get, path = "/api/v1/catalog", params(CatalogQuery), responses((status = 200)))]
+pub async fn public_catalog(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CatalogQuery>,
+) -> ApiResult<Json<Value>> {
     let groups: Vec<_> = catalog::groups(&s.pool)
         .await?
         .into_iter()
@@ -72,7 +96,19 @@ pub async fn public_catalog(State(s): State<AppState>) -> ApiResult<Json<Value>>
     for p in &mut products {
         p.product.module_config = json!({}); // provisioning config is internal
     }
-    let v = json!({ "groups": groups, "products": products });
+    let mut v = json!({ "groups": groups, "products": products });
+    let cookie = crate::extract::cookie(&headers, CURRENCY_COOKIE);
+    let pick = q.currency.as_ref().map(|c| c.to_ascii_uppercase());
+    // Only rewrite prices when the visitor (or query) asked for a currency.
+    if pick.is_some() || cookie.is_some() {
+        let rates = cur::list(&s.pool).await?;
+        if let Some(target) = cur::prefer(&rates, pick.as_deref(), cookie.as_deref()) {
+            if let Some(default) = rates.iter().find(|c| c.is_default) {
+                fill_converted_prices(&mut v, default, target);
+                v["display_currency"] = json!(target.code);
+            }
+        }
+    }
     if !crate::addon_filters::has(&s, "catalog.public") {
         return Ok(Json(v));
     }
@@ -82,14 +118,167 @@ pub async fn public_catalog(State(s): State<AppState>) -> ApiResult<Json<Value>>
 }
 
 #[utoipa::path(get, path = "/api/v1/currencies", responses((status = 200)))]
-pub async fn list_currencies(State(s): State<AppState>) -> ApiResult<Json<Value>> {
-    let c: Vec<_> = pelty_database::currencies::list(&s.pool)
+pub async fn list_currencies(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let all = cur::list(&s.pool).await?;
+    let enabled: Vec<_> = all.into_iter().filter(|c| c.enabled).collect();
+    let cookie = crate::extract::cookie(&headers, CURRENCY_COOKIE);
+    let preferred = cur::prefer(&enabled, None, cookie.as_deref()).map(|c| c.code.clone());
+    let c: Vec<_> = enabled
+        .iter()
+        .map(|c| {
+            json!({
+                "code": c.code,
+                "exponent": c.exponent,
+                "rate": c.rate.to_string(),
+                "is_default": c.is_default,
+                "prefix": c.prefix,
+                "suffix": c.suffix,
+                "decimal_sep": c.decimal_sep,
+                "thousands_sep": c.thousands_sep,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": c, "preferred": preferred })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CurrencyPreference {
+    pub code: String,
+}
+
+/// Persist the storefront/client display currency for a year (`pelty_currency`).
+#[utoipa::path(put, path = "/api/v1/currencies/preference", request_body = CurrencyPreference, responses((status = 200), (status = 422)))]
+pub async fn set_currency_preference(
+    State(s): State<AppState>,
+    Json(b): Json<CurrencyPreference>,
+) -> ApiResult<Response> {
+    let code = b.code.trim().to_ascii_uppercase();
+    if !cur::valid_code(&code) {
+        return Err(AppError::Validation("error.invalid_currency").into());
+    }
+    let enabled = cur::list(&s.pool)
         .await?
         .into_iter()
         .filter(|c| c.enabled)
-        .map(|c| json!({ "code": c.code, "exponent": c.exponent, "rate": c.rate.to_string(), "is_default": c.is_default, "prefix": c.prefix, "suffix": c.suffix }))
-        .collect();
-    Ok(Json(json!({ "items": c })))
+        .collect::<Vec<_>>();
+    // Must match an enabled currency exactly — do not fall back to the default.
+    if !enabled.iter().any(|c| c.code == code) {
+        return Err(AppError::Validation("error.invalid_currency").into());
+    }
+    let mut res = Json(json!({ "code": code })).into_response();
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        crate::routes::auth::cookie_header(&s, CURRENCY_COOKIE, &code, CURRENCY_MAX_AGE, false),
+    );
+    Ok(res)
+}
+
+/// Inject rate-converted prices for cycles that only exist in the default
+/// currency. Existing target-currency rows win; converted rows are flagged.
+fn fill_converted_prices(v: &mut Value, default: &cur::Currency, target: &cur::Currency) {
+    let Some(products) = v.get_mut("products").and_then(|p| p.as_array_mut()) else {
+        return;
+    };
+    for p in products {
+        let Some(raw) = p.get("prices").and_then(|x| x.as_array()) else {
+            continue;
+        };
+        let prices: Vec<DisplayPrice> = raw
+            .iter()
+            .filter_map(|row| {
+                Some(DisplayPrice {
+                    currency: row.get("currency")?.as_str()?.into(),
+                    cycle: row.get("cycle")?.as_str()?.into(),
+                    amount: row.get("amount")?.as_str()?.parse().ok()?,
+                    setup_fee: row
+                        .get("setup_fee")
+                        .and_then(|x| x.as_str())
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or_default(),
+                    converted: false,
+                })
+            })
+            .collect();
+        let filled = cur::display_prices(&prices, default, target);
+        // Keep non-target rows (other currencies) plus display rows for target.
+        let mut kept: Vec<Value> = raw
+            .iter()
+            .filter(|row| {
+                row.get("currency")
+                    .and_then(|c| c.as_str())
+                    .is_some_and(|c| !c.eq_ignore_ascii_case(&target.code))
+            })
+            .cloned()
+            .collect();
+        for d in filled {
+            let mut row = json!({
+                "currency": d.currency,
+                "cycle": d.cycle,
+                "amount": d.amount.to_string(),
+                "setup_fee": d.setup_fee.to_string(),
+            });
+            if let Some(pid) = p.get("id").cloned() {
+                row["product_id"] = pid;
+            }
+            if d.converted {
+                row["converted"] = json!(true);
+            }
+            kept.push(row);
+        }
+        p["prices"] = Value::Array(kept);
+
+        // Config option choice prices follow the same display fill.
+        if let Some(options) = p.get_mut("options").and_then(|o| o.as_array_mut()) {
+            for opt in options {
+                let Some(choices) = opt.get_mut("choices").and_then(|c| c.as_array_mut()) else {
+                    continue;
+                };
+                for ch in choices {
+                    let Some(raw) = ch.get("prices").and_then(|x| x.as_array()) else {
+                        continue;
+                    };
+                    let prices: Vec<DisplayPrice> = raw
+                        .iter()
+                        .filter_map(|row| {
+                            Some(DisplayPrice {
+                                currency: row.get("currency")?.as_str()?.into(),
+                                cycle: row.get("cycle")?.as_str()?.into(),
+                                amount: row.get("amount")?.as_str()?.parse().ok()?,
+                                setup_fee: Decimal::ZERO,
+                                converted: false,
+                            })
+                        })
+                        .collect();
+                    let filled = cur::display_prices(&prices, default, target);
+                    let mut kept: Vec<Value> = raw
+                        .iter()
+                        .filter(|row| {
+                            row.get("currency")
+                                .and_then(|c| c.as_str())
+                                .is_some_and(|c| !c.eq_ignore_ascii_case(&target.code))
+                        })
+                        .cloned()
+                        .collect();
+                    for d in filled {
+                        let mut row = json!({
+                            "currency": d.currency,
+                            "cycle": d.cycle,
+                            "amount": d.amount.to_string(),
+                        });
+                        if d.converted {
+                            row["converted"] = json!(true);
+                        }
+                        kept.push(row);
+                    }
+                    ch["prices"] = Value::Array(kept);
+                }
+            }
+        }
+    }
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/catalog/groups", responses((status = 200), (status = 403)))]
@@ -240,6 +429,43 @@ pub async fn add_option(
     )
     .await?;
     Ok(Json(json!({ "id": oid })))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OptionOrder {
+    pub ids: Vec<Uuid>,
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/options/order", request_body = OptionOrder, responses((status = 200), (status = 422)))]
+pub async fn reorder_options(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::CatalogManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OptionOrder>,
+) -> ApiResult<Json<Value>> {
+    catalog::reorder_options(&s.pool, id, &b.ids).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/catalog/products/{id}/options/{option}", request_body = OptionInput, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn update_option(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::CatalogManage>,
+    Path((id, option)): Path<(Uuid, Uuid)>,
+    Json(b): Json<OptionInput>,
+) -> ApiResult<Json<Value>> {
+    catalog::update_option(&s.pool, id, option, &b).await?;
+    pelty_database::audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "catalog.option_updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "option": option }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Addons and customer-visible custom fields offered for one product.
@@ -553,3 +779,32 @@ pub async fn delete_option(
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+use axum::extract::{Path, State};
+use pelty_database::audit;
+use pelty_database::catalog::{self, OptionInput, Price, ProductInput, StockAlertSettings};
+            axum::routing::delete(delete_option),
+            "/admin/settings/stock-alerts",
+            get(stock_alerts_get).put(stock_alerts_put),
+#[utoipa::path(get, path = "/api/v1/catalog", responses((status = 200)))]
+pub async fn public_catalog(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    let v = json!({ "groups": groups, "products": products });
+pub async fn list_currencies(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    let c: Vec<_> = pelty_database::currencies::list(&s.pool)
+        .map(|c| json!({ "code": c.code, "exponent": c.exponent, "rate": c.rate.to_string(), "is_default": c.is_default, "prefix": c.prefix, "suffix": c.suffix }))
+    Ok(Json(json!({ "items": c })))
+#[utoipa::path(get, path = "/api/v1/admin/settings/stock-alerts", responses((status = 200), (status = 403)))]
+pub async fn stock_alerts_get(
+    _p: RequirePermission<perms::SettingsManage>,
+) -> ApiResult<Json<StockAlertSettings>> {
+    Ok(Json(catalog::stock_alert_settings(&s.pool).await?))
+#[utoipa::path(put, path = "/api/v1/admin/settings/stock-alerts", request_body = StockAlertSettings, responses((status = 200), (status = 422)))]
+pub async fn stock_alerts_put(
+    RequirePermission(u, _): RequirePermission<perms::SettingsManage>,
+    Json(b): Json<StockAlertSettings>,
+) -> ApiResult<Json<StockAlertSettings>> {
+    let v = catalog::set_stock_alert_settings(&s.pool, b).await?;
+    audit::record(
+        "settings.stock_alerts",
+        None,
+        json!(v),
+    Ok(Json(v))

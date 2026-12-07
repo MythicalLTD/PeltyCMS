@@ -1,6 +1,6 @@
-[submodule "extensions/addons/stripe"]
-	path = extensions/addons/stripe
-	url = https://github.com/PeltyCMS/addon-gateway-stripe.git
+[submodule "extensions/addons/adyen"]
+	path = extensions/addons/adyen
+	url = https://github.com/PeltyCMS/addon-gateway-adyen.git
 	branch = main
 [submodule "extensions/addons/captcha-hcaptcha"]
 	path = extensions/addons/captcha-hcaptcha
@@ -34,6 +34,14 @@
 	path = extensions/addons/mollie
 	url = https://github.com/PeltyCMS/addon-gateway-mollie.git
 	branch = main
+[submodule "extensions/addons/paddle"]
+	path = extensions/addons/paddle
+	url = https://github.com/PeltyCMS/addon-gateway-paddle.git
+	branch = main
+[submodule "extensions/addons/paypal"]
+	path = extensions/addons/paypal
+	url = https://github.com/PeltyCMS/addon-gateway-paypal.git
+	branch = main
 [submodule "extensions/addons/prov-amp"]
 	path = extensions/addons/prov-amp
 	url = https://github.com/PeltyCMS/addon-provisioning-amp.git
@@ -45,10 +53,6 @@
 [submodule "extensions/addons/prov-cpanel"]
 	path = extensions/addons/prov-cpanel
 	url = https://github.com/PeltyCMS/addon-provisioning-cpanel.git
-	branch = main
-[submodule "extensions/addons/prov-cyberpanel"]
-	path = extensions/addons/prov-cyberpanel
-	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
 	branch = main
 [submodule "extensions/addons/prov-digitalocean"]
 	path = extensions/addons/prov-digitalocean
@@ -86,21 +90,17 @@
 	path = extensions/addons/prov-ispconfig
 	url = https://github.com/PeltyCMS/addon-provisioning-ispconfig.git
 	branch = main
-[submodule "extensions/addons/prov-licensing"]
-	path = extensions/addons/prov-licensing
-	url = https://github.com/PeltyCMS/addon-provisioning-licensing.git
-	branch = main
 [submodule "extensions/addons/prov-linode"]
 	path = extensions/addons/prov-linode
 	url = https://github.com/PeltyCMS/addon-provisioning-linode.git
 	branch = main
+[submodule "extensions/addons/prov-openstack"]
+	path = extensions/addons/prov-openstack
+	url = https://github.com/PeltyCMS/addon-provisioning-openstack.git
+	branch = main
 [submodule "extensions/addons/prov-pelican"]
 	path = extensions/addons/prov-pelican
 	url = https://github.com/PeltyCMS/addon-provisioning-pelican.git
-	branch = main
-[submodule "extensions/addons/prov-plesk"]
-	path = extensions/addons/prov-plesk
-	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
 	branch = main
 [submodule "extensions/addons/prov-proxmox"]
 	path = extensions/addons/prov-proxmox
@@ -113,10 +113,6 @@
 [submodule "extensions/addons/prov-solusvm"]
 	path = extensions/addons/prov-solusvm
 	url = https://github.com/PeltyCMS/addon-provisioning-solusvm.git
-	branch = main
-[submodule "extensions/addons/prov-ssl-reseller"]
-	path = extensions/addons/prov-ssl-reseller
-	url = https://github.com/PeltyCMS/addon-provisioning-ssl-reseller.git
 	branch = main
 [submodule "extensions/addons/prov-virtfusion"]
 	path = extensions/addons/prov-virtfusion
@@ -138,10 +134,6 @@
 	path = extensions/addons/razorpay
 	url = https://github.com/PeltyCMS/addon-gateway-razorpay.git
 	branch = main
-[submodule "extensions/addons/reg-centralnic"]
-	path = extensions/addons/reg-centralnic
-	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
-	branch = main
 [submodule "extensions/addons/reg-enom"]
 	path = extensions/addons/reg-enom
 	url = https://github.com/PeltyCMS/addon-registrar-enom.git
@@ -157,10 +149,6 @@
 [submodule "extensions/addons/reg-namecheap"]
 	path = extensions/addons/reg-namecheap
 	url = https://github.com/PeltyCMS/addon-registrar-namecheap.git
-	branch = main
-[submodule "extensions/addons/reg-opensrs"]
-	path = extensions/addons/reg-opensrs
-	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
 	branch = main
 [submodule "extensions/addons/reg-resellerclub"]
 	path = extensions/addons/reg-resellerclub
@@ -198,6 +186,10 @@
 	path = extensions/addons/gocardless
 	url = https://github.com/PeltyCMS/addon-gateway-gocardless.git
 	branch = main
+[submodule "extensions/addons/google-analytics"]
+	path = extensions/addons/google-analytics
+	url = https://github.com/PeltyCMS/addon-integration-google-analytics.git
+	branch = main
 [submodule "extensions/addons/netopia"]
 	path = extensions/addons/netopia
 	url = https://github.com/PeltyCMS/addon-gateway-netopia.git
@@ -213,4 +205,32 @@
 [submodule "extensions/addons/reg-cloudflare"]
 	path = extensions/addons/reg-cloudflare
 	url = https://github.com/PeltyCMS/addon-registrar-cloudflare.git
+	branch = main
+[submodule "extensions/addons/stripe"]
+	path = extensions/addons/stripe
+	url = https://github.com/PeltyCMS/addon-gateway-stripe.git
+	branch = main
+[submodule "extensions/addons/reg-centralnic"]
+	path = extensions/addons/reg-centralnic
+	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
+	branch = main
+[submodule "extensions/addons/reg-opensrs"]
+	path = extensions/addons/reg-opensrs
+	url = https://github.com/PeltyCMS/addon-registrar-opensrs.git
+	branch = main
+[submodule "extensions/addons/prov-cyberpanel"]
+	path = extensions/addons/prov-cyberpanel
+	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
+	branch = main
+[submodule "extensions/addons/prov-plesk"]
+	path = extensions/addons/prov-plesk
+	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
+	branch = main
+[submodule "extensions/addons/prov-licensing"]
+	path = extensions/addons/prov-licensing
+	url = https://github.com/PeltyCMS/addon-provisioning-licensing.git
+	branch = main
+[submodule "extensions/addons/prov-ssl-reseller"]
+	path = extensions/addons/prov-ssl-reseller
+	url = https://github.com/PeltyCMS/addon-provisioning-ssl-reseller.git
 	branch = main

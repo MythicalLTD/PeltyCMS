@@ -345,6 +345,7 @@ pub async fn create_listing(
             module_config: None,
             sort_order: None,
             image_url: Some(b.image_url.clone()),
+            featured: None,
         },
     )
     .await?;

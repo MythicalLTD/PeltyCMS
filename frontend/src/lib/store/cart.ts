@@ -28,3 +28,46 @@ export function crossSells(recs: Recommendations | undefined, cart: CartLine[], 
   const inCart = new Set(cart.map((c) => c.product_id));
   return (recs?.cross_sell ?? []).filter((id) => !inCart.has(id) && id !== current).slice(0, n);
 }
+
+/** Reorder a recommendation id list (admin picker up/down). */
+export function moveRec(ids: string[], index: number, delta: number): string[] {
+  const j = index + delta;
+  if (j < 0 || j >= ids.length) return ids;
+  const out = ids.slice();
+  const a = out[index]!;
+  out[index] = out[j]!;
+  out[j] = a;
+  return out;
+}
+
+/**
+ * Product ids to ask the catalog recommendations endpoint for: the product
+ * being configured (first, for upsells) plus every cart line.
+ */
+export function recommendationSources(cart: CartLine[], current: string | null): string[] {
+  const out: string[] = [];
+  if (current) out.push(current);
+  for (const line of cart) {
+    if (!out.includes(line.product_id)) out.push(line.product_id);
+  }
+  return out;
+}
+/** Reorder a recommendation id list (admin picker up/down). */
+export function moveRec(ids: string[], index: number, delta: number): string[] {
+  const j = index + delta;
+  if (j < 0 || j >= ids.length) return ids;
+  const out = ids.slice();
+  const a = out[index]!;
+  out[index] = out[j]!;
+  out[j] = a;
+ * Merge cross-sells from several products (store cart / multi-line order form).
+ * First-seen order wins; `exclude` skips cart lines and the product being viewed.
+export function mergeCrossSells(lists: Recommendations[], exclude: Iterable<string>, n = 3): string[] {
+  const skip = new Set(exclude);
+  for (const r of lists) {
+    for (const id of r.cross_sell) {
+      if (skip.has(id)) continue;
+      skip.add(id);
+      out.push(id);
+      if (out.length >= n) return out;
+    }

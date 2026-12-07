@@ -80,8 +80,8 @@ export function MessageCreator({ productId, product, creator }: { productId: str
 /** "Frequently bought together": creator bundles that include this listing. */
 export function BundleOffers({ bundles }: { bundles: CreatorBundle[] }) {
   const { t, tCode, lang } = useI18n();
-  const { data } = useCatalog();
   const { currency } = useStoreCurrency();
+  const { data } = useCatalog(currency);
   const { view, save } = useStoreCart();
   const nav = useNavigate();
   const own = useBundleOwnership();
