@@ -337,6 +337,42 @@ async fn approval_rules_bulk_invoices_mass_pay_and_due_reminders() {
         "{:?}",
         r.body
     );
+    let voided = call(
+        &app,
+        "POST",
+        "/api/v1/admin/invoices/bulk",
+        Some(json!({"ids": [inv3], "action": "remind"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(voided.body["results"][0]["ok"], false);
+    assert_eq!(
+        voided.body["results"][0]["error"],
+        "error.invoice_not_unpaid"
+    );
+    pelty_database::raw_execute(
+        &st.pool,
+        &format!("UPDATE invoices SET due_at = now() - interval '3 days' WHERE id = '{inv4}'"),
+    )
+    .await
+    .unwrap();
+    let overdue = call(
+        &app,
+        "POST",
+        "/api/v1/admin/invoices/bulk",
+        Some(json!({"ids": [inv4], "action": "remind"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(overdue.body["ok"], 1, "{:?}", overdue.body);
+    assert!(
+        overdue.body["results"][0]["result"]["days_left"]
+            .as_i64()
+            .unwrap()
+            < 0,
+        "{:?}",
+        overdue.body
+    );
     call(
         &app,
         "PUT",
