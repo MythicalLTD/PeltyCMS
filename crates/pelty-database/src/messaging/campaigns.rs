@@ -99,11 +99,7 @@ const STATUSES: [&str; 3] = ["active", "inactive", "closed"];
 
 /// Validate segment filters (statuses, country code). Used by preview + create/update.
 pub fn check_segment(seg: &Segment) -> AppResult<()> {
-    if seg
-        .statuses
-        .iter()
-        .any(|s| !STATUSES.contains(&s.as_str()))
-    {
+    if seg.statuses.iter().any(|s| !STATUSES.contains(&s.as_str())) {
         return Err(AppError::Validation("error.invalid_segment"));
     }
     if seg
