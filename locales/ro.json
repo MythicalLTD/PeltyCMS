@@ -6530,5 +6530,8 @@
   "error.email_template": "Acel șablon de e-mail nu poate fi trimis în acest fel.",
   "error.email_template_disabled": "Acel șablon de e-mail este dezactivat.",
   "mass.cancel_end_of_period": "Anulare la sfârșitul perioadei de facturare",
-  "mass.reason": "Motiv (opțional)"
+  "mass.reason": "Motiv (opțional)",
+  "support.canned_category": "Categorie",
+  "tickets.canned_general": "General",
+  "tickets.merge_confirm": "Îmbinați acest tichet în tichetul {number} ({subject})? Mesajele se mută la tichetul țintă și acest tichet se închide."
 }
