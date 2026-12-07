@@ -11,7 +11,7 @@ vi.mock("@/lib/i18n", () => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useMutation: () => ({ isPending: false, mutate: vi.fn() }),
+  useMutation: () => ({ isPending: false, mutate: vi.fn<() => void>() }),
 }));
 
 afterEach(() => cleanup());
