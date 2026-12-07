@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import {
   CaretDownIcon, CoinsIcon, CopyIcon, FileCodeIcon, FilePdfIcon, GitMergeIcon, NoteIcon,
-  NotePencilIcon, ReceiptIcon, ScissorsIcon,
+  NotePencilIcon, PaperPlaneTiltIcon, ReceiptIcon, ScissorsIcon,
 } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmAction } from "@/components/ConfirmAction";
@@ -64,7 +64,7 @@ export function InvoiceActions({
   pending: boolean;
   onRun: (path: string, body?: unknown) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t, tCode, lang } = useI18n();
   const nav = useNavigate();
   const qc = useQueryClient();
   const err = useErr();
@@ -91,8 +91,14 @@ export function InvoiceActions({
   const canDebit = inv.kind === "invoice" && (inv.status === "unpaid" || inv.status === "paid");
   const canVoid = inv.status === "unpaid" && Number(inv.amount_paid) === 0;
   const canCreditNote = inv.status === "paid" && inv.kind === "invoice";
+  const canResendPayment = inv.status === "paid" && inv.kind === "invoice";
   const canApplyCredit = inv.status === "unpaid";
-  const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote);
+  const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote || canResendPayment);
+  const resendPayment = useMutation({
+    mutationFn: () => api<{ ok: boolean }>(`/admin/invoices/${inv.id}/resend-payment-confirmation`, { method: "POST" }),
+    onSuccess: () => toast.success(t("invoice_ops.payment_confirmation_sent")),
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -174,6 +180,11 @@ export function InvoiceActions({
             {canCreditNote && (
               <DropdownMenuItem disabled={pending} onSelect={() => onRun(`/admin/invoices/${inv.id}/credit-note`)}>
                 {t("billing.credit_note")}
+              </DropdownMenuItem>
+            )}
+            {canResendPayment && (
+              <DropdownMenuItem disabled={pending || resendPayment.isPending} onSelect={() => resendPayment.mutate()}>
+                <MenuLabel icon={<PaperPlaneTiltIcon aria-hidden />}>{t("invoice_ops.resend_payment_confirmation")}</MenuLabel>
               </DropdownMenuItem>
             )}
             {canVoid && (

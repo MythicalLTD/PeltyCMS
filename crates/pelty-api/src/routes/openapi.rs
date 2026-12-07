@@ -272,6 +272,7 @@ use utoipa::OpenApi;
         super::einvoice::get_settings,
         super::einvoice::put_settings,
         super::billing::admin_record_payment,
+        super::billing::admin_resend_payment_confirmation,
         super::billing::admin_services,
         super::billing::admin_service,
         super::billing::admin_service_action,

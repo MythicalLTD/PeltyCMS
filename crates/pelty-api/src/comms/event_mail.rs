@@ -36,6 +36,20 @@ pub async fn on_event(s: &AppState, e: &DomainEvent) {
     }
 }
 
+/// Queue the customer payment confirmation (WHMCS "Invoice Payment Confirmation").
+/// Used by `invoice.paid` and admin resend.
+pub async fn send_payment_confirmation(
+    s: &AppState,
+    invoice_id: Uuid,
+) -> pelty_core::AppResult<()> {
+    send(
+        s,
+        "invoice_payment_confirmation",
+        &serde_json::json!({ "invoice_id": invoice_id }),
+    )
+    .await
+}
+
 async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
     let base = &s.cfg.public_url;
     let pool = &s.pool;
@@ -77,7 +91,33 @@ async fn send(s: &AppState, tpl: &str, p: &Value) -> pelty_core::AppResult<()> {
                 c
             })
         }
-        "invoice_created" | "invoice_payment_confirmation" | "invoice_refund_confirmation" => {
+        "invoice_payment_confirmation" => {
+            let Some(iid) = id(p, "invoice_id") else {
+                return Ok(());
+            };
+            let r = q::invoice_receipt(pool, iid).await?;
+            match r {
+                Some((c, n, total, paid, due, inv_date, paid_date, method, txn)) => {
+                    extra = vec![
+                        (
+                            "invoice_number".into(),
+                            pelty_database::invoices::display_number(n, iid),
+                        ),
+                        ("invoice_date".into(), inv_date.unwrap_or_default()),
+                        ("date_paid".into(), paid_date.unwrap_or_default()),
+                        ("amount_paid".into(), money(&paid)),
+                        ("payment_method".into(), method),
+                        ("transaction_id".into(), txn),
+                        ("total".into(), money(&total)),
+                        ("amount_due".into(), money(&due)),
+                        ("link".into(), format!("{base}/client/invoices/{iid}")),
+                    ];
+                    Some(c)
+                }
+                None => None,
+            }
+        }
+        "invoice_created" | "invoice_refund_confirmation" => {
             let Some(iid) = id(p, "invoice_id") else {
                 return Ok(());
             };
@@ -176,5 +216,20 @@ mod tests {
         ] {
             assert!(pelty_notifications::template::def(template_for(e).unwrap()).is_some());
         }
+        let d = pelty_notifications::template::def("invoice_payment_confirmation").unwrap();
+        for v in [
+            "amount_paid",
+            "payment_method",
+            "transaction_id",
+            "date_paid",
+            "invoice_date",
+            "amount_due",
+        ] {
+            assert!(d.vars.contains(&v), "missing {v}");
+        }
+        assert_eq!(
+            pelty_notifications::template::category("invoice_payment_confirmation"),
+            "invoice"
+        );
     }
 }

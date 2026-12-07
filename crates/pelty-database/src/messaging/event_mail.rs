@@ -35,6 +35,55 @@ pub async fn invoice(
         .bind(id).fetch_optional(pool).await.map_err(db_err)
 }
 
+/// Receipt fields for `invoice_payment_confirmation` (WHMCS payment confirmation merge fields).
+///
+/// Returns `(customer, number, total, amount_paid, amount_due, invoice_date, date_paid,
+/// payment_method, transaction_id)` with money columns as `"amount currency"`.
+/// `amount_paid` / payment method / transaction id come from the latest applied payment when
+/// present; otherwise they fall back to the invoice totals / empty strings.
+pub async fn invoice_receipt(
+    pool: &PgPool,
+    id: Uuid,
+) -> AppResult<
+    Option<(
+        Uuid,
+        Option<String>,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+    )>,
+> {
+    sqlx::query_as(
+        "SELECT i.customer_id, i.number,
+                i.total::text || ' ' || i.currency,
+                COALESCE(p.amount::text || ' ' || p.currency, i.amount_paid::text || ' ' || i.currency),
+                GREATEST(i.total - i.amount_paid, 0)::text || ' ' || i.currency,
+                to_char(i.issued_at, 'YYYY-MM-DD'),
+                to_char(COALESCE(i.paid_at, p.applied_at), 'YYYY-MM-DD'),
+                COALESCE(p.gateway, ''),
+                COALESCE(p.provider_ref, '')
+         FROM invoices i
+         LEFT JOIN LATERAL (
+             SELECT gateway, provider_ref, amount, currency, applied_at
+             FROM payments
+             WHERE invoice_id = i.id
+               AND status IN ('succeeded', 'refunded')
+               AND applied_at IS NOT NULL
+             ORDER BY applied_at DESC, created_at DESC
+             LIMIT 1
+         ) p ON true
+         WHERE i.id = $1 AND i.kind = 'invoice'",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
 /// (customer, number, subject)
 pub async fn ticket(pool: &PgPool, id: Uuid) -> AppResult<Option<(Uuid, i64, String)>> {
     sqlx::query_as("SELECT customer_id, number, subject FROM tickets WHERE id = $1")
