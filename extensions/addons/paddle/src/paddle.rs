@@ -157,14 +157,21 @@ impl PaymentGateway for PaddleGateway {
             "transaction.payment_failed" | "transaction.canceled" => {
                 (WebhookKind::PaymentFailed, obj_str(&v, "data.id"))
             }
-            "adjustment.updated"
-                if obj_str(&v, "data.status").as_deref() == Some("approved")
-                    && obj_str(&v, "data.type").as_deref() == Some("full") =>
-            {
-                (WebhookKind::Refunded, obj_str(&v, "data.transaction_id"))
-            }
-            "adjustment.created" if obj_str(&v, "data.action").as_deref() == Some("chargeback") => {
-                (WebhookKind::Disputed, obj_str(&v, "data.transaction_id"))
+            // Refunds post as adjustments (often type=partial); chargebacks stay Disputed.
+            "adjustment.updated" | "adjustment.created" => {
+                let action = obj_str(&v, "data.action");
+                let status = obj_str(&v, "data.status");
+                let adj_type = obj_str(&v, "data.type");
+                if action.as_deref() == Some("chargeback") {
+                    (WebhookKind::Disputed, obj_str(&v, "data.transaction_id"))
+                } else if status.as_deref() == Some("approved")
+                    && (action.as_deref() == Some("refund")
+                        || matches!(adj_type.as_deref(), Some("full") | Some("partial")))
+                {
+                    (WebhookKind::Refunded, obj_str(&v, "data.transaction_id"))
+                } else {
+                    (WebhookKind::Ignored, obj_str(&v, "data.id"))
+                }
             }
             _ => (WebhookKind::Ignored, obj_str(&v, "data.id")),
         };
@@ -294,6 +301,55 @@ mod tests {
                 v["items"][0]["amount"].as_str()
             ),
             (Some("txnitm_1"), Some("100"))
+        );
+    }
+
+    #[tokio::test]
+    async fn partial_refund_webhook_closes_ledger() {
+        let t = MockTransport::new();
+        let gw = factory(&cfg(
+            "paddle",
+            serde_json::json!({}),
+            &[("api_key", "pdl"), ("webhook_secret", "pdl_ntfset")],
+            &t,
+        ))
+        .unwrap();
+
+        // refund() always posts type=partial; adjustment.updated must map to Refunded.
+        let body = r#"{"event_id":"evt_rf","event_type":"adjustment.updated","data":{"id":"adj_p1","status":"approved","type":"partial","action":"refund","transaction_id":"txn_1","custom_data":{"pelty_payment_id":"p1"}}}"#;
+        // python3: hmac.new(b"pdl_ntfset", b"1700000000:"+body, sha256).hexdigest()
+        let sig = "2b8b7f35d47ceb661a603939b47927229b31bfefa9ed3c1f0ec469877172a2e0";
+        let h = hdrs(&[("paddle-signature", &format!("ts=1700000000;h1={sig}"))]);
+        let e = gw
+            .parse_webhook(&h, body.as_bytes(), 1_700_000_010)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref(), e.payment_id.as_deref()),
+            (WebhookKind::Refunded, Some("txn_1"), Some("p1"))
+        );
+
+        // adjustment.created + approved partial refund also closes the ledger.
+        let created = r#"{"event_id":"evt_created","event_type":"adjustment.created","data":{"id":"adj_c1","status":"approved","type":"partial","action":"refund","transaction_id":"txn_3"}}"#;
+        let sig = "b060f6af62b57d7d60b49105078cb4ccd8909ef678be91fa59ee42c5dca808a5";
+        let h = hdrs(&[("paddle-signature", &format!("ts=1700000000;h1={sig}"))]);
+        let e = gw
+            .parse_webhook(&h, created.as_bytes(), 1_700_000_010)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::Refunded, Some("txn_3"))
+        );
+
+        // Chargebacks remain Disputed.
+        let chargeback = r#"{"event_id":"evt_cb","event_type":"adjustment.created","data":{"id":"adj_cb","action":"chargeback","transaction_id":"txn_1"}}"#;
+        let sig = "828cb8d02449b6673ade16b0ad1bed840e5119587b7c6de2ef69d22a4e1ea913";
+        let h = hdrs(&[("paddle-signature", &format!("ts=1700000000;h1={sig}"))]);
+        let e = gw
+            .parse_webhook(&h, chargeback.as_bytes(), 1_700_000_010)
+            .unwrap();
+        assert_eq!(
+            (e.kind, e.provider_ref.as_deref()),
+            (WebhookKind::Disputed, Some("txn_1"))
         );
     }
 }

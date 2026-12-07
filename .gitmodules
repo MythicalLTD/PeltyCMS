@@ -134,10 +134,6 @@
 	path = extensions/addons/prov-webhook
 	url = https://github.com/PeltyCMS/addon-provisioning-webhook.git
 	branch = main
-[submodule "extensions/addons/razorpay"]
-	path = extensions/addons/razorpay
-	url = https://github.com/PeltyCMS/addon-gateway-razorpay.git
-	branch = main
 [submodule "extensions/addons/reg-centralnic"]
 	path = extensions/addons/reg-centralnic
 	url = https://github.com/PeltyCMS/addon-registrar-centralnic.git
