@@ -99,6 +99,17 @@ pub fn fetch(
     Ok((r.status, r.body, r.headers))
 }
 
+/// Status + body only (drops response headers). For addons that predate header support.
+pub fn fetch_body(
+    method: &str,
+    url: &str,
+    headers: Vec<(String, String)>,
+    body: String,
+) -> Result<(u16, String), String> {
+    let (status, body, _) = fetch(method, url, headers, body)?;
+    Ok((status, body))
+}
+
 /// Result of emitting an addon event.
 #[derive(Debug, Clone)]
 pub struct Emitted {

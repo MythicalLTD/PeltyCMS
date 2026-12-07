@@ -129,6 +129,15 @@ fn ack(gw: &str, v: Value) -> Response {
 
 /// Apply a verified event to payments/invoices. Returns rows updated.
 pub async fn apply_event(s: &AppState, gw: &str, ev: &WebhookEvent) -> ApiResult<u64> {
+    // Stripe (and similar) refund object webhooks carry `re_*`; settle the
+    // refunds ledger without flipping the payment on partial amounts.
+    if ev.kind == WebhookKind::Refunded {
+        if let Some(r) = ev.provider_ref.as_deref().filter(|r| r.starts_with("re_")) {
+            let settled =
+                pelty_database::refunds::complete_pending_by_provider_ref(&s.pool, gw, r).await?;
+            return Ok(u64::from(settled.is_some()));
+        }
+    }
     let status = match ev.kind {
         WebhookKind::PaymentSucceeded => Some("succeeded"),
         WebhookKind::PaymentFailed => Some("failed"),
