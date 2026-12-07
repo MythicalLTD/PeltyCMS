@@ -9,7 +9,7 @@ Set TLD prices in Admin → Domains (the setup checklist asks for at least one T
 - `domains.process` (every 5 minutes) sends pending registrations and transfers to the registrar.
 - `domains.daily` handles renewals and expiry.
 
-Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).
+Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)). Staff can also reveal the EPP / transfer code on a domain (domain must be unlocked; the code is emailed to the client by default, same as WHMCS `DomainRequestEPPCode`).
 
 ## Registrars
 

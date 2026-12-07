@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ArrowLeftIcon, CopyIcon, GlobeIcon, KeyIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { toast } from "sonner";
+import { ArrowLeftIcon, GlobeIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +22,7 @@ import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { DnsEditor } from "@/components/domains/DnsEditor";
+import { EppCodeReveal } from "@/components/domains/EppCodeReveal";
 import { effectivePricing, missingFields, orderTotal, RENEWABLE, parseNameservers, statusVariant, yearsRange, type CheckResult, type Contact, type Domain, type DomainDetail, type Tld, type TldField } from "@/lib/store/domains";
 import { Captcha } from "@/components/Captcha";
 import { RegistrantAlert } from "@/components/domains/RegistrantVerification";
@@ -218,8 +218,6 @@ export function ClientDomainPage() {
   const saveNs = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/nameservers`, { method: "PUT", body: { nameservers: parseNameservers(ns ?? "") } }), onSuccess: (r) => { done(r); setNs(null); }, onError: onErr });
   const saveContact = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact`, { method: "PUT", body: { contact, privacy } }), onSuccess: (r) => { done(r); setContact(null); setPrivacy(null); }, onError: onErr });
   const autoRenew = useMutation({ mutationFn: (v: boolean) => api<DomainDetail>(`/client/domains/${id}/auto-renew`, { method: "PUT", body: { auto_renew: v } }), onSuccess: done, onError: onErr });
-  const [epp, setEpp] = useState<string | null>(null);
-  const reveal = useMutation({ mutationFn: () => api<{ code: string }>(`/client/domains/${id}/epp`, { method: "POST" }), onSuccess: (r) => { setEpp(r.code); setError(null); }, onError: onErr });
   const addons = useMutation({ mutationFn: (body: Record<string, boolean>) => api<DomainDetail>(`/client/domains/${id}/addons`, { method: "PUT", body }), onSuccess: (r) => { done(r); qc.invalidateQueries({ queryKey: ["dns"] }); }, onError: onErr });
   const renew = useMutation({ mutationFn: () => api<{ invoice_id: string }>(`/client/domains/${id}/renew`, { method: "POST", body: { years: 1 } }), onSuccess: (r) => nav(`/invoices/${r.invoice_id}`), onError: onErr });
   if (!data) return <PageSkeleton />;
@@ -243,21 +241,7 @@ export function ClientDomainPage() {
             {d.status === "grace" && <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>}
             {d.status === "redemption" && <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>}
             {RENEWABLE.includes(d.status) && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
-            {d.status === "active" && (
-              <div className="grid gap-2 border-t pt-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-muted-foreground"><KeyIcon aria-hidden />{t("domains.epp_code")}</span>
-                  {!epp && <Button size="sm" variant="outline" disabled={reveal.isPending} onClick={() => reveal.mutate()}>{t("domains.epp_reveal")}</Button>}
-                </div>
-                {epp && (
-                  <div className="flex items-center gap-2">
-                    <Input readOnly value={epp} className="font-mono" aria-label={t("domains.epp_code")} onFocus={(e) => e.currentTarget.select()} />
-                    <Button size="icon" variant="outline" aria-label={t("domains.epp_copy")} onClick={() => { void navigator.clipboard?.writeText(epp); toast.success(t("domains.epp_copied")); }}><CopyIcon aria-hidden /></Button>
-                  </div>
-                )}
-                <p className="text-xs text-muted-foreground">{t("domains.epp_hint")}</p>
-              </div>
-            )}
+            {d.status === "active" && <EppCodeReveal endpoint={`/client/domains/${id}/epp`} locked={!!d.registrar_lock} />}
           </CardContent>
         </Card></Replaceable>
         <Replaceable section="nameservers" ctx={{ domain_id: d.id, status: d.status }}><Card>

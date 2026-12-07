@@ -549,70 +549,132 @@ pub async fn client_auto_renew(
     Ok(out)
 }
 
-/// Reveal the transfer-out (EPP) code. Audited; owner only, active domains.
-#[utoipa::path(post, path = "/api/v1/client/domains/{id}/epp", responses((status = 200), (status = 409), (status = 422)))]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct EppBody {
+    /// Email the code to the domain owner (WHMCS DomainRequestEPPCode parity).
+    /// Defaults to true when the body is omitted or the field is absent.
+    #[serde(default = "epp_email_default")]
+    pub email: bool,
+}
+
+impl Default for EppBody {
+    fn default() -> Self {
+        Self { email: true }
+    }
+}
+
+fn epp_email_default() -> bool {
+    true
+}
+
+/// Pull the transfer-out (EPP) auth code from the registrar. Active unlocked
+/// domains only — a registrar lock must be cleared first (transfer-out flow).
+async fn fetch_epp(s: &AppState, d: &Domain) -> ApiResult<String> {
+    if d.status != "active" {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    if d.registrar_lock {
+        return Err(AppError::Conflict("error.epp_locked").into());
+    }
+    let reg = crate::addons::registrar(s, &d.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    let code = reg
+        .epp_code(&d.name)
+        .await
+        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
+    code.ok_or(AppError::Conflict("error.epp_unsupported").into())
+}
+
+/// Queue the sensitive EPP email when a recipient is available.
+async fn email_epp(s: &AppState, d: &Domain, code: &str) -> ApiResult<bool> {
+    let Some((to, locale, name)) = crate::domains::recipient_pub(s, d).await? else {
+        return Ok(false);
+    };
+    let link = format!(
+        "{}/domains/{}",
+        s.cfg.public_url.trim_end_matches('/'),
+        d.id
+    );
+    crate::mail::enqueue(
+        s,
+        "domain_epp_code",
+        &locale,
+        &to,
+        crate::mail::vars(&[
+            ("name", &name),
+            ("domain", &d.name),
+            ("code", code),
+            ("link", &link),
+        ]),
+    )
+    .await?;
+    Ok(true)
+}
+
+/// Reveal the transfer-out (EPP) code. Audited; owner only, active unlocked domains.
+#[utoipa::path(post, path = "/api/v1/client/domains/{id}/epp", request_body = EppBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn client_epp(
     State(s): State<AppState>,
     u: CurrentUser,
     Path(id): Path<Uuid>,
+    body: Option<Json<EppBody>>,
 ) -> ApiResult<Json<Value>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
     let c = customer_for(&s, &u, "domains").await?;
     let d = s.domains().get_owned(id, c).await?;
-    if d.status != "active" {
-        return Err(AppError::Validation("error.domain_not_active").into());
-    }
-    let reg = crate::addons::registrar(&s, &d.registrar)
-        .await?
-        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
-    let code = reg
-        .epp_code(&d.name)
-        .await
-        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let code = code.ok_or(AppError::Conflict("error.epp_unsupported"))?;
+    let code = fetch_epp(&s, &d).await?;
+    let emailed = if b.email {
+        email_epp(&s, &d, &code).await?
+    } else {
+        false
+    };
     audit::record(
         &s.pool,
         Some(u.user_id),
         "domain.epp_revealed",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({}),
+        json!({ "emailed": emailed }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "domain.epp_revealed",
-        json!({ "domain_id": id, "by": u.user_id }),
+        json!({ "domain_id": id, "by": u.user_id, "emailed": emailed }),
     ));
-    Ok(Json(json!({ "code": code })))
+    Ok(Json(json!({ "code": code, "emailed": emailed })))
 }
 
-#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/epp", responses((status = 200), (status = 409), (status = 422)))]
+/// Staff reveal of the transfer-out (EPP) code. Audited; emails the owner by default.
+#[utoipa::path(post, path = "/api/v1/admin/domains/{id}/epp", request_body = EppBody, responses((status = 200), (status = 409), (status = 422)))]
 pub async fn admin_epp(
     State(s): State<AppState>,
     RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
     Path(id): Path<Uuid>,
+    body: Option<Json<EppBody>>,
 ) -> ApiResult<Json<Value>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
     let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
-    if d.status != "active" {
-        return Err(AppError::Validation("error.domain_not_active").into());
-    }
-    let reg = crate::addons::registrar(&s, &d.registrar)
-        .await?
-        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
-    let code = reg
-        .epp_code(&d.name)
-        .await
-        .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
-    let code = code.ok_or(AppError::Conflict("error.epp_unsupported"))?;
+    let code = fetch_epp(&s, &d).await?;
+    let emailed = if b.email {
+        email_epp(&s, &d, &code).await?
+    } else {
+        false
+    };
     audit::record(
         &s.pool,
         Some(u.user_id),
         "domain.epp_revealed",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "by_staff": true }),
+        json!({ "by_staff": true, "emailed": emailed }),
     )
     .await?;
-    Ok(Json(json!({ "code": code })))
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.epp_revealed",
+        json!({ "domain_id": id, "by": u.user_id, "by_staff": true, "emailed": emailed }),
+    ));
+    Ok(Json(json!({ "code": code, "emailed": emailed })))
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

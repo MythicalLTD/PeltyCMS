@@ -251,7 +251,7 @@ async fn domains_end_to_end() {
         StatusCode::NOT_FOUND
     );
 
-    // EPP code: owner only, audited, stable for the mock registrar.
+    // EPP / transfer-out: registrar lock must be off first (WHMCS parity).
     let r = call(
         &app,
         "POST",
@@ -260,8 +260,38 @@ async fn domains_end_to_end() {
         &cust.h(),
     )
     .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+    assert_eq!(r.body["error"]["code"], "error.epp_locked");
+    let r = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/client/domains/{did}/addons"),
+        Some(json!({"registrar_lock": false})),
+        &cust.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["domain"]["registrar_lock"], false);
+
+    // Owner reveal: audited, emailed, stable mock code. Staff can reveal too.
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/client/domains/{did}/epp"),
+        Some(json!({"email": true})),
+        &cust.h(),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert!(r.body["code"].as_str().unwrap().starts_with("MOCK-"));
+    assert_eq!(r.body["emailed"], true);
+    let epp_jobs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'domain_epp_code'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert!(epp_jobs >= 1, "expected domain_epp_code email job");
     assert_eq!(
         call(
             &app,
@@ -274,6 +304,17 @@ async fn domains_end_to_end() {
         .status,
         StatusCode::NOT_FOUND
     );
+    let r = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/domains/{did}/epp"),
+        Some(json!({"email": false})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert!(r.body["code"].as_str().unwrap().starts_with("MOCK-"));
+    assert_eq!(r.body["emailed"], false);
 
     // Manual renewal: one invoice per term.
     let r = call(
@@ -343,8 +384,15 @@ async fn domains_end_to_end() {
     assert_eq!(pending.len(), 1, "auto-renew invoice raised once");
     let _ = again;
     let mails = mails_to(&state, &cust.email).await;
+    assert!(
+        mails.iter().any(|m| m.text.contains("MOCK-") && m.text.contains(&name)),
+        "EPP code emailed"
+    );
     assert_eq!(
-        mails.iter().filter(|m| m.text.contains(&name)).count(),
+        mails
+            .iter()
+            .filter(|m| m.subject.contains("expires") && m.text.contains(&name))
+            .count(),
         1,
         "one reminder"
     );
