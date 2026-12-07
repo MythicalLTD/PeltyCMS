@@ -57,6 +57,14 @@ export function isOpenFraudReview(fraud: Pick<OrderFraud, "verdict" | "decision"
   return !!fraud && fraud.verdict === "review" && !fraud.decision && orderStatus === "pending";
 }
 
+/** Validate the required reason when clearing a fraud hold (matches API char limit). */
+export function parseFraudOverrideReason(raw: string): { ok: true; note: string } | { ok: false; error: "error.fraud_override_reason" | "error.validation" } {
+  const note = raw.trim();
+  if (!note) return { ok: false, error: "error.fraud_override_reason" };
+  if ([...note].length > 2000) return { ok: false, error: "error.validation" };
+  return { ok: true, note };
+}
+
 /** Admin order page: items, customer, invoice, fraud, notes, accept/cancel/refund. */
 export function AdminOrderPage() {
   const { id = "" } = useParams();
@@ -119,7 +127,11 @@ export function AdminOrderPage() {
         actions={<>
             {o.status === "pending" && <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: "approve" })}><CheckIcon aria-hidden />{t("billing.approve")}</Button>}
             {o.status === "pending" && <ConfirmAction description={t("admin_orders.cancel_hint")} onConfirm={() => act.mutate({ path: "cancel" })}><Button size="sm" variant="outline"><XIcon aria-hidden />{t("billing.cancel")}</Button></ConfirmAction>}
-            {o.status === "pending" && <ConfirmAction description={t("admin_orders.fraud_hint")} onConfirm={() => act.mutate({ path: "cancel", body: { fraud: true } })}><Button size="sm" variant="outline"><ShieldWarningIcon aria-hidden />{t("billing.fraud")}</Button></ConfirmAction>}
+            {o.status === "pending" && <ConfirmAction description={t("admin_orders.fraud_hint")} onConfirm={() => {
+              const raw = window.prompt(t("fraud.note"));
+              if (raw === null) return;
+              act.mutate({ path: "cancel", body: { fraud: true, note: raw.trim().slice(0, 2000) } });
+            }}><Button size="sm" variant="outline"><ShieldWarningIcon aria-hidden />{t("billing.fraud")}</Button></ConfirmAction>}
             {o.status === "fraud" && (
               <Button size="sm" variant="outline" onClick={() => { setOverrideOpen(true); setOverrideNote(""); setOverrideErr(null); }}>
                 <ArrowCounterClockwiseIcon aria-hidden />{t("admin_orders.override")}
@@ -236,9 +248,9 @@ export function AdminOrderPage() {
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              const reason = overrideNote.trim();
-              if (!reason) { setOverrideErr(t("error.fraud_override_reason")); return; }
-              override.mutate(reason);
+              const parsed = parseFraudOverrideReason(overrideNote);
+              if (!parsed.ok) { setOverrideErr(t(parsed.error)); return; }
+              override.mutate(parsed.note);
             }}
           >
             <div className="flex flex-col gap-2">

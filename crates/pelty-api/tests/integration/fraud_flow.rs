@@ -722,3 +722,24 @@ async fn fraud_manual_override_and_cancel_closes_review() {
             .fetch_one(&st.pool)
             .unwrap(),
         "fraud"
+/// Fraud settings are process-global in the shared test DB. SuiteGate lets tests
+/// in this module run concurrently, so lock around every settings mutation.
+static FRAUD_SETTINGS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _settings = FRAUD_SETTINGS.lock().await;
+    let _settings = FRAUD_SETTINGS.lock().await;
+    let hold_meta: serde_json::Value = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'fraud.hold_cleared' AND target = $1 ORDER BY id DESC LIMIT 1",
+    assert_eq!(hold_meta["note"], "known good customer");
+    let reopen_meta: serde_json::Value = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'order.reopened' AND target = $1 ORDER BY id DESC LIMIT 1",
+        (reopen_meta["fraud_override"].clone(), reopen_meta["from"].clone()),
+        (json!(true), json!("fraud"))
+    // Override / clear-hold is staff-only (`orders.manage`).
+    let denied = call(
+        Some(json!({"note": "nope"})),
+    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{:?}", denied.body);
+    let reject_audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'fraud.review_rejected' AND target = $1 AND metadata->>'note' = 'confirmed chargeback ring'",
+    .bind(&hold_order)
+    assert_eq!(reject_audit, 1);
+    assert_eq!(off.status, StatusCode::OK, "{:?}", off.body);

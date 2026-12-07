@@ -7788,5 +7788,8 @@
   "error.invalid_todo_kind": "Tipo de tarea desconocido.",
   "lifecycle.quoting": "Calculando presupuesto…",
   "lifecycle.quote_required": "Consulte el presupuesto prorrateado antes de confirmar.",
-  "lifecycle.quote_lines": "Líneas de factura"
+  "lifecycle.quote_lines": "Líneas de factura",
+  "audit.event.fraud.hold_cleared": "Fraud hold cleared (manual override)",
+  "notify.event.order.fraud_approved": "Fraud: hold cleared",
+  "audit.event.order.reopened": "Order set back to pending"
 }

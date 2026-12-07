@@ -15,13 +15,14 @@ pub const PROVIDERS: [&str; 7] = [
     "sms_webhook",
     "sms_email",
 ];
-pub const EVENTS: [&str; 16] = [
+pub const EVENTS: [&str; 17] = [
     "order.created",
     "payment.succeeded",
     "payment.failed",
     "payment.disputed",
     "order.fraud_review",
     "order.fraud_rejected",
+    "order.fraud_approved",
     "invoice.paid",
     "invoice.overdue",
     "ticket.opened",
@@ -297,7 +298,7 @@ pub fn severity_color(event: &str) -> u32 {
         "order.fraud_review" | "invoice.overdue" | "service.suspended" | "domain.expiring" => {
             0xF5A524
         }
-        "payment.succeeded" | "invoice.paid" | "order.created" => 0x30A46C,
+        "payment.succeeded" | "invoice.paid" | "order.created" | "order.fraud_approved" => 0x30A46C,
         _ => 0x3E63DD,
     }
 }

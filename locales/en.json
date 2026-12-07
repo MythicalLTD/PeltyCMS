@@ -7795,5 +7795,8 @@
   "error.invalid_todo_kind": "Unknown to-do type.",
   "lifecycle.quoting": "Calculating quote…",
   "lifecycle.quote_required": "Preview the prorated quote before confirming.",
-  "lifecycle.quote_lines": "Invoice lines"
+  "lifecycle.quote_lines": "Invoice lines",
+  "audit.event.fraud.hold_cleared": "Fraud hold cleared (manual override)",
+  "notify.event.order.fraud_approved": "Fraud: hold cleared",
+  "audit.event.order.reopened": "Order set back to pending"
 }

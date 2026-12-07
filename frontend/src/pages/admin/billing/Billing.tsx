@@ -230,8 +230,11 @@ export function AdminOrdersPage() {
                 disabled={a.pending}
                 onClick={() => {
                   if (o.status === "fraud") {
-                    const note = window.prompt(t("admin_orders.override_reason"))?.trim() ?? "";
-                    if (!note) return;
+                    const raw = window.prompt(t("admin_orders.override_reason"));
+                    if (raw === null) return;
+                    const note = raw.trim();
+                    if (!note) { toast.error(t("error.fraud_override_reason")); return; }
+                    if ([...note].length > 2000) { toast.error(t("error.validation")); return; }
                     a.run(`/admin/orders/${o.id}/pending`, { note });
                     return;
                   }
@@ -244,7 +247,11 @@ export function AdminOrdersPage() {
             <div className="flex gap-1">
               <Button size="sm" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/approve`)}>{t("billing.approve")}</Button>
               <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/cancel`)}>{t("billing.cancel")}</Button>
-              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => a.run(`/admin/orders/${o.id}/cancel`, { fraud: true })}>{t("billing.fraud")}</Button>
+              <Button size="sm" variant="outline" disabled={a.pending} onClick={() => {
+                const raw = window.prompt(t("fraud.note"));
+                if (raw === null) return;
+                a.run(`/admin/orders/${o.id}/cancel`, { fraud: true, note: raw.trim().slice(0, 2000) });
+              }}>{t("billing.fraud")}</Button>
             </div>
           ) },
         ]}

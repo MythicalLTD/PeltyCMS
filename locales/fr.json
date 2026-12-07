@@ -7788,5 +7788,8 @@
   "error.invalid_todo_kind": "Type de tâche inconnu.",
   "lifecycle.quoting": "Calcul du devis…",
   "lifecycle.quote_required": "Affichez le devis au prorata avant de confirmer.",
-  "lifecycle.quote_lines": "Lignes de facture"
+  "lifecycle.quote_lines": "Lignes de facture",
+  "audit.event.fraud.hold_cleared": "Fraud hold cleared (manual override)",
+  "notify.event.order.fraud_approved": "Fraud: hold cleared",
+  "audit.event.order.reopened": "Order set back to pending"
 }
