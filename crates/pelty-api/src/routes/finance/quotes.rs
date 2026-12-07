@@ -17,6 +17,7 @@ use uuid::Uuid;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/quotes", get(admin_list).post(admin_create))
+        .route("/admin/quotes/conversion", get(admin_conversion))
         .route(
             "/admin/quotes/{id}",
             get(admin_get).put(admin_update).delete(admin_delete),
@@ -101,6 +102,18 @@ pub async fn admin_list(
     let (lim, off, page, per) = q.bounds();
     let (items, total) = quotes::list(&s.pool, None, lim, off).await?;
     Ok(Json(crate::routes::paged(items, page, per, total)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/quotes/conversion",
+    responses((status = 200, body = pelty_database::quotes::ConversionStats), (status = 403))
+)]
+pub async fn admin_conversion(
+    State(s): State<AppState>,
+    _p: RequirePermission<perms::QuotesManage>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(quotes::conversion_stats(&s.pool).await?)))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/quotes/{id}", responses((status = 200), (status = 404)))]
@@ -214,13 +227,21 @@ pub async fn client_accept(
         json!({ "quote_id": id, "customer_id": cid }),
     )
     .await?;
-    let inv = quotes::decide(&s.pool, id, cid, true).await?;
+    let acc = quotes::decide(&s.pool, id, cid, true).await?;
+    let acc = acc.expect("accept returns invoice+order");
     log(&s, &u, "quote.accepted", id).await?;
     s.emit(pelty_extensions::events::DomainEvent::new(
         "quote.accepted",
-        json!({ "quote_id": id, "customer_id": cid, "invoice_id": inv }),
+        json!({
+            "quote_id": id,
+            "customer_id": cid,
+            "invoice_id": acc.invoice_id,
+            "order_id": acc.order_id,
+        }),
     ));
-    Ok(Json(json!({ "invoice_id": inv })))
+    Ok(Json(
+        json!({ "invoice_id": acc.invoice_id, "order_id": acc.order_id }),
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/client/quotes/{id}/decline", responses((status = 200), (status = 404), (status = 409)))]

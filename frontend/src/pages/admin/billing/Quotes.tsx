@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileTextIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { FormError } from "@/components/Field";
 import { QuoteBody, QuoteStatus } from "@/pages/client/billing/Quotes";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
-import type { Quote, QuoteItem } from "@/lib/p2";
+import type { Quote, QuoteConversionStats, QuoteItem } from "@/lib/p2";
 import { useI18n } from "@/lib/i18n";
 
 const line = (): QuoteItem => ({ description: "", quantity: "1", unit_price: "0", tax_rate: "0" });
@@ -81,9 +81,36 @@ function ViewQuote({ q }: { q: Quote }) {
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle className="flex items-center gap-2">{q.number} <QuoteStatus status={q.status} /></DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">{q.customer_email} · {q.subject}</p>
+        {q.order_id && <p className="text-sm text-muted-foreground">{t("quotes.linked_order")}: <a className="underline-offset-4 hover:underline" href={`/admin/orders/${q.order_id}`}>{q.order_id.slice(0, 8)}…</a></p>}
         <div className="overflow-hidden rounded-md border"><QuoteBody q={q} /></div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ConversionSummary() {
+  const { t } = useI18n();
+  const s = useQuery({ queryKey: ["admin", "quotes", "conversion"], queryFn: () => api<QuoteConversionStats>("/admin/quotes/conversion") });
+  const d = s.data;
+  if (!d) return null;
+  const cells: [string, string | number][] = [
+    [t("quotes.conversion.sent"), d.sent],
+    [t("quotes.conversion.accepted"), d.accepted],
+    [t("quotes.conversion.declined"), d.declined],
+    [t("quotes.conversion.expired"), d.expired],
+    [t("quotes.conversion.with_order"), d.with_order],
+    [t("quotes.conversion.rate"), `${d.conversion_rate}%`],
+  ];
+  return (
+    <section aria-label={t("quotes.conversion.title")} className="grid gap-2 rounded-md border bg-muted/30 p-3 sm:grid-cols-3 lg:grid-cols-6">
+      <p className="sm:col-span-3 lg:col-span-6 text-sm font-medium">{t("quotes.conversion.title")}</p>
+      {cells.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="tabular-nums text-lg font-semibold">{value}</p>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -91,13 +118,16 @@ export function AdminQuotesPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "quotes"] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["admin", "quotes"] });
+  };
   const onError = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const send = useMutation({ mutationFn: (id: string) => api(`/admin/quotes/${id}/send`, { method: "POST" }), onSuccess: refresh, onError });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/quotes/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
   return (
     <div className="flex flex-col gap-3">
       <FormError message={error} />
+      <ConversionSummary />
       <DataTable<Quote> title={t("quotes.title")} path="/admin/quotes" queryKey={["admin", "quotes"]} toolbar={<NewQuote onDone={refresh} />} emptyIcon={FileTextIcon} emptyTitle={t("quotes.empty")}
         columns={[
           { header: t("billing.number"), primary: true, cell: (q) => <span className="font-medium">{q.number}</span> },

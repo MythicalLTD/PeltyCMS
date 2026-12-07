@@ -23,6 +23,9 @@ pub struct Quote {
     #[schema(value_type = String)]
     pub valid_until: Date,
     pub invoice_id: Option<Uuid>,
+    /// Order created when this quote was accepted (orders.quote_id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String)]
     pub created_at: OffsetDateTime,
@@ -73,7 +76,8 @@ pub struct QuoteInput {
 }
 
 const COLS: &str = "q.id, q.number, q.customer_id, c.email::text AS customer_email, q.currency::text AS currency, q.subject, q.notes,
-    q.status, q.valid_until, q.invoice_id, q.created_at";
+    q.status, q.valid_until, q.invoice_id,
+    (SELECT o.id FROM orders o WHERE o.quote_id = q.id) AS order_id, q.created_at";
 
 async fn exponent(pool: &PgPool, currency: &str) -> AppResult<u32> {
     let e: Option<i16> =
@@ -285,14 +289,21 @@ pub async fn delete(pool: &PgPool, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Customer decision. Accept creates a finalized invoice inside the same
-/// transaction; the quote row lock makes double-accept impossible.
+/// Result of accepting a quote: finalized invoice + conversion order.
+#[derive(Debug, Clone, Copy)]
+pub struct Acceptance {
+    pub invoice_id: Uuid,
+    pub order_id: Uuid,
+}
+
+/// Customer decision. Accept creates a conversion order + finalized invoice
+/// inside the same transaction; the quote row lock makes double-accept impossible.
 pub async fn decide(
     pool: &PgPool,
     id: Uuid,
     customer: Uuid,
     accept: bool,
-) -> AppResult<Option<Uuid>> {
+) -> AppResult<Option<Acceptance>> {
     let mut tx = pool.begin().await.map_err(db_err)?;
     let row: Option<(String, String, Date)> = sqlx::query_as(
         "SELECT status, currency::text, valid_until FROM quotes WHERE id = $1 AND customer_id = $2 FOR UPDATE",
@@ -329,7 +340,21 @@ pub async fn decide(
     .fetch_all(&mut *tx)
     .await
     .map_err(db_err)?;
-    let inv = invoices::create_draft(&mut tx, customer, &currency, None).await?;
+    // Quote lines are free-form (not catalog products), so the conversion
+    // order has no order_items / services — only the linked invoice.
+    let order_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO orders (id, customer_id, currency, total, status, quote_id, approved_at)
+         VALUES ($1, $2, $3, 0, 'active', $4, now())",
+    )
+    .bind(order_id)
+    .bind(customer)
+    .bind(&currency)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let inv = invoices::create_draft(&mut tx, customer, &currency, Some(order_id)).await?;
     let lines: Vec<NewItem> = items
         .into_iter()
         .map(|i| NewItem {
@@ -343,7 +368,14 @@ pub async fn decide(
         })
         .collect();
     invoices::add_items(&mut tx, inv, &currency, &lines).await?;
-    invoices::finalize(&mut tx, inv, 7).await?;
+    let invoice = invoices::finalize(&mut tx, inv, 7).await?;
+    sqlx::query("UPDATE orders SET total = $2, invoice_id = $3 WHERE id = $1")
+        .bind(order_id)
+        .bind(invoice.total)
+        .bind(inv)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     sqlx::query(
         "UPDATE quotes SET status = 'accepted', decided_at = now(), invoice_id = $2 WHERE id = $1",
     )
@@ -353,5 +385,79 @@ pub async fn decide(
     .await
     .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    Ok(Some(inv))
+    Ok(Some(Acceptance {
+        invoice_id: inv,
+        order_id,
+    }))
+}
+
+/// Admin funnel: counts by status, expired-still-sent, orders linked, rate.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ConversionStats {
+    pub draft: i64,
+    pub sent: i64,
+    pub accepted: i64,
+    pub declined: i64,
+    /// Still `sent` but past `valid_until`.
+    pub expired: i64,
+    /// Accepted quotes that have an order (`orders.quote_id`).
+    pub with_order: i64,
+    /// Accepted / (accepted + declined), percent with two decimals; 0 if none decided.
+    #[schema(value_type = String)]
+    pub conversion_rate: Decimal,
+}
+
+/// Quote → order conversion snapshot for the admin quotes page.
+pub async fn conversion_stats(pool: &PgPool) -> AppResult<ConversionStats> {
+    #[derive(FromRow)]
+    struct Row {
+        draft: i64,
+        sent: i64,
+        accepted: i64,
+        declined: i64,
+        expired: i64,
+        with_order: i64,
+    }
+    let row: Row = sqlx::query_as(
+        "SELECT
+            count(*) FILTER (WHERE status = 'draft') AS draft,
+            count(*) FILTER (WHERE status = 'sent' AND valid_until >= CURRENT_DATE) AS sent,
+            count(*) FILTER (WHERE status = 'accepted') AS accepted,
+            count(*) FILTER (WHERE status = 'declined') AS declined,
+            count(*) FILTER (WHERE status = 'sent' AND valid_until < CURRENT_DATE) AS expired,
+            (SELECT count(*) FROM orders WHERE quote_id IS NOT NULL) AS with_order
+         FROM quotes",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    let decided = row.accepted + row.declined;
+    let conversion_rate = if decided <= 0 {
+        Decimal::ZERO
+    } else {
+        (Decimal::from(row.accepted) * Decimal::ONE_HUNDRED / Decimal::from(decided)).round_dp(2)
+    };
+    Ok(ConversionStats {
+        draft: row.draft,
+        sent: row.sent,
+        accepted: row.accepted,
+        declined: row.declined,
+        expired: row.expired,
+        with_order: row.with_order,
+        conversion_rate,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversion_rate_math() {
+        let decided = 4i64;
+        let accepted = 1i64;
+        let rate =
+            (Decimal::from(accepted) * Decimal::ONE_HUNDRED / Decimal::from(decided)).round_dp(2);
+        assert_eq!(rate, "25".parse::<Decimal>().unwrap());
+    }
 }

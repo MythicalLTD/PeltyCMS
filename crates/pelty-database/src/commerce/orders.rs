@@ -51,6 +51,9 @@ pub struct Order {
     pub currency: String,
     pub total: Decimal,
     pub invoice_id: Option<Uuid>,
+    /// Set when this order was created by accepting a quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_id: Option<Uuid>,
     /// Status of the order's invoice, so an accepted-but-unpaid order can be
     /// shown as awaiting payment.
     pub invoice_status: Option<String>,
@@ -60,7 +63,7 @@ pub struct Order {
     pub created_at: OffsetDateTime,
 }
 
-const COLS: &str = "id, number, customer_id, status, currency::text AS currency, total, invoice_id, \
+const COLS: &str = "id, number, customer_id, status, currency::text AS currency, total, invoice_id, quote_id, \
     (SELECT i.status::text FROM invoices i WHERE i.id = orders.invoice_id) AS invoice_status, approved_at, created_at";
 
 /// Validate cart, price every line from the catalog (never from the client),

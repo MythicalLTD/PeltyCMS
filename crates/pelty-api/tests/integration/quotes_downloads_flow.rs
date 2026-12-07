@@ -168,6 +168,7 @@ async fn quote_send_accept_creates_invoice_once() {
     .await;
     assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
     let iid = a.body["invoice_id"].as_str().unwrap().to_string();
+    let oid = a.body["order_id"].as_str().unwrap().to_string();
     let inv = call(
         &app,
         "GET",
@@ -177,6 +178,59 @@ async fn quote_send_accept_creates_invoice_once() {
     )
     .await;
     assert_eq!(inv.status, StatusCode::OK, "{:?}", inv.body);
+    assert_eq!(inv.body["invoice"]["order_id"], oid);
+    let order = call(
+        &app,
+        "GET",
+        &format!("/api/v1/client/orders/{oid}"),
+        None,
+        &alice.h(),
+    )
+    .await;
+    assert_eq!(order.status, StatusCode::OK, "{:?}", order.body);
+    assert_eq!(order.body["order"]["quote_id"], qid);
+    assert_eq!(order.body["order"]["invoice_id"], iid);
+    assert_eq!(order.body["order"]["status"], "active");
+    let qget = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/quotes/{qid}"),
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(qget.body["order_id"], oid);
+    let stats = call(
+        &app,
+        "GET",
+        "/api/v1/admin/quotes/conversion",
+        None,
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(stats.status, StatusCode::OK, "{:?}", stats.body);
+    assert!(stats.body["accepted"].as_i64().unwrap() >= 1);
+    assert!(stats.body["with_order"].as_i64().unwrap() >= 1);
+    assert!(
+        stats.body["conversion_rate"]
+            .as_str()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap()
+            > 0.0
+    );
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/api/v1/admin/quotes/conversion",
+            None,
+            &alice.h()
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(
             &app,
