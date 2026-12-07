@@ -118,19 +118,23 @@ impl Manifest {
             &self.engine
         }
     }
-    /// Resolved maturity for API/UI (manifest value, else honest gateway default).
+    /// Resolved maturity for API/UI (manifest value, else honest defaults).
+    /// Provider-backed kinds default to `mock` until authors declare sandbox/live;
+    /// `manual` bank transfer is `local`.
     pub fn effective_maturity(&self) -> Option<&'static str> {
         if let Some(m) = self.maturity.as_deref() {
             return MATURITIES.iter().copied().find(|&x| x == m);
         }
-        if self.kind == "gateway" {
-            return Some(if self.engine_id() == "manual" {
+        match self.kind.as_str() {
+            "gateway" => Some(if self.engine_id() == "manual" {
                 "local"
             } else {
                 "mock"
-            });
+            }),
+            // HTTP provider modules are mock-tested in-tree unless marked otherwise.
+            "provisioning" | "registrar" | "captcha" | "sso" => Some("mock"),
+            _ => None,
         }
-        None
     }
 }
 
@@ -1903,7 +1907,25 @@ mod tests {
         assert_eq!(m.effective_maturity(), None);
         m.kind = "provisioning".into();
         m.maturity = None;
+        assert_eq!(m.effective_maturity(), Some("mock"));
+        m.kind = "plugin".into();
         assert_eq!(m.effective_maturity(), None);
+    }
+
+    #[test]
+    fn provider_kinds_default_maturity_to_mock() {
+        for kind in ["provisioning", "registrar", "captcha", "sso"] {
+            let m = Manifest {
+                id: format!("{kind}-x"),
+                name: "X".into(),
+                version: "1".into(),
+                kind: kind.into(),
+                engine: "wasm".into(),
+                provides: Some("x".into()),
+                ..Default::default()
+            };
+            assert_eq!(m.effective_maturity(), Some("mock"), "{kind}");
+        }
     }
 
     #[test]
