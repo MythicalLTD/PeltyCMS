@@ -540,6 +540,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
             200,
             json!({"error": "0", "text": "Password Changed"}),
         ),
+        (
+            "POST",
+            "/CMD_API_LOGIN_KEYS",
+            200,
+            json!({
+                "error": "0",
+                "text": "One-Time Login URL Created",
+                "details": "https://da.test:2222/CMD_LOGIN_URL?hash=mock-sso-hash"
+            }),
+        ),
         ("POST", "/CMD_API_SELECT_USERS", 200, json!({"error": "0"})),
         (
             "POST",
@@ -636,9 +646,16 @@ async fn directadmin_cyberpanel_hestia_ispconfig() {
     )
     .await
     .unwrap();
+    let sso = da.sso_url(&c, &s, "tok").await.unwrap().unwrap();
+    assert!(sso.contains("CMD_LOGIN_URL?hash="), "{sso}");
+    let r_sso = reqs(&m);
+    let lk = find(&r_sso, "POST", "/CMD_API_LOGIN_KEYS");
     assert!(
-        da.sso_url(&c, &s, "tok").await.unwrap().is_none(),
-        "DirectAdmin SSO needs sso_url with {{token}}"
+        lk.body.contains("type=one_time_url")
+            && lk.body.contains("action=create")
+            && lk.body.contains("user=admin%7C"),
+        "{}",
+        lk.body
     );
     assert!(da.usage(&c, &s).await.unwrap().is_none());
     let e = run(da.as_ref(), "change_package", &c, &s)
