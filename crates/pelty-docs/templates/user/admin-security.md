@@ -127,6 +127,6 @@ Approving the order anywhere else (the order page or the approval queue) also cl
 
 ### Manual override (clear hold)
 
-If screening rejected an order (status *Fraud*), staff can **Clear fraud hold** on the order page (WHMCS *Set Back to Pending*). That requires a reason, sets the order back to *Pending*, reopens a voided unpaid invoice, and records the override on the fraud check (`fraud.hold_cleared`). The same endpoint is `POST /api/v1/admin/orders/{id}/pending` with `{ "note": "…" }`.
+If screening rejected an order (status *Fraud*), staff can **Clear fraud hold** on the order page (WHMCS *Set Back to Pending*). That requires a reason, sets the order back to *Pending*, reopens a voided unpaid invoice, and records the override on the fraud check (`fraud.hold_cleared` in the audit log; webhook `order.fraud_approved` with `override: true`). The same endpoint is `POST /api/v1/admin/orders/{id}/pending` with `{ "note": "…" }` and needs `orders.manage`.
 
 Reviewing needs `orders.manage`; changing the settings needs `settings.manage`. The review API is `GET /api/v1/admin/fraud/checks?open=true` plus `POST /api/v1/admin/fraud/checks/{id}/approve` and `/reject`.

@@ -4,6 +4,10 @@ use common::*;
 use serde_json::json;
 use std::sync::Arc;
 
+/// Fraud settings are process-global in the shared test DB. SuiteGate lets tests
+/// in this module run concurrently, so lock around every settings mutation.
+static FRAUD_SETTINGS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct Flagger;
 impl pelty_api::fraud::FraudHook for Flagger {
     fn name(&self) -> &'static str {
@@ -31,6 +35,7 @@ impl pelty_api::fraud::FraudHook for Flagger {
 // One test: fraud settings are global.
 #[tokio::test]
 async fn fraud_screening_accept_review_reject() {
+    let _settings = FRAUD_SETTINGS.lock().await;
     let (app, st) = app().await;
     st.fraud_hooks.write().unwrap().push(Arc::new(Flagger));
     let admin = sess(&app, &st, "admin").await;
@@ -482,6 +487,7 @@ async fn fraud_screening_accept_review_reject() {
 /// and marking fraud from the order page closes an open review.
 #[tokio::test]
 async fn fraud_manual_override_and_cancel_closes_review() {
+    let _settings = FRAUD_SETTINGS.lock().await;
     let (app, st) = app().await;
     let admin = sess(&app, &st, "admin").await;
     let (pid, oid, ch) = seed_product(&app, &admin).await;
@@ -564,14 +570,35 @@ async fn fraud_manual_override_and_cancel_closes_review() {
         ),
         (json!("approved"), json!("known good customer"))
     );
-    let audited: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM audit_logs WHERE action = 'fraud.hold_cleared' AND target = $1",
+    let hold_meta: serde_json::Value = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'fraud.hold_cleared' AND target = $1 ORDER BY id DESC LIMIT 1",
     )
     .bind(&order_id)
     .fetch_one(&st.pool)
     .await
     .unwrap();
-    assert_eq!(audited, 1);
+    assert_eq!(hold_meta["note"], "known good customer");
+    let reopen_meta: serde_json::Value = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'order.reopened' AND target = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(&order_id)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (reopen_meta["fraud_override"].clone(), reopen_meta["from"].clone()),
+        (json!(true), json!("fraud"))
+    );
+    // Override / clear-hold is staff-only (`orders.manage`).
+    let denied = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/orders/{order_id}/pending"),
+        Some(json!({"note": "nope"})),
+        &rejected.h(),
+    )
+    .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{:?}", denied.body);
 
     // Open review → cancel as fraud from the order page closes the check.
     let held = sess(&app, &st, "customer").await;
@@ -643,8 +670,16 @@ async fn fraud_manual_override_and_cancel_closes_review() {
     )
     .await;
     assert_eq!(c.body["decision"], "rejected");
+    let reject_audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'fraud.review_rejected' AND target = $1 AND metadata->>'note' = 'confirmed chargeback ring'",
+    )
+    .bind(&hold_order)
+    .fetch_one(&st.pool)
+    .await
+    .unwrap();
+    assert_eq!(reject_audit, 1);
 
-    let _ = call(
+    let off = call(
         &app,
         "PUT",
         "/api/v1/admin/settings/fraud",
@@ -652,4 +687,5 @@ async fn fraud_manual_override_and_cancel_closes_review() {
         &admin.h(),
     )
     .await;
+    assert_eq!(off.status, StatusCode::OK, "{:?}", off.body);
 }
