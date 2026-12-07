@@ -155,6 +155,95 @@ async fn canned_crud_and_insert() {
     let tid = ticket.body["ticket"]["id"].as_str().unwrap().to_string();
     let number = ticket.body["ticket"]["number"].as_i64().unwrap();
 
+    let preview = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{tid}/canned/{cid}/preview"),
+        None,
+        &ah,
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    let preview_body = preview.body["body"].as_str().unwrap();
+    assert!(!preview_body.contains("{ticket_number}"), "{preview_body}");
+    let uses_before = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/ticket-canned?department_id={dep}"),
+        None,
+        &ah,
+    )
+    .await;
+    let row = uses_before.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == cid)
+        .unwrap();
+    assert_eq!(row["uses"], 0, "preview must not bump uses");
+
+    let inactive = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/ticket-canned/{cid}"),
+        Some(json!({
+            "title": "Greeting",
+            "body": "Hi {customer_first_name}, ticket #{ticket_number} ({ticket_subject}). — {staff_name}",
+            "department_id": dep,
+            "category": "Onboarding",
+            "sort_order": 5,
+            "is_active": false
+        })),
+        &ah,
+    )
+    .await;
+    assert_eq!(inactive.status, StatusCode::OK, "{:?}", inactive.body);
+
+    let picker = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/ticket-canned?department_id={dep}&for_reply=true"),
+        None,
+        &ah,
+    )
+    .await;
+    let picker_ids: Vec<_> = picker.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert!(!picker_ids.contains(&cid.as_str()), "inactive hidden from picker");
+
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/tickets/{tid}/canned/{cid}/insert"),
+            None,
+            &ah,
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let _ = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/ticket-canned/{cid}"),
+        Some(json!({
+            "title": "Greeting",
+            "body": "Hi {customer_first_name}, ticket #{ticket_number} ({ticket_subject}). — {staff_name}",
+            "department_id": dep,
+            "category": "Onboarding",
+            "sort_order": 5,
+            "is_active": true
+        })),
+        &ah,
+    )
+    .await;
+
     let inserted = call(
         &app,
         "POST",
@@ -173,6 +262,17 @@ async fn canned_crud_and_insert() {
     assert!(!body.contains("{ticket_subject}"), "{body}");
     assert_eq!(inserted.body["canned"]["uses"], 1);
 
+    let edited = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tickets/{tid}/canned/{cid}/insert"),
+        Some(json!({"body": "Custom staff text"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::OK, "{:?}", edited.body);
+    assert_eq!(edited.body["body"], "Custom staff text");
+
     let again = call(
         &app,
         "POST",
@@ -181,7 +281,7 @@ async fn canned_crud_and_insert() {
         &ah,
     )
     .await;
-    assert_eq!(again.body["canned"]["uses"], 2);
+    assert_eq!(again.body["canned"]["uses"], 3);
 
     let wrong = call(
         &app,

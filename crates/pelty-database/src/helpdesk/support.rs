@@ -932,3 +932,16 @@ pub async fn set_department_escalation(
         "SELECT id, email, sla_first_response_minutes, escalate_after_minutes,
                 escalate_to_department, escalate_to_role
          FROM ticket_departments ORDER BY sort_order, name",
+const CANNED_COLS: &str =
+    "id, title, body, department_id, category, sort_order, uses, updated_at, is_active";
+/// List canned replies. With `active_only`, inactive rows are omitted (ticket picker).
+pub async fn canned(
+    active_only: bool,
+) -> AppResult<Vec<CannedReply>> {
+           AND (NOT $2 OR is_active)
+    .bind(active_only)
+    is_active: bool,
+                sort_order=$6, is_active=$7, updated_at=now() WHERE id=$1 RETURNING {CANNED_COLS}"
+            "INSERT INTO ticket_canned_replies (id, title, body, department_id, category, sort_order, is_active)
+             VALUES (COALESCE($1, gen_random_uuid()),$2,$3,$4,$5,$6,$7)
+        .bind(is_active)

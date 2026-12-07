@@ -169,11 +169,11 @@
   "admin.audit.actor": "Actor",
   "admin.audit.clear": "Șterge filtrele",
   "admin.audit.deleted_user": "Utilizator șters",
-  "admin.audit.description": "Fiecare autentificare, setare și acțiune a staff-ului, doar adăugare. Filtrează după admin, client, acțiune sau dată; export CSV. Click pe un rând pentru detalii.",
+  "admin.audit.description": "Fiecare autentificare, modificare de setări și acțiune a personalului, doar adăugare. Apasă pe un rând pentru detalii; apasă pe un actor, țintă sau IP pentru a filtra după el.",
   "admin.audit.details": "Detalii",
   "admin.audit.export": "Exportă CSV",
   "admin.audit.filter_action": "Acțiune (ex. invoice.)",
-  "admin.audit.filter_actor": "Actor email",
+  "admin.audit.filter_actor": "Email autor",
   "admin.audit.filter_ip": "IP sau prefix",
   "admin.audit.filter_q": "Caută acțiune, țintă, detalii",
   "admin.audit.filter_target": "ID țintă",
@@ -2074,7 +2074,7 @@
   "support.canned": "Răspunsuri predefinite",
   "support.canned_delete_confirm": "Ștergi acest răspuns predefinit?",
   "support.canned_edit": "Editează răspunsul predefinit",
-  "support.canned_hint": "Răspunsuri reutilizabile pe care echipa le poate insera într-un răspuns.",
+  "support.canned_hint": "Răspunsuri reutilizabile pe care personalul le poate insera. Folosește aceleași placeholder-e ca macrocomenzile.",
   "support.canned_new": "Răspuns predefinit nou",
   "support.departments": "Departamente: piping și SLA",
   "support.departments_hint": "E-mailurile trimise la adresa unui departament deschid un tichet pentru un client existent. SLA-ul este timpul țintă până la primul răspuns al echipei.",
@@ -7751,5 +7751,8 @@
   "ops.widget_group.tools": "Scurtături și instrumente",
   "ops.reset_dashboard": "Resetează la implicit",
   "admin.dashboard.widget_total": "{count} în total",
-  "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers."
+  "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers.",
+  "tickets.canned_search": "Search canned replies…",
+  "tickets.canned_insert_confirm": "Insert into reply",
+  "error.canned_unavailable": "This canned reply is not available for this ticket."
 }

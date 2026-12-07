@@ -846,3 +846,42 @@ pub async fn set_department_escalation(
             Err(e) => return Err(e.into()),
         assign_role: b.assign_role,
 /// Close idle tickets and mail each customer (`ticket_auto_closed`).
+            "/admin/tickets/{ticket_id}/canned/{id}/preview",
+            post(canned_preview),
+    /// When true, only active canned replies (ticket reply composer).
+    pub for_reply: bool,
+        json!({ "items": support::canned(&s.pool, q.department_id, q.for_reply).await? }),
+        b.is_active,
+fn canned_available(canned: &support::CannedReply, department_id: Uuid) -> Result<(), AppError> {
+    if !canned.is_active {
+        return Err(AppError::Validation("error.canned_unavailable"));
+    if canned.department_id.is_some_and(|d| d != department_id) {
+        return Err(AppError::Validation("error.validation"));
+    Ok(())
+async fn expand_canned_for_ticket(
+    pool: &sqlx::PgPool,
+    staff_id: Uuid,
+    t: &pelty_database::tickets::Ticket,
+    canned: &support::CannedReply,
+) -> ApiResult<String> {
+    let me = users::find(pool, staff_id).await?;
+    Ok(ticket_macros::render(
+/// Expand placeholders without recording usage (review before insert).
+    path = "/api/v1/admin/tickets/{ticket_id}/canned/{id}/preview",
+pub async fn canned_preview(
+    canned_available(&canned, t.department_id)?;
+    let body = expand_canned_for_ticket(&s.pool, u.user_id, &t, &canned).await?;
+        "title": canned.title,
+        "canned_id": id,
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+pub struct CannedInsertBody {
+    /// Text after staff edits in the preview dialog.
+    pub body: Option<String>,
+    request_body = CannedInsertBody,
+    body: Option<Json<CannedInsertBody>>,
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    canned_available(&canned, t.department_id)?;
+    let body = match b.body {
+        Some(x) => x,
+        None => expand_canned_for_ticket(&s.pool, u.user_id, &t, &canned).await?,
+    if body.trim().is_empty() {

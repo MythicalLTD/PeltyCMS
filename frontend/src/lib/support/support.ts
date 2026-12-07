@@ -635,3 +635,12 @@ export function macroActions(
 	return out;
   set_priority: string | null; set_department: string | null; assign_to: string | null; add_tag: string | null; is_active: boolean;
 export interface CsatSummary { ratings: number; avg_rating: string | null; csat: string | null; rated_tickets_share: string | null; feedback_requests: number; awaiting_rating: number; r1: number; r2: number; r3: number; r4: number; r5: number }
+  sort_order: number; uses: number; updated_at?: string; is_active: boolean;
+/** Client-side filter for the searchable canned picker (title, category, body). */
+export function filterCannedItems(items: Canned[], query: string): Canned[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((c) => {
+    const cat = (c.category ?? "").toLowerCase();
+    return c.title.toLowerCase().includes(q) || cat.includes(q) || c.body.toLowerCase().includes(q);
+  });

@@ -169,7 +169,7 @@
   "admin.audit.actor": "Actor",
   "admin.audit.clear": "Clear filters",
   "admin.audit.deleted_user": "Deleted user",
-  "admin.audit.description": "Jede Anmeldung, Einstellung und Staff-Aktion, nur anhängend. Nach Admin, Kunde, Aktion oder Datum filtern; CSV exportieren. Zeile für Details anklicken.",
+  "admin.audit.description": "Every sign-in, setting change and staff action, append-only. Click a row for details; click an actor, target or IP to filter by it.",
   "admin.audit.details": "Details",
   "admin.audit.export": "Export CSV",
   "admin.audit.filter_action": "Action (e.g. invoice.)",
@@ -2074,7 +2074,7 @@
   "support.canned": "Canned replies",
   "support.canned_delete_confirm": "Delete this canned reply?",
   "support.canned_edit": "Edit canned reply",
-  "support.canned_hint": "Reusable answers staff can insert into a reply.",
+  "support.canned_hint": "Wiederverwendbare Antworten zum Einfügen in Ticketantworten. Dieselben Platzhalter wie bei Makros.",
   "support.canned_new": "New canned reply",
   "support.departments": "Departments: piping and SLA",
   "support.departments_hint": "Mail sent to a department address opens a ticket for a known customer. The SLA is the target time to the first staff reply.",
@@ -7751,5 +7751,8 @@
   "ops.widget_group.tools": "Shortcuts & tools",
   "ops.reset_dashboard": "Reset to defaults",
   "admin.dashboard.widget_total": "{count} total",
-  "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers."
+  "admin.audit.export_hint": "Same filters as the table, newest first (up to 50,000 rows). Larger exports are truncated; check the response headers.",
+  "tickets.canned_search": "Search canned replies…",
+  "tickets.canned_insert_confirm": "Insert into reply",
+  "error.canned_unavailable": "This canned reply is not available for this ticket."
 }

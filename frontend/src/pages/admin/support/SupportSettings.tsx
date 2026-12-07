@@ -712,3 +712,10 @@ function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptEscalation; o
       <FormError message={error} />
   const { data: cfg } = useQuery({ queryKey: ["admin", "ticket-departments-sla"], queryFn: () => api<{ items: DeptEscalation[] }>("/admin/ticket-departments-sla") });
         <CardHeader><CardTitle>{t("support.departments")}</CardTitle><CardDescription>{t("support.departments_escalate_hint")}</CardDescription></CardHeader>
+import { CANNED_PLACEHOLDERS, minutes, PRIORITIES, slaPercent, statusSlugValid, distribution, type BadgeVariant, type CsatGroup, type CsatReport, type TicketStatusRow, type Canned, type Department, type Rule, type SlaRow, type Staff } from "@/lib/support/support";
+  const blank = { title: "", body: "", department_id: null as string | null, category: "", sort_order: 0, is_active: true };
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { title: initial.title, body: initial.body, department_id: initial.department_id, category: initial.category ?? "", sort_order: initial.sort_order ?? 0, is_active: initial.is_active ?? true } : blank); }}>
+            <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {CANNED_PLACEHOLDERS.map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
+          <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="cn-act">{t("coupons.active")}</Label><Switch id="cn-act" checked={d.is_active} onCheckedChange={(v) => setD({ ...d, is_active: v })} /></div>
+        { header: t("support.title_field"), primary: true, cell: (c) => <span className="font-medium">{c.title}{c.is_active === false && <Badge variant="outline" className="ml-2">{t("macros.inactive")}</Badge>}</span> },
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
