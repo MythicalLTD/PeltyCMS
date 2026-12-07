@@ -232,3 +232,5 @@ async fn upload_replaces_builtin_placeholder() {
     let before: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
         .fetch_all(&s.pool)
         let after: Vec<String> = sqlx::query_scalar("SELECT id FROM installed_addons ORDER BY id")
+    // An installation with products keeps its rows untouched.
+    // Ignore `enabled`: other parallel suites may flip addon toggles on the shared pool.

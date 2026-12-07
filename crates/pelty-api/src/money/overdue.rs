@@ -79,7 +79,17 @@ pub async fn run(s: &AppState, today: Date) -> pelty_core::AppResult<Value> {
         s.emit(DomainEvent::new("invoice.overdue", json!({ "invoice_id": m.invoice_id, "customer_id": m.customer_id, "days_overdue": m.days_overdue })));
     }
     for f in &r.late_fees {
-        s.emit(DomainEvent::new("invoice.created", json!({ "invoice_id": f.fee_invoice_id, "customer_id": f.customer_id, "late_fee_for": f.invoice_id })));
+        // `invoice.created` → invoice_created mail via event_mail; clients also
+        // see the debit note on the original invoice detail (`late_fee` / related).
+        s.emit(DomainEvent::new(
+            "invoice.created",
+            json!({
+                "invoice_id": f.fee_invoice_id,
+                "customer_id": f.customer_id,
+                "late_fee_for": f.invoice_id,
+                "amount": f.amount,
+            }),
+        ));
     }
     for x in &r.suspended {
         crate::provision::on_transition(s, x.service_id, "active", "suspended").await;

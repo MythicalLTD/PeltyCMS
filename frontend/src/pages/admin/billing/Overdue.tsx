@@ -19,11 +19,12 @@ export interface OverdueSettings {
   late_fee_days: number;
   late_fee_fixed: string;
   late_fee_percent: string;
+  late_fee_minimum: string;
   suspend_days: number;
   terminate_days: number;
   cancel_unpaid_days: number;
 }
-interface Form { enabled: boolean; reminder_days: string; late_fee_days: string; late_fee_fixed: string; late_fee_percent: string; suspend_days: string; terminate_days: string; cancel_unpaid_days: string }
+interface Form { enabled: boolean; reminder_days: string; late_fee_days: string; late_fee_fixed: string; late_fee_percent: string; late_fee_minimum: string; suspend_days: string; terminate_days: string; cancel_unpaid_days: string }
 
 /** "1, 7,14" -> [1, 7, 14]; invalid entries are kept as NaN so the server rejects them. */
 export function parseDays(s: string): number[] {
@@ -36,6 +37,7 @@ const toForm = (s: OverdueSettings): Form => ({
   late_fee_days: String(s.late_fee_days),
   late_fee_fixed: s.late_fee_fixed,
   late_fee_percent: s.late_fee_percent,
+  late_fee_minimum: s.late_fee_minimum ?? "0",
   suspend_days: String(s.suspend_days),
   terminate_days: String(s.terminate_days ?? 0),
   cancel_unpaid_days: String(s.cancel_unpaid_days ?? 0),
@@ -108,6 +110,7 @@ export function AdminOverduePage() {
       late_fee_days: Number(f.late_fee_days) || 0,
       late_fee_fixed: f.late_fee_fixed.trim() || "0",
       late_fee_percent: f.late_fee_percent.trim() || "0",
+      late_fee_minimum: f.late_fee_minimum.trim() || "0",
       suspend_days: Number(f.suspend_days) || 0,
       terminate_days: Number(f.terminate_days) || 0,
       cancel_unpaid_days: Number(f.cancel_unpaid_days) || 0,
@@ -146,6 +149,7 @@ export function AdminOverduePage() {
                 <Field id="od-fee-days" label={t("admin.overdue.late_fee_days")} hint={t("admin.overdue.zero_off")} type="number" min={0} max={365} {...text("late_fee_days")} />
                 <Field id="od-fee-fixed" label={t("admin.overdue.late_fee_fixed")} inputMode="decimal" {...text("late_fee_fixed")} />
                 <Field id="od-fee-pct" label={t("admin.overdue.late_fee_percent")} hint={t("admin.overdue.late_fee_percent_hint")} inputMode="decimal" {...text("late_fee_percent")} />
+                <Field id="od-fee-min" label={t("admin.overdue.late_fee_minimum")} hint={t("admin.overdue.late_fee_minimum_hint")} inputMode="decimal" {...text("late_fee_minimum")} />
               </div>
               <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
             </form>

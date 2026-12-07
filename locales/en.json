@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Charge late fee after (days)",
   "admin.overdue.late_fee_fixed": "Late fee, fixed amount",
   "admin.overdue.late_fee_percent": "Late fee, percent of balance",
-  "admin.overdue.late_fee_percent_hint": "Added to the fixed amount. The fee is billed on a separate invoice.",
+  "admin.overdue.late_fee_percent_hint": "Added to the fixed amount. The fee is billed as a debit note linked to the overdue invoice.",
   "admin.overdue.ran": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended.",
   "admin.overdue.reminder_days": "Reminder days",
   "admin.overdue.reminder_days_hint": "Days after the due date, comma separated, e.g. 1, 7, 14",
@@ -1647,7 +1647,7 @@
   "nav.toggle_sidebar": "Toggle sidebar",
   "nav.usage": "Usage metrics",
   "nav.users": "Users",
-  "netstatus.admin_subtitle": "Publish outages and maintenance on the public status page. Changes also fire network_issue.* events for outgoing webhooks.",
+  "netstatus.admin_subtitle": "Publish outages and maintenance windows on the public status page.",
   "netstatus.all_ok": "All systems operational",
   "netstatus.auto_refresh": "This page refreshes every minute.",
   "netstatus.component": "Affected component",
@@ -6731,5 +6731,13 @@
   "webhooks.redeliver_failed_confirm": "Re-queue up to 25 recent failed deliveries for this endpoint? Enable the endpoint first if it was auto-disabled.",
   "webhooks.next_retry": "Next retry",
   "webhooks.delivered_at": "Delivered",
-  "webhooks.redeliver_disabled_hint": "This endpoint is disabled. Enable it before redelivering, or the new attempt will fail immediately."
+  "webhooks.redeliver_disabled_hint": "This endpoint is disabled. Enable it before redelivering, or the new attempt will fail immediately.",
+  "admin.overdue.late_fee_minimum": "Late fee minimum",
+  "admin.overdue.late_fee_minimum_hint": "Floor for the computed fee (WHMCS Late Fee Minimum). 0 = no floor.",
+  "billing.overdue_title": "This invoice is overdue",
+  "billing.overdue_hint": "Payment was due before today. A late fee may apply according to our billing policy.",
+  "billing.late_fee_applied": "Late fee applied",
+  "billing.late_fee_open": "View late fee {number}",
+  "billing.late_fee_for_title": "Late fee for invoice",
+  "billing.late_fee_for_open": "Open original invoice {number}"
 }

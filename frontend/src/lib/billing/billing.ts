@@ -9,6 +9,15 @@ export interface Invoice {
 export interface TaxPart { name: string; rate: string; compound: boolean; amount: string }
 export interface InvoiceItem { id: string; description: string; quantity: string; unit_price: string; tax_rate: string; amount: string; tax_amount: string }
 export interface Payment { id: string; gateway: string; amount: string; currency: string; status: string; applied_at: string | null; created_at: string }
+export interface LateFeeRef {
+  id: string;
+  number: string | null;
+  kind: string;
+  status?: string;
+  total?: string;
+  currency?: string;
+  balance?: string;
+}
 export interface InvoiceDetail {
   invoice: Invoice;
   items: InvoiceItem[];
@@ -20,6 +29,18 @@ export interface InvoiceDetail {
   client_notes?: string;
   merged_into?: string | null;
   split_from?: string | null;
+  /** Debit note (or legacy fee invoice) charged for this overdue invoice. */
+  late_fee?: LateFeeRef | null;
+  /** Original invoice when this document is a late-fee debit note. */
+  late_fee_for?: { id: string; number: string | null; kind: string } | null;
+}
+
+/** Unpaid and past due (date-only compare in local calendar). */
+export function isInvoiceOverdue(inv: Pick<Invoice, "status" | "due_at">, now = new Date()): boolean {
+  if (inv.status !== "unpaid" || !inv.due_at) return false;
+  const due = inv.due_at.slice(0, 10);
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return due < today;
 }
 export interface Service {
   id: string; customer_id: string; product_id: string; product_name: string; status: string; cycle: string; currency: string;

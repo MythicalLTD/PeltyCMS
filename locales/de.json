@@ -237,7 +237,7 @@
   "admin.overdue.late_fee_days": "Charge late fee after (days)",
   "admin.overdue.late_fee_fixed": "Late fee, fixed amount",
   "admin.overdue.late_fee_percent": "Late fee, percent of balance",
-  "admin.overdue.late_fee_percent_hint": "Added to the fixed amount. The fee is billed on a separate invoice.",
+  "admin.overdue.late_fee_percent_hint": "Wird zum Festbetrag addiert. Die Gebühr erscheint als Lastschrift zur überfälligen Rechnung.",
   "admin.overdue.ran": "Done: {reminders} reminders, {late_fees} late fees, {suspended} suspended.",
   "admin.overdue.reminder_days": "Reminder days",
   "admin.overdue.reminder_days_hint": "Days after the due date, comma separated, e.g. 1, 7, 14",
@@ -1647,7 +1647,7 @@
   "nav.toggle_sidebar": "Toggle sidebar",
   "nav.usage": "Usage metrics",
   "nav.users": "Users",
-  "netstatus.admin_subtitle": "Publish outages and maintenance on the public status page. Changes also fire network_issue.* events for outgoing webhooks.",
+  "netstatus.admin_subtitle": "Publish outages and maintenance windows on the public status page.",
   "netstatus.all_ok": "All systems operational",
   "netstatus.auto_refresh": "This page refreshes every minute.",
   "netstatus.component": "Affected component",
@@ -6731,5 +6731,13 @@
   "webhooks.redeliver_failed_confirm": "Re-queue up to 25 recent failed deliveries for this endpoint? Enable the endpoint first if it was auto-disabled.",
   "webhooks.next_retry": "Next retry",
   "webhooks.delivered_at": "Delivered",
-  "webhooks.redeliver_disabled_hint": "This endpoint is disabled. Enable it before redelivering, or the new attempt will fail immediately."
+  "webhooks.redeliver_disabled_hint": "This endpoint is disabled. Enable it before redelivering, or the new attempt will fail immediately.",
+  "admin.overdue.late_fee_minimum": "Mindestgebühr für Verspätung",
+  "admin.overdue.late_fee_minimum_hint": "Untergrenze für die berechnete Gebühr. 0 = keine Untergrenze.",
+  "billing.overdue_title": "Diese Rechnung ist überfällig",
+  "billing.overdue_hint": "Die Zahlung war vor heute fällig. Es kann eine Verspätungsgebühr anfallen.",
+  "billing.late_fee_applied": "Verspätungsgebühr berechnet",
+  "billing.late_fee_open": "Verspätungsgebühr {number} anzeigen",
+  "billing.late_fee_for_title": "Verspätungsgebühr für Rechnung",
+  "billing.late_fee_for_open": "Originalrechnung {number} öffnen"
 }
