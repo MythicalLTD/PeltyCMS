@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { applicable, cmpDec, creditIn, isAdjustment, pdfUrl } from "./credit";
+import {
+  adjustPayload,
+  applicable,
+  applyCreditBody,
+  applyCreditDefault,
+  cmpDec,
+  creditIn,
+  creditKindLabel,
+  isAdjustment,
+  isApplyAmount,
+  isPositiveAmount,
+  isReason,
+  pdfUrl,
+} from "./credit";
 
 describe("credit helpers", () => {
   it("compares decimals exactly", () => {
@@ -23,6 +36,11 @@ describe("credit helpers", () => {
     expect(applicable("0", "30")).toBe("0");
     expect(applicable("5", "0.00")).toBe("0");
   });
+  it("defaults pay-path apply-credit from preference and balances", () => {
+    expect(applyCreditDefault("10", "5", true)).toBe(true);
+    expect(applyCreditDefault("0", "5", true)).toBe(false);
+    expect(applyCreditDefault("10", "5", false)).toBe(false);
+  });
   it("validates adjustments", () => {
     expect(isAdjustment("5")).toBe(true);
     expect(isAdjustment("-2.25")).toBe(true);
@@ -30,6 +48,35 @@ describe("credit helpers", () => {
     expect(isAdjustment("1.001")).toBe(false);
     expect(isAdjustment("1.001", 3)).toBe(true);
     expect(isAdjustment("1e3")).toBe(false);
+  });
+  it("validates WHMCS-style add/remove amounts and reasons", () => {
+    expect(isPositiveAmount("10.00")).toBe(true);
+    expect(isPositiveAmount("-1")).toBe(false);
+    expect(isPositiveAmount("0")).toBe(false);
+    expect(isPositiveAmount("1.001")).toBe(false);
+    expect(isReason("goodwill")).toBe(true);
+    expect(isReason("   ")).toBe(false);
+    expect(isReason("x".repeat(501))).toBe(false);
+    expect(adjustPayload("eur", "10.00", "remove", " clawback ")).toEqual({
+      currency: "EUR",
+      amount: "10.00",
+      action: "remove",
+      note: "clawback",
+    });
+  });
+  it("builds apply-credit bodies and validates partial amounts", () => {
+    expect(applyCreditBody("")).toEqual({});
+    expect(applyCreditBody(" 7.50 ")).toEqual({ amount: "7.50" });
+    expect(isApplyAmount("", "20")).toBe(true);
+    expect(isApplyAmount("7.50", "20")).toBe(true);
+    expect(isApplyAmount("25", "20")).toBe(false);
+    expect(isApplyAmount("-1", "20")).toBe(false);
+  });
+  it("labels ledger rows from reason or kind", () => {
+    const tCode = (k: string) => (k === "credit.kind.applied" ? "Applied to invoice" : k);
+    expect(creditKindLabel("applied", "goodwill", tCode)).toBe("goodwill");
+    expect(creditKindLabel("applied", "  ", tCode)).toBe("Applied to invoice");
+    expect(creditKindLabel("mystery", "", tCode)).toBe("mystery");
   });
   it("builds pdf urls", () => {
     expect(pdfUrl("client", "abc")).toBe("/api/v1/client/invoices/abc/pdf");

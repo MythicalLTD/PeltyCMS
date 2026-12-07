@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FormError } from "@/components/Field";
 import { AddLinesDialog } from "@/pages/admin/billing/BillableItems";
+import { ApplyCreditDialog } from "@/components/billing/ApplyCreditDialog";
 import { CreditDialog } from "@/components/billing/CreditDialog";
 import { DebitNoteDialog } from "@/components/billing/DebitNotes";
 import { api, ApiError } from "@/lib/api";
@@ -57,12 +58,14 @@ function MenuLabel({ icon, children }: { icon: ReactNode; children: ReactNode })
  * Drafts get Edit (add lines). Issued unpaid invoices get Edit → editable draft copy.
  */
 export function InvoiceActions({
-  inv, items, pending, onRun,
+  inv, items, pending, onRun, balance,
 }: {
   inv: Invoice;
   items: InvoiceItem[];
   pending: boolean;
   onRun: (path: string, body?: unknown) => void;
+  /** Remaining invoice balance; used when applying credit. */
+  balance?: string;
 }) {
   const { t, lang } = useI18n();
   const nav = useNavigate();
@@ -91,7 +94,7 @@ export function InvoiceActions({
   const canDebit = inv.kind === "invoice" && (inv.status === "unpaid" || inv.status === "paid");
   const canVoid = inv.status === "unpaid" && Number(inv.amount_paid) === 0;
   const canCreditNote = inv.status === "paid" && inv.kind === "invoice";
-  const canApplyCredit = inv.status === "unpaid";
+  const canApplyCredit = inv.status === "unpaid" && inv.kind === "invoice";
   const showMore = !!(inv.number || canDebit || inv.kind === "invoice" || open || canVoid || canCreditNote);
 
   return (
@@ -117,7 +120,14 @@ export function InvoiceActions({
         <Button size="sm" disabled={pending} onClick={() => onRun(`/admin/invoices/${inv.id}/finalize`)}>{t("billing.finalize")}</Button>
       )}
       {canApplyCredit && (
-        <Button size="sm" variant="secondary" disabled={pending} onClick={() => onRun(`/admin/invoices/${inv.id}/apply-credit`)}>{t("credit.apply_admin")}</Button>
+        <ApplyCreditDialog
+          scope="admin"
+          invoiceId={inv.id}
+          customerId={inv.customer_id}
+          currency={inv.currency}
+          balance={balance ?? inv.total}
+          trigger={<Button size="sm" variant="secondary" disabled={pending} data-testid="apply-credit"><CoinsIcon aria-hidden />{t("credit.apply_admin")}</Button>}
+        />
       )}
 
       <div className="mx-0.5 hidden h-5 w-px bg-border sm:block" aria-hidden />
