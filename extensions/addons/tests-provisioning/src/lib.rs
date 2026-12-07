@@ -55,6 +55,12 @@ pub fn builtins() -> Registry {
         pelty_addon_provisioning_ssl_reseller::ssl::SslReseller,
     ));
     r.register(Arc::new(
+        pelty_addon_provisioning_mailchannels::mailchannels::MailChannels,
+    ));
+    r.register(Arc::new(
+        pelty_addon_provisioning_spamexperts::spamexperts::SpamExperts,
+    ));
+    r.register(Arc::new(
         pelty_addon_provisioning_vendor::vendor::VendorReseller,
     ));
     r.register(Arc::new(

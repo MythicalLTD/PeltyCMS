@@ -67,6 +67,8 @@ members = [
     "prov-docker",
     "prov-openstack",
     "prov-ssl-reseller",
+    "prov-mailchannels",
+    "prov-spamexperts",
     "prov-vendor",
     "prov-licensing",
     "prov-convoy",

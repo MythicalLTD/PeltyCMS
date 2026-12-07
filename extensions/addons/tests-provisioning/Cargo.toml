@@ -30,6 +30,8 @@ pelty-addon-provisioning-amp = { path = "../prov-amp", default-features = false 
 pelty-addon-provisioning-docker = { path = "../prov-docker", default-features = false }
 pelty-addon-provisioning-openstack = { path = "../prov-openstack", default-features = false }
 pelty-addon-provisioning-ssl-reseller = { path = "../prov-ssl-reseller", default-features = false }
+pelty-addon-provisioning-mailchannels = { path = "../prov-mailchannels", default-features = false }
+pelty-addon-provisioning-spamexperts = { path = "../prov-spamexperts", default-features = false }
 pelty-addon-provisioning-vendor = { path = "../prov-vendor", default-features = false }
 pelty-addon-provisioning-licensing = { path = "../prov-licensing", default-features = false }
 pelty-addon-provisioning-convoy = { path = "../prov-convoy", default-features = false }

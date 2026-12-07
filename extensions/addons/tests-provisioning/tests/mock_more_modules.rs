@@ -130,6 +130,8 @@ fn registry_lists_all_new_modules_with_actions() {
         "docker",
         "openstack",
         "ssl_reseller",
+        "mailchannels",
+        "spamexperts",
         "licensing",
         "pterodactyl",
         "pelican",
