@@ -70,3 +70,4 @@ import { itemNotesPayload } from "./invoiceItemNotes";
     expect(itemNotesPayload(" ", "")).toBeNull();
     expect(itemNotesPayload("x".repeat(501), "")).toBeNull();
     expect(itemNotesPayload("ok", "n".repeat(5001))).toBeNull();
+  it("validates per-line description and staff notes", () => {
