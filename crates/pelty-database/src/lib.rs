@@ -111,6 +111,7 @@ pub use gaming::store_rules;
 pub use gaming::storefront as game_storefront;
 pub use gaming::tiers;
 pub mod helpdesk;
+pub use helpdesk::appointments;
 pub use helpdesk::downloads;
 pub use helpdesk::live_chat;
 #[allow(unused_imports)]
