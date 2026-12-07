@@ -120,6 +120,7 @@ mod legal_entities_flow;
 mod license_flow;
 mod link_tracking_flow;
 mod live_chat_flow;
+mod marketing_opt_out_flow;
 mod mass_actions_flow;
 mod mfa_flow;
 mod module_checkout_fields_flow;

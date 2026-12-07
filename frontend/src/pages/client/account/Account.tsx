@@ -109,7 +109,7 @@ function EmailPrefs() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["client", "email-prefs"], queryFn: () => api<Prefs>("/client/email-preferences") });
-  const save = useMutation({ mutationFn: (p: Prefs) => api<Prefs>("/client/email-preferences", { method: "PUT", body: p }), onSuccess: (p) => qc.setQueryData(["client", "email-prefs"], p) });
+  const save = useMutation({ mutationFn: (p: Prefs) => api<Prefs>("/client/email-preferences", { method: "PUT", body: p }), onSuccess: (p) => { qc.setQueryData(["client", "email-prefs"], p); void qc.invalidateQueries({ queryKey: ["client", "marketing"] }); } });
   const keys: (keyof Prefs)[] = ["invoices", "services", "support", "marketing"];
   return (
     <Card>

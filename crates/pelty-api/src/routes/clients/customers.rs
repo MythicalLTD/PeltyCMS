@@ -383,7 +383,7 @@ pub async fn admin_create(
     };
     if b.status.is_some() || b.notes.is_some() {
         s.clients()
-            .update_admin(c.id, b.status.as_deref(), b.notes.as_deref(), None)
+            .update_admin(c.id, b.status.as_deref(), b.notes.as_deref(), None, None)
             .await?;
     }
     if let Some(g) = b.group_id {
@@ -455,6 +455,7 @@ pub struct AdminUpdate {
     pub status: Option<String>,
     pub notes: Option<String>,
     pub tax_exempt: Option<bool>,
+    pub marketing_opt_out: Option<bool>,
     #[serde(flatten)]
     pub profile: Profile,
 }
@@ -478,6 +479,7 @@ pub async fn admin_update(
         b.status.as_deref(),
         b.notes.as_deref(),
         b.tax_exempt,
+        b.marketing_opt_out,
     )
     .await?
     .ok_or(AppError::NotFound)?;
@@ -487,7 +489,7 @@ pub async fn admin_update(
         "customer.updated",
         Some(&id.to_string()),
         u.ip.as_deref(),
-        json!({ "status": b.status }),
+        json!({ "status": b.status, "marketing_opt_out": b.marketing_opt_out }),
     )
     .await?;
     s.emit(pelty_extensions::events::DomainEvent::new(

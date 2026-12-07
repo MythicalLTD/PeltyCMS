@@ -3,8 +3,9 @@ import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { invoiceLabel } from "@/lib/billing/billing";
 import { useEffect } from "react";
 import { useParams, Link, useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, GlobeIcon, LifebuoyIcon } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { CustomerKycDialog } from "./Kyc";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
@@ -21,9 +22,11 @@ import { BillingContactEditButton } from "@/components/billing/BillingContactEdi
 import { ClientAccountActions } from "@/components/account/ClientAccountActions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { displayName } from "@/lib/admin/clientSummary";
@@ -71,6 +74,7 @@ function CustomerWorkspacePage({ id }: { id: string }) {
             <CardContent className="grid gap-1 text-sm">
               {[c.organization, `${c.address_line1} ${c.address_line2}`.trim(), `${c.postal_code} ${c.city}`.trim(), `${c.region} ${c.country}`.trim(), c.phone, c.tax_id].filter((x) => x && x.trim()).map((x, i) => <div key={i}>{x}</div>)}
               <div className="text-muted-foreground">{t("admin.users.created")}: {formatDate(c.created_at, lang)}</div>
+              <div className="pt-2"><AdminMarketingPref customerId={c.id} optOut={!!c.marketing_opt_out} manage={manage} /></div>
             </CardContent>
           </Card>
           {manage && <VerifySecurityAnswerCard customerId={c.id} />}
@@ -194,6 +198,31 @@ function CustomerWorkspacePage({ id }: { id: string }) {
           ]} />
         </Replaceable></TabsContent>}
       </Tabs>
+    </div>
+  );
+}
+
+/** Staff view / toggle of marketing email consent (WHMCS General → Marketing Emails Opt-Out). */
+function AdminMarketingPref({ customerId, optOut, manage }: { customerId: string; optOut: boolean; manage: boolean }) {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const set = useMutation({
+    mutationFn: (marketing_opt_out: boolean) => api(`/admin/customers/${customerId}`, { method: "PATCH", body: { marketing_opt_out } }),
+    onSuccess: () => { toast.success(t("common.saved")); void qc.invalidateQueries({ queryKey: workspaceKey(customerId) }); },
+    onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-md border p-3" data-testid="admin-marketing-pref">
+      <div className="grid gap-0.5">
+        <Label htmlFor={`mkt-${customerId}`}>{t("campaign.admin_pref_label")}</Label>
+        <p className="text-xs text-muted-foreground">{optOut ? t("campaign.admin_pref_opted_out") : t("campaign.admin_pref_opted_in")}</p>
+      </div>
+      <Switch
+        id={`mkt-${customerId}`}
+        checked={!optOut}
+        disabled={!manage || set.isPending}
+        onCheckedChange={(on) => set.mutate(!on)}
+      />
     </div>
   );
 }

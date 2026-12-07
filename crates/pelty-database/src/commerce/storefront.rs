@@ -163,6 +163,7 @@ pub async fn abandoned(pool: &PgPool, idle_minutes: i64, limit: i64) -> AppResul
          WHERE c.order_id IS NULL AND c.reminded_at IS NULL AND jsonb_array_length(c.items) > 0
            AND c.updated_at < now() - make_interval(mins => $1::int)
            AND COALESCE(c.email, cu.email::text) IS NOT NULL
+           AND NOT COALESCE(cu.marketing_opt_out, false)
            AND COALESCE(p.marketing, true)
          ORDER BY c.updated_at LIMIT $2",
     )
@@ -800,15 +801,44 @@ impl Default for EmailPrefs {
 }
 
 pub async fn email_prefs(pool: &PgPool, customer: Uuid) -> AppResult<EmailPrefs> {
-    Ok(sqlx::query_as("SELECT invoices, services, support, marketing FROM customer_email_prefs WHERE customer_id = $1")
-        .bind(customer)
-        .fetch_optional(pool)
-        .await
-        .map_err(db_err)?
-        .unwrap_or_default())
+    // `customers.marketing_opt_out` is the marketing consent source of truth;
+    // invoice/service/support toggles live only on customer_email_prefs.
+    let row: Option<(bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT COALESCE(p.invoices, true), COALESCE(p.services, true), COALESCE(p.support, true),
+                NOT c.marketing_opt_out
+         FROM customers c
+         LEFT JOIN customer_email_prefs p ON p.customer_id = c.id
+         WHERE c.id = $1",
+    )
+    .bind(customer)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    let Some((invoices, services, support, marketing)) = row else {
+        return Err(AppError::NotFound);
+    };
+    Ok(EmailPrefs {
+        invoices,
+        services,
+        support,
+        marketing,
+    })
 }
 
 pub async fn put_email_prefs(pool: &PgPool, customer: Uuid, p: &EmailPrefs) -> AppResult<()> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    let n = sqlx::query(
+        "UPDATE customers SET marketing_opt_out = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(customer)
+    .bind(!p.marketing)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
     sqlx::query(
         "INSERT INTO customer_email_prefs (customer_id, invoices, services, support, marketing) VALUES ($1,$2,$3,$4,$5)
          ON CONFLICT (customer_id) DO UPDATE SET invoices = $2, services = $3, support = $4, marketing = $5, updated_at = now()",
@@ -818,9 +848,10 @@ pub async fn put_email_prefs(pool: &PgPool, customer: Uuid, p: &EmailPrefs) -> A
     .bind(p.services)
     .bind(p.support)
     .bind(p.marketing)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
     Ok(())
 }
 
