@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lateFeeThresholds, parseDays } from "./Overdue";
+import { lateFeeThresholds, overdueRunToastKey, parseDays } from "./Overdue";
 
 describe("parseDays", () => {
   it("splits, trims and drops empties", () => {
@@ -19,5 +19,20 @@ describe("lateFeeThresholds", () => {
   it("schedules recurring interest days after the first fee", () => {
     expect(lateFeeThresholds(3, 30, 33)).toEqual([3, 33]);
     expect(lateFeeThresholds(3, 30, 63)).toEqual([3, 33, 63]);
+  });
+});
+
+describe("overdueRunToastKey", () => {
+  it("uses the short copy when nothing was terminated or voided", () => {
+    expect(overdueRunToastKey({ reminders: 1, late_fees: 2, suspended: 0 })).toEqual({
+      key: "admin.overdue.ran",
+      params: { reminders: 1, late_fees: 2, suspended: 0 },
+    });
+  });
+  it("includes terminated and voided when present", () => {
+    expect(overdueRunToastKey({ reminders: 0, late_fees: 0, suspended: 1, terminated: 2, voided: 3 })).toEqual({
+      key: "admin.overdue.ran_extended",
+      params: { reminders: 0, late_fees: 0, suspended: 1, terminated: 2, voided: 3 },
+    });
   });
 });

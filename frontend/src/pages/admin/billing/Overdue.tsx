@@ -59,6 +59,29 @@ export function lateFeeThresholds(lateFeeDays: number, intervalDays: number, day
   return out;
 }
 
+export interface OverdueRunReport {
+  reminders: number;
+  late_fees: number;
+  suspended: number;
+  terminated?: number;
+  voided?: number;
+}
+
+/** Locale key + params for the manual overdue run toast. */
+export function overdueRunToastKey(r: OverdueRunReport): { key: "admin.overdue.ran" | "admin.overdue.ran_extended"; params: Record<string, number> } {
+  const terminated = r.terminated ?? 0;
+  const voided = r.voided ?? 0;
+  const base = {
+    reminders: r.reminders,
+    late_fees: r.late_fees,
+    suspended: r.suspended,
+  };
+  if (terminated > 0 || voided > 0) {
+    return { key: "admin.overdue.ran_extended", params: { ...base, terminated, voided } };
+  }
+  return { key: "admin.overdue.ran", params: base };
+}
+
 function AutopayCard() {
   const { t, tCode } = useI18n();
   const { data } = useQuery({ queryKey: ["admin", "settings", "autopay"], queryFn: () => api<AutopaySettings>("/admin/settings/autopay") });
@@ -136,8 +159,11 @@ export function AdminOverduePage() {
     onError: fail,
   });
   const run = useMutation({
-    mutationFn: () => api<{ reminders: number; late_fees: number; suspended: number }>("/admin/overdue/run", { method: "POST" }),
-    onSuccess: (r) => toast.success(t("admin.overdue.ran", { reminders: r.reminders, late_fees: r.late_fees, suspended: r.suspended })),
+    mutationFn: () => api<OverdueRunReport>("/admin/overdue/run", { method: "POST" }),
+    onSuccess: (r) => {
+      const { key, params } = overdueRunToastKey(r);
+      toast.success(t(key, params));
+    },
     onError: fail,
   });
   const text = (k: Exclude<keyof Form, "enabled">) => ({ value: form?.[k] ?? "", onChange: (e: { target: { value: string } }) => form && setForm({ ...form, [k]: e.target.value }) });

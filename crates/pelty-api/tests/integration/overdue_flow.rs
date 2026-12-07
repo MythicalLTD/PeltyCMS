@@ -403,6 +403,8 @@ async fn recurring_percentage_interest_on_interval() {
     assert_eq!(first.len(), 1);
     let first_amt = pelty_billing::math::round(Decimal::from(5) + total / Decimal::from(10), 2);
     assert_eq!(first[0].amount, first_amt);
+    assert!(!first[0].interest);
+    assert_eq!(first[0].days_overdue, 5);
     let fee1 = first[0].fee_invoice_id;
 
     // Day 34: still only the first fee scheduled (next at day 35).
@@ -419,6 +421,8 @@ async fn recurring_percentage_interest_on_interval() {
     assert_eq!(second.len(), 1);
     let interest = pelty_billing::math::round(total / Decimal::from(10), 2);
     assert_eq!(second[0].amount, interest);
+    assert!(second[0].interest);
+    assert_eq!(second[0].days_overdue, 35);
     let fee2 = second[0].fee_invoice_id;
     assert_ne!(fee1, fee2);
     let (kind, credit_for, reason): (String, Option<Uuid>, Option<String>) =
