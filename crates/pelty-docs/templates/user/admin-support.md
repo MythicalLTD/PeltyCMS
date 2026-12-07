@@ -57,7 +57,7 @@ API: `GET/POST /api/v1/admin/ticket-macros`, `PUT/DELETE /api/v1/admin/ticket-ma
 
 ## Email piping
 
-The `support.pipe` task (every 5 minutes) imports mail from the configured mailbox into tickets.
+The `support.pipe` task (every 5 minutes) imports mail from each department mailbox into tickets. Support settings → **Mail piping** also shows the signed webhook path, local MTA pipe command and inbound token status. See [Email and notifications](admin-email.md#inbound-support-email) for IMAP/POP3, signed webhooks, guest senders and bounce handling.
 
 ## Knowledge base, announcements and network status
 
