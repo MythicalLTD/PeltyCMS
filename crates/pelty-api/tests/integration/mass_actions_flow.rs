@@ -179,6 +179,17 @@ async fn mass_actions_per_row_results() {
     let r = call(
         &app,
         "POST",
+        "/api/v1/admin/mass/services",
+        Some(json!({"ids": [ghost], "action": "cancel_end_of_period", "value": "moving"})),
+        &ah,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["failed"], 1);
+    assert_eq!(r.body["results"][0]["error"], "error.not_found");
+    let r = call(
+        &app,
+        "POST",
         "/api/v1/admin/mass/domains",
         Some(json!({"ids": [ghost], "action": "auto_renew_off"})),
         &ah,
