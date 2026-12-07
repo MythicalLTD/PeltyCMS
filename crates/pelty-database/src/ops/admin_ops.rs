@@ -423,3 +423,5 @@ mod tests {
         }
     }
 }
+/// service renewals and staff to-dos.
+           UNION ALL SELECT 'todo', t.id::text, t.due_date, t.title, t.customer_id::text FROM admin_todos t, r WHERE t.status <> 'done' AND t.due_date >= r.a AND t.due_date < r.b

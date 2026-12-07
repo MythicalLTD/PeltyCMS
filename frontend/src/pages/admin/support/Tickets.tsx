@@ -25,6 +25,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
+import { TicketFollowUpsCard } from "@/pages/admin/clients/ClientExtras";
 import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/SupportExt";
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
@@ -218,6 +219,7 @@ export function AdminTicketPage() {
               <p className="text-sm text-muted-foreground">{t("tickets.first_response")}: {tk.first_response_at ? formatDateTime(tk.first_response_at, lang) : "-"}</p>
             </CardContent>
           </Card>
+          {data && <TicketFollowUpsCard customerId={data.ticket.customer_id} ticketId={data.ticket.id} />}
           {data && <TicketTimeCard ticketId={data.ticket.id} />}
           {data && <TicketWatchersCard ticketId={data.ticket.id} />}
           <Card>
