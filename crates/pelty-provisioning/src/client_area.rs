@@ -65,17 +65,48 @@ pub const PASSWORD_FIELD: ClientActionField = ClientActionField {
     choices: &[],
 };
 
+/// Built-in CSR field for SSL reissue (WHMCS MarketConnect parity).
+pub const CSR_FIELD: ClientActionField = ClientActionField {
+    key: "csr",
+    label: "Certificate signing request (PEM)",
+    kind: "textarea",
+    required: true,
+    choices: &[],
+};
+
 fn meta_for(id: &'static str) -> ClientActionMeta {
-    let fields: &'static [ClientActionField] = if matches!(id, "change_password" | "reset_password")
-    {
-        &[PASSWORD_FIELD]
-    } else {
-        &[]
-    };
+    // CSR for SSL reissue is declared by the ssl_reseller client_area override;
+    // default reissue is the licensing-style "clear binding" (no fields).
+    let (label, description, fields): (&'static str, &'static str, &'static [ClientActionField]) =
+        match id {
+            "change_password" | "reset_password" => (id, "", &[PASSWORD_FIELD]),
+            "reissue" => (
+                "Reissue",
+                "Clear the installation binding so the next check can re-bind.",
+                &[],
+            ),
+            "renew" => (
+                "Renew",
+                "Renew this certificate / order for another period.",
+                &[],
+            ),
+            "resend_validation" => (
+                "Resend validation",
+                "Resend the domain-control validation email.",
+                &[],
+            ),
+            "download" => ("Download", "Download the issued certificate (PEM).", &[]),
+            "status" => (
+                "Refresh status",
+                "Pull the latest status from the provider.",
+                &[],
+            ),
+            _ => (id, "", &[]),
+        };
     ClientActionMeta {
         id,
-        label: id,
-        description: "",
+        label,
+        description,
         danger: DANGER.contains(&id),
         fields,
     }
@@ -196,6 +227,25 @@ mod tests {
             .iter()
             .any(|x| x.id == "change_password" && !x.fields.is_empty()));
         assert!(a.actions.iter().any(|x| x.id == "stop" && x.danger));
+    }
+
+    #[test]
+    fn ssl_style_actions_get_labels() {
+        let a = default_area(&["renew", "reissue", "download"], false);
+        assert_eq!(
+            a.actions.iter().find(|x| x.id == "renew").unwrap().label,
+            "Renew"
+        );
+        assert!(a.actions.iter().any(|x| x.id == "reissue" && x.danger));
+        assert!(a
+            .actions
+            .iter()
+            .find(|x| x.id == "download")
+            .unwrap()
+            .description
+            .contains("PEM"));
+        assert_eq!(CSR_FIELD.key, "csr");
+        assert_eq!(CSR_FIELD.kind, "textarea");
     }
 
     #[test]

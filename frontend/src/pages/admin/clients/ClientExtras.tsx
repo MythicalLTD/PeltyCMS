@@ -1,5 +1,6 @@
 import { MarketingPrefCard } from "../messaging/Campaigns";
 import { useState } from "react";
+import { Link } from "react-router";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NotePencilIcon, PlusIcon, PushPinIcon, TrashIcon } from "@phosphor-icons/react";
@@ -26,8 +27,39 @@ export const FIELD_TYPES = ["text", "textarea", "dropdown", "checkbox", "link"] 
 export const TODO_STATUSES = ["pending", "in_progress", "done"] as const;
 export interface ClientField { id: string; name: string; description: string; field_type: string; options: string[]; required: boolean; admin_only: boolean; sort_order: number }
 export interface Note { id: string; body: string; sticky: boolean; created_at: string; author_email: string | null }
-export interface Todo { id: string; title: string; description: string; status: string; due_date: string | null; assigned_to: string | null; assigned_email: string | null; created_at: string }
+export interface Todo {
+  id: string; title: string; description: string; status: string; due_date: string | null;
+  assigned_to: string | null; assigned_email: string | null; created_at: string;
+  customer_id: string | null; customer_email: string | null; ticket_id: string | null; ticket_number: number | null;
+}
 export interface FieldDraft { name: string; description: string; field_type: string; options: string; required: boolean; admin_only: boolean; sort_order: number }
+export interface TodoDraft {
+  title: string; description?: string; status?: string; due_date?: string | null;
+  assigned_to?: string | null; customer_id?: string | null; ticket_id?: string | null;
+}
+
+/** Body sent to create/update staff follow-up to-dos. */
+export function todoPayload(d: TodoDraft) {
+  return {
+    title: d.title.trim(),
+    description: (d.description ?? "").trim(),
+    status: d.status ?? "pending",
+    due_date: d.due_date || null,
+    assigned_to: d.assigned_to || null,
+    customer_id: d.customer_id || null,
+    ticket_id: d.ticket_id || null,
+  };
+}
+
+/** Query string for listing to-dos with optional client/ticket filters. */
+export function todoListQuery(opts: { status?: string; customerId?: string; ticketId?: string } = {}) {
+  const q = new URLSearchParams();
+  if (opts.status && opts.status !== "all") q.set("status", opts.status);
+  if (opts.customerId) q.set("customer_id", opts.customerId);
+  if (opts.ticketId) q.set("ticket_id", opts.ticketId);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
 
 /** Dropdown options are typed one per line. */
 export function fieldPayload(d: FieldDraft) {
@@ -105,7 +137,7 @@ export function CustomerExtrasDialog({ customerId, label }: { customerId: string
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{label}</DialogTitle><DialogDescription>{t("notes.subtitle")}</DialogDescription></DialogHeader>
         <Tabs defaultValue="notes">
-          <TabsList><TabsTrigger value="notes">{t("notes.title")}</TabsTrigger><TabsTrigger value="fields">{t("fields.title")}</TabsTrigger></TabsList>
+          <TabsList><TabsTrigger value="notes">{t("notes.title")}</TabsTrigger><TabsTrigger value="fields">{t("fields.title")}</TabsTrigger><TabsTrigger value="todos">{t("todos.followups")}</TabsTrigger></TabsList>
           <TabsContent value="notes" className="grid gap-3">
             <Textarea aria-label={t("notes.new")} placeholder={t("notes.new")} value={body} onChange={(e) => setBody(e.target.value)} />
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -138,6 +170,9 @@ export function CustomerExtrasDialog({ customerId, label }: { customerId: string
                 <DialogFooter><Button disabled={!vals || save.isPending} onClick={() => vals && save.mutate(vals)}>{t("common.save")}</Button></DialogFooter>
               </>
             )}
+          </TabsContent>
+          <TabsContent value="todos" className="grid gap-3">
+            <StaffFollowUps customerId={customerId} compact />
           </TabsContent>
         </Tabs>
         {open && <PluginSlot slot="admin.customer.detail" ctx={{ customer_id: customerId }} />}
@@ -220,28 +255,43 @@ export function AdminClientFieldsPage() {
   );
 }
 
-export function AdminTodosPage() {
+/** Staff follow-ups: global list or scoped to a client / ticket. */
+export function StaffFollowUps({
+  customerId, ticketId, compact = false,
+}: { customerId?: string; ticketId?: string; compact?: boolean }) {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const [filter, setFilter] = useState("open");
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
-  const key = ["admin", "todos", filter];
-  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ items: Todo[] }>(`/admin/todos${filter === "all" ? "" : `?status=${filter}`}`) });
+  const key = ["admin", "todos", filter, customerId ?? "", ticketId ?? ""];
+  const { data, isLoading } = useQuery({
+    queryKey: key,
+    queryFn: () => api<{ items: Todo[] }>(`/admin/todos${todoListQuery({ status: filter, customerId, ticketId })}`),
+  });
   const inv = () => void qc.invalidateQueries({ queryKey: ["admin", "todos"] });
-  const add = useMutation({ mutationFn: () => api("/admin/todos", { method: "POST", body: { title, due_date: due || null } }), onSuccess: () => { setTitle(""); setDue(""); inv(); } });
-  const upd = useMutation({ mutationFn: (x: Todo & { next: string }) => api(`/admin/todos/${x.id}`, { method: "PUT", body: { title: x.title, description: x.description, status: x.next, due_date: x.due_date, assigned_to: x.assigned_to } }), onSuccess: inv });
+  const add = useMutation({
+    mutationFn: () => api("/admin/todos", { method: "POST", body: todoPayload({ title, due_date: due || null, customer_id: customerId, ticket_id: ticketId }) }),
+    onSuccess: () => { setTitle(""); setDue(""); inv(); },
+  });
+  const upd = useMutation({
+    mutationFn: (x: Todo & { next: string }) => api(`/admin/todos/${x.id}`, {
+      method: "PUT",
+      body: todoPayload({
+        title: x.title, description: x.description, status: x.next, due_date: x.due_date,
+        assigned_to: x.assigned_to, customer_id: x.customer_id, ticket_id: x.ticket_id,
+      }),
+    }),
+    onSuccess: inv,
+  });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/todos/${id}`, { method: "DELETE" }), onSuccess: inv });
-  return (
-    <div className="flex w-full flex-col gap-6">
-      <PageHeader title={t("todos.title")} description={t("todos.subtitle")} />
-      <Card>
-        <CardContent className="flex flex-col gap-2 sm:flex-row">
-          <Input aria-label={t("todos.new")} placeholder={t("todos.new")} value={title} onChange={(e) => setTitle(e.target.value)} />
-          <Input aria-label={t("todos.due")} type="date" className="sm:w-44" value={due} onChange={(e) => setDue(e.target.value)} />
-          <Button disabled={!title.trim() || add.isPending} onClick={() => add.mutate()}><PlusIcon aria-hidden />{t("todos.add")}</Button>
-        </CardContent>
-      </Card>
+  const list = (
+    <>
+      <div className={`flex flex-col gap-2 ${compact ? "" : "sm:flex-row"}`}>
+        <Input aria-label={t("todos.new")} placeholder={t("todos.new")} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input aria-label={t("todos.due")} type="date" className={compact ? "" : "sm:w-44"} value={due} onChange={(e) => setDue(e.target.value)} />
+        <Button disabled={!title.trim() || add.isPending} onClick={() => add.mutate()}><PlusIcon aria-hidden />{t("todos.add")}</Button>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Select value={filter} onValueChange={setFilter}>
           <SelectTrigger className="w-48" aria-label={t("todos.filter")}><SelectValue /></SelectTrigger>
@@ -249,14 +299,33 @@ export function AdminTodosPage() {
         </Select>
       </div>
       <FormError message={errMsg(add.error ?? upd.error ?? del.error, tCode)} />
-      {isLoading ? <Skeleton className="h-24" /> : (data?.items ?? []).length === 0 ? <EmptyState title={t("todos.empty")} /> : (
+      {isLoading ? <Skeleton className="h-24" /> : (data?.items ?? []).length === 0 ? (
+        compact ? <p className="text-sm text-muted-foreground">{t("todos.empty")}</p> : <EmptyState title={t("todos.empty")} />
+      ) : (
         <ul className="grid gap-2">
           {data!.items.map((x) => (
             <li key={x.id} className="flex flex-col gap-2 rounded-md border bg-card p-3 sm:flex-row sm:items-center">
               <Checkbox aria-label={t("todos.status.done")} checked={x.status === "done"} onCheckedChange={(c) => upd.mutate({ ...x, next: c ? "done" : "pending" })} />
               <div className="grid min-w-0 flex-1 gap-0.5">
                 <span className={x.status === "done" ? "text-muted-foreground line-through" : "font-medium"}>{x.title}</span>
-                <span className="text-xs text-muted-foreground">{x.due_date ? `${t("todos.due")}: ${formatDate(x.due_date, lang)}` : t("todos.no_due")}{x.assigned_email ? ` · ${x.assigned_email}` : ""}</span>
+                <span className="text-xs text-muted-foreground">
+                  {x.due_date ? `${t("todos.due")}: ${formatDate(x.due_date, lang)}` : t("todos.no_due")}
+                  {x.assigned_email ? ` · ${x.assigned_email}` : ""}
+                </span>
+                {(x.customer_id || x.ticket_id) && (
+                  <span className="flex flex-wrap gap-2 text-xs">
+                    {x.customer_id && (
+                      <Link className="text-muted-foreground underline-offset-2 hover:underline" to={`/admin/customers/${x.customer_id}`}>
+                        {x.customer_email ?? t("todos.client")}
+                      </Link>
+                    )}
+                    {x.ticket_id && (
+                      <Link className="text-muted-foreground underline-offset-2 hover:underline" to={`/admin/tickets/${x.ticket_id}`}>
+                        {t("todos.ticket", { number: String(x.ticket_number ?? "") })}
+                      </Link>
+                    )}
+                  </span>
+                )}
               </div>
               <Select value={x.status} onValueChange={(v) => upd.mutate({ ...x, next: v })}>
                 <SelectTrigger className="w-full sm:w-40" aria-label={t("billing.status")}><SelectValue /></SelectTrigger>
@@ -267,7 +336,29 @@ export function AdminTodosPage() {
           ))}
         </ul>
       )}
+    </>
+  );
+  if (compact) return <div className="grid gap-3">{list}</div>;
+  return (
+    <div className="flex w-full flex-col gap-6">
+      <PageHeader title={t("todos.title")} description={t("todos.subtitle")} />
+      <Card><CardContent className="grid gap-3 pt-6">{list}</CardContent></Card>
     </div>
+  );
+}
+
+export function AdminTodosPage() {
+  return <StaffFollowUps />;
+}
+
+/** Compact follow-ups card for ticket / client sidebars. */
+export function TicketFollowUpsCard({ customerId, ticketId }: { customerId: string; ticketId: string }) {
+  const { t } = useI18n();
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("todos.followups")}</CardTitle><CardDescription>{t("todos.followups_hint")}</CardDescription></CardHeader>
+      <CardContent><StaffFollowUps customerId={customerId} ticketId={ticketId} compact /></CardContent>
+    </Card>
   );
 }
 
