@@ -211,13 +211,17 @@ export function ClientDomainPage() {
   const { data } = useQuery({ queryKey: key, queryFn: () => api<DomainDetail>(`/client/domains/${id}`) });
   const [ns, setNs] = useState<string | null>(null);
   const [contact, setContact] = useState<Partial<Contact> | null>(null);
-  const [privacy, setPrivacy] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const onErr = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); };
   const saveNs = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/nameservers`, { method: "PUT", body: { nameservers: parseNameservers(ns ?? "") } }), onSuccess: (r) => { done(r); setNs(null); }, onError: onErr });
-  const saveContact = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact`, { method: "PUT", body: { contact, privacy } }), onSuccess: (r) => { done(r); setContact(null); setPrivacy(null); }, onError: onErr });
+  const saveContact = useMutation({ mutationFn: () => api<DomainDetail>(`/client/domains/${id}/contact`, { method: "PUT", body: { contact, privacy: data!.domain.privacy } }), onSuccess: (r) => { done(r); setContact(null); }, onError: onErr });
   const autoRenew = useMutation({ mutationFn: (v: boolean) => api<DomainDetail>(`/client/domains/${id}/auto-renew`, { method: "PUT", body: { auto_renew: v } }), onSuccess: done, onError: onErr });
+  const privacyMut = useMutation({
+    mutationFn: (enabled: boolean) => api<DomainDetail>(`/client/domains/${id}/privacy`, { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.privacy ? t("domains.privacy_enabled") : t("domains.privacy_disabled")); },
+    onError: onErr,
+  });
   const [epp, setEpp] = useState<string | null>(null);
   const reveal = useMutation({ mutationFn: () => api<{ code: string }>(`/client/domains/${id}/epp`, { method: "POST" }), onSuccess: (r) => { setEpp(r.code); setError(null); }, onError: onErr });
   const addons = useMutation({ mutationFn: (body: Record<string, boolean>) => api<DomainDetail>(`/client/domains/${id}/addons`, { method: "PUT", body }), onSuccess: (r) => { done(r); qc.invalidateQueries({ queryKey: ["dns"] }); }, onError: onErr });
@@ -225,10 +229,15 @@ export function ClientDomainPage() {
   if (!data) return <PageSkeleton />;
   const d = data.domain;
   const editable = d.status === "active" || d.status === "pending";
+  const privacyOk = data.privacy_supported !== false && d.status === "active";
+  const pricing = data.pricing;
+  const privacyPrice = pricing && Number(pricing.id_protection_price) > 0
+    ? ` (+${formatMoney(pricing.id_protection_price, pricing.currency, lang)}/${t("domains.year")})`
+    : "";
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<DomainStatus status={d.status} />} />
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2"><DomainStatus status={d.status} />{d.privacy && <Badge variant="secondary">{t("domains.privacy_on")}</Badge>}</div>} />
       <FormError message={error} />
       <RegistrantAlert domainId={id} v={data.registrant_verification} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -242,7 +251,12 @@ export function ClientDomainPage() {
             {d.status === "pending" && d.invoice_id && <Button asChild variant="outline"><Link to={`/invoices/${d.invoice_id}`}>{t("domains.pay_invoice")}</Link></Button>}
             {d.status === "grace" && <p className="text-sm text-muted-foreground">{t("domains.grace_hint")}</p>}
             {d.status === "redemption" && <p className="text-sm text-destructive">{t("domains.redemption_hint")}</p>}
-            {RENEWABLE.includes(d.status) && <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>}
+            {RENEWABLE.includes(d.status) && (
+              <div className="grid gap-2">
+                {pricing && <p className="text-xs text-muted-foreground">{t("domains.renew_total_hint", { amount: formatMoney(pricing.renew_total, pricing.currency, lang) })}</p>}
+                <Button onClick={() => renew.mutate()} disabled={renew.isPending}>{t("domains.renew_now")}</Button>
+              </div>
+            )}
             {d.status === "active" && (
               <div className="grid gap-2 border-t pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -273,6 +287,11 @@ export function ClientDomainPage() {
       <Replaceable section="addons" ctx={{ domain_id: d.id, status: d.status }}><Card>
         <CardHeader><CardTitle>{t("domains.addons")}</CardTitle><CardDescription>{t("domains.addons_hint")}</CardDescription></CardHeader>
         <CardContent className="grid gap-3 text-sm">
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between gap-2"><Label htmlFor="d-priv">{t("domains.privacy")}{privacyPrice}</Label>
+              <Switch id="d-priv" checked={!!d.privacy} disabled={!privacyOk || privacyMut.isPending} onCheckedChange={(v) => privacyMut.mutate(v)} /></div>
+            <p className="text-xs text-muted-foreground">{privacyOk ? t("domains.privacy_hint") : t("domains.privacy_unsupported")}</p>
+          </div>
           <div className="flex items-center justify-between gap-2"><Label htmlFor="d-dns">{t("domains.dns_management")}</Label>
             <Switch id="d-dns" checked={!!d.dns_management} disabled={!editable || addons.isPending} onCheckedChange={(v) => addons.mutate({ dns_management: v })} /></div>
           <div className="flex items-center justify-between gap-2"><Label htmlFor="d-lock">{t("domains.registrar_lock")}</Label>
@@ -288,7 +307,6 @@ export function ClientDomainPage() {
         <CardContent>
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); saveContact.mutate(); }}>
             <ContactFields idPrefix="c" value={contact ?? d.contact} onChange={setContact} />
-            <div className="flex items-center gap-2"><Switch id="c-priv" checked={privacy ?? d.privacy} onCheckedChange={(v) => { setPrivacy(v); if (!contact) setContact(d.contact); }} /><Label htmlFor="c-priv">{t("domains.privacy")}</Label></div>
             <Button type="submit" className="w-fit" disabled={!contact || saveContact.isPending}>{t("common.save")}</Button>
           </form>
         </CardContent>

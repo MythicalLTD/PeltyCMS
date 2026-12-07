@@ -844,6 +844,22 @@ pub fn late_fee(status: &str, t: &Tld) -> Decimal {
     }
 }
 
+/// Expected renewal subtotal for `years` (base renew + enabled paid add-ons +
+/// grace/redemption fee). Matches [`create_renewal`] line items except free-domain
+/// credits (those need a live service check).
+pub fn renew_total(d: &Domain, t: &Tld, years: i32) -> Decimal {
+    let y = Decimal::from(years.max(1));
+    let renew_price = d.premium_renew_price.unwrap_or(t.renew_price);
+    let mut total = renew_price * y;
+    if d.privacy && !t.id_protection_price.is_zero() {
+        total += t.id_protection_price * y;
+    }
+    if d.dns_management && !t.dns_management_price.is_zero() {
+        total += t.dns_management_price * y;
+    }
+    total + late_fee(&d.status, t)
+}
+
 /// Lifecycle state for a domain `days_past` days after its expiry date:
 /// active → grace → redemption → expired (WHMCS-style).
 pub fn lapse_status(days_past: i64, grace_days: i32, redemption_days: i32) -> &'static str {
@@ -1219,5 +1235,66 @@ mod tests {
         assert_eq!(threshold(0, &[30, 7, 1]), Some(1));
         assert_eq!(threshold(40, &[30, 7, 1]), None);
         assert_eq!(threshold(-1, &[30, 7, 1]), None);
+    }
+    #[test]
+    fn renew_total_includes_privacy_and_late_fee() {
+        let t = Tld {
+            tld: "com".into(),
+            currency: "EUR".into(),
+            register_price: Decimal::new(10, 0),
+            renew_price: Decimal::new(12, 0),
+            transfer_price: Decimal::new(10, 0),
+            min_years: 1,
+            max_years: 10,
+            registrar: "mock".into(),
+            active: true,
+            grace_days: 30,
+            grace_fee: Decimal::new(5, 0),
+            redemption_days: 30,
+            redemption_fee: Decimal::new(80, 0),
+            id_protection_price: Decimal::new(250, 2),
+            dns_management_price: Decimal::new(1, 0),
+            epp_required: true,
+            tld_group: String::new(),
+            sort_order: 0,
+        };
+        let mut d = Domain {
+            id: Uuid::nil(),
+            customer_id: Uuid::nil(),
+            name: "example.com".into(),
+            tld: "com".into(),
+            kind: "register".into(),
+            status: "active".into(),
+            registrar: "mock".into(),
+            years: 1,
+            registered_on: None,
+            expires_on: None,
+            auto_renew: true,
+            nameservers: vec![],
+            contact: Value::Null,
+            privacy: true,
+            invoice_id: None,
+            last_error: None,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            dns_management: false,
+            registrar_lock: true,
+            admin_notes: String::new(),
+            synced_at: None,
+            premium: false,
+            premium_renew_price: None,
+            extra_fields: Value::Null,
+        };
+        // 12 renew + 2.50 privacy.
+        assert_eq!(renew_total(&d, &t, 1), Decimal::new(1450, 2));
+        d.dns_management = true;
+        assert_eq!(renew_total(&d, &t, 2), Decimal::new(3100, 2)); // 2×(12+2.50+1)
+        d.status = "grace".into();
+        assert_eq!(renew_total(&d, &t, 1), Decimal::new(2050, 2)); // +5 grace
+        d.privacy = false;
+        d.dns_management = false;
+        d.premium = true;
+        d.premium_renew_price = Some(Decimal::new(99, 0));
+        d.status = "active".into();
+        assert_eq!(renew_total(&d, &t, 1), Decimal::new(99, 0));
     }
 }

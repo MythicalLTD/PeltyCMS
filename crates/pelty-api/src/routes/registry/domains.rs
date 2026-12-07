@@ -44,6 +44,33 @@ async fn push_privacy(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> 
     reg_ok(reg.set_id_protection(&d.name, enabled).await).await
 }
 
+/// WHOIS / ID protection change via the registrar module. Requires an active
+/// domain and a configured registrar; `Unsupported` still updates the local
+/// flag (same as lock / addons) so renewals can bill the privacy add-on even
+/// when the registrar has no remote privacy API.
+async fn apply_privacy(s: &AppState, d: &Domain, enabled: bool) -> ApiResult<()> {
+    if d.status != "active" {
+        return Err(AppError::Validation("error.domain_not_active").into());
+    }
+    let reg = crate::addons::registrar(s, &d.registrar)
+        .await?
+        .ok_or(AppError::Validation("error.registrar_unavailable"))?;
+    match reg.set_id_protection(&d.name, enabled).await {
+        Ok(()) | Err(RegistrarError::Unsupported) => {}
+        Err(_) => return Err(AppError::Validation("error.registrar_rejected").into()),
+    }
+    s.domains()
+        .set_flags(d.id, None, None, Some(enabled))
+        .await?;
+    Ok(())
+}
+
+/// Whether a registrar module is configured for this domain (ID protection
+/// can be toggled locally even when the remote API returns `Unsupported`).
+async fn privacy_supported(s: &AppState, d: &Domain) -> bool {
+    matches!(crate::addons::registrar(s, &d.registrar).await, Ok(Some(_)))
+}
+
 async fn push_dns(s: &AppState, d: &Domain, records: &[db::DnsRecord]) -> ApiResult<()> {
     if d.status != "active" || !d.dns_management {
         return Ok(());
@@ -77,6 +104,7 @@ pub fn router() -> Router<AppState> {
         .route("/client/domains/{id}/nameservers", put(client_ns))
         .route("/client/domains/{id}/contact", put(client_contact))
         .route("/client/domains/{id}/auto-renew", put(client_auto_renew))
+        .route("/client/domains/{id}/privacy", put(client_privacy))
         .route("/client/domains/{id}/renew", post(client_renew))
         .route("/client/domains/{id}/epp", post(client_epp))
         .route("/admin/tlds", get(admin_tlds).put(admin_tld_upsert))
@@ -89,6 +117,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/domains/run", post(admin_run))
         .route("/admin/domains/{id}", get(admin_get).patch(admin_update))
         .route("/admin/domains/{id}/sync", post(admin_sync))
+        .route("/admin/domains/{id}/privacy", put(admin_privacy))
         .route("/admin/domains/{id}/epp", post(admin_epp))
         .route(
             "/client/domains/{id}/dns",
@@ -152,9 +181,27 @@ async fn currency_of(s: &AppState, cid: Uuid) -> ApiResult<String> {
 async fn detail(s: &AppState, d: Domain) -> ApiResult<Json<Value>> {
     let renewals = s.domains().renewals(d.id).await?;
     let rv = pelty_database::registrant_verify::get(&s.pool, d.id).await?;
-    Ok(Json(
-        json!({ "domain": d, "renewals": renewals, "registrant_verification": rv }),
-    ))
+    let cur = currency_of(s, d.customer_id).await?;
+    let tld = s.domains().tld(&d.tld, &cur).await?;
+    let pricing = tld.as_ref().map(|t| {
+        let renew_price = d.premium_renew_price.unwrap_or(t.renew_price);
+        json!({
+            "currency": t.currency,
+            "renew_price": renew_price,
+            "id_protection_price": t.id_protection_price,
+            "dns_management_price": t.dns_management_price,
+            "renew_total": db::renew_total(&d, t, 1),
+            "years": 1,
+        })
+    });
+    let privacy_ok = privacy_supported(s, &d).await;
+    Ok(Json(json!({
+        "domain": d,
+        "renewals": renewals,
+        "registrant_verification": rv,
+        "pricing": pricing,
+        "privacy_supported": privacy_ok,
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/client/domains/tlds", responses((status = 200)))]
@@ -490,6 +537,10 @@ pub async fn client_contact(
         reg.set_contact(&d.name, &b.contact)
             .await
             .map_err(|_| AppError::Validation("error.registrar_rejected"))?;
+        if b.privacy != d.privacy {
+            // Contact form may also toggle WHOIS privacy; push when it changes.
+            push_privacy(&s, &d, b.privacy).await?;
+        }
     }
     s.domains().set_contact(id, &v, b.privacy).await?;
     let after = s.domains().get_owned(id, c).await?;
@@ -547,6 +598,65 @@ pub async fn client_auto_renew(
         json!({ "domain_id": id, "auto_renew": b.auto_renew }),
     ));
     Ok(out)
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct PrivacyBody {
+    pub enabled: bool,
+}
+
+/// Enable or disable WHOIS / ID protection for a client-owned domain. Paid
+/// privacy is billed with the next renewal (see TLD `id_protection_price`).
+#[utoipa::path(put, path = "/api/v1/client/domains/{id}/privacy", request_body = PrivacyBody, responses((status = 200), (status = 422)))]
+pub async fn client_privacy(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PrivacyBody>,
+) -> ApiResult<Json<Value>> {
+    let c = customer_for(&s, &u, "domains").await?;
+    let d = s.domains().get_owned(id, c).await?;
+    apply_privacy(&s, &d, b.enabled).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.privacy_changed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "enabled": b.enabled }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.privacy_changed",
+        json!({ "domain_id": id, "enabled": b.enabled, "by_staff": false }),
+    ));
+    detail(&s, s.domains().get_owned(id, c).await?).await
+}
+
+/// Enable or disable WHOIS / ID protection (staff).
+#[utoipa::path(put, path = "/api/v1/admin/domains/{id}/privacy", request_body = PrivacyBody, responses((status = 200), (status = 422)))]
+pub async fn admin_privacy(
+    State(s): State<AppState>,
+    RequirePermission(u, _): RequirePermission<perms::ServicesManage>,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PrivacyBody>,
+) -> ApiResult<Json<Value>> {
+    let d = s.domains().get(id).await?.ok_or(AppError::NotFound)?;
+    apply_privacy(&s, &d, b.enabled).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "domain.privacy_changed",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "enabled": b.enabled, "by": "admin" }),
+    )
+    .await?;
+    s.emit(pelty_extensions::events::DomainEvent::new(
+        "domain.privacy_changed",
+        json!({ "domain_id": id, "enabled": b.enabled, "by_staff": true }),
+    ));
+    detail(&s, s.domains().get(id).await?.ok_or(AppError::NotFound)?).await
 }
 
 /// Reveal the transfer-out (EPP) code. Audited; owner only, active domains.
@@ -833,6 +943,9 @@ pub async fn admin_sync(
     s.domains().mark_synced(id, exp, status, None).await?;
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(id, &info.nameservers).await?;
+    }
+    if let Ok(privacy) = reg.get_id_protection(&d.name).await {
+        let _ = s.domains().set_flags(id, None, None, Some(privacy)).await;
     }
     audit::record(
         &s.pool,
@@ -1135,7 +1248,7 @@ pub async fn admin_bulk(
     Ok(out)
 }
 
-/// Pull the registrar's view (expiry, status, nameservers) into the database.
+/// Pull the registrar's view (expiry, status, nameservers, WHOIS privacy) into the database.
 pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     let reg = crate::addons::registrar(s, &d.registrar)
         .await?
@@ -1158,6 +1271,9 @@ pub async fn sync_one(s: &AppState, d: &Domain) -> ApiResult<()> {
     s.domains().mark_synced(d.id, exp, status, None).await?;
     if !info.nameservers.is_empty() {
         s.domains().set_nameservers(d.id, &info.nameservers).await?;
+    }
+    if let Ok(privacy) = reg.get_id_protection(&d.name).await {
+        let _ = s.domains().set_flags(d.id, None, None, Some(privacy)).await;
     }
     Ok(())
 }

@@ -209,6 +209,7 @@ pub const REGISTRY: &[EventSpec] = &[
     domain("domain.nameservers_changed", "A domain's nameservers changed.", &[f("domain_id", "uuid", "Domain"), f("nameservers", "array", "New nameservers")]),
     domain("domain.contact_changed", "A domain's registrant contact changed.", &[f("domain_id", "uuid", "Domain")]),
     domain("domain.auto_renew_changed", "Auto-renew was switched on or off.", &[f("domain_id", "uuid", "Domain"), f("auto_renew", "bool", "New value")]),
+    domain("domain.privacy_changed", "WHOIS / ID protection was enabled or disabled.", &[f("domain_id", "uuid", "Domain"), f("enabled", "bool", "New value"), f("by_staff", "bool", "Changed by staff")]),
     domain("domain.epp_revealed", "A domain's transfer (EPP) code was shown.", &[f("domain_id", "uuid", "Domain"), f("by", "uuid", "User who revealed it")]),
     domain("domain.renewal_requested", "A client requested an early renewal (invoiced).", &[f("domain_id", "uuid", "Domain"), f("invoice_id", "uuid", "Renewal invoice"), f("years", "int", "Years")]),
     domain("domain.updated", "Staff edited a domain's status or expiry.", &[f("domain_id", "uuid", "Domain"), o("status", "string", "New status"), f("by", "uuid", "Staff user")]),

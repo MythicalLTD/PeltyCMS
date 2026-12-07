@@ -13,7 +13,8 @@ Search for a name at `/domain-search` (or from the store), add it to the cart an
 - Manage **DNS** records, when your provider hosts DNS.
 - Turn **auto-renew** on or off, or **renew** now.
 - Get the **EPP / transfer code** to move the domain elsewhere.
-- Order domain **addons** your provider offers (for example ID protection).
+- Enable or disable **WHOIS privacy / ID protection** when your registrar supports it. Paid privacy is billed with the next renewal.
+- Order domain **addons** your provider offers (for example DNS management).
 
 Several domains can be changed at once with the bulk actions.
 

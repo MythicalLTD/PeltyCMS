@@ -59,7 +59,21 @@ export interface Domain {
 
 export interface Renewal { id: string; years: number; for_expiry: string; invoice_id: string | null; applied: boolean }
 export interface RegistrantVerification { domain_id: string; email: string; status: "pending" | "verified" | "overdue"; deadline: string; sent_at: string; reminders: number; verified_at: string | null }
-export interface DomainDetail { domain: Domain; renewals: Renewal[]; registrant_verification?: RegistrantVerification | null }
+export interface DomainPricing {
+  currency: string;
+  renew_price: string;
+  id_protection_price: string;
+  dns_management_price: string;
+  renew_total: string;
+  years: number;
+}
+export interface DomainDetail {
+  domain: Domain;
+  renewals: Renewal[];
+  registrant_verification?: RegistrantVerification | null;
+  pricing?: DomainPricing | null;
+  privacy_supported?: boolean;
+}
 export interface CheckResult { name: string; tld: string; supported: boolean; available: boolean; pricing?: Tld; premium?: { register_price: string; renew_price: string } | null; premium_error?: string | null }
 
 export interface TldField { id?: string; tld: string; key: string; label: string; kind: "text" | "select" | "checkbox"; options: string[]; required: boolean; max_length: number; sort_order: number }
@@ -124,6 +138,14 @@ export function orderTotal(t: Tld, kind: "register" | "transfer", years: number,
   let total = orderPrice(t, kind, years);
   if (privacy && t.id_protection_price) total = addDecimal(total, mulDecimal(t.id_protection_price, n));
   if (dns && t.dns_management_price) total = addDecimal(total, mulDecimal(t.dns_management_price, n));
+  return total;
+}
+
+/** One-year renewal total: base renew + enabled paid add-ons (string decimals). */
+export function renewTotal(renewPrice: string, idProtectionPrice: string, dnsManagementPrice: string, privacy: boolean, dns: boolean): string {
+  let total = renewPrice || "0";
+  if (privacy && idProtectionPrice && Number(idProtectionPrice) > 0) total = addDecimal(total, idProtectionPrice);
+  if (dns && dnsManagementPrice && Number(dnsManagementPrice) > 0) total = addDecimal(total, dnsManagementPrice);
   return total;
 }
 

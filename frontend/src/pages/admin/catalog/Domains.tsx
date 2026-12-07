@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { ArrowClockwiseIcon, ArrowLeftIcon, GlobeIcon, PlayIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -299,12 +300,18 @@ export function AdminDomainPage() {
   const done = (r: DomainDetail) => { qc.setQueryData(key, r); setError(null); setExp(null); setNotes(null); };
   const update = useMutation({ mutationFn: (body: Record<string, unknown>) => api<DomainDetail>(`/admin/domains/${id}`, { method: "PATCH", body }), onSuccess: done, onError: onErr });
   const sync = useMutation({ mutationFn: () => api<DomainDetail>(`/admin/domains/${id}/sync`, { method: "POST" }), onSuccess: done, onError: onErr });
+  const privacyMut = useMutation({
+    mutationFn: (enabled: boolean) => api<DomainDetail>(`/admin/domains/${id}/privacy`, { method: "PUT", body: { enabled } }),
+    onSuccess: (r) => { done(r); toast.success(r.domain.privacy ? t("domains.privacy_enabled") : t("domains.privacy_disabled")); },
+    onError: onErr,
+  });
   if (!data) return <PageSkeleton />;
   const d = data.domain;
+  const pricing = data.pricing;
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" className="w-fit"><Link to="/admin/domains"><ArrowLeftIcon aria-hidden />{t("domains.title")}</Link></Button>
-      <PageHeader title={d.name} actions={<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button>} />
+      <PageHeader title={d.name} actions={<div className="flex flex-wrap items-center gap-2">{d.privacy && <Badge variant="secondary">{t("domains.privacy_on")}</Badge>}<Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}><ArrowClockwiseIcon aria-hidden />{t("domains.sync")}</Button></div>} />
       <FormError message={error} />
       {d.last_error && <p className="text-sm text-destructive break-words">{d.last_error}</p>}
       <AdminRegistrantCard domainId={id} v={data.registrant_verification} onDone={done} />
@@ -326,10 +333,17 @@ export function AdminDomainPage() {
               <Switch id="a-ar" checked={d.auto_renew} onCheckedChange={(v) => update.mutate({ auto_renew: v })} /></div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-dns">{t("domains.dns_management")}</Label>
               <Switch id="a-dns" checked={!!d.dns_management} onCheckedChange={(v) => update.mutate({ dns_management: v })} /></div>
-            <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
-              <Switch id="a-priv" checked={d.privacy} onCheckedChange={(v) => update.mutate({ privacy: v })} /></div>
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2"><Label htmlFor="a-priv">{t("domains.privacy")}</Label>
+                <Switch id="a-priv" checked={d.privacy} disabled={d.status !== "active" || privacyMut.isPending} onCheckedChange={(v) => privacyMut.mutate(v)} /></div>
+              <p className="text-xs text-muted-foreground">{t("domains.privacy_hint")}</p>
+              {pricing && Number(pricing.id_protection_price) > 0 && (
+                <p className="text-xs text-muted-foreground">{t("domains.privacy_renew_price", { amount: formatMoney(pricing.id_protection_price, pricing.currency, lang) })}</p>
+              )}
+            </div>
             <div className="flex items-center justify-between gap-2"><Label htmlFor="a-lock">{t("domains.registrar_lock")}</Label>
               <Switch id="a-lock" checked={!!d.registrar_lock} onCheckedChange={(v) => update.mutate({ registrar_lock: v })} /></div>
+            {pricing && <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.renew_total")}</span><span>{formatMoney(pricing.renew_total, pricing.currency, lang)}</span></div>}
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.synced_at")}</span><span>{formatDate(d.synced_at ?? null, lang)}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registrar")}</span><span>{d.registrar}</span></div>
             <div className="flex justify-between gap-2"><span className="text-muted-foreground">{t("domains.registered")}</span><span>{formatDate(d.registered_on, lang)}</span></div>

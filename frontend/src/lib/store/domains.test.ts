@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, effectivePricing, missingFields, type TldField } from "./domains";
+import { daysUntil, mulDecimal, orderPrice, parseNameservers, statusVariant, yearsRange, type Tld, TLD_DEFAULTS, addDecimal, orderTotal, renewTotal, effectivePricing, missingFields, type TldField } from "./domains";
 
 const t: Tld = { tld: "com", currency: "EUR", register_price: "10.9900", renew_price: "12.50", transfer_price: "8.00", min_years: 1, max_years: 3, registrar: "mock", active: true, ...TLD_DEFAULTS };
 
@@ -42,6 +42,15 @@ describe("orderTotal", () => {
     expect(orderTotal(p, "register", 2, true, true)).toBe("28.9800");
     expect(orderTotal(p, "register", 2, false, false)).toBe("21.9800");
     expect(orderTotal(p, "transfer", 3, true, false)).toBe("10.50");
+  });
+});
+
+describe("renewTotal", () => {
+  it("adds privacy and DNS prices when enabled", () => {
+    expect(renewTotal("12.00", "2.50", "1.00", true, false)).toBe("14.50");
+    expect(renewTotal("12.00", "2.50", "1.00", true, true)).toBe("15.50");
+    expect(renewTotal("12.00", "0.00", "1.00", true, true)).toBe("13.00");
+    expect(renewTotal("12.00", "2.50", "1.00", false, false)).toBe("12.00");
   });
 });
 

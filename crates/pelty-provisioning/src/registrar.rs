@@ -230,6 +230,10 @@ pub trait RegistrarModule: Send + Sync {
     ) -> BoxFuture<'a, RegistrarResult<()>> {
         Box::pin(async { Err(RegistrarError::Unsupported) })
     }
+    /// Read WHOIS / ID protection at the registry. Default: unsupported.
+    fn get_id_protection<'a>(&'a self, _domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        Box::pin(async { Err(RegistrarError::Unsupported) })
+    }
     /// Replace the DNS zone at the registrar or DNS host. Default: unsupported
     /// (PeltyCMS still keeps a local copy in `domain_dns_records`).
     fn replace_dns<'a>(

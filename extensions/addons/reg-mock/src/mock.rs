@@ -69,6 +69,15 @@ impl MockRegistrar {
             Ok(())
         });
     }
+    /// Test hook: make the remote report a different WHOIS privacy flag.
+    pub fn set_remote_privacy(&self, domain: &str, privacy: bool) {
+        let _ = self.with(|m| {
+            if let Some(e) = m.get_mut(domain) {
+                e.privacy = privacy;
+            }
+            Ok(())
+        });
+    }
 }
 
 impl RegistrarModule for MockRegistrar {
@@ -260,6 +269,10 @@ impl RegistrarModule for MockRegistrar {
         });
         Box::pin(async move { r })
     }
+    fn get_id_protection<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, RegistrarResult<bool>> {
+        let r = self.with(|m| Ok(m.get(domain).ok_or(RegistrarError::UnknownDomain)?.privacy));
+        Box::pin(async move { r })
+    }
     fn replace_dns<'a>(
         &'a self,
         domain: &'a str,
@@ -325,6 +338,11 @@ mod tests {
             m.info("example.com").await.unwrap().expires_on,
             "2029-01-01"
         );
+        assert!(!m.get_id_protection("example.com").await.unwrap());
+        m.set_id_protection("example.com", true).await.unwrap();
+        assert!(m.get_id_protection("example.com").await.unwrap());
+        m.set_remote_privacy("example.com", false);
+        assert!(!m.get_id_protection("example.com").await.unwrap());
         assert!(matches!(
             m.transfer("other.com", "BAD", "2027-01-01").await,
             Err(RegistrarError::BadAuthCode)
