@@ -16,10 +16,11 @@ async fn automation_dashboard_and_run_now() {
     let r = call(&app, "GET", "/api/v1/admin/automation", None, &admin.h()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     let tasks = r.body["tasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 9);
+    assert_eq!(tasks.len(), 10);
     assert!(tasks
         .iter()
         .any(|t| t["kind"] == "usage.bill" && t["interval_secs"] == 3600));
+    assert!(tasks.iter().any(|t| t["kind"] == "security.password_expiry"));
 
     assert_eq!(
         call(
