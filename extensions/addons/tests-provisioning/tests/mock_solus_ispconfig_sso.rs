@@ -189,8 +189,7 @@ async fn solusio_sso_one_time_token_and_template() {
         format!("{url}/ext?t=T&rid=88")
     );
     assert!(matches!(
-        mo.sso_url(&plain, &svc(Some("88"), json!({})), "x")
-            .await,
+        mo.sso_url(&plain, &svc(Some("88"), json!({})), "x").await,
         Err(ProvisionError::Config(_))
     ));
 }
@@ -200,7 +199,10 @@ async fn ispconfig_sso_template_and_login_fallback() {
     let (_m, url) = start(vec![]).await;
     let reg = pelty_addon_tests_provisioning::builtins();
     let mo = reg.get("ispconfig").unwrap();
-    let sv = svc(Some("alice1"), json!({ "client_id": "7", "domain_id": "9" }));
+    let sv = svc(
+        Some("alice1"),
+        json!({ "client_id": "7", "domain_id": "9" }),
+    );
     let plain = conn(&url, "rpw", json!({ "username": "remote" }));
     assert_eq!(
         mo.sso_url(&plain, &sv, "ignored").await.unwrap().unwrap(),
