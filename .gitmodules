@@ -54,10 +54,6 @@
 	path = extensions/addons/prov-cpanel
 	url = https://github.com/PeltyCMS/addon-provisioning-cpanel.git
 	branch = main
-[submodule "extensions/addons/prov-cyberpanel"]
-	path = extensions/addons/prov-cyberpanel
-	url = https://github.com/PeltyCMS/addon-provisioning-cyberpanel.git
-	branch = main
 [submodule "extensions/addons/prov-digitalocean"]
 	path = extensions/addons/prov-digitalocean
 	url = https://github.com/PeltyCMS/addon-provisioning-digitalocean.git
@@ -109,10 +105,6 @@
 [submodule "extensions/addons/prov-pelican"]
 	path = extensions/addons/prov-pelican
 	url = https://github.com/PeltyCMS/addon-provisioning-pelican.git
-	branch = main
-[submodule "extensions/addons/prov-plesk"]
-	path = extensions/addons/prov-plesk
-	url = https://github.com/PeltyCMS/addon-provisioning-plesk.git
 	branch = main
 [submodule "extensions/addons/prov-proxmox"]
 	path = extensions/addons/prov-proxmox

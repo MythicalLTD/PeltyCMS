@@ -20,9 +20,9 @@ Each module's server and product fields are listed on its page in the developer 
 Clients can sign in to their panel from the service page with a one-time token (single sign-on) when the module supports it:
 
 - **cPanel / WHM** creates a real session token via the API.
-- **Enhance** requests a one-time login URL from the panel API when available; a configured `sso_url` template takes priority.
-- **HestiaCP** has no native billing SSO API: use a configured `sso_url` template (for a custom consume script), an optional Paymenter/WemX-style `sso_secret` plugin (`sso_path`, default `/sso`), or clients are sent to the panel login page.
-- **DirectAdmin** and **Plesk** use a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
+- **Plesk** creates a real session token via the REST API (or a custom `sso_url` template when set).
+- **CyberPanel** has no native one-time session API: use a configured `sso_url` template (for a custom consume / auto-login bridge), otherwise clients are sent to the panel login page.
+- **DirectAdmin** uses a configured `sso_url` template that must include `{token}` (and typically `{user}`). Leave it empty to hide SSO for that server.
 
 ## Custom-field kit
 
