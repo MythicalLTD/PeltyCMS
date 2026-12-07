@@ -17,7 +17,8 @@ pub const DAILY_JOB: &str = "domains.daily";
 pub const RENEW_LEAD_DAYS: i64 = crate::routes::invoice_gen::DEFAULT_DOMAIN_DAYS_BEFORE;
 /// Domains synced with their registrar per daily run.
 pub const SYNC_BATCH: i64 = 200;
-pub const REMINDER_DAYS: &[i64] = &[30, 7, 1];
+/// Fallback when settings are unavailable (mirrors `domains.renewal_reminders` default).
+pub const REMINDER_DAYS: &[i64] = &[30, 14, 7];
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 pub struct ProcessStats {
@@ -191,34 +192,38 @@ pub async fn daily(s: &AppState, today: time::Date) -> AppResult<DailyStats> {
             }
         }
     }
-    let max = REMINDER_DAYS.iter().copied().max().unwrap_or(0);
-    for d in db::expiring(&s.pool, today, max).await? {
-        let Some(exp) = d.expires_on else { continue };
-        let left = (exp - today).whole_days();
-        let Some(th) = db::threshold(left, REMINDER_DAYS) else {
-            continue;
-        };
-        if !db::claim_reminder(&s.pool, &d, th).await? {
-            continue;
-        }
-        if let Some((to, locale, name)) = recipient(s, &d).await? {
-            let link = format!("{}/domains/{}", s.cfg.public_url, d.id);
-            let (days, exps) = (left.to_string(), exp.to_string());
-            mail::enqueue(
-                s,
-                "domain_expiry",
-                &locale,
-                &to,
-                mail::vars(&[
-                    ("name", &name),
-                    ("domain", &d.name),
-                    ("expires_on", &exps),
-                    ("days", &days),
-                    ("link", &link),
-                ]),
-            )
-            .await?;
-            st.reminders += 1;
+    let remind = db::renewal_reminder_settings(&s.pool).await?;
+    if remind.enabled {
+        let thresholds = remind.as_thresholds();
+        let max = thresholds.iter().copied().max().unwrap_or(0);
+        for d in db::expiring(&s.pool, today, max).await? {
+            let Some(exp) = d.expires_on else { continue };
+            let left = (exp - today).whole_days();
+            let Some(th) = db::threshold(left, &thresholds) else {
+                continue;
+            };
+            if !db::claim_reminder(&s.pool, &d, th).await? {
+                continue;
+            }
+            if let Some((to, locale, name)) = recipient(s, &d).await? {
+                let link = format!("{}/domains/{}", s.cfg.public_url, d.id);
+                let (days, exps) = (left.to_string(), exp.to_string());
+                mail::enqueue(
+                    s,
+                    "domain_expiry",
+                    &locale,
+                    &to,
+                    mail::vars(&[
+                        ("name", &name),
+                        ("domain", &d.name),
+                        ("expires_on", &exps),
+                        ("days", &days),
+                        ("link", &link),
+                    ]),
+                )
+                .await?;
+                st.reminders += 1;
+            }
         }
     }
     // Registrar sync: pull expiry/status/nameservers for a batch per day.

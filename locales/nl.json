@@ -7315,5 +7315,9 @@
   "field.password_need_upper": "één hoofdletter",
   "field.password_need_lower": "één kleine letter",
   "field.password_need_digit": "één cijfer",
-  "field.password_need_symbol": "één symbool"
+  "field.password_need_symbol": "één symbool",
+  "domain_reminders.title": "Renewal reminders",
+  "domain_reminders.hint": "Mail clients before a domain expires. Each threshold is sent once per registration term (default 30, 14, 7).",
+  "domain_reminders.enabled": "Send renewal reminder emails",
+  "domain_reminders.days_before": "Days before expiry (1-60, up to 5)"
 }

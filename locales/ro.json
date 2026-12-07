@@ -7315,5 +7315,9 @@
   "field.password_need_upper": "o majusculă",
   "field.password_need_lower": "o minusculă",
   "field.password_need_digit": "o cifră",
-  "field.password_need_symbol": "un simbol"
+  "field.password_need_symbol": "un simbol",
+  "domain_reminders.title": "Remindere reînnoire",
+  "domain_reminders.hint": "Trimite email clienților înainte ca un domeniu să expire. Fiecare prag este trimis o dată pe termen (implicit 30, 14, 7).",
+  "domain_reminders.enabled": "Trimite emailuri de reminder pentru reînnoire",
+  "domain_reminders.days_before": "Zile înainte de expirare (1-60, maxim 5)"
 }

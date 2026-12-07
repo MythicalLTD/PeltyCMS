@@ -950,3 +950,39 @@ async fn domains_end_to_end() {
         mails
             .filter(|m| m.subject.contains("expires") && m.text.contains(&name))
             .count(),
+async fn domain_renewal_reminder_schedule() {
+    let ah = admin.h();
+        "/api/v1/admin/settings/domain-renewal-reminders",
+        &ah,
+    assert_eq!(r.body["enabled"], true);
+    assert_eq!(r.body["days_before"], json!([30, 14, 7]));
+            "/api/v1/admin/settings/domain-renewal-reminders",
+            Some(json!({"enabled": true, "days_before": [0]})),
+            &ah
+        "/api/v1/admin/settings/domain-renewal-reminders",
+        Some(json!({"enabled": true, "days_before": [14, 7, 7]})),
+        &ah,
+    assert_eq!(r.body["days_before"], json!([7, 14]));
+    let uid: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&cust.email)
+        .fetch_one(&state.pool)
+    let cid = pelty_database::customers::id_for_user(&state.pool, uid)
+        "rr-{}.test",
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    let did: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO domains (customer_id, name, tld, kind, status, registrar, years, expires_on, contact) \
+         VALUES ($1, $2, 'test', 'register', 'active', 'mock', 1, $3, '{}'::jsonb) RETURNING id",
+    .bind(cid)
+    .bind(&name)
+    .bind(soon)
+    assert!(st.reminders >= 1, "{st:?}");
+    assert_eq!(again.reminders, 0, "one claim per threshold");
+        "one domain_expiry mail"
+    // Disabled schedule skips further domains.
+        "/api/v1/admin/settings/domain-renewal-reminders",
+        Some(json!({"enabled": false, "days_before": [7]})),
+        &ah,
+    sqlx::query("DELETE FROM domain_reminders WHERE domain_id = $1")
+        .bind(did)
+    let off = pelty_api::domains::daily(&state, today).await.unwrap();
+    assert_eq!(off.reminders, 0, "disabled");

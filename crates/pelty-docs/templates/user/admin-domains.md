@@ -37,3 +37,6 @@ Some registrars (including the mock registrar used in demos) expose an EPP messa
 - `domains.process` (every 5 minutes) sends pending registrations and transfers to the registrar.
 - `domains.daily` handles renewals, expiry and registrar sync (expiry/status/nameservers for a batch of live domains).
 On Admin → Domains you can turn scheduled registrar sync on or off, set the daily batch size and re-sync window, and see last-sync coverage (never / due / up to date). Each domain shows its last sync time; staff can also sync one domain (or a selection) immediately.
+- `domains.daily` handles renewals, expiry, and renewal reminder emails.
+Configure **Renewal reminders** under Admin → Domains (default 30 / 14 / 7 days before expiry). Each threshold is mailed once per domain term via the `domain_expiry` template.
+Clients manage nameservers, contacts, DNS, auto-renew, EPP codes and domain addons themselves (see [Client guide: domains](client-domains.md)).

@@ -567,3 +567,36 @@ function DomainSyncSettingsCard() {
               </span>
 import { EppCodeReveal } from "@/components/domains/EppCodeReveal";
             {d.status === "active" && <EppCodeReveal endpoint={`/admin/domains/${id}/epp`} locked={!!d.registrar_lock} hint={t("domains.epp_admin_hint")} />}
+import { parseDays } from "@/pages/admin/billing/BillingTools";
+type RenewalReminders = { enabled: boolean; days_before: number[] };
+function DomainRenewalRemindersCard() {
+  const q = useQuery({
+    queryKey: ["admin", "domain-renewal-reminders"],
+    queryFn: () => api<RenewalReminders>("/admin/settings/domain-renewal-reminders"),
+  const [seen, setSeen] = useState(q.data);
+  const [enabled, setEnabled] = useState(q.data?.enabled ?? true);
+  const [days, setDays] = useState(q.data ? q.data.days_before.join(", ") : "30, 14, 7");
+  if (q.data !== seen) {
+    setSeen(q.data);
+    if (q.data !== undefined) {
+      setEnabled(q.data.enabled);
+      setDays(q.data.days_before.join(", "));
+    mutationFn: () =>
+      api<RenewalReminders>("/admin/settings/domain-renewal-reminders", {
+        body: { enabled, days_before: parseDays(days) },
+    onSuccess: (v) => {
+      qc.setQueryData(["admin", "domain-renewal-reminders"], v);
+      setDays(v.days_before.join(", "));
+        <CardTitle>{t("domain_reminders.title")}</CardTitle>
+        <CardDescription>{t("domain_reminders.hint")}</CardDescription>
+      <CardContent className="max-w-xl space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="dr-on">{t("domain_reminders.enabled")}</Label>
+          <Switch id="dr-on" checked={enabled} onCheckedChange={setEnabled} />
+        <div className="space-y-1">
+          <Label htmlFor="dr-days">{t("domain_reminders.days_before")}</Label>
+          <Input id="dr-days" value={days} onChange={(e) => setDays(e.target.value)} placeholder="30, 14, 7" />
+        <FormError message={save.error ? (save.error instanceof ApiError ? tCode(save.error.code) : t("error.internal")) : null} />
+        <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+          <TabsTrigger value="reminders">{t("domain_reminders.title")}</TabsTrigger>
+        <TabsContent value="reminders"><DomainRenewalRemindersCard /></TabsContent>
