@@ -13,6 +13,7 @@ pub const WIDGETS: [&str; 9] = [
     "activity",
     "staff_online",
     "quick_links",
+    "notes",
     "todos",
     "calendar",
     "health",
@@ -40,6 +41,7 @@ impl Default for Prefs {
                 "activity",
                 "staff_online",
                 "quick_links",
+                "notes",
             ]
             .map(String::from)
             .to_vec(),

@@ -60,3 +60,19 @@ export function formatBytes(n: number | null): string {
 }
 export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "todos", "calendar", "health", "orders_today", "overdue_invoices", "open_tickets", "expiring_domains"] as const;
 export interface CalendarItem { kind: "invoice" | "domain" | "service" | "todo"; id: string; date: string; title: string; customer_id: string | null }
+export const WIDGETS = ["stats", "revenue", "activity", "staff_online", "quick_links", "notes", "todos", "calendar", "health"] as const;
+export const STICKY_COLORS = ["yellow", "blue", "green", "pink", "purple"] as const;
+export type StickyColor = (typeof STICKY_COLORS)[number];
+export interface StickyNote {
+  id: string;
+  author_id: string | null;
+  author_name: string | null;
+  body: string;
+  color: StickyColor | string;
+  shared: boolean;
+  sort_order: number;
+  mine: boolean;
+  created_at: string;
+  updated_at: string;
+export function stickyColorOk(color: string): boolean {
+  return (STICKY_COLORS as readonly string[]).includes(color);

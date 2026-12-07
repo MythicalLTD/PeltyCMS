@@ -21,6 +21,14 @@ pub fn router() -> Router<AppState> {
         .route("/admin/customers/{id}/summary", get(customer_summary))
         .route("/admin/system-health", get(health))
         .route("/admin/my-notes", get(get_notes).put(put_notes))
+        .route(
+            "/admin/sticky-notes",
+            get(list_sticky_notes).post(create_sticky_note),
+        )
+        .route(
+            "/admin/sticky-notes/{id}",
+            put(update_sticky_note).delete(delete_sticky_note),
+        )
         .route("/admin/noticeboard", get(list_notices).post(create_notice))
         .route(
             "/admin/noticeboard/{id}",
@@ -116,6 +124,78 @@ pub async fn put_notes(
     Json(b): Json<NotesBody>,
 ) -> ApiResult<Json<Value>> {
     at::save_my_notes(&s.pool, u.user_id, &b.body).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+type StickyPerm = RequirePermission<perms::TodosManage>;
+
+#[utoipa::path(get, path = "/api/v1/admin/sticky-notes", responses((status = 200), (status = 403)))]
+pub async fn list_sticky_notes(
+    State(s): State<AppState>,
+    RequirePermission(u, _): StickyPerm,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({
+        "items": pelty_database::sticky_notes::list(&s.pool, u.user_id).await?,
+        "colors": pelty_database::sticky_notes::COLORS,
+    })))
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/sticky-notes", request_body = pelty_database::sticky_notes::StickyNoteInput, responses((status = 200), (status = 422)))]
+pub async fn create_sticky_note(
+    State(s): State<AppState>,
+    RequirePermission(u, _): StickyPerm,
+    Json(b): Json<pelty_database::sticky_notes::StickyNoteInput>,
+) -> ApiResult<Json<Value>> {
+    let id = pelty_database::sticky_notes::create(&s.pool, u.user_id, &b).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "sticky_note.created",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "shared": b.shared, "color": b.color }),
+    )
+    .await?;
+    Ok(Json(json!({ "id": id })))
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/sticky-notes/{id}", request_body = pelty_database::sticky_notes::StickyNoteInput, responses((status = 200), (status = 404), (status = 422)))]
+pub async fn update_sticky_note(
+    State(s): State<AppState>,
+    RequirePermission(u, _): StickyPerm,
+    Path(id): Path<Uuid>,
+    Json(b): Json<pelty_database::sticky_notes::StickyNoteInput>,
+) -> ApiResult<Json<Value>> {
+    pelty_database::sticky_notes::update(&s.pool, id, u.user_id, u.has("settings.manage"), &b)
+        .await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "sticky_note.updated",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({ "shared": b.shared, "color": b.color }),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[utoipa::path(delete, path = "/api/v1/admin/sticky-notes/{id}", responses((status = 200), (status = 404)))]
+pub async fn delete_sticky_note(
+    State(s): State<AppState>,
+    RequirePermission(u, _): StickyPerm,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    pelty_database::sticky_notes::delete(&s.pool, id, u.user_id, u.has("settings.manage")).await?;
+    audit::record(
+        &s.pool,
+        Some(u.user_id),
+        "sticky_note.deleted",
+        Some(&id.to_string()),
+        u.ip.as_deref(),
+        json!({}),
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 

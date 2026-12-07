@@ -186,6 +186,7 @@ mod ssl_renew_flow;
 mod sso_flow;
 mod staff_flow;
 mod static_flow;
+mod sticky_notes_flow;
 mod stock_flow;
 mod store_rules_flow;
 mod storefront_flow;

@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { formatMoney } from "@/lib/billing/billing";
 import { formatNumber, formatDate, formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { CustomizeDashboard, QuickLinksCard, StaffOnlineCard, TodosCard, UpcomingCard, usePrefs } from "@/pages/admin/ops/AdminOps";
+import { CustomizeDashboard, QuickLinksCard, StaffOnlineCard, StickyNotesCard, TodosCard, UpcomingCard, usePrefs } from "@/pages/admin/ops/AdminOps";
 import { HealthWidget } from "@/pages/admin/ops/AdminTools";
 import { NotificationCenterWidget } from "@/pages/admin/ops/NotificationCenter";
 import type { Widget } from "@/lib/admin/adminOps";
@@ -171,6 +171,7 @@ export function AdminDashboardPage() {
             );
             case "staff_online": return <StaffOnlineCard key={w} />;
             case "quick_links": return <QuickLinksCard key={w} links={prefs.data?.quick_links ?? []} />;
+            case "notes": return <StickyNotesCard key={w} />;
             case "todos": return <TodosCard key={w} />;
             case "calendar": return <UpcomingCard key={w} />;
             case "health": return <HealthWidget key={w} />;

@@ -75,6 +75,7 @@ pub use ops::jobs;
 pub use ops::mass;
 pub use ops::report_library;
 pub use ops::reports;
+pub use ops::sticky_notes;
 pub mod commerce;
 pub use commerce::bundles;
 pub use commerce::catalog;
