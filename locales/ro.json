@@ -7049,5 +7049,7 @@
   "navdesc.client_documents": "Încărcați și descărcați documentele contului",
   "error.client_document.too_large": "Fișierul este prea mare.",
   "error.client_document.type": "Acest tip de fișier nu este permis.",
-  "error.client_document.too_many": "Acest cont are deja numărul maxim de documente."
+  "error.client_document.too_many": "Acest cont are deja numărul maxim de documente.",
+  "account.login_history_hint": "Autentificări reușite cu adresă IP și dispozitiv.",
+  "account.login_history_empty": "Nicio autentificare înregistrată încă."
 }

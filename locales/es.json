@@ -7049,5 +7049,7 @@
   "navdesc.client_documents": "Subir y descargar documentos de la cuenta",
   "error.client_document.too_large": "Ese archivo es demasiado grande.",
   "error.client_document.type": "Ese tipo de archivo no está permitido.",
-  "error.client_document.too_many": "Esta cuenta ya tiene el número máximo de documentos."
+  "error.client_document.too_many": "Esta cuenta ya tiene el número máximo de documentos.",
+  "account.login_history_hint": "Inicios de sesión correctos con dirección IP y dispositivo.",
+  "account.login_history_empty": "Aún no hay inicios de sesión registrados."
 }

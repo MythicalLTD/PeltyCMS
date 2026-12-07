@@ -7049,5 +7049,7 @@
   "navdesc.client_documents": "Téléverser et télécharger les documents du compte",
   "error.client_document.too_large": "Ce fichier est trop volumineux.",
   "error.client_document.type": "Ce type de fichier n’est pas autorisé.",
-  "error.client_document.too_many": "Ce compte a déjà le nombre maximal de documents."
+  "error.client_document.too_many": "Ce compte a déjà le nombre maximal de documents.",
+  "account.login_history_hint": "Connexions réussies avec adresse IP et appareil.",
+  "account.login_history_empty": "Aucune connexion enregistrée pour le moment."
 }

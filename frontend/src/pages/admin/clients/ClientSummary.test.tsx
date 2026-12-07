@@ -67,7 +67,7 @@ describe("unified customer workspace", () => {
     selectTab("Email");
     selectTab("Notes");
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?"))).toBe(true);
+    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?") || u.includes("/login-history"))).toBe(true);
     expect(screen.getByTestId("location").textContent).toContain("core=1&tab=notes");
   });
   it("requires both backend access and actual manage permissions even with a permissive mask", async () => {
@@ -89,7 +89,7 @@ describe("unified customer workspace", () => {
     expect(screen.getByRole("button", { name: "Sign in as client" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Identity verification" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Credit" })).toBeTruthy();
-    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?"))).toBe(true);
+    expect(fetcher.mock.calls.every(([u]) => u.includes("/workspace") || u.includes("/activity?") || u.includes("/login-history"))).toBe(true);
   });
   it("hides credit adjustment from invoice managers without customer manage permission", async () => {
     const data = workspace("c1", true); data.access.finance = true;

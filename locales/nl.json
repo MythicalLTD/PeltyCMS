@@ -7049,5 +7049,7 @@
   "navdesc.client_documents": "Accountdocumenten uploaden en downloaden",
   "error.client_document.too_large": "Dat bestand is te groot.",
   "error.client_document.type": "Dat bestandstype is niet toegestaan.",
-  "error.client_document.too_many": "Dit account heeft al het maximumaantal documenten."
+  "error.client_document.too_many": "Dit account heeft al het maximumaantal documenten.",
+  "account.login_history_hint": "Geslaagde aanmeldingen met IP-adres en apparaat.",
+  "account.login_history_empty": "Nog geen aanmeldingen vastgelegd."
 }

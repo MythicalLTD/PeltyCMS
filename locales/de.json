@@ -7049,5 +7049,7 @@
   "navdesc.client_documents": "Kontodokumente hochladen und herunterladen",
   "error.client_document.too_large": "Diese Datei ist zu groß.",
   "error.client_document.type": "Dieser Dateityp ist nicht erlaubt.",
-  "error.client_document.too_many": "Dieses Konto hat bereits die maximale Anzahl an Dokumenten."
+  "error.client_document.too_many": "Dieses Konto hat bereits die maximale Anzahl an Dokumenten.",
+  "account.login_history_hint": "Erfolgreiche Anmeldungen mit IP-Adresse und Gerät.",
+  "account.login_history_empty": "Noch keine Anmeldungen erfasst."
 }

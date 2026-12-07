@@ -5,9 +5,9 @@
 Two-factor authentication, passkeys and your security question are on the **Sessions** page (`/sessions`). To enable two-factor authentication:
 
 - Scan the QR code with an authenticator app (Google Authenticator, 1Password, Authy and others) and enter the 6-digit code to confirm.
-- Save the **backup / recovery codes** somewhere safe (copy or download the text file once). Each one works once instead of a code, if you lose your phone.
+- Save the **backup codes** somewhere safe. Each one works once instead of a code, if you lose your phone.
 
-From then on, signing in asks for a code after your password. You can create new recovery codes or disable 2FA after confirming it is you.
+From then on, signing in asks for a code after your password. You can create new backup codes or disable 2FA after confirming it is you.
 
 ## Passkeys
 
@@ -19,8 +19,12 @@ A passkey signs you in with your device (fingerprint, face or PIN) instead of a 
 
 The same page lists where you are signed in, with device and IP address. Sign out any session you do not recognise, then change your password.
 
+## Login history
+
+Successful sign-ins appear on **Sessions** and **Account**, with the time, IP address and browser. Staff can also review them on the client's profile.
+
 ## Security question
 
 Your provider may ask you to set a security question, used to confirm who you are when you contact support.
 
-{{routes:/auth/mfa,/auth/mfa/backup-codes,/auth/mfa/backup-codes/download,/auth/mfa/recovery-codes,/auth/mfa/recovery-codes/download,/auth/mfa/passkey,/auth/passkeys,/auth/sessions,/auth/password}}
+{{routes:/auth/mfa,/auth/mfa/passkey,/auth/passkeys,/auth/sessions,/auth/password,/client/login-history}}

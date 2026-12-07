@@ -17,4 +17,5 @@ pub mod fraud;
 pub mod gdpr;
 pub mod inactive_clients;
 pub mod kyc;
+pub mod login_history;
 pub use customers_service::ClientService;

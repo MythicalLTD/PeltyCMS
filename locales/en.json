@@ -7049,5 +7049,7 @@
   "navdesc.client_documents": "Upload and download account documents",
   "error.client_document.too_large": "That file is too large.",
   "error.client_document.type": "That file type is not allowed.",
-  "error.client_document.too_many": "This account already has the maximum number of documents."
+  "error.client_document.too_many": "This account already has the maximum number of documents.",
+  "account.login_history_hint": "Successful sign-ins with IP address and device.",
+  "account.login_history_empty": "No sign-ins recorded yet."
 }

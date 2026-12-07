@@ -1,6 +1,6 @@
 //! Public storefront: persisted carts with a read-only price/tax preview,
 //! abandoned-cart lookup, customer contacts (sub-accounts), email
-//! preferences, login history and admin order notes.
+//! preferences and admin order notes.
 use crate::orders::{CartItem, MAX_ITEMS};
 use crate::{addons, catalog, coupons, db_err, tax};
 use pelty_billing::cycle;
@@ -964,32 +964,6 @@ pub async fn put_email_prefs(pool: &PgPool, customer: Uuid, p: &EmailPrefs) -> A
     .await
     .map_err(db_err)?;
     Ok(())
-}
-
-// login history
-
-#[derive(Debug, Clone, FromRow, Serialize)]
-pub struct LoginEvent {
-    pub action: String,
-    pub ip: Option<String>,
-    pub user_agent: Option<String>,
-    #[serde(with = "time::serde::rfc3339")]
-    pub created_at: OffsetDateTime,
-}
-
-pub async fn login_history(pool: &PgPool, user: Uuid, limit: i64) -> AppResult<Vec<LoginEvent>> {
-    sqlx::query_as(
-        "SELECT action, ip,
-                COALESCE(metadata->>'user_agent', (SELECT s.user_agent FROM sessions s WHERE s.id::text = audit_logs.target)) AS user_agent,
-                created_at FROM audit_logs
-         WHERE actor_id = $1 AND action IN ('auth.login','auth.login_failed','auth.login_locked','auth.logout')
-         ORDER BY created_at DESC, id DESC LIMIT $2",
-    )
-    .bind(user)
-    .bind(limit)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)
 }
 
 // order notes
