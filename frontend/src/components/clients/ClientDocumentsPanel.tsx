@@ -8,7 +8,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CLIENT_DOCUMENT_ACCEPT, CLIENT_DOCUMENT_MAX, type ClientDocument } from "@/lib/clientDocuments";
+import {
+  CLIENT_DOCUMENT_ACCEPT,
+  CLIENT_DOCUMENT_MAX,
+  downloadClientDocument,
+  type ClientDocument,
+} from "@/lib/clientDocuments";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -108,6 +113,11 @@ export function ClientDocumentsPanel({ customerId }: { customerId?: string }) {
     queryFn: () => api<{ items: ClientDocument[] }>(path),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
+  const download = useMutation({
+    mutationFn: ({ id, filename }: { id: string; filename: string }) =>
+      downloadClientDocument(`${path}/${id}`, filename),
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
   const del = useMutation({
     mutationFn: (id: string) => api(`${path}/${id}`, { method: "DELETE" }),
     onSuccess: refresh,
@@ -134,29 +144,48 @@ export function ClientDocumentsPanel({ customerId }: { customerId?: string }) {
     },
     { header: t("client_documents.size"), cell: (d: ClientDocument) => fileSize(d.size_bytes) },
     ...(staff
-      ? [{
-          header: t("client_documents.admin_only"),
-          cell: (d: ClientDocument) => (
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={d.admin_only}
-                onCheckedChange={(v) => toggle.mutate({ id: d.id, admin_only: !!v })}
-                disabled={toggle.isPending}
-              />
-              {d.admin_only ? <Badge variant="secondary">{t("client_documents.admin_only")}</Badge> : null}
-            </label>
-          ),
-        }]
+      ? [
+          {
+            header: t("client_documents.scan"),
+            cell: (d: ClientDocument) => (
+              <Badge variant={d.scan_status === "clean" ? "outline" : "secondary"}>
+                {t(`client_documents.scan.${d.scan_status}`)}
+              </Badge>
+            ),
+          },
+          {
+            header: t("client_documents.admin_only"),
+            cell: (d: ClientDocument) => (
+              <div className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id={`cd-admin-${d.id}`}
+                  checked={d.admin_only}
+                  onCheckedChange={(v) => toggle.mutate({ id: d.id, admin_only: !!v })}
+                  disabled={toggle.isPending}
+                  aria-label={t("client_documents.admin_only_toggle", { name: d.title })}
+                />
+                <Label htmlFor={`cd-admin-${d.id}`} className="font-normal">
+                  {d.admin_only ? <Badge variant="secondary">{t("client_documents.admin_only")}</Badge> : t("client_documents.client_visible")}
+                </Label>
+              </div>
+            ),
+          },
+        ]
       : []),
     { header: t("affiliate.date"), cell: (d: ClientDocument) => formatDate(d.created_at, lang) },
     {
       header: "",
       cell: (d: ClientDocument) => (
         <div className="flex justify-end gap-1">
-          <Button asChild size="sm" variant="outline">
-            <a href={`/api/v1${path}/${d.id}`} download={d.filename}>
-              <DownloadSimpleIcon aria-hidden />{t("client_documents.download")}
-            </a>
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            disabled={download.isPending}
+            aria-label={t("client_documents.download_named", { name: d.title })}
+            onClick={() => download.mutate({ id: d.id, filename: d.filename })}
+          >
+            <DownloadSimpleIcon aria-hidden />{t("client_documents.download")}
           </Button>
           {staff && (
             <ConfirmAction description={t("client_documents.delete_confirm", { name: d.title })} onConfirm={() => del.mutate(d.id)}>
@@ -167,11 +196,12 @@ export function ClientDocumentsPanel({ customerId }: { customerId?: string }) {
       ),
     },
   ];
+  const headingId = staff ? "client-documents-heading" : "client-documents-page-heading";
   return (
-    <div className="grid gap-3">
+    <section className="grid gap-3" aria-labelledby={headingId}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">{t("client_documents.files")}</h2>
+          <h2 id={headingId} className="text-sm font-semibold">{t("client_documents.files")}</h2>
           <p className="text-sm text-muted-foreground">{t("client_documents.hint")}</p>
         </div>
         <UploadDialog customerId={customerId} onDone={refresh} />
@@ -184,6 +214,6 @@ export function ClientDocumentsPanel({ customerId }: { customerId?: string }) {
         emptyTitle={t("client_documents.empty")}
         columns={columns}
       />
-    </div>
+    </section>
   );
 }
