@@ -793,3 +793,7 @@ fn method_display_name(config: &Value) -> Option<&'static str> {
         );
         assert_eq!(method_display_name(&json!({"payment_method":"auto"})), None);
         assert_eq!(method_display_name(&json!({})), None);
+/// Maturity from a gateway addon manifest (`extensions/addons/<engine>/addon.json`).
+fn gateway_maturity(kind: &str) -> &'static str {
+    vendored_gateway_maturity(kind).unwrap_or_else(|| default_maturity(kind))
+        "maturity": gateway_maturity(d.id),

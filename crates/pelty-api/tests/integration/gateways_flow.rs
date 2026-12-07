@@ -537,3 +537,10 @@ async fn custom_gateway_lifecycle() {
         "amazon-pay",
         "wise",
         "sepa",
+    assert_eq!(stripe["maturity"], "sandbox");
+    assert!(stripe["capabilities"]["webhooks"].as_bool() == Some(true));
+    let efw = format!("evt_efw_{}", uuid::Uuid::new_v4().simple());
+    let efw_body = json!({"id": efw, "type": "radar.early_fraud_warning.created", "data": {"object": {"id": "issfr_i", "actionable": true, "charge": "ch_i", "payment_intent": "pi_x", "fraud_type": "misc"}}}).to_string();
+        &[("stripe-signature", sign("whsec_integration", now, &efw_body))],
+        efw_body,
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'payment.disputed' AND metadata->>'event_id' = $1").bind(&efw).fetch_one(&st.pool).await.unwrap();
