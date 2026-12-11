@@ -217,7 +217,7 @@ fn layout(p: &Page, site: &Site, css_v: &str) -> String {
     );
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · {set} · PeltyCMS</title>{seo}<link rel=\"stylesheet\" href=\"style.css?v={css_v}\"></head><body>\
-<div class=\"prerelease\" role=\"note\"><strong>Not released yet.</strong> PeltyCMS is under development and not released yet; these docs describe the upcoming release and may change.</div>\
+<div class=\"prerelease\" role=\"note\"><strong>Alpha testing.</strong> PeltyCMS ships as nightly builds while we test it; expect changes between builds. <a href=\"{home}admin-install.html\">Install a nightly</a>.</div>\
 <a class=\"skip\" href=\"#content\">Skip to content</a>\
 <header class=\"top\"><button id=\"menu\" class=\"icon-btn\" aria-label=\"Open navigation\" aria-controls=\"nav\" aria-expanded=\"false\"><span></span><span></span><span></span></button>\
 <a class=\"brand\" href=\"{home}index.html\"><img class=\"logo\" src=\"logo.png\" width=\"28\" height=\"28\" alt=\"PeltyCMS logo\">PeltyCMS <span class=\"brand-set\">{set}</span></a>\

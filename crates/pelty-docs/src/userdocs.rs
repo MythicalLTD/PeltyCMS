@@ -308,7 +308,7 @@ pub fn landing(dev: &Site, user: &Site) -> Page {
     };
     let html = format!(
         "<div class=\"cards\">{}{}{}</div>",
-        card("admin-install.html", ADMIN, &format!("Planned installation (not released yet), configuration and running PeltyCMS: products, billing, domains, provisioning, support, staff security, backups and addons. {} pages.", count(ADMIN)), "For staff"),
+        card("admin-install.html", ADMIN, &format!("Installing the nightly / alpha builds, configuration and running PeltyCMS: products, billing, domains, provisioning, support, staff security, backups and addons. {} pages.", count(ADMIN)), "For staff"),
         card("client-account.html", CLIENT, &format!("Using the client area: your account, orders, invoices and payments, services, domains, tickets, 2FA and API keys. {} pages.", count(CLIENT)), "For customers"),
         card("developers/index.html", "Developer docs", &format!("Build addons, plugins and themes; the HTTP API, events, hooks, mixins, UI slots, WIT and every bundled addon. {} pages.", dev.pages.len()), "For developers"),
     );

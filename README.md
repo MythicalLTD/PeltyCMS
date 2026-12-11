@@ -6,7 +6,7 @@ Rust API (axum, SQLx, wasmtime) and React admin/client UI (Vite, shadcn/ui).
 Payment gateways, provisioning, registrars, captcha, and SSO ship as WASM
 addons from **Admin → Addons**.
 
-**Status:** under active development. Not a public release yet.
+**Status:** alpha testing. Nightly builds are installable today (see `admin-install` in the docs); there is no stable release yet.
 
 Release tags are **v-prefixed SemVer** (`v1.0.0`, `v1.0.0-rc.1`) — not bare
 `1.0.0` like older MythicalDash cuts. Nightlies publish every day from

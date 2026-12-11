@@ -1,18 +1,41 @@
-# Planned installation (not released)
+# Install PeltyCMS (nightly / alpha)
 
-**PeltyCMS is not released yet.** There is no public download, image or installer today. This page describes how installation is planned to work at release, and the details may change.
+**PeltyCMS is in alpha testing.** There is no stable release yet. Nightly builds are published every day from the `develop` branch as `v0.1.0-nightly.YYYYMMDD` prereleases, plus a floating `nightly` release and Docker tag that always point at the newest build. You can install and use them today. Expect rough edges and breaking changes between nightlies, back up the database before you update, and report bugs on [GitHub](https://github.com/MythicalLTD/PeltyCMS/issues) or [Discord](https://discord.mythical.systems).
 
-At release, PeltyCMS is planned to be one server binary, `pelty-server`, plus a PostgreSQL 16+ database. The binary serves the API, the built frontend and these docs, runs the database migrations on start and runs the background scheduler, so no separate cron or worker is needed. Release archives include a `docs/` folder next to the binary (served at `/docs`); set `PELTY_DOCS_DIR` only if you move it.
+PeltyCMS is one server binary, `pelty-server`, plus a PostgreSQL 16+ database. The binary serves the API, the built frontend and these docs, runs the database migrations on start and runs the background scheduler, so no separate cron or worker is needed. Release archives include a `docs/` folder next to the binary (served at `/docs`); set `PELTY_DOCS_DIR` only if you move it.
 
 ## Requirements
 
-- PostgreSQL 16 or newer — either one you already run, Docker Compose, or the optional **local sidecar** (`PELTY_LOCAL_PG`) that downloads binaries on first use (no Docker, nothing Postgres-sized in the archive).
+- PostgreSQL 16 or newer: one you already run, the `db` service in Docker Compose, or the optional **local sidecar** (`PELTY_LOCAL_PG`) that downloads PostgreSQL binaries on first use (no Docker needed).
+- Linux (x86_64, ARM64, i686, ARMv7), macOS (Intel, Apple Silicon) or Windows. Docker images are published for Linux.
 - A domain with TLS in front of PeltyCMS (a reverse proxy such as nginx or Caddy). The server listens on plain HTTP.
 - For building from source: Rust with the `wasm32-wasip2` target, Node.js 20+ (its corepack provides pnpm). No make or bash needed, so it builds on Windows too.
 
-## Docker Compose (planned)
+## Quick install (nightly)
 
-The repository ships a `Dockerfile` and a `docker-compose.yml`. Put the secrets in a `.env` file next to the compose file (never commit it), then start it and create the first admin:
+On Linux and macOS, the install script downloads the nightly archive for your OS and CPU from GitHub Releases and unpacks it (default folder: `/opt/peltycms` as root, `~/.local/share/peltycms` otherwise):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MythicalLTD/PeltyCMS/develop/scripts/install.sh | sh -s -- --nightly
+```
+
+Options: `--dir PATH` picks the folder, `--version vX.Y.Z` installs one specific release. On Debian, Ubuntu, Fedora, RHEL-likes or openSUSE, run it as root with `--package` to install the system package instead. The nightly package is `peltycms-dev` (the stable one, `peltycms`, conflicts with it and keeps your data when you switch). It comes with a systemd unit:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MythicalLTD/PeltyCMS/develop/scripts/install.sh | sudo sh -s -- --nightly --package
+```
+
+On Windows, download `pelty-server-<version>-<target>-pc-windows-msvc.zip` from the [nightly release](https://github.com/MythicalLTD/PeltyCMS/releases/tag/nightly) and unpack it. Then start `pelty-server` in its folder. The first start in a terminal runs the setup wizard (see [From source](#from-source) for what it asks).
+
+## Docker Compose (nightly)
+
+The repository ships a `Dockerfile` and a `docker-compose.yml`. The compose file builds the image from source by default; to use the published nightly image instead, replace `build: .` under `app` with:
+
+```yaml
+    image: ghcr.io/mythicalltd/peltycms:nightly
+```
+
+Dated tags (`ghcr.io/mythicalltd/peltycms:v0.1.0-nightly.YYYYMMDD`) pin one build. Put the secrets in a `.env` file next to the compose file (never commit it), then start it and create the first admin:
 
 ```bash
 docker compose up -d
@@ -24,6 +47,14 @@ The compose file refuses to start until `.env` contains `PELTY_EULA=true`, which
 {{file:docker-compose.yml:yaml}}
 
 The image runs `pelty-server serve`, listens on `0.0.0.0:8080` (`PELTY_BIND`), and has a health check on `/healthz`. The compose file binds it to `127.0.0.1:8080` so only your reverse proxy can reach it.
+
+## Updating
+
+**Admin > Updates** shows the running version and the latest release. It checks GitHub once a day; pick the **Nightly** channel there while PeltyCMS is in alpha (Stable is for releases from 1.0 on).
+
+- **Binary install:** `pelty-server update --check` shows what is available, `pelty-server update` downloads and installs it (the same command works in the server console). It takes a backup first unless you pass `--no-backup`; `--yes` skips the question and `--version <x.y.z>` installs one specific version. Restart the server afterwards; migrations run on start.
+- **Docker:** pull the new image and recreate the container: `docker compose pull && docker compose up -d` (or `docker pull ghcr.io/mythicalltd/peltycms:nightly`).
+- **System package:** `pelty-server update` does not touch packages. On Debian/Ubuntu run `sudo apt update && sudo apt install --only-upgrade peltycms-dev`; on rpm systems run the install script with `--nightly --package` again. Then `sudo systemctl restart peltycms`.
 
 ## Binary install (no Docker)
 
