@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Generates the PeltyCMS API, plugin and guide documentation from code."
+authors.workspace = true
+rust-version.workspace = true
 
 [[bin]]
 name = "pelty-docs"

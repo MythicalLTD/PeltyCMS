@@ -21,6 +21,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, FormError } from "@/components/Field";
 import { ProductArt } from "@/components/store/ProductArt";
+import { CartSuggestions } from "@/components/store/CartSuggestions";
+import type { PublicStorefront } from "@/lib/storefront";
 import { EmptyState } from "@/components/EmptyState";
 import { api, ApiError } from "@/lib/api";
 import { useAuthActions, useMe } from "@/lib/auth";
@@ -311,6 +313,10 @@ export function CartPage() {
   const [creator, setCreator] = useState("");
   const { enabled } = useModules();
   const [error, setError] = useState<string | null>(null);
+  // Store look (module gaming_storefront): "You might also like" when switched on.
+  const themed = enabled.has("gaming_storefront");
+  const look = useQuery({ queryKey: ["public", "storefront"], queryFn: () => api<PublicStorefront>("/public/storefront"), enabled: themed, staleTime: 60_000 });
+  const suggest = themed && !!look.data?.cart_suggestions;
   const cart = view && !view.cart.order_id ? view.cart : null;
   const update = (patch: Partial<NonNullable<typeof cart>>) => cart && save.mutate({ ...cart, ...patch, locale: lang }, {
     onSuccess: () => setError(null),
@@ -323,6 +329,7 @@ export function CartPage() {
   const p = view!.preview;
   return (
     <div className="grid gap-4 *:min-w-0 lg:grid-cols-[1fr_22rem]">
+      <div className="flex flex-col gap-4">
       <Card>
         <CardHeader><CardTitle>{t("store.cart")}</CardTitle><CardAction><CurrencySelect /></CardAction></CardHeader>
         <CardContent className="flex flex-col divide-y">
@@ -344,6 +351,8 @@ export function CartPage() {
           })}
         </CardContent>
       </Card>
+      {suggest && <CartSuggestions cart={cart} />}
+      </div>
       <Card className="h-fit lg:sticky lg:top-20">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4">

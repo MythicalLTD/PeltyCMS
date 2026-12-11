@@ -39,6 +39,10 @@ export interface StorefrontConfig {
   /** Homepage extras (all optional): label above the hero title, highlighted
    * packages, category cards and the blocks of a site page below the store. */
   hero_badge?: string; featured_ids?: string[]; show_categories?: boolean; home_page?: string;
+  /** "X just bought Y" notices on the store (off by default). */
+  purchase_popups?: boolean;
+  /** "You might also like" on the cart from the packages' cross-sells (off by default). */
+  cart_suggestions?: boolean;
 }
 
 export const TONES = ["info", "sale", "warning"] as const;
@@ -55,14 +59,19 @@ export interface HeroServer { name: string; slug: string; game: string; address:
 export type PublicWidget =
   | { type: "text"; title: string; body: string }
   | { type: "top_customer"; period: string; currency: string; customer: { name: string; total?: string } | null }
-  | { type: "recent_payments"; items: { name: string; products: string[]; paid_at: string }[] }
+  | { type: "recent_payments"; items: RecentPurchase[] }
   | { type: "featured_package"; product: { id: string; name: string; description: string; image_url: string } }
   | { type: "server_status"; servers: ServerStatus[] }
   | { type: "goal"; goal: Goal }
   | { type: "discord"; invite_url: string; label: string };
 
+/** One purchase shown by the purchase pop-ups (public name, product names). */
+export interface RecentPurchase { name: string; products: string[]; paid_at: string }
+
 export interface PublicStorefront extends Omit<StorefrontConfig, "widgets" | "server_id"> {
   widgets: PublicWidget[]; server: HeroServer | null;
+  /** Latest purchases while purchase_popups is on (empty otherwise). */
+  popups?: RecentPurchase[];
   /** Products sold on enabled game servers; the store lists only these when any (empty = whole catalog). */
   package_ids: string[];
 }
@@ -109,4 +118,13 @@ export function move<T>(list: T[], i: number, delta: number): T[] {
   const next = [...list];
   next.splice(j, 0, ...next.splice(i, 1));
   return next;
+}
+
+/** Rough "time ago" bucket of a purchase for the pop-ups. */
+export function agoBucket(paidAt: string, now = Date.now()): { unit: "now" | "minutes" | "hours" | "days"; n: number } {
+  const mins = Math.floor((now - new Date(paidAt).getTime()) / 60_000);
+  if (!Number.isFinite(mins) || mins < 1) return { unit: "now", n: 0 };
+  if (mins < 60) return { unit: "minutes", n: mins };
+  if (mins < 48 * 60) return { unit: "hours", n: Math.floor(mins / 60) };
+  return { unit: "days", n: Math.floor(mins / 1440) };
 }

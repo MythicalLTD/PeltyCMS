@@ -206,6 +206,9 @@ async fn all_pages(
     let mut out: Vec<Value> = crate::store::rows(&v).into_iter().cloned().collect();
     let mut page = 1u32;
     let mut cur = v;
+    // A next link pointing back to a page already read (some APIs repeat the
+    // last page) would otherwise duplicate rows until MAX_PAGES.
+    let mut seen = std::collections::HashSet::from([first.to_string()]);
     loop {
         let next = match next_link(&cur) {
             Some(n) if same_host(&n, first) => Some(n),
@@ -219,6 +222,9 @@ async fn all_pages(
             },
         };
         let Some(next) = next else { break };
+        if !seen.insert(next.clone()) {
+            break;
+        }
         if page >= MAX_PAGES {
             warnings.push(format!(
                 "{what}: stopped after {MAX_PAGES} pages; import the rest from a JSON export"

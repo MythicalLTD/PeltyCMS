@@ -28,3 +28,16 @@ export function crossSells(recs: Recommendations | undefined, cart: CartLine[], 
   const inCart = new Set(cart.map((c) => c.product_id));
   return (recs?.cross_sell ?? []).filter((id) => !inCart.has(id) && id !== current).slice(0, n);
 }
+
+/** Cart suggestions: the cross-sells of every package in the cart, in cart order, de-duplicated, without what is already in it. */
+export function cartSuggestions(recs: (Recommendations | undefined)[], cart: { product_id: string }[], n = 3): string[] {
+  const inCart = new Set(cart.map((c) => c.product_id));
+  const out: string[] = [];
+  for (const r of recs) {
+    for (const id of r?.cross_sell ?? []) {
+      if (!inCart.has(id) && !out.includes(id)) out.push(id);
+      if (out.length >= n) return out;
+    }
+  }
+  return out;
+}

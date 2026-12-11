@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 # Prefer the historical binary for unqualified `cargo run -p pelty-server`.
 default-run = "pelty-server"
+authors.workspace = true
+rust-version.workspace = true
 
 [lib]
 name = "pelty_server"

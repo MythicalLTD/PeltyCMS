@@ -178,6 +178,38 @@ async fn layout_widgets_and_validation() {
         !pubv.body.to_string().contains('@'),
         "no emails in public widgets"
     );
+    // Conversion extras are off by default: no purchase pop-ups sent.
+    assert_eq!(pubv.body["purchase_popups"], false);
+    assert_eq!(pubv.body["cart_suggestions"], false);
+    assert_eq!(pubv.body["popups"], json!([]));
+    let mut conversion = call(&app, "GET", "/api/v1/admin/storefront", None, &admin.h())
+        .await
+        .body;
+    conversion["purchase_popups"] = json!(true);
+    conversion["cart_suggestions"] = json!(true);
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/admin/storefront",
+        Some(conversion),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let on = call(&app, "GET", "/api/v1/public/storefront", None, &[]).await;
+    assert_eq!(on.body["purchase_popups"], true);
+    assert_eq!(on.body["cart_suggestions"], true);
+    let popups = on.body["popups"].as_array().unwrap();
+    assert!(!popups.is_empty() && popups.len() <= 8, "{popups:?}");
+    assert!(popups.iter().any(|p| p["products"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n == name.as_str())));
+    assert!(
+        !on.body["popups"].to_string().contains('@'),
+        "no emails in pop-ups"
+    );
 
     // With the community module on, the status widget appears.
     enable(&app, &admin, &["game_profiles", "server_community"]).await;

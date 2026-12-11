@@ -150,6 +150,19 @@ function Editor({ initial }: { initial: StorefrontConfig }) {
         </CardContent>
       </Card>
       <Card>
+        <CardHeader><CardTitle>{t("storefront.conversion_title")}</CardTitle><CardDescription>{t("storefront.conversion_hint")}</CardDescription></CardHeader>
+        <CardContent className="grid gap-4">
+          <div className="flex items-start gap-2">
+            <Switch id="sf-popups" checked={!!f.purchase_popups} onCheckedChange={(v) => set({ purchase_popups: v })} />
+            <div className="grid gap-0.5"><Label htmlFor="sf-popups">{t("storefront.purchase_popups")}</Label><p className="text-xs text-muted-foreground">{t("storefront.purchase_popups_hint")}</p></div>
+          </div>
+          <div className="flex items-start gap-2">
+            <Switch id="sf-suggest" checked={!!f.cart_suggestions} onCheckedChange={(v) => set({ cart_suggestions: v })} />
+            <div className="grid gap-0.5"><Label htmlFor="sf-suggest">{t("storefront.cart_suggestions")}</Label><p className="text-xs text-muted-foreground">{t("storefront.cart_suggestions_hint")}</p></div>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
         <CardHeader><CardTitle>{t("storefront.widgets")}</CardTitle><CardDescription>{t("storefront.widgets_hint")}</CardDescription></CardHeader>
         <CardContent className="flex flex-col gap-3">
           {f.widgets.length === 0 && <p className="text-sm text-muted-foreground">{t("storefront.no_widgets")}</p>}

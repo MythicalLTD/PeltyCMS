@@ -9,7 +9,7 @@ edition = "2021"
 # GNU AGPL v3 or later (./LICENSE) plus the Addon Exception (./LICENSE-ADDON-EXCEPTION.md).
 license = "AGPL-3.0-or-later"
 authors = ["MythicalSystems Studios LLC"]
-rust-version = "1.87"
+rust-version = "1.97"
 
 [workspace.dependencies]
 pelty-core = { path = "crates/pelty-core" }
@@ -24,7 +24,6 @@ pelty-notifications = { path = "crates/pelty-notifications" }
 pelty-provisioning = { path = "crates/pelty-provisioning" }
 pelty-import = { path = "crates/pelty-import" }
 pelty-saml = { path = "crates/pelty-saml" }
-pelty-docs = { path = "crates/pelty-docs" }
 pelty-pg = { path = "crates/pelty-pg" }
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "time", "io-std", "io-util"] }

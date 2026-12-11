@@ -19,6 +19,8 @@ pub const THEMES: &[&str] = &["panel", "default", "minecraft", "fivem", "rust", 
 pub const TONES: &[&str] = &["info", "sale", "warning"];
 pub const PERIODS: &[&str] = &["day", "week", "month", "year", "all"];
 const MAX_WIDGETS: usize = 12;
+/// Purchases cycled by the purchase pop-ups.
+pub const POPUP_LIMIT: i64 = 8;
 
 /// Public display name: first game account, else "First L.", else "Anonymous".
 macro_rules! public_name {
@@ -118,6 +120,14 @@ pub struct Config {
     /// homepage (ranks table, FAQ, reviews...); empty for none.
     #[serde(default)]
     pub home_page: String,
+    /// Small "X just bought Y" notices on the store, from the latest paid
+    /// orders (same names and products as the Recent payments widget). Off by default.
+    #[serde(default)]
+    pub purchase_popups: bool,
+    /// "You might also like" on the cart: cross-sells of the packages in it
+    /// (set per package under Catalog → Bundles). Off by default.
+    #[serde(default)]
+    pub cart_suggestions: bool,
 }
 
 fn default_accent() -> String {
@@ -161,6 +171,8 @@ impl Default for Config {
             featured_ids: Vec::new(),
             show_categories: false,
             home_page: String::new(),
+            purchase_popups: false,
+            cart_suggestions: false,
         }
     }
 }
@@ -486,5 +498,17 @@ mod tests {
         assert!(c.validate().is_err());
         // Old saved settings without the new fields still parse.
         assert_eq!(parse(json!({"layout": "grid"})).announcement_tone, "info");
+    }
+
+    #[test]
+    fn conversion_toggles_default_off() {
+        let c = Config::default();
+        assert!(!c.purchase_popups && !c.cart_suggestions);
+        // Settings saved before the toggles existed keep them off.
+        let old = parse(json!({"layout": "grid"}));
+        assert!(!old.purchase_popups && !old.cart_suggestions);
+        let on = parse(json!({"purchase_popups": true, "cart_suggestions": true}));
+        assert!(on.purchase_popups && on.cart_suggestions);
+        assert!(on.validate().is_ok());
     }
 }

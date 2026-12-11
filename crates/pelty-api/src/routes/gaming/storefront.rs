@@ -87,6 +87,11 @@ pub async fn public_layout(State(s): State<AppState>) -> ApiResult<Json<Value>> 
         widgets.push(v);
     }
     let (server, package_ids) = hero_server(&s, &cfg, community).await?;
+    let popups = if cfg.purchase_popups {
+        sf::recent_payments(&s.pool, sf::POPUP_LIMIT).await?
+    } else {
+        Vec::new()
+    };
     Ok(Json(json!({
         "theme": cfg.theme,
         "discord_url": cfg.discord_url,
@@ -108,6 +113,9 @@ pub async fn public_layout(State(s): State<AppState>) -> ApiResult<Json<Value>> 
         "featured_ids": cfg.featured_ids,
         "show_categories": cfg.show_categories,
         "home_page": cfg.home_page,
+        "purchase_popups": cfg.purchase_popups,
+        "cart_suggestions": cfg.cart_suggestions,
+        "popups": popups,
     })))
 }
 

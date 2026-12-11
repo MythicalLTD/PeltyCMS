@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "PeltyCMS CLI library and lightweight addon packaging binary"
+authors.workspace = true
+rust-version.workspace = true
 
 [[bin]]
 name = "pelty-cli"

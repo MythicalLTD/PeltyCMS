@@ -841,7 +841,7 @@ async fn stripe_partial_charge_refund_ignored_async_refund_webhook_closes_ledger
     )
     .await;
     assert_eq!(code, StatusCode::OK);
-    assert_eq!(body.contains("\"payments_updated\":1"), true, "{body}");
+    assert!(body.contains("\"payments_updated\":1"), "{body}");
     let r = call(
         &app,
         "GET",

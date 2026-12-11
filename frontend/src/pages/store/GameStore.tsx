@@ -11,6 +11,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, ApiError } from "@/lib/api";
 import { StoreWidgets } from "@/components/store/StoreWidgets";
 import { StoreHero } from "@/components/store/StoreHero";
+import { PurchasePopups } from "@/components/store/PurchasePopups";
 import { usePublicSite } from "@/lib/admin/site";
 import { useModules } from "@/lib/modules";
 import { accentStyle, layoutFor, type PublicStorefront } from "@/lib/storefront";
@@ -181,6 +182,7 @@ export function GameStorePage({ home = false }: { home?: boolean }) {
   if (!sf) return main;
   return (
     <div className="flex flex-col gap-6" style={accentStyle(sf.accent)} data-accent={sf.accent}>
+      {sf.purchase_popups && (sf.popups?.length ?? 0) > 0 && <PurchasePopups items={sf.popups ?? []} />}
       {!home && <StoreAnnouncement sf={sf} />}
       {!home && (sf.hero_title || sf.hero_image || sf.server) && <StoreHero sf={sf} siteName={site.data?.config.site_name ?? ""} />}
       {sidebar ? (

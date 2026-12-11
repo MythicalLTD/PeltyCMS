@@ -240,7 +240,7 @@ pub async fn balances(
                       FROM affiliate_commissions WHERE affiliate_id = $1 AND status = 'available' GROUP BY currency),
               w AS (SELECT currency, sum(amount) s FROM affiliate_payouts WHERE affiliate_id = $1 AND status <> 'rejected' GROUP BY currency)
          SELECT COALESCE(e.currency, w.currency)::text AS currency, COALESCE(e.s, 0) AS earned, COALESCE(w.s, 0) AS withdrawn,
-                COALESCE(e.s, 0) - COALESCE(e.p, 0) - COALESCE(w.s, 0) AS available,
+                GREATEST(COALESCE(e.s, 0) - COALESCE(e.p, 0) - COALESCE(w.s, 0), 0) AS available,
                 COALESCE(e.p, 0) AS pending
            FROM e FULL JOIN w ON w.currency = e.currency ORDER BY 1",
     )

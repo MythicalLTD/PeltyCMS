@@ -6,20 +6,6 @@ pub fn is_status_invocation(args: &[&str]) -> bool {
     matches!(args, ["status"] | ["doctor"])
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_status_aliases() {
-        assert!(is_status_invocation(&["status"]));
-        assert!(is_status_invocation(&["doctor"]));
-        assert!(!is_status_invocation(&["health"]));
-        assert!(!is_status_invocation(&["status", "extra"]));
-        assert!(!is_status_invocation(&[]));
-    }
-}
-
 pub async fn exec(cfg: Config) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     style::print_banner("pelty", env!("CARGO_PKG_VERSION"));
     style::label("version", env!("CARGO_PKG_VERSION"));
@@ -73,4 +59,18 @@ pub async fn exec(cfg: Config) -> Result<(), Box<dyn std::error::Error + Send + 
         style::tip("redis not configured");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_status_aliases() {
+        assert!(is_status_invocation(&["status"]));
+        assert!(is_status_invocation(&["doctor"]));
+        assert!(!is_status_invocation(&["health"]));
+        assert!(!is_status_invocation(&["status", "extra"]));
+        assert!(!is_status_invocation(&[]));
+    }
 }
