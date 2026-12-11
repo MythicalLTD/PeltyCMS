@@ -16,6 +16,40 @@ import { formatDate, formatMoney } from "@/lib/billing/billing";
 import type { Affiliate, Payout } from "@/lib/p2";
 import { useI18n } from "@/lib/i18n";
 import { AffiliateExtrasAdmin } from "@/pages/admin/clients/AffiliateExtras";
+import { useModules } from "@/lib/modules";
+import type { ModuleState } from "@/pages/admin/gaming/Modules";
+
+/** Module `affiliate_rules` settings: hold period, minimum payout, click log. */
+function AffiliateRulesCard() {
+  const { t, tCode } = useI18n();
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["admin", "modules"], queryFn: () => api<{ items: ModuleState[] }>("/admin/modules") });
+  const m = data?.items.find((x) => x.id === "affiliate_rules");
+  const s = (m?.settings ?? {}) as { hold_days?: number | string; min_payout?: string; track_clicks?: boolean };
+  const [edit, setEdit] = useState<{ hold: string; min: string; clicks: boolean } | null>(null);
+  const cur = edit ?? { hold: String(s.hold_days ?? 30), min: String(s.min_payout ?? "0"), clicks: s.track_clicks ?? true };
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => api("/admin/modules/affiliate_rules", { method: "PUT", body: { enabled: true, settings: { hold_days: Number(cur.hold), min_payout: cur.min.trim() || "0", track_clicks: cur.clicks } } }),
+    onSuccess: () => { setEdit(null); setError(null); void qc.invalidateQueries({ queryKey: ["admin", "modules"] }); },
+    onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  if (!m?.enabled) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("affiliate.rules_title")}</CardTitle></CardHeader>
+      <form className="grid gap-4 px-6 pb-6 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <div className="grid gap-2"><Label htmlFor="ar-hold">{t("affiliate.hold_days")}</Label>
+          <Input id="ar-hold" inputMode="numeric" value={cur.hold} onChange={(e) => setEdit({ ...cur, hold: e.target.value })} /></div>
+        <div className="grid gap-2"><Label htmlFor="ar-min">{t("affiliate.min_payout")}</Label>
+          <Input id="ar-min" inputMode="decimal" value={cur.min} onChange={(e) => setEdit({ ...cur, min: e.target.value })} /></div>
+        <div className="flex items-center justify-between gap-3 rounded-md border p-3 sm:self-end"><Label htmlFor="ar-clicks">{t("affiliate.track_clicks")}</Label>
+          <Switch id="ar-clicks" checked={cur.clicks} onCheckedChange={(v) => setEdit({ ...cur, clicks: v })} /></div>
+        <div className="sm:col-span-3"><FormError message={error} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
+      </form>
+    </Card>
+  );
+}
 
 function EditAffiliate({ a, onDone }: { a: Affiliate; onDone: () => void }) {
   const { t, tCode } = useI18n();
@@ -57,8 +91,10 @@ export function AdminAffiliatesPage() {
     onSuccess: () => { setError(null); refresh(); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
+  const { enabled: mods } = useModules();
   return (
     <div className="flex flex-col gap-4">
+      {mods.has("affiliate_rules") && <AffiliateRulesCard />}
       <DataTable<Affiliate> title={t("affiliate.admin_title")} path="/admin/affiliates" queryKey={["admin", "affiliates", "list"]} emptyIcon={HandshakeIcon} emptyTitle={t("affiliate.admin_empty")}
         columns={[
           { header: t("affiliate.email"), primary: true, cell: (a) => a.email },

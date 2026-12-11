@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { CopyIcon, HandshakeIcon, UsersThreeIcon, WalletIcon } from "@phosphor-icons/react";
+import { CursorClickIcon, CopyIcon, HandshakeIcon, HourglassIcon, UsersThreeIcon, WalletIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,7 @@ export function ClientAffiliatePage() {
     );
   }
   const url = referralUrl(data.link, window.location.origin);
+  const rules = data.rules;
   const cur = currency || data.balances[0]?.currency || "EUR";
   return (
     <div className="flex flex-col gap-4">
@@ -65,12 +66,18 @@ export function ClientAffiliatePage() {
       </Card>
       {enabled.has("creator_codes") && <CreatorCodeCard />}
       <div className="grid gap-3 *:min-w-0 sm:grid-cols-3">
+        {data.clicks != null && <Stat icon={CursorClickIcon} label={t("affiliate.clicks")} value={String(data.clicks)} />}
         <Stat icon={UsersThreeIcon} label={t("affiliate.referrals")} value={String(data.affiliate.referrals)} />
         {data.balances.length === 0 ? <Stat icon={WalletIcon} tone="success" label={t("affiliate.available")} value={formatMoney("0", "EUR", lang)} /> :
           data.balances.map((b) => <Stat icon={WalletIcon} tone="success" key={b.currency} label={`${t("affiliate.available")} · ${b.currency}`} value={formatMoney(b.available, b.currency, lang)} />)}
+        {rules?.enabled && data.balances.filter((b) => Number(b.pending ?? 0) > 0).map((b) => <Stat icon={HourglassIcon} key={`p-${b.currency}`} label={`${t("affiliate.pending")} · ${b.currency}`} value={formatMoney(b.pending ?? "0", b.currency, lang)} />)}
       </div>
       <Card>
-        <CardHeader><CardTitle>{t("affiliate.request_payout")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t("affiliate.request_payout")}</CardTitle>
+          {rules?.enabled && (rules.hold_days > 0 || Number(rules.min_payout) > 0) && (
+            <CardDescription>{[rules.hold_days > 0 ? t("affiliate.hold_hint", { days: rules.hold_days }) : null, Number(rules.min_payout) > 0 ? t("affiliate.min_hint", { amount: formatMoney(rules.min_payout, cur, lang) }) : null].filter(Boolean).join(" ")}</CardDescription>
+          )}
+        </CardHeader>
         <CardContent>
           <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); payout.mutate(cur); }}>
             <div className="grid flex-1 gap-2"><Label htmlFor="po-amt">{t("billing.amount")}</Label>

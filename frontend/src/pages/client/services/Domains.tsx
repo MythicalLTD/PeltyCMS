@@ -136,6 +136,8 @@ function DomainSearch() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const [q, setQ] = useState(params.get("name") ?? "");
+  // Coming from the order page (module domain_upsell): put the domain on the service invoice.
+  const mergeWith = params.get("merge");
   const [res, setRes] = useState<CheckResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { data: tlds } = useQuery({ queryKey: ["client", "tlds"], queryFn: () => api<{ items: Tld[]; currency: string }>("/client/domains/tlds") });
@@ -153,7 +155,13 @@ function DomainSearch() {
       <Captcha form="domain_lookup" signedIn />
       <FormError message={error} />
       {res && !res.supported && <p className="text-sm text-muted-foreground">{t("error.tld_unsupported")}</p>}
-      {res?.supported && res.pricing && <OrderForm key={res.name} check={res as CheckResult & { pricing: Tld }} onDone={(_, inv) => nav(`/invoices/${inv}`)} />}
+      {mergeWith && <p className="rounded-md border p-3 text-sm" data-testid="domain-merge-hint">{t("upsell.domain_finish", { name: q })}</p>}
+      {res?.supported && res.pricing && <OrderForm key={res.name} check={res as CheckResult & { pricing: Tld }} onDone={(_, inv) => {
+        if (!mergeWith) { nav(`/invoices/${inv}`); return; }
+        api<{ invoice: { id: string } }>("/client/invoices/merge", { method: "POST", body: { invoice_ids: [mergeWith, inv] } })
+          .then((m) => nav(`/invoices/${m.invoice.id}`))
+          .catch(() => nav(`/invoices/${inv}`));
+      }} />}
       {(tlds?.items.length ?? 0) > 0 && (
         <Card>
           <CardHeader><CardTitle>{t("domains.pricing")}</CardTitle></CardHeader>

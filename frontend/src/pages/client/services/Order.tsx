@@ -21,6 +21,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formProducts, missingAnswers, type FormField, type OrderForm } from "@/lib/store/orderForms";
 import { bundleDiscount, crossSells, matchBundle, type Bundle, type CartLine, type Recommendations } from "@/lib/store/cart";
 import { persistCurrency, readStoredCurrency, useCurrencies } from "@/lib/store/currency";
+import { useModules } from "@/lib/modules";
+import { DomainUpsell, domainOrderPath, type UpsellDomain } from "@/components/store/DomainUpsell";
 
 interface Choice { id: string; label: string; prices: { currency: string; cycle: string; amount: string }[] }
 export interface CatalogProduct {
@@ -160,6 +162,8 @@ export function ClientOrderPage() {
   const [code, setCode] = useState("");
   const [coupon, setCoupon] = useState<CouponInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { enabled: mods } = useModules();
+  const [domain, setDomain] = useState<UpsellDomain | null>(null);
   const errText = (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const { data: recs } = useQuery({ queryKey: ["catalog", "recs", pid], queryFn: () => api<Recommendations>(`/catalog/products/${pid}/recommendations`), enabled: !!pid });
 
@@ -203,6 +207,8 @@ export function ClientOrderPage() {
   const place = useMutation({
     mutationFn: () => api<{ invoice: { id: string }; redirect_url?: string | null }>("/client/orders", { method: "POST", body: { currency, coupon: coupon?.code ?? null, items, ...(activeBundle ? { bundle_id: activeBundle.id } : {}), ...(form ? { order_form_id: form.id, form_answers: answers } : {}) } }),
     onSuccess: (r) => {
+      // Domain picked on the order page: finish it next, it joins this invoice.
+      if (domain && mods.has("domain_upsell")) { nav(domainOrderPath(domain.name, r.invoice.id)); return; }
       const to = r.redirect_url;
       if (to && to.startsWith("/") && !to.startsWith("//")) nav(to);
       else if (to && to.startsWith("https://")) window.location.assign(to);
@@ -307,6 +313,7 @@ export function ClientOrderPage() {
             </CardContent>
           </Card>
         )}
+        {mods.has("domain_upsell") && items.length > 0 && <DomainUpsell currency={currency} value={domain} onChange={setDomain} />}
       </div>
       <Card className="h-fit lg:sticky lg:top-4">
         <CardHeader><CardTitle>{t("order.summary")}</CardTitle></CardHeader>

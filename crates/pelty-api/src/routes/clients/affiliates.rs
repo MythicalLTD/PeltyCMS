@@ -41,11 +41,45 @@ pub(crate) async fn attribute_signup(s: &AppState, headers: &HeaderMap, user_id:
     }
 }
 
+/// Caller IP, hashed before it is stored (click log of module `affiliate_rules`).
+pub struct VisitorIp(Option<String>);
+
+impl axum::extract::FromRequestParts<AppState> for VisitorIp {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _s: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(VisitorIp(crate::extract::client_ip(parts)))
+    }
+}
+
+/// Count a click when the program rules ask for it. Never fails the request.
+async fn log_click(s: &AppState, code: &str, ip: &VisitorIp) {
+    let Some(ip) = ip.0.as_deref() else { return };
+    match affiliates::rules(&s.pool).await {
+        Ok(r) if r.track_clicks => {
+            let salt = s.cfg.public_url.as_str();
+            let h = hex::encode(pelty_auth::token::hash(&format!("{salt}|{ip}")));
+            if let Err(e) = affiliates::record_click(&s.pool, code, &h).await {
+                tracing::warn!(error = %e, "affiliate click not logged");
+            }
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "affiliate rules unreadable"),
+    }
+}
+
 /// Referral link: remembers the code for 30 days, then sends the visitor to signup.
 #[utoipa::path(get, path = "/api/v1/affiliates/r/{code}", responses((status = 303)))]
-pub async fn track(State(s): State<AppState>, Path(code): Path<String>) -> ApiResult<Response> {
+pub async fn track(
+    State(s): State<AppState>,
+    ip: VisitorIp,
+    Path(code): Path<String>,
+) -> ApiResult<Response> {
     let mut res = (StatusCode::SEE_OTHER, [(header::LOCATION, "/register")]).into_response();
     if affiliates::code_exists(&s.pool, &code).await? {
+        log_click(&s, &code, &ip).await;
         res.headers_mut().append(
             header::SET_COOKIE,
             crate::routes::auth::cookie_header(&s, REF_COOKIE, &code, REF_MAX_AGE, true),
@@ -64,11 +98,13 @@ pub struct TrackBody {
 #[utoipa::path(post, path = "/api/v1/affiliates/track", request_body = TrackBody, responses((status = 200)))]
 pub async fn track_json(
     State(s): State<AppState>,
+    ip: VisitorIp,
     Json(b): Json<TrackBody>,
 ) -> ApiResult<Response> {
     let valid = affiliates::code_exists(&s.pool, &b.code).await?;
     let mut res = Json(json!({ "valid": valid })).into_response();
     if valid {
+        log_click(&s, &b.code, &ip).await;
         res.headers_mut().append(
             header::SET_COOKIE,
             crate::routes::auth::cookie_header(&s, REF_COOKIE, &b.code, REF_MAX_AGE, true),
@@ -97,13 +133,20 @@ async fn notify_staff(s: &AppState, email: &str, amount: &str) -> ApiResult<()> 
 }
 
 async fn dashboard(s: &AppState, a: affiliates::Affiliate) -> ApiResult<Json<Value>> {
-    let balances = affiliates::balances(&s.pool, a.id).await?;
+    let rules = affiliates::rules(&s.pool).await?;
+    let balances = affiliates::balances(&s.pool, a.id, rules.hold_days).await?;
     let commissions = affiliates::commissions(&s.pool, a.id).await?;
     let payouts = affiliates::payouts(&s.pool, Some(a.id)).await?;
+    let clicks = if rules.track_clicks {
+        Some(affiliates::clicks(&s.pool, a.id).await?)
+    } else {
+        None
+    };
     let link = format!("/r/{}", a.code);
     Ok(Json(json!({
         "enrolled": true, "affiliate": a, "link": link,
-        "balances": balances, "commissions": commissions, "payouts": payouts
+        "balances": balances, "commissions": commissions, "payouts": payouts,
+        "rules": rules, "clicks": clicks
     })))
 }
 
@@ -147,8 +190,10 @@ pub async fn client_payout(
     let a = affiliates::for_user(&s.pool, u.user_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    let rules = affiliates::rules(&s.pool).await?;
     let id =
-        affiliates::request_payout(&s.pool, a.id, &b.currency.to_uppercase(), b.amount).await?;
+        affiliates::request_payout(&s.pool, a.id, &b.currency.to_uppercase(), b.amount, &rules)
+            .await?;
     audit::record(
         &s.pool,
         Some(u.user_id),

@@ -81,6 +81,16 @@ pub const MODULES: &[ModuleDef] = &[
         requires: &[],
     },
     ModuleDef {
+        id: "affiliate_rules",
+        pack: "commerce",
+        requires: &[],
+    },
+    ModuleDef {
+        id: "domain_upsell",
+        pack: "commerce",
+        requires: &[],
+    },
+    ModuleDef {
         id: "guest_checkout",
         pack: "gaming",
         requires: &["game_profiles"],

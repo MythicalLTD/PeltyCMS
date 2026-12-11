@@ -64,6 +64,103 @@ pub struct Balance {
     pub withdrawn: Decimal,
     #[schema(value_type = String)]
     pub available: Decimal,
+    /// Earned but still inside the hold period (module `affiliate_rules`).
+    #[schema(value_type = String)]
+    pub pending: Decimal,
+}
+
+/// Module that adds program rules on top of the base affiliate program.
+pub const RULES_MODULE: &str = "affiliate_rules";
+
+/// Program rules (module `affiliate_rules`). With the module off every
+/// commission is withdrawable at once, there is no minimum and no click log.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct Rules {
+    pub enabled: bool,
+    /// Days a commission stays pending before it can be withdrawn (refund window).
+    pub hold_days: i32,
+    /// Smallest payout an affiliate can request (per currency, 0 = none).
+    #[schema(value_type = String)]
+    pub min_payout: Decimal,
+    /// Count unique link clicks (per visitor and day) for the dashboard.
+    pub track_clicks: bool,
+}
+
+impl Rules {
+    pub fn off() -> Self {
+        Rules {
+            enabled: false,
+            hold_days: 0,
+            min_payout: Decimal::ZERO,
+            track_clicks: false,
+        }
+    }
+
+    /// Tolerant read of the module settings: bad values fall back to defaults.
+    pub fn parse(v: &serde_json::Value) -> Self {
+        let hold_days = v
+            .get("hold_days")
+            .and_then(|x| x.as_i64().or_else(|| x.as_str()?.trim().parse().ok()))
+            .filter(|n| (0..=365).contains(n))
+            .unwrap_or(30) as i32;
+        let min_payout = v
+            .get("min_payout")
+            .and_then(|x| match x {
+                serde_json::Value::String(s) => s.trim().parse::<Decimal>().ok(),
+                serde_json::Value::Number(n) => n.to_string().parse::<Decimal>().ok(),
+                _ => None,
+            })
+            .filter(|d| *d >= Decimal::ZERO && *d <= Decimal::from(1_000_000))
+            .unwrap_or(Decimal::ZERO);
+        let track_clicks = v
+            .get("track_clicks")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        Rules {
+            enabled: true,
+            hold_days,
+            min_payout,
+            track_clicks,
+        }
+    }
+}
+
+pub async fn rules(pool: &PgPool) -> AppResult<Rules> {
+    if !crate::feature_modules::is_enabled(pool, RULES_MODULE).await? {
+        return Ok(Rules::off());
+    }
+    Ok(Rules::parse(
+        &crate::feature_modules::settings(pool, RULES_MODULE).await?,
+    ))
+}
+
+/// Log a link click: one per visitor (hashed IP) and affiliate per day.
+pub async fn record_click(pool: &PgPool, code: &str, ip_hash: &str) -> AppResult<()> {
+    if !valid_code(code) {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO affiliate_clicks (affiliate_id, ip_hash)
+         SELECT a.id, $2 FROM affiliates a
+          WHERE a.code = $1 AND a.status = 'active'
+            AND NOT EXISTS (SELECT 1 FROM affiliate_clicks c
+                             WHERE c.affiliate_id = a.id AND c.ip_hash = $2
+                               AND c.created_at > now() - interval '1 day')",
+    )
+    .bind(code)
+    .bind(ip_hash)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn clicks(pool: &PgPool, affiliate_id: Uuid) -> AppResult<i64> {
+    sqlx::query_scalar("SELECT count(*) FROM affiliate_clicks WHERE affiliate_id = $1")
+        .bind(affiliate_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)
 }
 
 pub async fn for_user(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Affiliate>> {
@@ -129,15 +226,26 @@ pub async fn attribute(pool: &PgPool, user_id: Uuid, code: &str) -> AppResult<bo
     Ok(r.rows_affected() == 1)
 }
 
-pub async fn balances(pool: &PgPool, affiliate_id: Uuid) -> AppResult<Vec<Balance>> {
+/// Per-currency balance. Commissions younger than `hold_days` count as
+/// pending (earned, not yet withdrawable).
+pub async fn balances(
+    pool: &PgPool,
+    affiliate_id: Uuid,
+    hold_days: i32,
+) -> AppResult<Vec<Balance>> {
     sqlx::query_as(
-        "WITH e AS (SELECT currency, sum(amount) s FROM affiliate_commissions WHERE affiliate_id = $1 AND status = 'available' GROUP BY currency),
+        "WITH e AS (SELECT currency,
+                           sum(amount) s,
+                           sum(amount) FILTER (WHERE created_at > now() - make_interval(days => $2)) p
+                      FROM affiliate_commissions WHERE affiliate_id = $1 AND status = 'available' GROUP BY currency),
               w AS (SELECT currency, sum(amount) s FROM affiliate_payouts WHERE affiliate_id = $1 AND status <> 'rejected' GROUP BY currency)
          SELECT COALESCE(e.currency, w.currency)::text AS currency, COALESCE(e.s, 0) AS earned, COALESCE(w.s, 0) AS withdrawn,
-                COALESCE(e.s, 0) - COALESCE(w.s, 0) AS available
+                COALESCE(e.s, 0) - COALESCE(e.p, 0) - COALESCE(w.s, 0) AS available,
+                COALESCE(e.p, 0) AS pending
            FROM e FULL JOIN w ON w.currency = e.currency ORDER BY 1",
     )
     .bind(affiliate_id)
+    .bind(hold_days.max(0))
     .fetch_all(pool)
     .await
     .map_err(db_err)
@@ -175,9 +283,13 @@ pub async fn request_payout(
     affiliate_id: Uuid,
     currency: &str,
     amount: Decimal,
+    rules: &Rules,
 ) -> AppResult<Uuid> {
     if amount <= Decimal::ZERO {
         return Err(AppError::Validation("error.invalid_amount"));
+    }
+    if amount < rules.min_payout {
+        return Err(AppError::Validation("error.affiliate.below_minimum"));
     }
     let mut tx = pool.begin().await.map_err(db_err)?;
     let st: Option<String> =
@@ -199,11 +311,13 @@ pub async fn request_payout(
         return Err(AppError::Validation("error.invalid_amount"));
     }
     let avail: Decimal = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT sum(amount) FROM affiliate_commissions WHERE affiliate_id = $1 AND currency = $2 AND status = 'available'), 0)
+        "SELECT COALESCE((SELECT sum(amount) FROM affiliate_commissions WHERE affiliate_id = $1 AND currency = $2 AND status = 'available'
+                                AND created_at <= now() - make_interval(days => $3)), 0)
               - COALESCE((SELECT sum(amount) FROM affiliate_payouts WHERE affiliate_id = $1 AND currency = $2 AND status <> 'rejected'), 0)",
     )
     .bind(affiliate_id)
     .bind(currency)
+    .bind(rules.hold_days.max(0))
     .fetch_one(&mut *tx)
     .await
     .map_err(db_err)?;
@@ -323,5 +437,28 @@ mod tests {
         assert!(!super::valid_code("ABC123"));
         assert!(!super::valid_code("abc"));
         assert!(!super::valid_code("abc-123-x"));
+    }
+}
+
+#[cfg(test)]
+mod rules_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rules_parse_is_tolerant() {
+        let r = Rules::parse(&json!({}));
+        assert!(r.enabled && r.track_clicks);
+        assert_eq!(r.hold_days, 30);
+        assert_eq!(r.min_payout, Decimal::ZERO);
+        let r =
+            Rules::parse(&json!({"hold_days": "14", "min_payout": "25.50", "track_clicks": false}));
+        assert_eq!(r.hold_days, 14);
+        assert_eq!(r.min_payout, "25.50".parse::<Decimal>().unwrap());
+        assert!(!r.track_clicks);
+        let r = Rules::parse(&json!({"hold_days": 9999, "min_payout": -5}));
+        assert_eq!(r.hold_days, 30);
+        assert_eq!(r.min_payout, Decimal::ZERO);
+        assert_eq!(Rules::off().hold_days, 0);
     }
 }
