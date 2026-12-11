@@ -32,7 +32,7 @@ pub struct Counts {
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     pub dry_run: bool,
-    /// `whmcs`, `blesta` or `paymenter`.
+    /// `whmcs`, `blesta`, `paymenter`, `tebex` or `craftingstore`.
     pub source: String,
     pub entities: BTreeMap<&'static str, Counts>,
     pub warnings: Vec<String>,
@@ -47,7 +47,15 @@ impl Report {
     }
     pub fn render(&self) -> String {
         let mut s = format!(
-            "WHMCS import {}\n",
+            "{} import {}\n",
+            match self.source.as_str() {
+                "" | "whmcs" => "WHMCS",
+                "blesta" => "Blesta",
+                "paymenter" => "Paymenter",
+                "tebex" => "Tebex",
+                "craftingstore" => "CraftingStore",
+                other => other,
+            },
             if self.dry_run {
                 "(DRY RUN, nothing written)"
             } else {
@@ -318,6 +326,7 @@ pub async fn run_with(
     }
 
     // ---- products + prices
+    let one_time: std::collections::HashSet<i64> = data.store.one_time.iter().copied().collect();
     let mut products: HashMap<i64, Uuid> = HashMap::new();
     for p in &data.products {
         let sid = p.id.to_string();
@@ -367,6 +376,12 @@ pub async fn run_with(
                 if !map::price_enabled(amount) {
                     continue;
                 }
+                // Store packages sold once keep their price as one_time.
+                let cycle = if cycle == "monthly" && one_time.contains(&p.id) {
+                    "one_time"
+                } else {
+                    cycle
+                };
                 let setup = if map::price_enabled(setup) {
                     setup
                 } else {
@@ -567,6 +582,7 @@ pub async fn run_with(
     .await?;
     import_domains_options_credit(&mut tx, data, &mut rep, &cur, &customers, &products).await?;
     crate::import_more::rest(&mut tx, data, &mut rep, &default_cur, &customers, &products).await?;
+    crate::store::write(&mut tx, data, &mut rep, &customers, &products).await?;
 
     if dry_run {
         tx.rollback().await?;

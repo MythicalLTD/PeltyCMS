@@ -407,7 +407,7 @@ async fn import_is_exact_idempotent_and_dry_run_writes_nothing() {
         .await
         .expect("dry run");
     assert_eq!(rep.entities["invoices"].created, 2);
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM import_map")
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM import_map WHERE source='whmcs'")
         .fetch_one(&pool)
         .await
         .unwrap();

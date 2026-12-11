@@ -1,0 +1,192 @@
+{
+  "information": {
+    "success": true,
+    "data": {
+      "store": {
+        "name": "Mythical Network",
+        "domain": "store.mythical.systems",
+        "currency": "USD"
+      }
+    }
+  },
+  "categories": {
+    "success": true,
+    "data": [
+      {
+        "id": 1,
+        "name": "Ranks",
+        "description": "<p>Server ranks</p>",
+        "order": 1,
+        "parentId": null,
+        "enabled": true
+      },
+      {
+        "id": 2,
+        "name": "Old stuff",
+        "description": "",
+        "order": 9,
+        "parentId": null,
+        "enabled": false
+      },
+      {
+        "id": 3,
+        "name": "Legacy",
+        "description": "Legacy ranks",
+        "order": 0,
+        "parentId": 1,
+        "enabled": true
+      }
+    ]
+  },
+  "packages": {
+    "success": true,
+    "data": [
+      {
+        "id": 31,
+        "categoryId": 1,
+        "order": 1,
+        "name": "Knight",
+        "price": "15.00",
+        "description": "<p>Knight rank</p>",
+        "image": "https://cdn.craftingstore.net/knight.png",
+        "enabled": true,
+        "commands": [
+          {
+            "command": "lp user {player} parent add knight",
+            "requireOnline": true,
+            "executeOn": "purchase"
+          },
+          {
+            "command": "lp user {player} parent remove knight",
+            "executeOn": "refund"
+          }
+        ]
+      },
+      {
+        "id": 32,
+        "categoryId": 3,
+        "order": 0,
+        "name": "Squire",
+        "price": 5,
+        "description": "",
+        "image": null,
+        "enabled": true,
+        "inputs": [
+          {
+            "key": "nickname",
+            "label": "Nickname",
+            "type": "text",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": 33,
+        "categoryId": 1,
+        "order": 2,
+        "name": "Monthly Supporter",
+        "price": "3.50",
+        "type": "subscription",
+        "duration": 30,
+        "enabled": true,
+        "commands": [
+          {
+            "command": "say thanks {player}",
+            "executeOn": "renew",
+            "delay": 10
+          }
+        ]
+      }
+    ]
+  },
+  "coupons": {
+    "success": true,
+    "data": [
+      {
+        "id": 7,
+        "code": "WELCOME5",
+        "type": "amount",
+        "amount": "5.00",
+        "maxUses": 50,
+        "uses": 12,
+        "expiresAt": "2027-03-01 00:00:00",
+        "packages": [],
+        "categories": [],
+        "note": "Welcome"
+      }
+    ]
+  },
+  "gift_cards": {
+    "success": true,
+    "data": [
+      {
+        "id": 70,
+        "code": "CS-GIFT-ABCD-1234",
+        "amount": "20.00",
+        "balance": "20.00",
+        "currency": "USD",
+        "expiresAt": null,
+        "enabled": true
+      },
+      {
+        "id": 71,
+        "code": "CS-GIFT-WXYZ-9876",
+        "amount": "10.00",
+        "balance": "0.00",
+        "currency": "USD",
+        "enabled": false
+      }
+    ]
+  },
+  "payments": {
+    "success": true,
+    "meta": {
+      "currentPage": 1,
+      "lastPage": 1
+    },
+    "data": [
+      {
+        "id": 901,
+        "transactionId": "pi_3Abc",
+        "price": "5.00",
+        "timestamp": 1730000000,
+        "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "inGameName": "Notch",
+        "packageName": "Squire",
+        "packageId": 32,
+        "email": "notch@example.com",
+        "gateway": "Stripe",
+        "status": "paid",
+        "currency": "USD"
+      },
+      {
+        "id": 900,
+        "transactionId": "pi_3Abc",
+        "price": "15.00",
+        "timestamp": 1730000000,
+        "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "inGameName": "Notch",
+        "packageName": "Knight",
+        "packageId": 31,
+        "email": "notch@example.com",
+        "gateway": "Stripe",
+        "status": "paid",
+        "currency": "USD"
+      },
+      {
+        "id": 905,
+        "transactionId": "PAYID-77",
+        "price": "3.50",
+        "timestamp": 1731000000,
+        "uuid": "853c80ef-3c37-49fd-aa49-938b674adae6",
+        "inGameName": "jeb_",
+        "packageName": "Monthly Supporter",
+        "packageId": 33,
+        "email": "",
+        "gateway": "PayPal",
+        "status": "paid",
+        "currency": "USD"
+      }
+    ]
+  }
+}

@@ -3,5 +3,6 @@ export * from "./AdminOps";
 export * from "./AdminTools";
 export * from "./Audit";
 export * from "./CsvImport";
+export * from "./StoreImport";
 export * from "./Dashboard";
 export * from "./Reports";

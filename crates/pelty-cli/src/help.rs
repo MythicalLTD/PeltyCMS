@@ -66,6 +66,10 @@ fn print_all(bin: &str) {
         &format!("{bin} import whmcs|blesta|paymenter …"),
         "import another billing panel",
     );
+    style::print_cmd(
+        &format!("{bin} import tebex|craftingstore …"),
+        "migrate a game store (API key or JSON export)",
+    );
     println!();
 
     style::print_section("Users");

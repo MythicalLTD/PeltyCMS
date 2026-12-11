@@ -1,4 +1,4 @@
-//! Admin operations HTTP routes: dashboard/admin, admin tools, reports, exports, CSV import, bulk and mass actions.
+//! Admin operations HTTP routes: dashboard/admin, admin tools, reports, exports, CSV and store import, bulk and mass actions.
 //!
 //! Each submodule exposes `router()`-style functions merged in `routes::api_router`; old paths like
 //! `crate::routes::<module>` keep working through re-exports in `routes/mod.rs`.
@@ -12,3 +12,4 @@ pub mod csv_import;
 pub mod exports;
 pub mod mass;
 pub mod reports;
+pub mod store_import;

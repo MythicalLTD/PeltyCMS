@@ -17,6 +17,7 @@ pelty-saml = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 pelty-core = { workspace = true }
 pelty-database = { workspace = true }
+pelty-import = { workspace = true }
 pelty-auth = { workspace = true }
 pelty-extensions = { workspace = true }
 pelty-payments = { workspace = true }

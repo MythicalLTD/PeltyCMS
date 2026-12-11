@@ -106,6 +106,7 @@ pub use ops::csv_import;
 pub use ops::exports;
 pub use ops::mass;
 pub use ops::reports;
+pub use ops::store_import;
 pub mod gaming;
 pub use gaming::community;
 pub use gaming::creator_codes;
@@ -151,6 +152,7 @@ pub fn api_router() -> Router<AppState> {
         .merge(creator_codes::router())
         .merge(discord_roles::router())
         .merge(csv_import::router())
+        .merge(store_import::router())
         .merge(live_chat::router())
         .merge(crate::addons::router())
         .merge(crate::updates::router())

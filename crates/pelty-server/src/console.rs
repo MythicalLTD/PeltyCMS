@@ -41,7 +41,9 @@ Console commands:
   log level [filter]                     show / set the log filter (info, debug, info,sqlx=debug)
   update [--check] [--version x.y.z] [--yes] [--no-backup]
   import whmcs --file <whmcs.sql> [--cc-hash <hash>] [--dry-run]
-                                         check for / install a release (installs only with --yes)";
+                                         check for / install a release (installs only with --yes)
+  import tebex|craftingstore --file <export.json> [--dry-run]
+                                         migrate a game store (or --secret / --token for the API)";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
@@ -81,6 +83,7 @@ pub enum Cmd {
     LogLevel(Option<String>),
     Update(Vec<String>),
     ImportWhmcs(Vec<String>),
+    ImportStore(String, Vec<String>),
 }
 
 /// Split a line into words; `"..."` / `'...'` keep spaces (Windows paths).
@@ -148,6 +151,9 @@ pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
         (["cron", "reset"], _) => return usage("cron reset <task>"),
         (["version"], 1) => Cmd::Version,
         (["import", "whmcs", ..], _) => Cmd::ImportWhmcs(w[2..].iter().map(|x| x.to_string()).collect()),
+        (["import", src @ ("tebex" | "craftingstore"), ..], _) => {
+            Cmd::ImportStore(src.to_string(), w[2..].iter().map(|x| x.to_string()).collect())
+        }
         (["import", ..], _) => return usage(crate::whmcs_import::USAGE),
         (["update", ..], _) => Cmd::Update(w[1..].iter().map(|x| x.to_string()).collect()),
         (["addons", "list"], 2) | (["addons"], 1) => Cmd::AddonsList,
@@ -285,6 +291,11 @@ pub async fn exec(c: &Ctx, cmd: Cmd) -> Result<String, String> {
             let a: Vec<&str> = args.iter().map(String::as_str).collect();
             let o = crate::whmcs_import::parse_args(&a)?;
             crate::whmcs_import::run(&s.pool, &s.cfg, &o).await
+        }
+        Cmd::ImportStore(src, args) => {
+            let a: Vec<&str> = args.iter().map(String::as_str).collect();
+            let o = crate::store_import::parse_args(&src, &a)?;
+            crate::store_import::run(&s.pool, &o).await
         }
         Cmd::Stop => {
             c.stop.notify_one();
@@ -668,6 +679,13 @@ mod tests {
             ]))
         );
         assert!(parse("import blesta").is_err());
+        assert_eq!(
+            parse("import tebex --file t.json --dry-run").unwrap(),
+            Some(Cmd::ImportStore(
+                "tebex".into(),
+                vec!["--file".into(), "t.json".into(), "--dry-run".into()]
+            ))
+        );
         assert_eq!(parse("addons").unwrap(), Some(Cmd::AddonsList));
         assert_eq!(parse("addons list").unwrap(), Some(Cmd::AddonsList));
         assert_eq!(

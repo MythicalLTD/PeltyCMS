@@ -1,0 +1,338 @@
+{
+  "information": {
+    "data": {
+      "id": 1,
+      "name": "Mythical Store",
+      "currency": "EUR",
+      "platform_type_id": "minecraft",
+      "webstore_url": "https://mythical.tebex.io"
+    }
+  },
+  "categories": {
+    "data": [
+      {
+        "id": 10,
+        "name": "VIP",
+        "slug": "vip",
+        "parent": null,
+        "description": "<p>VIP packages</p>",
+        "order": 1,
+        "packages": [
+          {
+            "id": 101,
+            "name": "VIP",
+            "description": "<p>VIP rank forever.</p>",
+            "image": null,
+            "type": "single",
+            "category": {
+              "id": 10,
+              "name": "VIP"
+            },
+            "base_price": 9.99,
+            "sales_tax": 0,
+            "total_price": 9.99,
+            "currency": "EUR",
+            "media": [
+              {
+                "type": "image",
+                "url": "https://cdn.example.com/a.png",
+                "primary": false
+              },
+              {
+                "type": "image",
+                "url": "https://cdn.example.com/vip.png",
+                "primary": true
+              }
+            ],
+            "order": 0,
+            "slug": "vip",
+            "user_limit": 1,
+            "options": [],
+            "variables": [
+              {
+                "identifier": "color",
+                "description": "Chat color",
+                "type": "dropdown",
+                "options": [
+                  {
+                    "name": "Red"
+                  },
+                  {
+                    "name": "Blue"
+                  }
+                ]
+              }
+            ],
+            "commands": [
+              {
+                "command": "lp user {username} parent add vip",
+                "type": "purchase",
+                "require_online": true
+              },
+              {
+                "command": "lp user {username} parent remove vip",
+                "type": "chargeback"
+              }
+            ]
+          },
+          {
+            "id": 104,
+            "name": "Crate Key",
+            "description": "",
+            "type": "single",
+            "base_price": "2.50",
+            "currency": "EUR",
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Ranks",
+        "slug": "ranks",
+        "parent": null,
+        "description": "",
+        "order": 2,
+        "packages": [
+          {
+            "id": 102,
+            "name": "MVP",
+            "description": "<p>Monthly MVP.</p>",
+            "type": "subscription",
+            "base_price": 4.99,
+            "currency": "EUR",
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Monthly",
+        "slug": "monthly",
+        "parent": {
+          "id": 11,
+          "name": "Ranks"
+        },
+        "description": "<p>Monthly ranks.</p>",
+        "order": 0,
+        "packages": [
+          {
+            "id": 103,
+            "name": "MVP+ (30 days)",
+            "type": "single",
+            "base_price": 14.99,
+            "currency": "EUR",
+            "order": 0
+          }
+        ]
+      }
+    ]
+  },
+  "packages": [
+    {
+      "id": 102,
+      "name": "MVP",
+      "price": "4.99",
+      "expiry_length": 1,
+      "expiry_period": "month",
+      "type": "subscription",
+      "category": {
+        "id": 11,
+        "name": "Ranks"
+      },
+      "global_limit": 0,
+      "user_limit": 0,
+      "disabled": false,
+      "commands": [
+        {
+          "command": "/lp user {name} parent remove mvp",
+          "trigger": "expire"
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "name": "MVP+ (30 days)",
+      "price": "14.99",
+      "expiry_length": 30,
+      "expiry_period": "day",
+      "type": "single",
+      "category": {
+        "id": 12
+      },
+      "disabled": false
+    }
+  ],
+  "commands": [
+    {
+      "package_id": 101,
+      "command": "say {username} bought {packageName}",
+      "trigger": "purchase",
+      "delay": 5
+    }
+  ],
+  "coupons": {
+    "pagination": {
+      "totalResults": 2,
+      "currentPage": 1,
+      "lastPage": 1,
+      "previous": null,
+      "next": null
+    },
+    "data": [
+      {
+        "id": 1,
+        "code": "SUMMER20",
+        "effective": {
+          "type": "package",
+          "packages": [
+            101,
+            102
+          ],
+          "categories": []
+        },
+        "discount": {
+          "type": "percentage",
+          "percentage": 20,
+          "value": 0
+        },
+        "expire": {
+          "redeem_unlimited": "false",
+          "expire_never": "false",
+          "limit": 100,
+          "date": "2027-01-01T00:00:00+0000"
+        },
+        "basket_type": "single",
+        "start_date": "2026-06-01T00:00:00+0000",
+        "user_limit": 1,
+        "minimum": 0,
+        "username": "",
+        "note": "Summer sale"
+      },
+      {
+        "id": 2,
+        "code": "FIVEOFF",
+        "effective": {
+          "type": "cart",
+          "packages": [],
+          "categories": []
+        },
+        "discount": {
+          "type": "value",
+          "percentage": 0,
+          "value": 5
+        },
+        "expire": {
+          "redeem_unlimited": "true",
+          "expire_never": "true",
+          "limit": 0,
+          "date": "1901-12-13T20:45:52+0000"
+        },
+        "basket_type": "both",
+        "start_date": "2026-01-01T00:00:00+0000",
+        "user_limit": 0,
+        "minimum": 10,
+        "note": ""
+      }
+    ]
+  },
+  "gift_cards": {
+    "data": [
+      {
+        "id": 38,
+        "code": "165261930219",
+        "balance": {
+          "starting": "25.00",
+          "remaining": "12.60",
+          "currency": "EUR"
+        },
+        "note": "Created for player ABC",
+        "void": false
+      }
+    ]
+  },
+  "payments": [
+    {
+      "id": 5001,
+      "txn_id": "tbx-26145a1",
+      "amount": "9.99",
+      "date": "2026-11-02T15:40:19+0000",
+      "currency": {
+        "iso_4217": "EUR",
+        "symbol": "€"
+      },
+      "gateway": {
+        "id": 24,
+        "name": "PayPal"
+      },
+      "status": "Complete",
+      "email": "steve@example.com",
+      "player": {
+        "id": 1,
+        "name": "Notch",
+        "uuid": "069a79f444e94726a5befca90e38aaf5"
+      },
+      "packages": [
+        {
+          "id": 101,
+          "name": "VIP"
+        }
+      ],
+      "creator_code": ""
+    },
+    {
+      "id": 5002,
+      "txn_id": "tbx-26145a2",
+      "amount": "4.99",
+      "date": "2026-11-05T11:37:38+0000",
+      "currency": {
+        "iso_4217": "EUR",
+        "symbol": "€"
+      },
+      "gateway": {
+        "id": 3,
+        "name": "Stripe"
+      },
+      "status": "Refund",
+      "email": "Steve@Example.com",
+      "player": {
+        "id": 1,
+        "name": "Notch",
+        "uuid": "069a79f444e94726a5befca90e38aaf5"
+      },
+      "packages": [
+        {
+          "id": 102,
+          "name": "MVP"
+        }
+      ]
+    },
+    {
+      "id": 5003,
+      "txn_id": "tbx-26145a3",
+      "amount": "2.50",
+      "date": "2026-11-07T09:00:00+0000",
+      "currency": {
+        "iso_4217": "EUR",
+        "symbol": "€"
+      },
+      "gateway": {
+        "id": 3,
+        "name": "Stripe"
+      },
+      "status": "Pending Checkout",
+      "email": "",
+      "player": {
+        "id": 2,
+        "name": "jeb_",
+        "uuid": "853c80ef3c3749fdaa49938b674adae6"
+      },
+      "packages": [
+        {
+          "id": 104,
+          "name": "Crate Key"
+        }
+      ]
+    }
+  ]
+}

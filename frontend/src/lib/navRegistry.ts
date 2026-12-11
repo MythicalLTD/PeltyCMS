@@ -40,6 +40,7 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/client-groups", label: "nav.client_groups", desc: "navdesc.admin_client_groups", icon: UsersThreeIcon, primary: true },
     { to: "/admin/client-fields", label: "nav.client_fields", desc: "navdesc.admin_client_fields", icon: TextboxIcon },
     { to: "/admin/csv-import", label: "nav.csv_import", desc: "navdesc.admin_csv_import", icon: UploadSimpleIcon },
+    { to: "/admin/store-import", label: "nav.store_import", desc: "navdesc.admin_store_import", icon: StorefrontIcon },
   ] },
   { id: "billing", label: "navcat.billing", icon: FileTextIcon, items: [
     { to: "/admin/invoices", label: "nav.invoices", desc: "navdesc.admin_invoices", icon: FileTextIcon, primary: true },

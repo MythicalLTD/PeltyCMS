@@ -399,6 +399,8 @@ pub struct WhmcsData {
     pub servers: Vec<Server>,
     pub promotions: Vec<Promotion>,
     pub tax_rules: Vec<TaxRule>,
+    /// Game-store extras (Tebex, CraftingStore); empty for billing systems.
+    pub store: crate::store::StoreExtras,
 }
 
 impl WhmcsData {

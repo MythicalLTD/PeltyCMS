@@ -35,6 +35,10 @@
 //!                                        import a live WHMCS database (feature `whmcs-mysql`)
 //!   pelty import blesta|paymenter --file export.json [--dry-run]
 //!                                        import a Blesta / Paymenter JSON export
+//!   pelty import tebex --secret <key> [--public-token <t>] [--dry-run]
+//!                                        migrate a Tebex store (API or --file export.json)
+//!   pelty import craftingstore --token <t> [--dry-run]
+//!                                        migrate a CraftingStore store (API or --file export.json)
 //!   pelty help                           styled command catalogue
 //!
 //! On every start the current folder is bootstrapped first: a missing `.env`
@@ -68,6 +72,7 @@ mod eula;
 mod local_pg;
 mod logging;
 mod setup;
+mod store_import;
 mod templates;
 mod update;
 mod whmcs_import;
@@ -437,6 +442,9 @@ async fn run(args: Vec<String>, console_flag: Option<bool>, plan: Option<setup::
         ["import", "whmcs", rest @ ..] => import_whmcs(&mut cfg, rest).await,
         ["import", src @ ("blesta" | "paymenter"), rest @ ..] => {
             import_json(&mut cfg, src, rest).await
+        }
+        ["import", src @ ("tebex" | "craftingstore"), rest @ ..] => {
+            import_store(&mut cfg, src, rest).await
         }
         _ => {
             let bin = pelty_cli::bin_name();
@@ -839,6 +847,14 @@ async fn import_whmcs(cfg: &mut Config, args: &[&str]) -> Result<(), BoxErr> {
     let o = whmcs_import::parse_args(args)?;
     let pool = setup_db(cfg).await?;
     print!("{}", whmcs_import::run(&pool, cfg, &o).await?);
+    Ok(())
+}
+
+/// Tebex / CraftingStore: live API pull or JSON export.
+async fn import_store(cfg: &mut Config, source: &str, args: &[&str]) -> Result<(), BoxErr> {
+    let o = store_import::parse_args(source, args)?;
+    let pool = setup_db(cfg).await?;
+    print!("{}", store_import::run(&pool, &o).await?);
     Ok(())
 }
 

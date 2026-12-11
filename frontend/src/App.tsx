@@ -147,6 +147,7 @@ const AdminNetworkStatusPage = lazy(() => import("@/pages/NetworkStatus").then((
 const AdminClientFieldsPage = lazy(() => import("@/pages/admin/clients/ClientExtras").then((m) => ({ default: m.AdminClientFieldsPage })));
 const AdminLiveChatPage = lazy(() => import("@/pages/admin/support/LiveChat").then((m) => ({ default: m.AdminLiveChatPage })));
 const AdminCsvImportPage = lazy(() => import("@/pages/admin/ops/CsvImport").then((m) => ({ default: m.AdminCsvImportPage })));
+const AdminStoreImportPage = lazy(() => import("@/pages/admin/ops/StoreImport").then((m) => ({ default: m.AdminStoreImportPage })));
 const AdminBundlesPage = lazy(() => import("@/pages/admin/catalog/Bundles").then((m) => ({ default: m.AdminBundlesPage })));
 const AdminLegalEntitiesPage = lazy(() => import("@/pages/admin/billing/LegalEntities").then((m) => ({ default: m.AdminLegalEntitiesPage })));
 const AdminCurrenciesPage = lazy(() => import("@/pages/admin/billing/Currencies").then((m) => ({ default: m.AdminCurrenciesPage })));
@@ -430,6 +431,7 @@ export function App() {
         <Route path="legal-entities" element={<AdminLegalEntitiesPage />} />
         <Route path="billable-items" element={<AdminBillableItemsPage />} />
         <Route path="csv-import" element={<AdminCsvImportPage />} />
+        <Route path="store-import" element={<AdminStoreImportPage />} />
         <Route path="live-chat" element={<AdminLiveChatPage />} />
         <Route path="bundles" element={<AdminBundlesPage />} />
         <Route path="usage-metrics" element={<AdminUsageMetricsPage />} />
