@@ -138,6 +138,19 @@ pub async fn set_active(pool: &PgPool, id: Uuid, active: bool) -> AppResult<()> 
     Ok(())
 }
 
+/// Active users holding the `admin` role, oldest first.
+pub async fn active_admins(pool: &PgPool) -> AppResult<Vec<User>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLS} FROM users WHERE is_active AND EXISTS (
+             SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = users.id AND r.name = 'admin')
+         ORDER BY created_at, id"
+    )))
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
 pub async fn roles(pool: &PgPool, id: Uuid) -> AppResult<Vec<String>> {
     sqlx::query_scalar(
         "SELECT r.name FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1 ORDER BY r.name",

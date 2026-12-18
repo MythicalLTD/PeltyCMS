@@ -148,7 +148,7 @@ Game store deliveries have their own log: **Admin > Game delivery** lists every 
 
 Like a Minecraft server, `pelty-server` sets up the folder it starts in. The bootstrap never overwrites a file (only the wizard edits `.env`, after you confirm), and every created file or folder is printed. `serve` exits until `eula.txt` says `eula=true` or `PELTY_EULA=true` is set. Started in a terminal it opens a console (`help`, `status`, `addons install <zip>`, `admin reset-password <email>`, `log level debug`, `stop`, ...). The console is off automatically under systemd or Docker, and `--no-console` turns it off explicitly.
 
-`admin create <email> [--name "Display Name"]` reads the password from `PELTY_ADMIN_PASSWORD` or the first line of standard input. `cargo xtask help` lists every developer command; see [CLI](developers/cli.md) for all commands, including the WHMCS, Blesta and Paymenter importers.
+`admin create <email> [--name "Display Name"]` reads the password from `PELTY_ADMIN_PASSWORD` or the first line of standard input. `admin login [<email>]` lets you pick an active admin and opens a sign-in link in your browser; over SSH it prints the link instead. The link works once, expires after 5 minutes and still asks for two-factor when it is on. `cargo xtask help` lists every developer command; see [CLI](developers/cli.md) for all commands, including the WHMCS, Blesta and Paymenter importers.
 
 ## Migrating from WHMCS
 

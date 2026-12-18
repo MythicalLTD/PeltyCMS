@@ -49,6 +49,10 @@ pub enum UserCmd {
         email: String,
         yes: bool,
     },
+    /// `admin login`: without an email, pick from the active admins.
+    Login {
+        email: Option<String>,
+    },
 }
 
 pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
@@ -140,8 +144,12 @@ pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
             }
             Ok(UserCmd::ResetPassword { email: (*email).into(), password })
         }
+        ["admin", "login"] => Ok(UserCmd::Login { email: None }),
+        ["admin", "login", email] if !email.starts_with('-') => {
+            Ok(UserCmd::Login { email: Some((*email).into()) })
+        }
         ["user", ..] => Err("usage: user create|list|show|enable|disable|set-name|set-roles|verify-email|unlock|reset-password|delete …".into()),
-        ["admin", ..] => Err("usage: admin create <email> [--name N] [--password P]\n       admin reset-password <email> [--password P]".into()),
+        ["admin", ..] => Err("usage: admin create <email> [--name N] [--password P]\n       admin reset-password <email> [--password P]\n       admin login [<email>]".into()),
         _ => Err(String::new()),
     }
 }
@@ -186,7 +194,10 @@ fn parse_named_flags(
 pub fn is_user_invocation(args: &[&str]) -> bool {
     matches!(
         args,
-        ["user", ..] | ["admin", "create", ..] | ["admin", "reset-password", ..]
+        ["user", ..]
+            | ["admin", "create", ..]
+            | ["admin", "reset-password", ..]
+            | ["admin", "login", ..]
     )
 }
 
@@ -538,6 +549,9 @@ pub async fn exec(
             erase_account(&pool, &u).await.map_err(app_err)?;
             style::success(&format!("{} deleted (anonymised)", u.email));
         }
+        UserCmd::Login { email } => {
+            super::login::run(&pool, &cfg.public_url, email.as_deref()).await?;
+        }
     }
     Ok(())
 }
@@ -691,6 +705,23 @@ mod tests {
         assert!(parse(&["admin"]).is_err());
         assert!(is_user_invocation(&["admin", "create", "a@b.co"]));
         assert!(!is_user_invocation(&["admin", "list"]));
+    }
+
+    #[test]
+    fn parses_admin_login() {
+        assert_eq!(
+            parse(&["admin", "login"]).unwrap(),
+            UserCmd::Login { email: None }
+        );
+        assert_eq!(
+            parse(&["admin", "login", "a@b.co"]).unwrap(),
+            UserCmd::Login {
+                email: Some("a@b.co".into())
+            }
+        );
+        assert!(parse(&["admin", "login", "--bogus"]).is_err());
+        assert!(parse(&["admin", "login", "a@b.co", "extra"]).is_err());
+        assert!(is_user_invocation(&["admin", "login"]));
     }
 
     #[test]

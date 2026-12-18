@@ -107,6 +107,10 @@ fn print_all(bin: &str) {
         &format!("{bin} admin create <email>"),
         "alias for user create --role admin",
     );
+    style::print_cmd(
+        &format!("{bin} admin login [<email>]"),
+        "pick an admin and open a one-time sign-in link",
+    );
     println!();
 
     style::print_section("Settings & ops");

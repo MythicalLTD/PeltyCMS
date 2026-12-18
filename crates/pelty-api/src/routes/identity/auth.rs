@@ -219,7 +219,7 @@ fn see_other(to: &str) -> Response {
     r
 }
 
-/// One-click sign-in from the post-setup CLI link. Single-use, 1h TTL.
+/// One-click admin sign-in from a CLI link (`setup`, `admin login`). Single-use, short TTL.
 #[utoipa::path(
     get,
     path = "/api/v1/auth/setup-login",

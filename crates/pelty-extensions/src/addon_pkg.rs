@@ -480,7 +480,13 @@ pub fn scaffold(
     std::fs::create_dir_all(dir.join("migrations")).map_err(io)?;
     let table = format!("addon_{}_log", id.replace('-', "_"));
     std::fs::write(dir.join("migrations/0001_init.sql"), format!("-- Tables must be prefixed addon_{}_\nCREATE TABLE IF NOT EXISTS {table} (id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());\n", id.replace('-', "_"))).map_err(io)?;
-    std::fs::write(dir.join("README.md"), format!("# {name}\n\nBuild with `pelty addon validate {id}` and `pelty addon pack {id}`.\n")).map_err(io)?;
+    std::fs::write(
+        dir.join("README.md"),
+        format!(
+            "# {name}\n\nBuild with `pelty addon validate {id}` and `pelty addon pack {id}`.\n"
+        ),
+    )
+    .map_err(io)?;
     let m = json!({
         "id": id, "name": name, "version": "0.1.0", "kind": kind, "engine": engine,
         "description": "", "author": "", "permissions": [],

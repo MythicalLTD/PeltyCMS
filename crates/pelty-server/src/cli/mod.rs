@@ -5,6 +5,7 @@
 pub mod audit;
 pub mod backups;
 pub mod extensions;
+pub mod login;
 pub mod settings;
 pub mod status;
 pub mod users;
@@ -120,6 +121,7 @@ mod tests {
         assert!(is_manage_invocation(&["status"]));
         assert!(is_manage_invocation(&["doctor"]));
         assert!(is_manage_invocation(&["admin", "create", "a@b.co"]));
+        assert!(is_manage_invocation(&["admin", "login"]));
         assert!(!is_manage_invocation(&["serve"]));
         assert!(!is_manage_invocation(&["migrate"]));
         assert!(!is_manage_invocation(&["admin", "migrate"]));

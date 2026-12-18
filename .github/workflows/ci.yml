@@ -115,6 +115,52 @@ jobs:
       - name: Build
         run: pnpm run build
 
+  rust-fmt:
+    name: Rust format
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # Fork PRs get a read-only token, and main should only change via merges,
+      # so those runs check formatting without pushing.
+      AUTOFIX: ${{ github.ref == 'refs/heads/develop' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != 'main') }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PRs check out a detached merge commit by default; use the branch to push.
+          ref: ${{ env.AUTOFIX == 'true' && env.BRANCH || '' }}
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        if: env.AUTOFIX != 'true'
+        run: cargo fmt --all -- --check
+
+      - name: Fix formatting
+        if: env.AUTOFIX == 'true'
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+          git add -u -- '*.rs'
+          if git diff --cached --quiet; then
+            echo "Already formatted."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "style: cargo fmt"
+          # The push and PR runs for one branch can race; rebasing drops a duplicate fix.
+          git push origin "HEAD:refs/heads/$BRANCH" || {
+            git pull --rebase origin "$BRANCH"
+            git push origin "HEAD:refs/heads/$BRANCH"
+          }
+
   rust-lint:
     name: Rust lint
     needs: changes
@@ -132,7 +178,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -140,9 +186,6 @@ jobs:
 
       - name: Faster linker
         run: bash scripts/ci-apt-install.sh clang lld
-
-      - name: rustfmt
-        run: cargo fmt --all -- --check
 
       - name: clippy
         # Same surface as `cargo xtask lint` / Makefile (no -D warnings yet).
