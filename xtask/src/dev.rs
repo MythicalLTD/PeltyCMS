@@ -214,7 +214,7 @@ pub fn stop(ctx: &Ctx, args: &[String]) -> R {
 fn migrate(ctx: &Ctx) -> R {
     util::run(
         ctx.cargo()
-            .args(["run", "-q", "-p", "pelty-server", "--", "migrate"]),
+            .args(["run", "-p", "pelty-server", "--", "migrate"]),
     )
 }
 

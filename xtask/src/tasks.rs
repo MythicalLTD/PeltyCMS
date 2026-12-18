@@ -116,11 +116,11 @@ pub fn addons(ctx: &Ctx, only: &[String]) -> R {
         Some(c) => PathBuf::from(c),
         None => {
             let host = target.join("host");
+            println!("\n==> Building the pelty CLI (packs the addons)");
             util::run(
                 ctx.cargo()
                     .args([
                         "build",
-                        "-q",
                         "-p",
                         "pelty-server",
                         "--bin",
@@ -205,7 +205,6 @@ pub fn addon(ctx: &Ctx, args: &[String]) -> R {
     let id = id.ok_or(usage)?;
     util::run(ctx.cargo().args([
         "run",
-        "-q",
         "-p",
         "pelty-server",
         "--bin",

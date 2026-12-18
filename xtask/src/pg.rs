@@ -263,7 +263,6 @@ pub fn reset(ctx: &Ctx, db: &DbUrl) -> R {
         ctx.cargo()
             .args([
                 "run",
-                "-q",
                 "-p",
                 "pelty-server",
                 "--bin",

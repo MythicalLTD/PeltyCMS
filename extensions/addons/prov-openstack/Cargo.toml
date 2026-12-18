@@ -23,7 +23,6 @@ hmac = "0.13"
 sha2 = "0.11"
 hex = "0.4"
 rand = "0.10"
-md-5 = "0.11"
 url = "2"
 form_urlencoded = "1"
 

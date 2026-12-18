@@ -1,5 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { cn } from "@/lib/utils";
+import { GeneratedAvatar } from "./GeneratedAvatar";
 
 /** Up to two initials from a display name or e-mail ("Ana Pop" -> "AP", "ana@x.ro" -> "AN"). */
 export function initials(name?: string | null, email?: string | null): string {
@@ -13,16 +13,23 @@ export function initials(name?: string | null, email?: string | null): string {
   return ((email || "?").split("@")[0] ?? "?").slice(0, 2).toUpperCase();
 }
 
-/** Profile picture with an initials fallback. Only requests the image when the user has one (no Gravatar). */
+/**
+ * Uploaded picture, or a generated face when the user has none (no Gravatar).
+ * Initials show while an upload loads or fails, and for entries with no account (e.g. "System").
+ */
 export function UserAvatar({ userId, version, name, email, size = "default", className }: {
   userId?: string | null; version?: number | null; name?: string | null; email?: string | null;
   size?: "sm" | "default" | "lg"; className?: string;
 }) {
   const px = size === "lg" ? 256 : 64;
+  const hasUpload = !!userId && version != null;
+  const seed = userId || email;
   return (
     <Avatar size={size} className={className}>
-      {userId && version != null && <AvatarImage src={`/api/v1/avatars/${userId}?s=${px}&v=${version}`} alt="" />}
-      <AvatarFallback className={cn("bg-primary/15 font-medium text-primary")}>{initials(name, email)}</AvatarFallback>
+      {hasUpload && <AvatarImage src={`/api/v1/avatars/${userId}?s=${px}&v=${version}`} alt="" />}
+      <AvatarFallback className="bg-primary/15 font-medium text-primary">
+        {!hasUpload && seed ? <GeneratedAvatar seed={seed} /> : initials(name, email)}
+      </AvatarFallback>
     </Avatar>
   );
 }
