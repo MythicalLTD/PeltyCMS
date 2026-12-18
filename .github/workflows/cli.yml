@@ -66,8 +66,8 @@ jobs:
       - name: Faster linker
         run: bash scripts/ci-apt-install.sh clang lld
 
-      - name: pelty-cli (lib + bin)
-        run: cargo test -p pelty-cli --locked --lib --bins --tests
+      - name: pelty-cli (lib)
+        run: cargo test -p pelty-cli --locked --lib --tests
 
       - name: pelty-server CLI modules
         # Lib-hosted CLI unit tests only (no Postgres / wasmtime / full server suite).
@@ -77,14 +77,10 @@ jobs:
       - name: Help / version smoke
         run: |
           set -euo pipefail
-          cargo build -q -p pelty-cli --locked
           cargo build -q -p pelty-server --bin pelty --bin pelty-server --locked
           # Prefer the real cargo bins; avoid target/debug/build/*/out stubs.
-          CLI=target/debug/pelty-cli
           PELTY=target/debug/pelty
-          test -x "$CLI"
           test -x "$PELTY"
-          "$CLI" --help | grep -F -- "Addon tooling"
           "$PELTY" help | grep -F -- "Users"
           "$PELTY" help | grep -F -- "backup delete"
           "$PELTY" help | grep -F -- "extensions list"
@@ -92,7 +88,7 @@ jobs:
           "$PELTY" help | grep -F -- "--public-out"
           "$PELTY" --version | grep -Fi -- pelty
           # `addon` with no subcommand exits 2 (usage); capture without failing pipefail.
-          addon_out="$("$CLI" addon 2>&1 || true)"
+          addon_out="$("$PELTY" addon 2>&1 || true)"
           printf '%s\n' "$addon_out" | grep -qi -- usage
           bash -n scripts/build-packages.sh
           bash -n scripts/nexus-upload.sh

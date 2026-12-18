@@ -15,12 +15,12 @@ the signing account before generating keys. Private keys are binary PKCS#8, not
 PEM, and are not encrypted; protect them with OS access controls or offline storage.
 
 ```sh
-pelty-cli addon keygen /secure/release.pk8 --key-id release-2026 --public-out /secure/trusted-keys.json
-pelty-cli addon hash ./my-addon
-pelty-cli addon validate ./my-addon
-pelty-cli addon sign ./my-addon --key /secure/release.pk8 --key-id release-2026
-pelty-cli addon pack ./my-addon -o my-addon.zip
-pelty-cli addon verify my-addon.zip --trusted-keys /secure/trusted-keys.json --require-signed
+pelty addon keygen /secure/release.pk8 --key-id release-2026 --public-out /secure/trusted-keys.json
+pelty addon hash ./my-addon
+pelty addon validate ./my-addon
+pelty addon sign ./my-addon --key /secure/release.pk8 --key-id release-2026
+pelty addon pack ./my-addon -o my-addon.zip
+pelty addon verify my-addon.zip --trusted-keys /secure/trusted-keys.json --require-signed
 ```
 
 `sign` operates on an addon directory after hashes are finalized. It creates

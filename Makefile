@@ -2,6 +2,16 @@
 # Every target is a thin wrapper around `cargo xtask <target>` (the `xtask`
 # crate), which also works on Windows/macOS without make or bash:
 #   cargo xtask help    cargo dev    cargo xtask build ...
+# `make cli status`: every word after `cli` goes to pelty, so no other
+# target is defined (`make cli addon pack x` must not also run `make addon`).
+ifeq (cli,$(firstword $(MAKECMDGOALS)))
+CLI_WORDS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+cli:
+	cargo run -q -p pelty-server --bin pelty -- $(or $(ARGS),$(CLI_WORDS),help)
+%:
+	@:
+.PHONY: cli
+else
 .DEFAULT_GOAL := help
 XTASK := cargo xtask
 ADDONS_TARGET ?= $(CURDIR)/target/addons
@@ -34,8 +44,11 @@ addons: ## Build every WASM addon into extensions/addons/dist/*.zip
 addon: ## Scaffold a new WASM addon (NEW=<id> KIND=gateway|provisioning|registrar|captcha|sso|integration)
 	$(XTASK) addon $(NEW) --kind $(or $(KIND),integration)
 
-cli: ## Addon CLI: make cli ARGS='addon validate path' (same as: cargo cli …)
-	cargo run -q -p pelty-cli -- $(ARGS)
+tui: ## Full-screen manager: users, settings, addons, backups, audit log
+	cargo run -q -p pelty-server --bin pelty -- tui
+
+cli: ## The pelty CLI: make cli user list (flags: make cli ARGS='user create a@b.co --role admin')
+	cargo run -q -p pelty-server --bin pelty -- $(or $(ARGS),help)
 
 test: ## Rust workspace tests (needs TEST_DATABASE_URL) + frontend tests
 	$(XTASK) test
@@ -73,4 +86,5 @@ deps-rust-latest: ## Like ncu -u: bump Cargo.toml to latest including majors (of
 clean: ## Remove build outputs (target/, frontend/dist, addon zips)
 	$(XTASK) clean
 
-.PHONY: help dev stop backend frontend build docs addons addon cli test lint db db-reset seed seed-extra docker deps-rust deps-rust-latest clean
+.PHONY: help dev stop backend frontend build docs addons addon tui cli test lint db db-reset seed seed-extra docker deps-rust deps-rust-latest clean
+endif

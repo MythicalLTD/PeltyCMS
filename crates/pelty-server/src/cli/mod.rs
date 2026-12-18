@@ -14,7 +14,7 @@ use pelty_core::config::Config;
 use std::process::ExitCode;
 
 pub fn print_help(bin: &str) {
-    help::print(bin, env!("CARGO_PKG_VERSION"), help::HelpScope::All);
+    help::print(bin, env!("CARGO_PKG_VERSION"));
 }
 
 pub fn print_version(bin: &str) {
@@ -50,6 +50,9 @@ type BoxErr = Box<dyn std::error::Error + Send + Sync>;
 
 /// Dispatch one-shot management commands that need a database.
 pub async fn dispatch_manage(cfg: Config, args: &[&str]) -> Result<(), BoxErr> {
+    if args == ["tui"] {
+        return crate::tui::run(cfg).await;
+    }
     if users::is_user_invocation(args) {
         return users::exec(cfg, users::parse(args)?).await;
     }
@@ -72,7 +75,8 @@ pub async fn dispatch_manage(cfg: Config, args: &[&str]) -> Result<(), BoxErr> {
 }
 
 pub fn is_manage_invocation(args: &[&str]) -> bool {
-    users::is_user_invocation(args)
+    args == ["tui"]
+        || users::is_user_invocation(args)
         || settings::is_settings_invocation(args)
         || backups::is_backup_invocation(args)
         || audit::is_audit_invocation(args)
@@ -143,6 +147,6 @@ mod tests {
     #[test]
     fn addon_bare_invocation_is_handled() {
         assert!(maybe_addon("pelty", &["addon".into()]).is_some());
-        assert!(maybe_addon("pelty-cli", &["addon".into(), "hash".into()]).is_some());
+        assert!(maybe_addon("pelty", &["addon".into(), "hash".into()]).is_some());
     }
 }

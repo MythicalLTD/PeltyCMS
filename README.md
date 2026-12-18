@@ -78,7 +78,7 @@ Accept the install notice on first start (`eula.txt`, setup wizard, or
 
 ## Stack
 
-- **CLI / Server:** `pelty` and `pelty-server` (same binary: API, UI, docs, migrations, users, addon packaging). `pelty-cli` is the lightweight addon-only tool used by xtask.
+- **CLI / Server:** `pelty` and `pelty-server` (same binary: API, UI, docs, migrations, users, addon packaging).
 - **Database:** PostgreSQL 16+
 - **Frontend:** `frontend/` (Vite + React)
 - **Addons:** `extensions/addons/` (WASM packages)

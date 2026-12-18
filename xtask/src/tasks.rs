@@ -118,11 +118,19 @@ pub fn addons(ctx: &Ctx, only: &[String]) -> R {
             let host = target.join("host");
             util::run(
                 ctx.cargo()
-                    .args(["build", "-q", "-p", "pelty-cli", "--target-dir"])
+                    .args([
+                        "build",
+                        "-q",
+                        "-p",
+                        "pelty-server",
+                        "--bin",
+                        "pelty",
+                        "--target-dir",
+                    ])
                     .arg(&host),
             )?;
             host.join("debug")
-                .join(format!("pelty-cli{}", std::env::consts::EXE_SUFFIX))
+                .join(format!("pelty{}", std::env::consts::EXE_SUFFIX))
         }
     };
 
@@ -199,7 +207,9 @@ pub fn addon(ctx: &Ctx, args: &[String]) -> R {
         "run",
         "-q",
         "-p",
-        "pelty-cli",
+        "pelty-server",
+        "--bin",
+        "pelty",
         "--",
         "addon",
         "wasm-scaffold",

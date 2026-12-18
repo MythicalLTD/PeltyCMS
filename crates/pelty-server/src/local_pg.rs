@@ -148,15 +148,71 @@ pub fn cmd(root: &Path, args: &[&str]) -> Result<(), String> {
             Ok(())
         }
         _ => Err(
-            "usage: pelty-server pg start|stop|status|download\n  \
+            "usage: pelty-server pg start|stop|status|download|wipe [--yes]\n  \
              Requires PELTY_LOCAL_PG=true (or run start/download once) and a localhost DATABASE_URL."
                 .into(),
         ),
     }
 }
 
+/// Databases that `pg wipe` never drops.
+const PROTECTED: &[&str] = &["postgres", "template0", "template1"];
+
+/// Which database `pg wipe` would drop, or why it refuses: only a database on
+/// this machine, never a server's maintenance or template database.
+pub fn wipe_target(url: &str) -> Result<DbUrl, String> {
+    let db = DbUrl::parse(url).map_err(|e| format!("DATABASE_URL: {e}"))?;
+    if !db.is_local() {
+        return Err(format!(
+            "DATABASE_URL points at {}, not this machine; `pg wipe` only clears a local database",
+            db.host
+        ));
+    }
+    if db.name.is_empty() || PROTECTED.contains(&db.name.as_str()) {
+        return Err(format!("refusing to wipe the `{}` database", db.name));
+    }
+    Ok(db)
+}
+
+/// Drop and recreate the DATABASE_URL database over a plain connection (no
+/// psql or Docker needed). The caller runs the migrations afterwards.
+pub async fn wipe(db: &DbUrl) -> Result<(), String> {
+    use sqlx::{Connection, Executor};
+    let mut conn = sqlx::PgConnection::connect(&db.admin_url())
+        .await
+        .map_err(|e| {
+            format!(
+                "cannot connect to PostgreSQL at {}:{} ({e}); start it first (`make db` or `pelty pg start`)",
+                db.host, db.port
+            )
+        })?;
+    let ident = format!("\"{}\"", db.name.replace('"', "\"\""));
+    // FORCE ends the connections of a running dev server too.
+    conn.execute(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS {ident} WITH (FORCE)"
+    )))
+    .await
+    .map_err(|e| format!("drop {}: {e}", db.name))?;
+    conn.execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {ident}")))
+        .await
+        .map_err(|e| format!("create {}: {e}", db.name))?;
+    conn.close().await.ok();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wipe_only_targets_local_app_databases() {
+        let ok = super::wipe_target("postgres://postgres@127.0.0.1:55432/peltycms").unwrap();
+        assert_eq!(ok.name, "peltycms");
+        assert!(super::wipe_target("postgres://u@localhost/peltycms").is_ok());
+        assert!(super::wipe_target("postgres://u@db.example.com/peltycms").is_err());
+        assert!(super::wipe_target("postgres://u@127.0.0.1/postgres").is_err());
+        assert!(super::wipe_target("postgres://u@127.0.0.1/template1").is_err());
+        assert!(super::wipe_target("not a url").is_err());
+    }
+
     use pelty_pg::{Auth, Config, DbUrl};
     use sqlx::Connection;
 

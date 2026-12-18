@@ -240,7 +240,8 @@ pub fn cmd(ctx: &Ctx, sub: &str) -> R {
     }
 }
 
-/// Drops and recreates DATABASE_URL's database (psql, or psql inside the Docker container).
+/// Drops and recreates DATABASE_URL's database (psql, psql inside the Docker
+/// container, or else `pelty pg wipe`).
 pub fn reset(ctx: &Ctx, db: &DbUrl) -> R {
     let drop = format!("drop database if exists \"{}\" with (force)", db.name);
     let create = format!("create database \"{}\"", db.name);
@@ -257,9 +258,22 @@ pub fn reset(ctx: &Ctx, db: &DbUrl) -> R {
             &create,
         ]));
     }
-    Err(
-        "db-reset needs psql (PostgreSQL client tools on PATH) or the xtask Docker container"
-            .into(),
+    // No client tools: pelty drops and recreates over a plain connection.
+    util::run(
+        ctx.cargo()
+            .args([
+                "run",
+                "-q",
+                "-p",
+                "pelty-server",
+                "--bin",
+                "pelty",
+                "--",
+                "pg",
+                "wipe",
+                "--yes",
+            ])
+            .env("DATABASE_URL", db.with_db(&db.name)),
     )
 }
 

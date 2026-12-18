@@ -5,7 +5,7 @@
 //! Inspection rejects path traversal (`..`, absolute paths, backslashes,
 //! drive letters), symlinks, undeclared or mismatching files, and enforces
 //! size / entry-count limits before anything touches the disk. Shared by the
-//! admin upload endpoint, the registry installer and `pelty-cli`.
+//! admin upload endpoint, the registry installer and the `pelty addon` commands.
 //! Optional `addon.sig` is reserved metadata, excluded from content hashes.
 //! Inspection parses but does not authenticate it: callers must invoke
 //! `addon_signing::verify` with operator trust before installation.
@@ -480,7 +480,7 @@ pub fn scaffold(
     std::fs::create_dir_all(dir.join("migrations")).map_err(io)?;
     let table = format!("addon_{}_log", id.replace('-', "_"));
     std::fs::write(dir.join("migrations/0001_init.sql"), format!("-- Tables must be prefixed addon_{}_\nCREATE TABLE IF NOT EXISTS {table} (id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());\n", id.replace('-', "_"))).map_err(io)?;
-    std::fs::write(dir.join("README.md"), format!("# {name}\n\nBuild with `pelty-cli addon validate {id}` and `pelty-cli addon pack {id}`.\n")).map_err(io)?;
+    std::fs::write(dir.join("README.md"), format!("# {name}\n\nBuild with `pelty addon validate {id}` and `pelty addon pack {id}`.\n")).map_err(io)?;
     let m = json!({
         "id": id, "name": name, "version": "0.1.0", "kind": kind, "engine": engine,
         "description": "", "author": "", "permissions": [],

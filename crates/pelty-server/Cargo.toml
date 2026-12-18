@@ -59,6 +59,8 @@ zip = { workspace = true }
 tar = "0.4"
 flate2 = "1"
 self-replace = "1"
+# Full-screen `pelty tui` (crossterm backend only).
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 
 [target.'cfg(unix)'.dependencies]
 # Restore the terminal if the server stops while the console prompt is active.

@@ -1,8 +1,6 @@
 //! Shared PeltyCMS CLI library: styled help, addon packaging and signing.
 //!
-//! The lightweight `pelty-cli` binary exposes addon tooling. The unified
-//! `pelty` / `pelty-server` binary reuses this crate for the same commands
-//! plus server and user operations.
+//! The `pelty` / `pelty-server` binary is the only CLI; it uses this crate.
 pub mod addon;
 pub mod help;
 pub mod style;
@@ -11,7 +9,7 @@ pub mod wasm_scaffold;
 use std::path::Path;
 use std::process::ExitCode;
 
-/// Basename of `argv[0]` (`pelty`, `pelty-server`, `pelty-cli`, …).
+/// Basename of `argv[0]` (`pelty`, `pelty-server`, …).
 pub fn bin_name() -> String {
     std::env::args_os()
         .next()

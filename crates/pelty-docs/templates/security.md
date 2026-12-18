@@ -6,7 +6,7 @@
 - Iframe UI needs a separate explicit approval. Frames are sandboxed and can only call the API paths listed in `capabilities.bridge`.
 - Outbound HTTP only reaches the hosts listed in `capabilities.http`. Link-local and cloud metadata addresses are always refused.
 - Hook payloads redact password fields, and the host restores any redacted value a hook tries to overwrite. Money fields can only change with `money.modify`.
-- Package files are hashed (`files` map). Use `pelty-cli addon hash` after every change.
+- Package files are hashed (`files` map). Use `pelty addon hash` after every change.
 
 ## Addon release review
 

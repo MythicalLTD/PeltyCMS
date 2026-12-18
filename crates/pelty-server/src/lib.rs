@@ -17,6 +17,7 @@
 //!                                        `--local-pg` downloads and starts PostgreSQL
 //!                                        under data/pg (no Docker)
 //!   pelty pg start|stop|status|download  manage the optional local PostgreSQL sidecar
+//!   pelty pg wipe [--yes]                empty the local database (drop, recreate, migrate)
 //!   pelty migrate                        run migrations and exit
 //!   pelty cron run [<task> | --schedule-only]
 //!                                        one scheduler pass, then run queued jobs
@@ -28,7 +29,9 @@
 //!                                        set a new password and sign them out
 //!   pelty admin create <email> [--name N]
 //!                                        alias for `user create --role admin`
-//!   pelty addon scaffold|pack|validate|… addon packaging (same as pelty-cli)
+//!   pelty user delete <email> [--yes]   erase (anonymise) a customer account
+//!   pelty tui                            full-screen manager: users, addons, backups, audit log
+//!   pelty addon scaffold|pack|validate|… addon packaging
 //!   pelty import whmcs --file whmcs.sql [--cc-hash <hash>] [--dry-run]
 //!                                        import a WHMCS SQL export (mysqldump)
 //!   pelty import whmcs --dsn mysql://user:pass@host/db [--dry-run]
@@ -74,6 +77,7 @@ mod logging;
 mod setup;
 mod store_import;
 mod templates;
+mod tui;
 mod update;
 mod whmcs_import;
 
@@ -128,7 +132,9 @@ pub fn run_cli() -> ExitCode {
                 skip_setup = true;
                 false
             }
-            "--yes" | "-y" => {
+            // Only setup / serve read it here; `update --yes`, `pg wipe --yes`
+            // and `user delete --yes` parse it themselves.
+            "--yes" | "-y" if setup_or_serve => {
                 yes = true;
                 false
             }
@@ -261,7 +267,11 @@ pub fn run_cli() -> ExitCode {
     // has to move, DATABASE_URL is updated for this run (and saved to .env).
     // Management commands (backup, user, …) need the relocated URL before
     // Config::from_env so pool + pg_dump see the same host/port.
-    if (serves || setup_cmd || argv.as_slice() == ["migrate"] || cli::is_manage_invocation(&argv))
+    if (serves
+        || setup_cmd
+        || argv.as_slice() == ["migrate"]
+        || argv.first() == Some(&"pg") && argv.get(1) == Some(&"wipe")
+        || cli::is_manage_invocation(&argv))
         && local_pg::enabled()
     {
         match local_pg::ensure_for_serve(&root) {
@@ -429,6 +439,7 @@ async fn run(args: Vec<String>, console_flag: Option<bool>, plan: Option<setup::
             Ok(true) => serve(cfg, console_flag, None).await,
             other => other.map(|_| ()),
         },
+        ["pg", "wipe", rest @ ..] => pg_wipe(&mut cfg, rest).await,
         ["pg", rest @ ..] => {
             let root = std::env::current_dir().unwrap_or_default();
             local_pg::cmd(&root, rest).map_err(|e| e.into())
@@ -539,6 +550,42 @@ async fn pipe_email(cfg: Config, department: &str) -> Result<(), BoxErr> {
         "opened={} replied={} rejected={} duplicate={} spam={}",
         stats.opened, stats.replied, stats.rejected, stats.duplicate, stats.spam
     );
+    Ok(())
+}
+
+/// `pelty pg wipe [--yes]`: empty the local DATABASE_URL database (drop,
+/// recreate, migrate) without psql or Docker.
+async fn pg_wipe(cfg: &mut Config, rest: &[&str]) -> Result<(), BoxErr> {
+    use std::io::IsTerminal;
+    let yes = match rest {
+        [] => false,
+        ["--yes"] => true,
+        _ => return Err("usage: pelty pg wipe [--yes]".into()),
+    };
+    let db = local_pg::wipe_target(&cfg.database_url)?;
+    if !yes {
+        if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+            return Err("pass --yes to wipe without a terminal".into());
+        }
+        pelty_cli::style::tip(&format!(
+            "every table in `{}` on {}:{} is deleted: users, orders, invoices, settings, everything",
+            db.name, db.host, db.port
+        ));
+        let typed: String =
+            dialoguer::Input::with_theme(&dialoguer::theme::ColorfulTheme::default())
+                .with_prompt(format!("Type {} to wipe it", db.name))
+                .allow_empty(true)
+                .interact_text()?;
+        if typed.trim() != db.name {
+            return Err("name did not match; nothing was wiped".into());
+        }
+    }
+    local_pg::wipe(&db).await?;
+    setup_db(cfg).await?;
+    pelty_cli::style::success(&format!(
+        "{} wiped and migrated; create an admin with `pelty admin create <email>` or run `pelty setup`",
+        db.name
+    ));
     Ok(())
 }
 

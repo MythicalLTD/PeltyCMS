@@ -5,7 +5,7 @@ This walk-through uses `extensions/examples/addon-guide`. It is a real addon in 
 ## 1. Scaffold
 
 ```sh
-pelty-cli addon wasm-scaffold integration-hello --kind integration --lang rust --dir extensions/addons
+pelty addon wasm-scaffold integration-hello --kind integration --lang rust --dir extensions/addons
 ```
 
 This writes `addon.json`, `Cargo.toml` and `src/lib.rs`. An addon is a WebAssembly component exporting the `addon` interface from [the WIT world](wit.md): `describe`, `call(op, input)` and `on-event(name, payload)`. The Rust scaffold targets ABI 0.5: it enables the SDK's `cron` feature and also exports `on-cron(job)` with an example `nightly` job; declare jobs under `capabilities.cron` in `addon.json` to schedule them (see [Events and hooks](events-guide.md), "Cron jobs"). `cargo xtask addon <id> --kind <kind>` runs the same scaffold inside the addons workspace.
@@ -66,8 +66,8 @@ A cancelled pre-event makes the API answer `409` with `error.addon_hook_cancelle
 cd extensions/addons
 cargo build --release --target wasm32-wasip2 -p pelty-addon-guide
 cp target/wasm32-wasip2/release/pelty_addon_guide.wasm ../examples/addon-guide/addon.wasm
-pelty-cli addon hash ../examples/addon-guide
-pelty-cli addon pack ../examples/addon-guide -o guide.zip
+pelty addon hash ../examples/addon-guide
+pelty addon pack ../examples/addon-guide -o guide.zip
 ```
 
 Upload the zip under **Admin → Addons**, review the capabilities, then install and enable it.

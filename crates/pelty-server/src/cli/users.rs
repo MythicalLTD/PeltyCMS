@@ -45,6 +45,10 @@ pub enum UserCmd {
     Unlock {
         email: String,
     },
+    Delete {
+        email: String,
+        yes: bool,
+    },
 }
 
 pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
@@ -118,6 +122,10 @@ pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
         }
         ["user", "verify-email", email] => Ok(UserCmd::VerifyEmail { email: (*email).into() }),
         ["user", "unlock", email] => Ok(UserCmd::Unlock { email: (*email).into() }),
+        ["user", "delete", email] => Ok(UserCmd::Delete { email: (*email).into(), yes: false }),
+        ["user", "delete", email, "--yes"] | ["user", "delete", "--yes", email] => {
+            Ok(UserCmd::Delete { email: (*email).into(), yes: true })
+        }
         ["user", "reset-password", email, rest @ ..] | ["admin", "reset-password", email, rest @ ..] => {
             let mut password = None;
             let mut i = 0;
@@ -132,7 +140,7 @@ pub fn parse(args: &[&str]) -> Result<UserCmd, String> {
             }
             Ok(UserCmd::ResetPassword { email: (*email).into(), password })
         }
-        ["user", ..] => Err("usage: user create|list|show|enable|disable|set-name|set-roles|verify-email|unlock|reset-password …".into()),
+        ["user", ..] => Err("usage: user create|list|show|enable|disable|set-name|set-roles|verify-email|unlock|reset-password|delete …".into()),
         ["admin", ..] => Err("usage: admin create <email> [--name N] [--password P]\n       admin reset-password <email> [--password P]".into()),
         _ => Err(String::new()),
     }
@@ -243,16 +251,128 @@ async fn find_email(
         .ok_or_else(|| format!("no user with email {email}"))
 }
 
-pub async fn exec(
-    mut cfg: Config,
-    cmd: UserCmd,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let pool = crate::setup_db(&mut cfg).await?;
+/// `pelty_auth` / `AppError` failures as `message (code)`.
+fn app_err(e: pelty_core::AppError) -> String {
+    format!("{e} ({})", e.code())
+}
+
+/// Register an account with one role; shared by `user create` and the TUI.
+pub async fn create_account(
+    pool: &pelty_database::Pool,
+    email: &str,
+    role: &str,
+    name: &str,
+    password: &str,
+) -> Result<pelty_database::users::User, pelty_core::AppError> {
     let auth = pelty_auth::AuthService {
         pool: pool.clone(),
         idle: time::Duration::minutes(1),
         absolute: time::Duration::minutes(1),
     };
+    auth.register(
+        pelty_auth::RegisterInput {
+            email,
+            password,
+            display_name: name,
+        },
+        role,
+        None,
+    )
+    .await
+}
+
+/// Set a new password (policy checked), sign the user out everywhere and
+/// revoke their API keys. Returns how many sessions were signed out.
+pub async fn set_password(
+    pool: &pelty_database::Pool,
+    u: &pelty_database::users::User,
+    password: &str,
+) -> Result<u64, String> {
+    pelty_auth::policy::load(pool)
+        .await
+        .map_err(app_err)?
+        .check_password(password, &u.email)
+        .map_err(app_err)?;
+    let hash = pelty_auth::password::hash(password).map_err(|e| e.to_string())?;
+    let db = |e: sqlx::Error| e.to_string();
+    // Password update, session/API-key revokes, and audit stay atomic so a
+    // failed audit cannot hide a committed password change from the operator.
+    let mut tx = pool.begin().await.map_err(db)?;
+    sqlx::query("UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1")
+        .bind(u.id)
+        .bind(&hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    let revoked = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(u.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?
+    .rows_affected();
+    sqlx::query("UPDATE api_keys SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(u.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    sqlx::query(
+        "INSERT INTO audit_logs (actor_id, action, target, ip, metadata) VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind(None::<Uuid>)
+    .bind("auth.password_reset")
+    .bind(Some(u.id.to_string()))
+    .bind(None::<String>)
+    .bind(serde_json::json!({ "sessions_revoked": revoked, "via": "cli" }))
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    tx.commit().await.map_err(db)?;
+    Ok(revoked)
+}
+
+/// Why `u` cannot be erased right now, as an i18n error code.
+pub async fn erase_blocker(
+    pool: &pelty_database::Pool,
+    u: &pelty_database::users::User,
+) -> Result<Option<&'static str>, pelty_core::AppError> {
+    pelty_database::gdpr::blocker(pool, u.id).await
+}
+
+/// Delete an account the way the admin panel does: GDPR erasure. The user
+/// and customer record are anonymised, credentials and sessions removed;
+/// invoices, payments and orders stay for bookkeeping. Refused for staff and
+/// admin accounts and while services are live or invoices unpaid.
+pub async fn erase_account(
+    pool: &pelty_database::Pool,
+    u: &pelty_database::users::User,
+) -> Result<(), pelty_core::AppError> {
+    use pelty_database::gdpr;
+    if let Some(code) = gdpr::blocker(pool, u.id).await? {
+        return Err(pelty_core::AppError::Conflict(code));
+    }
+    let request = match gdpr::latest_for(pool, u.id).await? {
+        Some(r) if r.status == "pending" => r,
+        _ => gdpr::create(pool, u.id, &u.email, "deleted from the pelty CLI").await?,
+    };
+    gdpr::erase_system(pool, request.id).await?;
+    pelty_database::audit::record(
+        pool,
+        None,
+        "gdpr.erased",
+        Some(&request.id.to_string()),
+        None,
+        serde_json::json!({ "user": u.id, "via": "cli" }),
+    )
+    .await
+}
+
+pub async fn exec(
+    mut cfg: Config,
+    cmd: UserCmd,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let pool = crate::setup_db(&mut cfg).await?;
     match cmd {
         UserCmd::Create {
             email,
@@ -279,18 +399,9 @@ pub async fn exec(
                 true,
                 stdin_password,
             )?;
-            let user = auth
-                .register(
-                    pelty_auth::RegisterInput {
-                        email: &email,
-                        password: &password,
-                        display_name: &name,
-                    },
-                    &role,
-                    None,
-                )
+            let user = create_account(&pool, &email, &role, &name, &password)
                 .await
-                .map_err(|e| format!("could not create user: {} ({})", e, e.code()))?;
+                .map_err(|e| format!("could not create user: {}", app_err(e)))?;
             style::success(&format!(
                 "user created: {} ({}) role={role}",
                 user.email, user.id
@@ -393,45 +504,7 @@ pub async fn exec(
                 false,
             )?;
             let u = find_email(&pool, &email).await?;
-            pelty_auth::policy::load(&pool)
-                .await?
-                .check_password(&password, &u.email)
-                .map_err(|e| format!("{e} ({})", e.code()))?;
-            let hash = pelty_auth::password::hash(&password)?;
-            // Password update, session/API-key revokes, and audit stay atomic so a
-            // failed audit cannot hide a committed password change from the operator.
-            let mut tx = pool.begin().await?;
-            sqlx::query(
-                "UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1",
-            )
-            .bind(u.id)
-            .bind(&hash)
-            .execute(&mut *tx)
-            .await?;
-            let revoked = sqlx::query(
-                "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-            )
-            .bind(u.id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            sqlx::query(
-                "UPDATE api_keys SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-            )
-            .bind(u.id)
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query(
-                "INSERT INTO audit_logs (actor_id, action, target, ip, metadata) VALUES ($1,$2,$3,$4,$5)",
-            )
-            .bind(None::<Uuid>)
-            .bind("auth.password_reset")
-            .bind(Some(u.id.to_string()))
-            .bind(None::<String>)
-            .bind(serde_json::json!({ "sessions_revoked": revoked, "via": "cli" }))
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
+            let revoked = set_password(&pool, &u, &password).await?;
             style::success(&format!(
                 "password of {} changed; {revoked} session(s) signed out",
                 u.email
@@ -440,6 +513,30 @@ pub async fn exec(
                 style::label("password", &password);
                 style::tip("password shown once");
             }
+        }
+        UserCmd::Delete { email, yes } => {
+            let u = find_email(&pool, &email).await?;
+            if let Some(code) = erase_blocker(&pool, &u).await? {
+                return Err(format!("{} cannot be deleted: {code}", u.email).into());
+            }
+            if !yes {
+                if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+                    return Err("pass --yes to delete without a terminal".into());
+                }
+                style::tip(
+                    "the account and customer details are anonymised; invoices, payments and orders are kept",
+                );
+                let typed: String = dialoguer::Input::with_theme(&ColorfulTheme::default())
+                    .with_prompt(format!("Type {} to delete it", u.email))
+                    .allow_empty(true)
+                    .interact_text()
+                    .map_err(|e| e.to_string())?;
+                if typed.trim() != u.email {
+                    return Err("email did not match; nothing deleted".into());
+                }
+            }
+            erase_account(&pool, &u).await.map_err(app_err)?;
+            style::success(&format!("{} deleted (anonymised)", u.email));
         }
     }
     Ok(())
@@ -476,6 +573,21 @@ mod tests {
             }
         );
         assert!(parse(&["user", "set-roles", "a@b.co", "root"]).is_err());
+        assert_eq!(
+            parse(&["user", "delete", "a@b.co"]).unwrap(),
+            UserCmd::Delete {
+                email: "a@b.co".into(),
+                yes: false
+            }
+        );
+        assert_eq!(
+            parse(&["user", "delete", "a@b.co", "--yes"]).unwrap(),
+            UserCmd::Delete {
+                email: "a@b.co".into(),
+                yes: true
+            }
+        );
+        assert!(parse(&["user", "delete"]).is_err());
     }
 
     #[test]

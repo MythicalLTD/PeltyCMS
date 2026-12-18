@@ -1,20 +1,9 @@
-//! Unified help text for `pelty` / `pelty-server` / `pelty-cli`.
+//! Help text for `pelty` / `pelty-server`.
 use crate::style;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HelpScope {
-    /// Full product CLI (`pelty` / `pelty-server`).
-    All,
-    /// Lightweight addon binary only.
-    AddonOnly,
-}
-
-pub fn print(bin: &str, version: &str, scope: HelpScope) {
+pub fn print(bin: &str, version: &str) {
     style::print_banner(bin, version);
-    match scope {
-        HelpScope::All => print_all(bin),
-        HelpScope::AddonOnly => print_addon_only(bin),
-    }
+    print_all(bin);
     println!();
     style::tip(
         "Unknown flags print usage. Interactive prompts use the same ColorfulTheme as `setup`.",
@@ -45,6 +34,10 @@ fn print_all(bin: &str) {
     style::print_cmd(
         &format!("{bin} pg start|stop|status|download"),
         "manage the local PostgreSQL sidecar",
+    );
+    style::print_cmd(
+        &format!("{bin} pg wipe [--yes]"),
+        "empty the local database (drop, recreate, migrate)",
     );
     style::print_cmd(
         &format!("{bin} update [--check] [--yes]"),
@@ -107,6 +100,10 @@ fn print_all(bin: &str) {
         "new password + sign out everywhere",
     );
     style::print_cmd(
+        &format!("{bin} user delete <email> [--yes]"),
+        "erase (anonymise) a customer account",
+    );
+    style::print_cmd(
         &format!("{bin} admin create <email>"),
         "alias for user create --role admin",
     );
@@ -154,13 +151,10 @@ fn print_all(bin: &str) {
         &format!("{bin} serve"),
         "opens an interactive console on a TTY (help, addons, cron, …)",
     );
-}
-
-fn print_addon_only(bin: &str) {
-    style::print_section("Addon tooling");
-    print_addon_cmds(bin);
-    println!();
-    style::tip("Server, users, settings, backups and imports: use `pelty` / `pelty-server`.");
+    style::print_cmd(
+        &format!("{bin} tui"),
+        "full-screen manager: users, addons, backups, audit log",
+    );
 }
 
 fn print_addon_cmds(bin: &str) {
@@ -209,9 +203,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn help_renders_both_scopes() {
-        print("pelty", "0.1.0", HelpScope::All);
-        print("pelty-cli", "0.1.0", HelpScope::AddonOnly);
+    fn help_renders() {
+        print("pelty", "0.1.0");
         assert!(addon_usage_line("pelty").contains("addon pack"));
         assert!(addon_usage_line("pelty-server").contains("wasm-scaffold"));
         assert!(addon_usage_line("pelty").contains("--public-out"));
@@ -232,11 +225,6 @@ mod tests {
         ] {
             assert!(u.contains(cmd), "missing {cmd} in {u}");
         }
-    }
-
-    #[test]
-    fn scopes_differ() {
-        assert_ne!(HelpScope::All, HelpScope::AddonOnly);
     }
 
     #[test]
