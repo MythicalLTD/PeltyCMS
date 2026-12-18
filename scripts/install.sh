@@ -36,6 +36,14 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
 need curl
 need tar
 
+# Stable PeltyCMS tags are vX.Y.Z. The repo also holds releases of the previous
+# product (3.5.4-aurora, 3.2.3), which GitHub may report as the latest.
+latest_stable() {
+  tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
+  printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || die "no stable release has been published yet; use --nightly"
+  printf '%s' "$tag"
+}
+
 case "$(uname -s)" in
   Linux) os=unknown-linux-gnu ;;
   Darwin) os=apple-darwin ;;
@@ -83,7 +91,7 @@ if [ "$PACKAGE" = 1 ]; then
     fi
   else
     case "$arch" in x86_64) rarch=x86_64 ;; aarch64) rarch=aarch64 ;; armv7) rarch=armv7hl ;; i686) rarch=i386 ;; esac
-    [ -n "$TAG" ] || TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
+    [ -n "$TAG" ] || TAG=$(latest_stable)
     url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$TAG" | grep -o '"browser_download_url": *"[^"]*"' \
       | sed 's/.*"\(http[^"]*\)"/\1/' | grep "/$pkg-[0-9][^/]*\.$rarch\.rpm\$" | head -n1)
     [ -n "$url" ] || die "no $pkg .rpm for $rarch in release $TAG"
@@ -99,8 +107,9 @@ if [ "$PACKAGE" = 1 ]; then
   exit 0
 fi
 
-if [ -n "$TAG" ]; then api="https://api.github.com/repos/$REPO/releases/tags/$TAG"; else api="https://api.github.com/repos/$REPO/releases/latest"; fi
-say "Looking up the ${TAG:-latest} release of $REPO for $target"
+[ -n "$TAG" ] || TAG=$(latest_stable)
+api="https://api.github.com/repos/$REPO/releases/tags/$TAG"
+say "Looking up the $TAG release of $REPO for $target"
 json=$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api") || die "release not found"
 urls=$(printf '%s' "$json" | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*"\(http[^"]*\)"/\1/')
 asset=$(printf '%s\n' "$urls" | grep -- "pelty-server-.*-$target.tar.gz\$" | head -n1)

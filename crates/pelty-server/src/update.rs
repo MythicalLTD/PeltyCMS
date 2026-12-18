@@ -87,11 +87,12 @@ async fn get(c: &reqwest::Client, url: &str, binary: bool) -> Result<Vec<u8>, St
 }
 
 /// Fetch a release for `channel` (stable Latest, or newest nightly from a list).
+/// `None` = nothing published on that channel yet.
 pub async fn fetch_channel(
     feed: &str,
     channel: updates::Channel,
     version: Option<&str>,
-) -> Result<Release, String> {
+) -> Result<Option<Release>, String> {
     let url = match version {
         Some(v) => updates::feed_for_version(feed, v).ok_or(
             "this feed URL has no per-version form (use .../releases/latest or .../latest/manifest.json)",
@@ -101,7 +102,7 @@ pub async fn fetch_channel(
     let body = get(&client()?, &url, false).await?;
     let text = String::from_utf8_lossy(&body);
     let r = if version.is_some() {
-        updates::parse_feed(&text, &url)
+        updates::parse_feed(&text, &url).map(Some)
     } else {
         updates::pick_release(&text, &url, channel)
     };
@@ -270,25 +271,24 @@ pub async fn run(
     let cfg = match pool {
         Some(p) => updates::config_in(p).await.unwrap_or(updates::CheckConfig {
             enabled: true,
-            channel: if updates::is_nightly_version(updates::CURRENT) {
-                updates::Channel::Nightly
-            } else {
-                updates::Channel::Stable
-            },
+            channel: updates::Channel::of_build(),
             custom_url: String::new(),
         }),
         None => updates::CheckConfig {
             enabled: true,
-            channel: if updates::is_nightly_version(updates::CURRENT) {
-                updates::Channel::Nightly
-            } else {
-                updates::Channel::Stable
-            },
+            channel: updates::Channel::of_build(),
             custom_url: String::new(),
         },
     };
     let feed = cfg.fetch_url();
-    let r = fetch_channel(&feed, cfg.channel, o.version.as_deref()).await?;
+    let Some(r) = fetch_channel(&feed, cfg.channel, o.version.as_deref()).await? else {
+        say(format!(
+            "installed {} ({TARGET}); no {} release has been published yet",
+            updates::CURRENT,
+            cfg.channel.as_str()
+        ));
+        return Ok(());
+    };
     let newer = updates::is_newer(&r.version, updates::CURRENT);
     say(format!(
         "installed {} ({TARGET}); {} v{}{} [{}]",
@@ -413,6 +413,7 @@ mod tests {
         .await;
         let r = fetch_channel(&feed, updates::Channel::Stable, None)
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(r.version, "9.9.9");
         let mut log = vec![];
@@ -466,6 +467,7 @@ mod tests {
         .await;
         let r = fetch_channel(&feed, updates::Channel::Stable, None)
             .await
+            .unwrap()
             .unwrap();
         let e = download_verified(&r, TARGET, None, &mut |_| {})
             .await

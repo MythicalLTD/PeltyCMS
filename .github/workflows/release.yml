@@ -432,7 +432,8 @@ jobs:
             edit_args+=(--prerelease)
           else
             # Promote draft → published Latest only when the full set is ready.
-            edit_args+=(--draft=false)
+            # --latest is explicit: the repo has older releases with higher numbers.
+            edit_args+=(--draft=false --latest)
           fi
           gh release edit "$tag" "${edit_args[@]}"
           echo "Finalized ${tag}"

@@ -49,6 +49,15 @@ impl Channel {
         }
     }
 
+    /// The channel this binary was released on.
+    pub fn of_build() -> Self {
+        if is_nightly_version(CURRENT) {
+            Self::Nightly
+        } else {
+            Self::Stable
+        }
+    }
+
     pub fn parse(s: &str) -> Self {
         if s.eq_ignore_ascii_case("nightly") {
             Self::Nightly
@@ -233,8 +242,7 @@ pub async fn config_in(pool: &pelty_database::Pool) -> AppResult<CheckConfig> {
     let custom = v["url"].as_str().unwrap_or("").trim().to_string();
     let channel = match v["channel"].as_str() {
         Some(c) => Channel::parse(c),
-        None if is_nightly_version(CURRENT) => Channel::Nightly,
-        None => Channel::Stable,
+        None => Channel::of_build(),
     };
     Ok(CheckConfig {
         enabled: v["enabled"].as_bool().unwrap_or(true),
@@ -398,9 +406,42 @@ fn parse_feed_value(v: &Value, feed_url: &str) -> Result<Release, &'static str> 
     })
 }
 
+/// Does `version` belong to `channel`? Stable is a plain `X.Y.Z`; nightly is
+/// `X.Y.Z-nightly.DATE`. Other prereleases belong to neither.
+fn in_channel(version: &str, channel: Channel) -> bool {
+    match channel {
+        Channel::Stable => parse_ver(version).is_some_and(|v| v.pre.is_none()),
+        Channel::Nightly => parse_ver(version).is_some() && is_nightly_version(version),
+    }
+}
+
+/// Can this feed entry be offered to `channel`?
+fn offered(v: &Value, r: &Release, channel: Channel) -> bool {
+    if !in_channel(&r.version, channel) || v["draft"].as_bool().unwrap_or(false) {
+        return false;
+    }
+    let Some(tag) = v["tag_name"].as_str() else {
+        return true;
+    };
+    // The GitHub repo still holds releases of the previous product, tagged
+    // without a `v` (`3.5.4-aurora`, `3.2.3`). PeltyCMS tags always have one.
+    if !tag.starts_with('v') {
+        return false;
+    }
+    match channel {
+        Channel::Stable => !v["prerelease"].as_bool().unwrap_or(false),
+        // Nightlies are public while they build; checksums are uploaded last.
+        Channel::Nightly => r.asset("SHA256SUMS").is_some(),
+    }
+}
+
 /// Parse a single release object or a GitHub releases **array**, picking the
-/// newest release that matches `channel`.
-pub fn pick_release(body: &str, feed_url: &str, channel: Channel) -> Result<Release, &'static str> {
+/// newest release that matches `channel`. `None` = nothing published there yet.
+pub fn pick_release(
+    body: &str,
+    feed_url: &str,
+    channel: Channel,
+) -> Result<Option<Release>, &'static str> {
     let v: Value = serde_json::from_str(body).map_err(|_| "error.update_feed_invalid")?;
     if let Some(arr) = v.as_array() {
         let mut best: Option<Release> = None;
@@ -408,26 +449,18 @@ pub fn pick_release(body: &str, feed_url: &str, channel: Channel) -> Result<Rele
             let Ok(r) = parse_feed_value(item, feed_url) else {
                 continue;
             };
-            let nightly = is_nightly_version(&r.version);
-            match channel {
-                Channel::Nightly if !nightly => continue,
-                Channel::Stable if nightly => continue,
-                _ => {}
-            }
-            if best
-                .as_ref()
-                .is_none_or(|b| is_newer(&r.version, &b.version))
+            if offered(item, &r, channel)
+                && best
+                    .as_ref()
+                    .is_none_or(|b| is_newer(&r.version, &b.version))
             {
                 best = Some(r);
             }
         }
-        return best.ok_or("error.update_feed_invalid");
+        return Ok(best);
     }
     let r = parse_feed_value(&v, feed_url)?;
-    if channel == Channel::Nightly && !is_nightly_version(&r.version) {
-        return Err("error.update_feed_invalid");
-    }
-    Ok(r)
+    Ok(offered(&v, &r, channel).then_some(r))
 }
 
 fn docker_tag_for(channel: Channel, latest: &str) -> String {
@@ -458,9 +491,19 @@ fn update_command(install: &str, channel: Channel, latest: &str) -> String {
     }
 }
 
+fn clear_release(st: &mut Value) {
+    for k in ["latest", "notes", "release_url", "published_at"] {
+        st[k] = Value::Null;
+    }
+}
+
 pub async fn status(s: &AppState) -> AppResult<Value> {
     let cfg = config(s).await?;
-    let st = settings::get(&s.pool, STATUS).await?.unwrap_or(json!({}));
+    let mut st = settings::get(&s.pool, STATUS).await?.unwrap_or(json!({}));
+    // Saved before a channel switch, or by a version that accepted any tag.
+    if !in_channel(st["latest"].as_str().unwrap_or(""), cfg.channel) {
+        clear_release(&mut st);
+    }
     let latest = st["latest"].as_str().unwrap_or("").to_string();
     let install = install_kind();
     let available = !latest.is_empty() && is_newer(&latest, CURRENT);
@@ -507,7 +550,7 @@ pub async fn check(s: &AppState) -> AppResult<Value> {
         _ => Err("error.update_feed_unavailable"),
     };
     match outcome {
-        Ok(r) => {
+        Ok(Some(r)) => {
             let tag = r.version.clone();
             let was = st["latest"].as_str().map(str::to_string);
             st["latest"] = json!(tag);
@@ -527,6 +570,11 @@ pub async fn check(s: &AppState) -> AppResult<Value> {
                 )
                 .await?;
             }
+        }
+        Ok(None) => {
+            clear_release(&mut st);
+            st["error"] = Value::Null;
+            settings::set(&s.pool, STATUS, st).await?;
         }
         Err(code) => {
             st["error"] = json!(code);
@@ -564,13 +612,13 @@ pub struct UpdateConfig {
     /// Empty = the official feed for `channel`.
     #[serde(default)]
     pub url: String,
-    /// `stable` (default) or `nightly`.
+    /// `stable` or `nightly`; defaults to the channel of the running build.
     #[serde(default = "default_channel_field")]
     pub channel: String,
 }
 
 fn default_channel_field() -> String {
-    "stable".into()
+    Channel::of_build().as_str().into()
 }
 
 #[utoipa::path(put, path = "/api/v1/admin/system/updates", request_body = UpdateConfig, responses((status = 200), (status = 422)))]
@@ -647,10 +695,44 @@ mod tests {
           {"tag_name":"v0.1.0-nightly.20261105","body":"old","html_url":"https://github.com/x/y/releases/tag/v0.1.0-nightly.20261105","assets":[{"name":"SHA256SUMS","browser_download_url":"https://x/a"}]},
           {"tag_name":"v0.1.0-nightly.20261106","body":"new","html_url":"https://github.com/x/y/releases/tag/v0.1.0-nightly.20261106","assets":[{"name":"SHA256SUMS","browser_download_url":"https://x/b"}]}
         ]"#;
-        let r = pick_release(body, RELEASES_LIST_URL, Channel::Nightly).unwrap();
+        let r = pick_release(body, RELEASES_LIST_URL, Channel::Nightly)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.version, "0.1.0-nightly.20261106");
-        let s = pick_release(body, RELEASES_LIST_URL, Channel::Stable).unwrap();
+        let s = pick_release(body, RELEASES_LIST_URL, Channel::Stable)
+            .unwrap()
+            .unwrap();
         assert_eq!(s.version, "1.0.0");
+    }
+
+    #[test]
+    fn ignores_previous_product_and_unfinished_builds() {
+        let pick = |body: &str, c| {
+            pick_release(body, DEFAULT_URL, c)
+                .unwrap()
+                .map(|r| r.version)
+        };
+        for tag in ["3.5.4-aurora", "3.2.3", "v1.0.0-rc.1"] {
+            let body = format!(r#"{{"tag_name":"{tag}","prerelease":false}}"#);
+            assert_eq!(pick(&body, Channel::Stable), None, "{tag}");
+            assert_eq!(pick(&body, Channel::Nightly), None, "{tag}");
+        }
+        let list = r#"[
+          {"tag_name":"3.5.4-aurora","assets":[]},
+          {"tag_name":"v1.0.0","draft":true,"assets":[]},
+          {"tag_name":"v0.1.0-nightly.20261206","prerelease":true,"assets":[]},
+          {"tag_name":"v0.1.0-nightly.20261204","prerelease":true,"assets":[{"name":"SHA256SUMS","browser_download_url":"https://x/a"}]}
+        ]"#;
+        assert_eq!(pick(list, Channel::Stable), None);
+        assert_eq!(
+            pick(list, Channel::Nightly).as_deref(),
+            Some("0.1.0-nightly.20261204")
+        );
+        // A mirror manifest has no tag, so only the channel matters.
+        assert_eq!(
+            pick(r#"{"version":"0.3.0"}"#, Channel::Stable).as_deref(),
+            Some("0.3.0")
+        );
     }
 
     #[test]

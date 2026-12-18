@@ -44,7 +44,7 @@ Once released, PeltyCMS is planned to ship as a binary or container image, so up
 - Replace the binary or pull the new image.
 - Restart. `pelty-server serve` applies new database migrations on start (`pelty-server migrate` runs them on their own).
 
-The daily `system.update_check` job compares the running version with the latest release and shows staff a banner with the release notes link. The release feed URL and on/off switch are stored under `update_check`. The [Database migrations](developers/migrations.md) page lists every migration.
+The daily `system.update_check` job compares the running version with the newest build on its channel and shows staff a banner with the release notes link. Stable offers only full releases (`vX.Y.Z`); nightly offers only finished nightly builds. A build follows its own channel unless you pick another one on the Updates page. The release feed URL and on/off switch are stored under `update_check`. The [Database migrations](developers/migrations.md) page lists every migration.
 
 ## Health
 

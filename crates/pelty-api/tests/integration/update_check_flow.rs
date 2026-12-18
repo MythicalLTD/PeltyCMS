@@ -110,6 +110,26 @@ async fn update_checker() {
     let v = pelty_api::updates::check(&state).await.unwrap();
     assert_eq!(v["update_available"], false);
 
+    // A release of the previous product clears the stored version.
+    mock.push(
+        200,
+        r#"{"tag_name":"3.5.4-aurora","html_url":"https://github.com/x/releases/3.5.4"}"#,
+    );
+    let v = pelty_api::updates::check(&state).await.unwrap();
+    assert_eq!(v["update_available"], false);
+    assert!(v["latest"].is_null() && v["release_url"].is_null() && v["error"].is_null());
+    // So does one saved by an older version, without waiting for a check.
+    pelty_database::settings::set(
+        &state.pool,
+        "update_status",
+        json!({ "latest": "3.5.4-aurora" }),
+    )
+    .await
+    .unwrap();
+    let v = pelty_api::updates::status(&state).await.unwrap();
+    assert_eq!(v["update_available"], false);
+    assert!(v["latest"].is_null());
+
     // Disabled: nothing scheduled. Restore defaults.
     call(
         &app,
