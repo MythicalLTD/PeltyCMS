@@ -24,6 +24,7 @@ request. Pull requests without it cannot be merged.
 ## Development
 
 ```bash
+make submodules                 # once per clone; every make target also does this
 cargo dev                       # server + UI (see README)
 cargo test --workspace          # Rust tests (needs PostgreSQL, see docs)
 cd frontend && pnpm test        # frontend tests

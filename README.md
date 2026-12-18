@@ -88,7 +88,8 @@ Accept the install notice on first start (`eula.txt`, setup wizard, or
 ```bash
 # PostgreSQL running, then:
 cp .env.example .env   # if present; otherwise first run creates .env
-cargo dev              # or: cargo xtask / pelty-server as documented in docs
+make dev               # downloads missing addon submodules, then runs cargo dev
+# without make: git submodule update --init --recursive && cargo dev
 ```
 
 First terminal start runs the setup wizard (License/EULA, database, URL, company,
