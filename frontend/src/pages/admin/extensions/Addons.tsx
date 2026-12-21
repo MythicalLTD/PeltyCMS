@@ -139,7 +139,7 @@ export function PermissionsDialog({ addon, busy, onClose, onInstall }: { addon: 
   const limits = addon.capabilities?.limits;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent saveShortcut={false}>
         <DialogHeader>
           <DialogTitle>{t("addons.cap.title", { name: addon.name })}</DialogTitle>
           <DialogDescription>{t("addons.cap.hint")}</DialogDescription>

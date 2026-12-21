@@ -260,7 +260,7 @@ export function RedeemGiftCardDialog() {
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setCode(""); m.reset(); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><GiftIcon aria-hidden />{t("gift.redeem")}</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent saveShortcut={false}>
         <DialogHeader><DialogTitle>{t("gift.redeem")}</DialogTitle><DialogDescription>{t("gift.redeem_hint")}</DialogDescription></DialogHeader>
         <form id="gift-redeem" onSubmit={(e) => { e.preventDefault(); m.mutate(); }} className="grid gap-1.5">
           <Label htmlFor="gift-code">{t("gift.code")}</Label>

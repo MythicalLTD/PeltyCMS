@@ -63,4 +63,7 @@ export function useAuthActions() {
   };
 }
 
+/** Whether the signed-in user holds a permission such as "catalog.manage". */
+export const useCan = (permission: string) => !!useMe().data?.permissions?.includes(permission);
+
 export const isStaff = (me: Me | null | undefined) => !!me?.permissions.includes("admin.access");

@@ -1,3 +1,5 @@
+import { DueDate } from "@/components/billing/DueDate";
+import { RowMenu } from "@/components/RowMenu";
 import { ListPage } from "@/components/ListPage";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductDialog } from "@/pages/admin/catalog/ProductDialog";
@@ -114,14 +116,14 @@ export function AdminCustomersPage() {
       toolbar={<><SearchBox value={q} onChange={setQ} /><CreateClientDialog /></>}
       columns={[
         selectColumn<Customer>(sel, (c) => c.email),
-        { header: t("admin.users.email"), cell: (c) => <span className="flex min-w-0 items-center gap-2.5"><UserAvatar size="sm" className="size-8" userId={c.owner_user_id} version={c.owner_avatar_version} name={`${c.first_name} ${c.last_name}`.trim() || c.organization} email={c.email} /><Link className="truncate hover:underline" to={`/admin/customers/${c.id}`}>{c.email}</Link></span>, primary: true },
+        { header: t("admin.users.email"), cell: (c) => <span className="flex min-w-0 items-center gap-2.5"><UserAvatar size="sm" className="size-8" userId={c.owner_user_id} version={c.owner_avatar_version} name={`${c.first_name} ${c.last_name}`.trim() || c.organization} email={c.email} /><Link className="truncate hover:underline md:max-w-64" title={c.email} to={`/admin/customers/${c.id}`}>{c.email}</Link></span>, primary: true },
         { header: t("billing.name"), cell: (c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.organization || "-" },
         { header: t("billing.country"), cell: (c) => c.country || "-" },
-        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
+        { header: t("billing.vat_number"), cell: (c) => <span className="flex flex-wrap items-center gap-1.5 max-md:justify-end">{c.vat_number ? <span className="font-mono text-xs">{c.vat_number}</span> : "-"}{c.vat_number && <VatVerifyButton customerId={c.id} />}{c.tax_exempt && <Badge variant="secondary">{t("billing.tax_exempt")}</Badge>}</span> },
         { header: t("billing.currency"), cell: (c) => c.currency },
         { header: t("billing.status"), cell: (c) => <StatusBadge status={c.status} /> },
         { header: t("admin.users.created"), cell: (c) => formatDate(c.created_at, lang) },
-        { header: "", cell: (c) => <div className="flex flex-wrap justify-end gap-2"><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /><Button size="sm" variant="outline" disabled={exempt.isPending} onClick={() => exempt.mutate(c)}>{c.tax_exempt ? t("admin.tax.remove_exempt") : t("admin.tax.make_exempt")}</Button></div> },
+        { header: "", cell: (c) => <RowMenu label={c.email}><CustomerExtrasDialog customerId={c.id} label={c.email} /><CreditDialog customerId={c.id} currency={c.currency} /><PaymentMethodsDialog customerId={c.id} /><LegalEntitySelect customerId={c.id} /><Button size="sm" variant="outline" disabled={exempt.isPending} onClick={() => exempt.mutate(c)}>{c.tax_exempt ? t("admin.tax.remove_exempt") : t("admin.tax.make_exempt")}</Button></RowMenu> },
       ]}
     />
     </div>
@@ -146,7 +148,7 @@ export function AdminProductsPage() {
           { header: t("billing.status"), cell: (p) => <StatusBadge status={p.status} /> },
           { header: t("billing.module"), cell: (p) => p.module ? <span className="font-mono text-xs">{p.module}</span> : <span className="text-muted-foreground">{t("billing.module_none")}</span> },
           { header: t("billing.prices"), cell: (p) => <div className="text-xs">{p.prices.map((pr) => <div key={`${pr.currency}-${pr.cycle}`}>{formatMoney(pr.amount, pr.currency, lang)} / {tCode(`cycle.${pr.cycle}`)}</div>)}</div> },
-          { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
+          { header: "", cell: (p) => <RowMenu label={p.name} main={<ProductDialog product={p} />}><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></RowMenu> },
         ]}
       />
     </>
@@ -207,7 +209,7 @@ export function AdminInvoicesPage() {
         { header: t("billing.status"), cell: (i) => <StatusBadge status={i.status} /> },
         { header: t("billing.total"), cell: (i) => formatMoney(i.total, i.currency, lang) },
         { header: t("billing.paid"), cell: (i) => Number(i.amount_paid) > 0 ? formatMoney(i.amount_paid, i.currency, lang) : <span className="text-muted-foreground">-</span> },
-        { header: t("billing.due"), cell: (i) => formatDate(i.due_at, lang) },
+        { header: t("billing.due"), cell: (i) => <DueDate invoice={i} /> },
       ]}
     />
     </div>

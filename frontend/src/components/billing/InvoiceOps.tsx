@@ -191,7 +191,7 @@ export function InvoiceActions({
       )}
 
       <Dialog open={mergeOpen} onOpenChange={(o) => { setMergeOpen(o); if (o) { setSel([inv.id]); merge.reset(); } }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent saveShortcut={false} className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{t("invoice_ops.merge")}</DialogTitle><DialogDescription>{t("invoice_ops.merge_help")}</DialogDescription></DialogHeader>
           <div className="flex flex-col gap-2">
             {rows.map((r) => (
@@ -210,7 +210,7 @@ export function InvoiceActions({
       </Dialog>
 
       <Dialog open={splitOpen} onOpenChange={(o) => { setSplitOpen(o); if (o) { setLines([]); split.reset(); } }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent saveShortcut={false} className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{t("invoice_ops.split")}</DialogTitle><DialogDescription>{t("invoice_ops.split_help")}</DialogDescription></DialogHeader>
           <div className="flex flex-col gap-2">
             {items.map((i) => (

@@ -43,7 +43,7 @@ export function LicenseAcceptGate() {
   const ready = okLicense && okEula;
   return (
     <Dialog open={open} onOpenChange={() => { /* cannot dismiss without accept */ }}>
-      <DialogContent
+      <DialogContent saveShortcut={false}
         className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         showCloseButton={false}
         onPointerDownOutside={(e) => e.preventDefault()}

@@ -1,3 +1,4 @@
+import { DueDate } from "@/components/billing/DueDate";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRingingIcon, CheckCircleIcon, CoinsIcon, ProhibitIcon, XCircleIcon } from "@phosphor-icons/react";
@@ -14,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError } from "@/lib/api";
-import { formatDate, formatMoney, type Invoice } from "@/lib/billing/billing";
+import { formatMoney, type Invoice } from "@/lib/billing/billing";
 import { formatDateTime } from "@/lib/format";
 import { newUuid } from "@/lib/ids";
 import { useI18n } from "@/lib/i18n";
@@ -170,7 +171,7 @@ function InvoicesTab() {
           <Button size="sm" variant="ghost" disabled={!items.length} onClick={() => setSel(sel.length === items.length ? [] : items.map((i) => i.id))}>{t("bulk.select_all")}</Button>
           <Dialog>
             <DialogTrigger asChild><Button size="sm" disabled={!sel.length}><CoinsIcon /> {t("bulk.mark_paid")}</Button></DialogTrigger>
-            <DialogContent>
+            <DialogContent saveShortcut={false}>
               <DialogHeader>
                 <DialogTitle>{t("bulk.mark_paid")}</DialogTitle>
                 <DialogDescription>{t("bulk.mark_paid_hint").replace("{n}", String(sel.length))}</DialogDescription>
@@ -196,7 +197,7 @@ function InvoicesTab() {
             { header: "", cell: (i) => <Checkbox aria-label={i.number ?? i.id} checked={sel.includes(i.id)} onCheckedChange={(v) => setSel((s) => toggle(s, i.id, !!v))} /> },
             { header: t("billing.number"), cell: (i) => <span className="font-mono text-xs">{i.number ?? "-"}</span> },
             { header: t("billing.total"), cell: (i) => formatMoney(i.total, i.currency, lang) },
-            { header: t("billing.due"), cell: (i) => formatDate(i.due_at, lang) },
+            { header: t("billing.due"), cell: (i) => <DueDate invoice={i} /> },
           ]}
         />
       </CardContent>
@@ -287,7 +288,7 @@ export function MassPayButton() {
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setRes(null); }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><CoinsIcon /> {t("masspay.button")}</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent saveShortcut={false}>
         <DialogHeader>
           <DialogTitle>{t("masspay.title")}</DialogTitle>
           <DialogDescription>{t("masspay.hint")}</DialogDescription>

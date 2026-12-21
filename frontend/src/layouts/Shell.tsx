@@ -226,6 +226,8 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
     .map((c) => ({ ...c, items: c.items.filter((i) => allow(i.to)) }))
     .filter((c) => c.items.length > 0);
   const rawTitle = where?.hub ? t("nav.hub_all") : current ? t(current.label) : pluginCurrent ? tCode(pluginCurrent.label) : pagePlugin ? tCode(pagePlugin.title) : null;
+  // A category with one page shares its name: show it once.
+  const showCat = !!where && t(where.cat.label) !== rawTitle;
   const filteredTitle = useAddonFilter("page.title", rawTitle ?? "", { path: loc.pathname }, `${loc.pathname}\u0000${rawTitle ?? ""}`);
   const pageTitle = rawTitle === null ? null : filteredTitle;
   // Addon sidebar entries (webhook plugin menus, then addon pages), through the `nav.items` filter.
@@ -269,10 +271,10 @@ export function Shell({ scope, section, footer, slot }: { scope: NavScope; secti
           <Breadcrumb className="min-w-0 flex-1 overflow-hidden">
             <BreadcrumbList className="flex-nowrap overflow-hidden whitespace-nowrap">
               <BreadcrumbItem className="hidden sm:inline-flex">{t(section)}</BreadcrumbItem>
-              {where && <><BreadcrumbSeparator className="hidden sm:inline-flex" /><BreadcrumbItem className="min-w-0">
+              {where && showCat && <><BreadcrumbSeparator className="hidden sm:inline-flex" /><BreadcrumbItem className="min-w-0">
                 {where.hub || !hasHub ? <span className="truncate">{t(where.cat.label)}</span> : <BreadcrumbLink asChild><Link to={hubPath(scope, where.cat.id)} className="truncate">{t(where.cat.label)}</Link></BreadcrumbLink>}
               </BreadcrumbItem></>}
-              {pageTitle && <BreadcrumbSeparator className={where ? undefined : "hidden sm:inline-flex"} />}
+              {pageTitle && <BreadcrumbSeparator className={showCat ? undefined : "hidden sm:inline-flex"} />}
               {pageTitle && (crumb
                 ? <BreadcrumbItem className="hidden sm:inline-flex">{pageTitle}</BreadcrumbItem>
                 : <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="block truncate">{pageTitle}</BreadcrumbPage></BreadcrumbItem>)}

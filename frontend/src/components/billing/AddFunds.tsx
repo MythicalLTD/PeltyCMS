@@ -46,7 +46,7 @@ export function AddFundsDialog() {
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setAmount(cfg.data.min); m.reset(); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><WalletIcon aria-hidden />{t("credit.add_funds")}</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent saveShortcut={false}>
         <DialogHeader>
           <DialogTitle>{t("credit.add_funds")}</DialogTitle>
           <DialogDescription>{t("credit.add_funds_hint", { min: minL, max: maxL })}</DialogDescription>

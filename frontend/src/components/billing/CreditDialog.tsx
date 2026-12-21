@@ -38,7 +38,7 @@ export function CreditDialog({ customerId, currency, size = "sm", trigger }: { c
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger ?? <Button size={size} variant="outline"><CoinsIcon aria-hidden />{t("credit.title")}</Button>}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent saveShortcut={false} className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{t("credit.title")}</DialogTitle></DialogHeader>
         <div className="flex flex-col gap-1 text-sm" data-testid="credit-balances">
           {data?.balances.length ? data.balances.map((b) => <span key={b.currency} className="text-lg font-semibold tabular-nums">{formatMoney(b.amount, b.currency, lang)}</span>)

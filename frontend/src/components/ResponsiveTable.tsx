@@ -15,6 +15,8 @@ export interface Column<T> {
   className?: string;
   /** Shown as the card title on small screens (first column by default). */
   primary?: boolean;
+  /** Row checkbox: sits next to the card title on small screens. */
+  select?: boolean;
 }
 
 const features = tableFeatures({});
@@ -80,11 +82,12 @@ export function ResponsiveTable<T extends RowData>({ columns: own, rows, rowKey,
         {table.getRowModel().rows.map((r) => {
           const cells = r.getAllCells();
           const p = cells[primaryIdx];
-          const actions = cells.filter((c, i) => i !== primaryIdx && !meta(c.column.id)?.header);
+          const actions = cells.filter((c, i) => i !== primaryIdx && !meta(c.column.id)?.header && !meta(c.column.id)?.select);
+          const select = cells.find((c) => meta(c.column.id)?.select);
           return (
             <li key={r.id}>
               <Card className="gap-3 py-4">
-                <CardHeader className="px-4"><CardTitle className="min-w-0 break-words [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">{p && flexRender(p.column.columnDef.cell, p.getContext())}</CardTitle></CardHeader>
+                <CardHeader className="flex items-center justify-between gap-3 px-4"><CardTitle className="min-w-0 break-words [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">{p && flexRender(p.column.columnDef.cell, p.getContext())}</CardTitle>{select && flexRender(select.column.columnDef.cell, select.getContext())}</CardHeader>
                 <CardContent className="px-4">
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                     {cells.map((c, i) => i === primaryIdx || !meta(c.column.id)?.header ? null : (

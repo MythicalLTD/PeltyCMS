@@ -75,7 +75,7 @@ function ScheduleDialog({ c }: { c: Campaign }) {
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setAt(""); go.reset(); } }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><CalendarBlankIcon aria-hidden />{t("campaign.schedule")}</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent saveShortcut={false}>
         <DialogHeader><DialogTitle>{t("campaign.schedule")}</DialogTitle><DialogDescription>{t("campaign.schedule_help")}</DialogDescription></DialogHeader>
         <div className="grid gap-1.5"><Label htmlFor="cmp-at">{t("campaign.send_at")}</Label><Input id="cmp-at" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></div>
         <FormError message={errMsg(go.error, tCode)} />

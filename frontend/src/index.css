@@ -7,6 +7,7 @@
  * active PeltyCMS theme overwrites these at runtime (see lib/theme.ts).
  */
 :root {
+  color-scheme: dark; /* native scrollbars and date pickers; themes override it */
   --radius: 0.5rem;
   --background: #080e16;
   --foreground: #f8fafc;

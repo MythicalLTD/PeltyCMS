@@ -28,7 +28,8 @@ function press(b: HTMLButtonElement | null | undefined): void {
 
 export function handleSaveShortcut(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.key.toLowerCase() !== "s" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-  const layer = last(document.querySelectorAll(LAYER));
+  // Focus is trapped in the top dialog; DOM order alone is wrong when nested dialogs mount together.
+  const layer = document.activeElement?.closest(LAYER) ?? last(document.querySelectorAll(LAYER));
   if (layer) {
     e.preventDefault();
     const inPicker = document.activeElement?.closest('[data-slot="select-content"]');

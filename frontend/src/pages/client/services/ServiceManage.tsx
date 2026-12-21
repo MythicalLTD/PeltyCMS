@@ -74,7 +74,7 @@ export function ServiceManageDialog({ service }: { service: Service }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost"><ArrowsDownUpIcon aria-hidden />{t("lifecycle.manage")}</Button></DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent saveShortcut={false} className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{service.product_name}</DialogTitle></DialogHeader>
         <FormError message={error} />
         <Replaceable section="change-plan" ctx={{ service_id: service.id, status: service.status }}><section className="flex flex-col gap-3">

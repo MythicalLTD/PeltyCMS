@@ -28,6 +28,7 @@ export type Selection = ReturnType<typeof useSelection>;
 export function selectColumn<T extends { id: string | number }>(sel: Selection, label: (row: T) => string): Column<T> {
   return {
     header: "",
+    select: true,
     className: "w-10",
     cell: (r) => <Checkbox aria-label={label(r)} checked={sel.has(String(r.id))} onCheckedChange={() => sel.toggle(String(r.id))} />,
   };

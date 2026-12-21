@@ -227,7 +227,7 @@ export function AdminFraudPage() {
         </Card>
       )}
       <Dialog open={deciding !== null} onOpenChange={(o) => !o && setDeciding(null)}>
-        <DialogContent>
+        <DialogContent saveShortcut={false}>
           <DialogHeader>
             <DialogTitle>{deciding?.action === "reject" ? t("fraud.reject_title") : t("fraud.approve_title")}</DialogTitle>
             <DialogDescription>{deciding?.action === "reject" ? t("fraud.reject_hint") : t("fraud.approve_hint")}</DialogDescription>

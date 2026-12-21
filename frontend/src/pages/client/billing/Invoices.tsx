@@ -1,3 +1,4 @@
+import { DueDate } from "@/components/billing/DueDate";
 import { ReceiptIcon } from "@phosphor-icons/react";
 import { Link } from "react-router";
 import { DataTable } from "@/components/DataTable";
@@ -25,7 +26,7 @@ export function ClientInvoicesPage() {
           { header: t("billing.status"), cell: (i) => <StatusBadge status={i.status} /> },
           { header: t("billing.total"), cell: (i) => formatMoney(i.total, i.currency, lang) },
           { header: t("billing.issued"), cell: (i) => formatDate(i.issued_at, lang) },
-          { header: t("billing.due"), cell: (i) => formatDate(i.due_at, lang) },
+          { header: t("billing.due"), cell: (i) => <DueDate invoice={i} /> },
         ]}
       />
     </div>

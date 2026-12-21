@@ -43,7 +43,7 @@ export function DebitNoteDialog({ invoice, trigger }: { invoice: Invoice; trigge
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setLines([blank()]); setReason(""); setError(null); } }}>
       <DialogTrigger asChild>{trigger ?? <Button size="sm" variant="outline"><ReceiptIcon aria-hidden />{t("debit.issue")}</Button>}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent saveShortcut={false} className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{t("debit.issue")}</DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">{t("debit.help")}</p>
         <form id="debit-form" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); const k = checkDebitLines(lines); if (k) { setError(t(k)); return; } save.mutate(); }}>

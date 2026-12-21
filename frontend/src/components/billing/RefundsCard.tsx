@@ -41,7 +41,7 @@ export function RefundDialog({ payment, left, invoiceId, open, onOpenChange }: {
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent saveShortcut={false}>
         <DialogHeader>
           <DialogTitle>{t("refunds.refund_payment")}</DialogTitle>
           <DialogDescription>{t("refunds.left", { amount: formatMoney(left, payment.currency, lang) })} · <span className="font-mono">{payment.gateway}</span></DialogDescription>

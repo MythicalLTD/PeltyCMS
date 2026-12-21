@@ -228,7 +228,7 @@ export function ServiceModuleDialog({ service }: { service: Service }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" variant="ghost"><CpuIcon aria-hidden />{t("modx.manage")}</Button></DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent saveShortcut={false} className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{t("modx.manage")}</DialogTitle></DialogHeader>
         <ModuleBody service={service} enabled={open} />
       </DialogContent>

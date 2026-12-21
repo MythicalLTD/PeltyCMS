@@ -78,7 +78,7 @@ export function DomainBulkBar({ domains }: { domains: Domain[] }) {
         </ul>
       )}
       <Dialog open={open !== null} onOpenChange={(o) => { if (!o) setOpen(null); }}>
-        <DialogContent>
+        <DialogContent saveShortcut={false}>
           <DialogHeader><DialogTitle>{open ? t(TITLE[open]) : ""}</DialogTitle></DialogHeader>
           <FormError message={error} />
           {(open === "auto_renew" || open === "lock") && (

@@ -46,13 +46,14 @@ function useDeps() {
   return useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") }).data?.items ?? [];
 }
 
-function DeptSelect({ value, onChange, anyLabel }: { value: string | null; onChange: (v: string | null) => void; anyLabel: string }) {
+/** Department select with an "any" entry. `filter` only narrows a list, so it offers no "create". */
+function DeptSelect({ value, onChange, anyLabel, filter }: { value: string | null; onChange: (v: string | null) => void; anyLabel: string; filter?: boolean }) {
   const deps = useDeps();
   const createDepartment = useQuickCreate("department");
   return (
     <Select value={opt(value)} onValueChange={(v) => onChange(unopt(v))}>
       <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-      <SelectContent create={createDepartment}><SelectItem value={NONE}>{anyLabel}</SelectItem>{deps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+      <SelectContent create={filter ? undefined : createDepartment}><SelectItem value={NONE}>{anyLabel}</SelectItem>{deps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
@@ -365,7 +366,7 @@ function SatisfactionTab() {
           <SelectTrigger className="w-full" aria-label={t("csat.period")}><SelectValue /></SelectTrigger>
           <SelectContent>{["7", "30", "90", "365"].map((d) => <SelectItem key={d} value={d}>{t("csat.last_days", { n: Number(d) })}</SelectItem>)}</SelectContent>
         </Select>
-        <DeptSelect value={dep} onChange={setDep} anyLabel={t("csat.all_departments")} />
+        <DeptSelect filter value={dep} onChange={setDep} anyLabel={t("csat.all_departments")} />
         <Label className="flex h-9 items-center gap-2"><Switch checked={low} onCheckedChange={setLow} />{t("csat.low_only")}</Label>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
