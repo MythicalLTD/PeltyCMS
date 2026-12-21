@@ -98,9 +98,9 @@ export function AdminDiscordRolesPage() {
             <SelectField id="dr-product" label={t("discord_roles.product")} value={product} onChange={setProduct} options={(catalog.data?.products ?? []).map((p) => ({ value: p.id, label: p.name }))} create={createProduct} />
             <div className="grid gap-2">
               <Label htmlFor="dr-roles">{t("discord_roles.role_ids")}</Label>
-              <Textarea id="dr-roles" rows={1} className="font-mono" value={roles} onChange={(e) => setRoles(e.target.value)} aria-invalid={roles !== "" && !parsed} />
+              <Textarea id="dr-roles" rows={1} className="min-h-9 py-1.5 font-mono" value={roles} onChange={(e) => setRoles(e.target.value)} aria-invalid={roles !== "" && !parsed} />
             </div>
-            <Label className="flex items-center gap-2 pb-2"><Switch checked={removeOnExpiry} onCheckedChange={setRemoveOnExpiry} />{t("discord_roles.remove_on_expiry")}</Label>
+            <Label className="flex h-9 items-center gap-2"><Switch checked={removeOnExpiry} onCheckedChange={setRemoveOnExpiry} />{t("discord_roles.remove_on_expiry")}</Label>
             <Button type="submit" disabled={!product || !parsed || saveRule.isPending}>{t("common.save")}</Button>
           </form>
           {c.rules.length === 0 ? <p className="text-sm text-muted-foreground">{t("discord_roles.no_rules")}</p> : (

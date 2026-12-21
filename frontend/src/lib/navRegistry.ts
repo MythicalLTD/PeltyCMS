@@ -19,6 +19,8 @@ export interface NavLeaf {
   /** Shown directly in the sidebar; the rest live on the category hub. */
   primary?: boolean;
   end?: boolean;
+  /** Extra search words for the command palette: what is on the page that its title does not say. */
+  keywords?: string;
 }
 
 export interface NavCategory {
@@ -135,7 +137,7 @@ export const ADMIN_NAV: NavCategory[] = [
     { to: "/admin/translations", label: "nav.translations", desc: "navdesc.admin_translations", icon: TranslateIcon },
     { to: "/admin/notifications", label: "nav.notifications", desc: "navdesc.admin_notifications", icon: BellRingingIcon },
     { to: "/admin/reports", label: "nav.reports", desc: "navdesc.admin_reports", icon: ChartLineUpIcon, primary: true },
-    { to: "/admin/system-health", label: "nav.system_health", desc: "navdesc.admin_system_health", icon: HeartbeatIcon },
+    { to: "/admin/system-health", label: "nav.system_health", desc: "navdesc.admin_system_health", icon: HeartbeatIcon, keywords: "updates upgrade version release changelog nightly stable" },
     { to: "/admin/jobs", label: "nav.jobs", desc: "navdesc.admin_jobs", icon: ListChecksIcon },
     { to: "/admin/audit", label: "nav.audit", desc: "navdesc.admin_audit", icon: ScrollIcon },
     { to: "/admin/backups", label: "nav.backups", desc: "navdesc.admin_backups", icon: DatabaseIcon },

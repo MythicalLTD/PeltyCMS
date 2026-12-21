@@ -92,8 +92,8 @@ export function CustomerKycDialog({ customerId, label }: { customerId: string; l
               {d.status === "pending" && (
                 <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
                   <Input aria-label={t("kyc.note")} placeholder={t("kyc.note_placeholder")} value={notes[d.id] ?? ""} onChange={(ev) => setNotes({ ...notes, [d.id]: ev.target.value })} />
-                  <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: d.id, approve: true })}><CheckIcon aria-hidden />{t("kyc.approve")}</Button>
-                  <Button size="sm" variant="destructive" disabled={review.isPending || !(notes[d.id] ?? "").trim()} onClick={() => review.mutate({ id: d.id, approve: false })}><XIcon aria-hidden />{t("kyc.reject")}</Button>
+                  <Button disabled={review.isPending} onClick={() => review.mutate({ id: d.id, approve: true })}><CheckIcon aria-hidden />{t("kyc.approve")}</Button>
+                  <Button variant="destructive" disabled={review.isPending || !(notes[d.id] ?? "").trim()} onClick={() => review.mutate({ id: d.id, approve: false })}><XIcon aria-hidden />{t("kyc.reject")}</Button>
                 </div>
               )}
             </li>

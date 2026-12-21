@@ -220,10 +220,10 @@ function DeptSlaRow({ dep, cur, onDone }: { dep: SlaRow; cur?: DeptSla; onDone: 
   });
   return (
     <form className="grid gap-2 rounded-md border p-3 sm:grid-cols-[10rem_1fr_8rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-      <p className="font-medium">{dep.department_name}</p>
+      <p className="font-medium sm:flex sm:h-9 sm:items-center">{dep.department_name}</p>
       <div className="grid gap-1"><Label className="text-xs">{t("support.pipe_email")}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="support@example.com" /></div>
       <div className="grid gap-1"><Label className="text-xs">{t("support.sla_minutes")}</Label><Input type="number" min={1} value={mins} onChange={(e) => setMins(e.target.value)} /></div>
-      <Button type="submit" size="sm" variant="outline" disabled={save.isPending}>{t("common.save")}</Button>
+      <Button type="submit" variant="outline" disabled={save.isPending}>{t("common.save")}</Button>
       {error && <div className="sm:col-span-4"><FormError message={error} /></div>}
     </form>
   );

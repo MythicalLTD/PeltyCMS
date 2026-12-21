@@ -37,6 +37,14 @@ describe("palette matching", () => {
     expect(matchPages(pages, "billing tax").map((p) => p.title)).toEqual(["Tax"]);
     expect(matchPages(pages, "bill").map((p) => p.title)).toEqual(["Billing tools", "Tax"]);
   });
+  it("finds pages by keywords and with a typo", () => {
+    const pages = [{ title: "System health", group: "System", hint: "Checks", keywords: "updates version" }, { title: "Invoices", group: "Billing", hint: "" }];
+    expect(matchPages(pages, "updates").map((p) => p.title)).toEqual(["System health"]);
+    expect(matchPages(pages, "updtes").map((p) => p.title)).toEqual(["System health"]);
+    expect(matchPages(pages, "invocies").map((p) => p.title)).toEqual(["Invoices"]);
+    expect(matchPages(pages, "upd").map((p) => p.title)).toEqual(["System health"]);
+    expect(matchPages(pages, "zzzz")).toEqual([]);
+  });
   it("finds actions by synonym, every word required", () => {
     const actions = [{ label: "Add client", words: "new add" }, { label: "New invoice", words: "new add" }];
     expect(matchActions(actions, "new client").map((a) => a.label)).toEqual(["Add client"]);

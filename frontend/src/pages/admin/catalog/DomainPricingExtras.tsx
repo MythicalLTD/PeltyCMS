@@ -185,7 +185,7 @@ export function TldFieldsCard() {
                 <SelectContent>{(["text", "select", "checkbox"] as const).map((k) => <SelectItem key={k} value={k}>{t(`domains.field_kind_${k}`)}</SelectItem>)}</SelectContent>
               </Select></div>
             <div className="grid gap-1"><Label htmlFor={`tf-o-${i}`}>{t("domains.field_options")}</Label><Input id={`tf-o-${i}`} disabled={r.kind !== "select"} value={r.options.join(", ")} onChange={(e) => set(i, { options: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} /></div>
-            <div className="flex items-center gap-2 pb-2"><Switch id={`tf-r-${i}`} checked={r.required} onCheckedChange={(v) => set(i, { required: v })} /><Label htmlFor={`tf-r-${i}`}>{t("domains.field_required")}</Label></div>
+            <div className="flex h-9 items-center gap-2"><Switch id={`tf-r-${i}`} checked={r.required} onCheckedChange={(v) => set(i, { required: v })} /><Label htmlFor={`tf-r-${i}`}>{t("domains.field_required")}</Label></div>
             <Button variant="ghost" size="icon" aria-label={t("common.delete")} onClick={() => setRows(rows.filter((_, j) => j !== i))}><TrashIcon aria-hidden /></Button>
           </div>
         ))}

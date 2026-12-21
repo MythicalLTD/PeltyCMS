@@ -61,9 +61,10 @@ export function ClientGroupRulesCard({ groups }: { groups: Group[] }) {
               <SelectContent>{(q.data?.kinds ?? []).map((k) => <SelectItem key={k} value={k}>{tCode(`group_rules.kind_${k}`)}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <Field id="rule-value" label={t("group_rules.value")} hint={tCode(`group_rules.value_hint_${kind}`)} value={value} onChange={(e) => setValue(e.target.value)} />
+          <Field id="rule-value" label={t("group_rules.value")} aria-describedby="rule-value-hint" value={value} onChange={(e) => setValue(e.target.value)} />
           <Field id="rule-priority" type="number" min={0} max={10000} label={t("group_rules.priority")} value={priority} onChange={(e) => setPriority(e.target.value)} />
-          <Button type="submit" disabled={add.isPending || !groupId || !value.trim()}>{t("group_rules.add")}</Button>
+          <Button type="submit" className="sm:col-span-2 lg:col-span-1" disabled={add.isPending || !groupId || !value.trim()}>{t("group_rules.add")}</Button>
+          <p id="rule-value-hint" className="text-sm text-muted-foreground sm:col-span-2 lg:col-span-5">{tCode(`group_rules.value_hint_${kind}`)}</p>
         </form>
       </CardContent>
       <ResponsiveTable<Rule>

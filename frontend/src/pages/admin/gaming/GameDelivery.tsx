@@ -179,7 +179,7 @@ function Commands() {
                     <div className="flex items-center gap-2"><Label htmlFor={`gd-delay-${i}`}>{t("game.delivery.delay")}</Label><Input id={`gd-delay-${i}`} className="w-24" inputMode="numeric" value={String(r.delay_secs)} onChange={(e) => patch(i, { delay_secs: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></div>
                   </div>
                 </div>
-                <Button variant="ghost" size="sm" className="self-start" aria-label={t("common.delete")} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><TrashIcon aria-hidden /></Button>
+                <Button variant="ghost" size="icon" className="self-start md:mt-5.5" aria-label={t("common.delete")} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><TrashIcon aria-hidden /></Button>
               </div>
             );
           })}

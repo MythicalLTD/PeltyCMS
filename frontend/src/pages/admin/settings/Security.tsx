@@ -159,8 +159,9 @@ function IpRulesCard() {
             </Select>
           </div>
           <Field id="reason" label={t("security.reason")} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <Field id="hours" type="number" min={1} label={t("security.hours")} hint={t("security.hours_hint")} value={hours} onChange={(e) => setHours(e.target.value)} />
-          <Button type="submit" disabled={add.isPending || !cidr.trim()}>{t("security.add_rule")}</Button>
+          <Field id="hours" type="number" min={1} label={t("security.hours")} aria-describedby="hours-hint" value={hours} onChange={(e) => setHours(e.target.value)} />
+          <Button type="submit" className="sm:col-span-2 lg:col-span-1" disabled={add.isPending || !cidr.trim()}>{t("security.add_rule")}</Button>
+          <p id="hours-hint" className="text-sm text-muted-foreground sm:col-span-2 lg:col-span-5">{t("security.hours_hint")}</p>
         </form>
       </CardContent>
     </Card>

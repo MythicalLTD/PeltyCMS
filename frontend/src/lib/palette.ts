@@ -29,17 +29,50 @@ export function clearRecents(scope: NavScope, store: Pick<Storage, "removeItem">
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const words = (q: string) => fold(q).split(/\s+/).filter(Boolean);
 
-/** Diacritic-insensitive page match on title, category and description. Words may be spread over all three. */
-export function matchPages<T extends { title: string; group: string; hint: string }>(pages: T[], q: string, limit = 8): T[] {
+/** Edit distance with adjacent swaps, giving up past `max`. */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2: number[] = [];
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j]!, prev2[j - 2]! + 1);
+    }
+    prev2 = prev;
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** A typed word is close to the start of a word on the page: one typo from four letters, two from eight. */
+const nearWord = (typed: string, word: string) => {
+  if (typed.length < 4) return false;
+  const max = typed.length >= 8 ? 2 : 1;
+  for (let k = -max; k <= max; k++) {
+    const len = typed.length + k;
+    if (len < 3 || len > word.length) continue;
+    if (editDistance(typed, word.slice(0, len), max) <= max) return true;
+  }
+  return false;
+};
+
+/** Diacritic-insensitive page match on title, category, description and keywords. Words may be spread over all of them, and may have a typo. */
+export function matchPages<T extends { title: string; group: string; hint: string; keywords?: string }>(pages: T[], q: string, limit = 8): T[] {
   const n = fold(q.trim());
   if (!n) return [];
+  const typed = words(q);
   const score = (p: T) => {
-    const [title, group, hint] = [fold(p.title), fold(p.group), fold(p.hint)];
+    const [title, group, hint, extra] = [fold(p.title), fold(p.group), fold(p.hint), fold(p.keywords ?? "")];
     if (title.startsWith(n)) return 0;
     if (title.includes(n)) return 1;
     if (group.includes(n)) return 2;
-    if (hint.includes(n)) return 3;
-    return words(q).every((w) => `${title} ${group} ${hint}`.includes(w)) ? 4 : 9;
+    if (hint.includes(n) || extra.includes(n)) return 3;
+    const all = `${title} ${group} ${hint} ${extra}`;
+    if (typed.every((w) => all.includes(w))) return 4;
+    const list = all.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    return typed.every((w) => all.includes(w) || list.some((x) => nearWord(w, x))) ? 5 : 9;
   };
   return pages.map((p) => [score(p), p] as const).filter(([s]) => s < 9).toSorted((a, b) => a[0] - b[0]).slice(0, limit).map(([, p]) => p);
 }

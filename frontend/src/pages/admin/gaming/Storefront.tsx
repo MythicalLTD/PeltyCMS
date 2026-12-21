@@ -213,7 +213,7 @@ function WidgetFields({ w, i, onChange, products }: { w: WidgetConfig; i: number
         <div className="flex flex-wrap items-end gap-3">
           <SelectField id={id("period")} label={t("storefront.period")} value={w.period} onChange={(v) => onChange({ ...w, period: v })}
             options={PERIODS.map((p) => ({ value: p, label: t(`storefront.period.${p}` as TranslationKey) }))} />
-          <div className="flex items-center gap-2"><Switch id={id("amt")} checked={w.show_amount} onCheckedChange={(v) => onChange({ ...w, show_amount: v })} /><Label htmlFor={id("amt")}>{t("community.show_amounts")}</Label></div>
+          <div className="flex h-9 items-center gap-2"><Switch id={id("amt")} checked={w.show_amount} onCheckedChange={(v) => onChange({ ...w, show_amount: v })} /><Label htmlFor={id("amt")}>{t("community.show_amounts")}</Label></div>
         </div>
       );
     case "recent_payments":

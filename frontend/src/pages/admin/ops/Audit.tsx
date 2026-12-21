@@ -80,8 +80,8 @@ export function AdminAuditPage() {
               <Input placeholder={t("admin.audit.filter_target")} aria-label={t("admin.audit.filter_target")} value={f.target} onChange={(e) => set("target", e.target.value)} className="w-56 font-mono text-xs" />
               <label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={f.system} onCheckedChange={(v) => set("system", v === true)} />{t("admin.audit.system_only")}</label>
               <div className="ml-auto flex gap-2">
-                {active && <Button type="button" variant="ghost" size="sm" onClick={() => setF(EMPTY_FILTERS)}><FunnelXIcon aria-hidden />{t("admin.audit.clear")}</Button>}
-                <Button asChild variant="outline" size="sm"><a href={`/api/v1/admin/audit-logs/export.csv${qs ? `?${qs}` : ""}`} download><DownloadSimpleIcon aria-hidden />{t("admin.audit.export")}</a></Button>
+                {active && <Button type="button" variant="ghost" onClick={() => setF(EMPTY_FILTERS)}><FunnelXIcon aria-hidden />{t("admin.audit.clear")}</Button>}
+                <Button asChild variant="outline"><a href={`/api/v1/admin/audit-logs/export.csv${qs ? `?${qs}` : ""}`} download><DownloadSimpleIcon aria-hidden />{t("admin.audit.export")}</a></Button>
               </div>
             </div>
           </div>
