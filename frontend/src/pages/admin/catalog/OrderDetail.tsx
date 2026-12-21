@@ -22,7 +22,10 @@ import { CustomerPicker } from "@/components/admin/CustomerPicker";
 import { StatusBadge } from "@/components/StatusBadge";
 import { PluginSlot } from "@/components/plugin-ui/PluginSlot";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { useCrumb } from "@/lib/crumb";
@@ -158,6 +161,8 @@ export function ManualOrderDialog() {
   const [lines, setLines] = useState<Line[]>([]);
   const [coupon, setCoupon] = useState("");
   const [approve, setApprove] = useState(false);
+  const createProduct = useCreateDialog("product");
+  const createCurrency = useCreateDialog("currency");
   const [error, setError] = useState<string | null>(null);
   const { data: catalog } = useQuery({ queryKey: ["catalog"], queryFn: () => api<{ products: CatalogProduct[] }>("/catalog"), enabled: open });
   const { data: cur } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies"), enabled: open });
@@ -165,12 +170,15 @@ export function ManualOrderDialog() {
   const products = (catalog?.products ?? []).filter((p) => p.prices.some((x) => x.currency === ccy));
   const place = useMutation({
     mutationFn: () => api<{ order: { id: string } }>("/admin/orders", { method: "POST", body: { customer_id: customer, currency: ccy, items: lines.map((l) => ({ ...l, config: {} })), coupon: coupon.trim() || null, approve } }),
-    onSuccess: (r) => { setOpen(false); nav(`/admin/orders/${r.order.id}`); },
+    onSuccess: (r) => { draft.clear(); setOpen(false); nav(`/admin/orders/${r.order.id}`); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
+  });
+  const draft = useDialogDraft("order:new", open, { customer, currency, lines, coupon, approve }, (v) => {
+    setCustomer(v.customer); setCurrency(v.currency); setLines(v.lines); setCoupon(v.coupon); setApprove(v.approve);
   });
   const setLine = (i: number, l: Line) => setLines((x) => x.map((y, j) => (j === i ? l : y)));
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setError(null); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setError(null); if (o) { setCustomer(""); setCurrency(""); setLines([]); setCoupon(""); setApprove(false); } }}>
       <DialogTrigger asChild><Button size="sm"><PlusIcon aria-hidden />{t("admin_orders.new")}</Button></DialogTrigger>
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader><DialogTitle>{t("admin_orders.new")}</DialogTitle></DialogHeader>
@@ -180,15 +188,15 @@ export function ManualOrderDialog() {
           <div className="grid gap-2"><Label>{t("billing.currency")}</Label>
             <Select value={ccy} onValueChange={(c) => { setCurrency(c); setLines([]); }}>
               <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
-              <SelectContent>{(cur?.items ?? []).map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}</SelectContent>
+              <SelectContent create={createCurrency}>{(cur?.items ?? []).map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}</SelectContent>
             </Select></div>
           {lines.map((l, i) => {
             const p = products.find((x) => x.id === l.product_id);
             return (
               <div key={i} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_10rem_auto]">
                 <Select value={l.product_id} onValueChange={(v) => setLine(i, { product_id: v, cycle: products.find((x) => x.id === v)?.prices.find((x) => x.currency === ccy)?.cycle ?? "" })}>
-                  <SelectTrigger className="w-full" aria-label={t("billing.product")}><SelectValue /></SelectTrigger>
-                  <SelectContent>{products.map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+                  <SelectTrigger className="w-full" aria-label={t("billing.product")}><SelectValue placeholder={t("billing.product")} /></SelectTrigger>
+                  <SelectContent create={createProduct}>{products.map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
                 </Select>
                 <Select value={l.cycle} onValueChange={(v) => setLine(i, { ...l, cycle: v })}>
                   <SelectTrigger className="w-full" aria-label={t("billing.cycle")}><SelectValue /></SelectTrigger>
@@ -198,11 +206,11 @@ export function ManualOrderDialog() {
               </div>
             );
           })}
-          <Button variant="outline" size="sm" className="justify-self-start" disabled={products.length === 0} onClick={() => { const p = products[0]; if (!p) return; setLines((x) => [...x, { product_id: p.id, cycle: p.prices.find((y) => y.currency === ccy)?.cycle ?? "" }]); }}><PlusIcon aria-hidden />{t("admin_orders.add_line")}</Button>
+          <Button variant="outline" size="sm" className="justify-self-start" disabled={!ccy} onClick={() => { const p = products[0]; setLines((x) => [...x, { product_id: p?.id ?? "", cycle: p?.prices.find((y) => y.currency === ccy)?.cycle ?? "" }]); }}><PlusIcon aria-hidden />{t("admin_orders.add_line")}</Button>
           <div className="grid gap-2"><Label htmlFor="mo-coupon">{t("order.promo")}</Label><Input id="mo-coupon" className="font-mono uppercase" value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} /></div>
           <div className="flex min-h-11 items-center justify-between gap-3 rounded-md border px-3"><Label htmlFor="mo-approve">{t("admin_orders.approve_now")}</Label><Switch id="mo-approve" checked={approve} onCheckedChange={setApprove} /></div>
         </div>
-        <DialogFooter><Button disabled={!customer || lines.length === 0 || place.isPending} onClick={() => place.mutate()}>{t("admin_orders.create")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={draft} /><Button disabled={!customer || lines.length === 0 || lines.some((l) => !l.product_id || !l.cycle) || place.isPending} onClick={() => place.mutate()}>{t("admin_orders.create")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

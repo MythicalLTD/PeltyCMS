@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Field, FormError } from "@/components/Field";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney, type Invoice, type InvoiceDetail } from "@/lib/billing/billing";
 import { checkDebitLines, debitNet, docTitleKey, ublUrl, type DebitLine } from "@/lib/billing/einvoice";
@@ -31,14 +33,15 @@ export function DebitNoteDialog({ invoice, trigger }: { invoice: Invoice; trigge
   const [lines, setLines] = useState<DebitLine[]>([blank()]);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const draft = useDialogDraft(`debit-note:${invoice.id}`, open, { lines, reason }, (v) => { setLines(v.lines); setReason(v.reason); });
   const save = useMutation({
     mutationFn: () => api<Invoice>(`/admin/invoices/${invoice.id}/debit-note`, { method: "POST", body: { lines: lines.map((l) => ({ ...l, description: l.description.trim(), quantity: l.quantity.trim(), unit_price: l.unit_price.trim() })), reason } }),
-    onSuccess: (dn) => { setOpen(false); setLines([blank()]); setReason(""); setError(null); toast.success(t("debit.created", { number: dn.number ?? "" })); void qc.invalidateQueries({ queryKey: ["admin"] }); },
+    onSuccess: (dn) => { draft.clear(); setOpen(false); setLines([blank()]); setReason(""); setError(null); toast.success(t("debit.created", { number: dn.number ?? "" })); void qc.invalidateQueries({ queryKey: ["admin"] }); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const set = (i: number, k: keyof DebitLine, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setLines([blank()]); setReason(""); setError(null); } }}>
       <DialogTrigger asChild>{trigger ?? <Button size="sm" variant="outline"><ReceiptIcon aria-hidden />{t("debit.issue")}</Button>}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{t("debit.issue")}</DialogTitle></DialogHeader>
@@ -57,7 +60,7 @@ export function DebitNoteDialog({ invoice, trigger }: { invoice: Invoice; trigge
           <Field id="dn-reason" label={t("debit.reason")} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
           <p className="text-sm text-muted-foreground">{t("debit.net_estimate")}: <span className="tabular-nums text-foreground">{formatMoney(debitNet(lines), invoice.currency, lang)}</span></p>
         </form>
-        <DialogFooter><Button type="submit" form="debit-form" disabled={save.isPending}>{t("debit.issue")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="debit-form" disabled={save.isPending}>{t("debit.issue")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

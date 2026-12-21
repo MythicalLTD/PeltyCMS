@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserPlusIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Field, FormError } from "@/components/Field";
 import { SelectField } from "@/components/SelectField";
+import type { CreateDialogProps } from "@/components/ui/create";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -13,21 +14,24 @@ import { useI18n } from "@/lib/i18n";
 import type { Role } from "@/pages/admin/settings/Staff";
 
 /** Add a staff member: invite a new account by email, set its password, or promote an existing account. */
-export function AddStaffDialog({ roles }: { roles: Role[] }) {
+export function AddStaffDialog({ roles: given, creating }: { roles?: Role[]; creating?: CreateDialogProps }) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const [open, setOpen] = useState(!!creating);
+  const [email, setEmail] = useState(creating?.name.includes("@") ? creating.name : "");
+  const [name, setName] = useState(creating && !creating.name.includes("@") ? creating.name : "");
   const [login, setLogin] = useState<"invite" | "password">("invite");
   const [password, setPassword] = useState("");
   const [sel, setSel] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const loaded = useQuery({ queryKey: ["admin", "roles"], queryFn: () => api<{ items: Role[]; permissions: string[] }>("/admin/roles"), enabled: !given });
+  const roles = given ?? loaded.data?.items ?? [];
   const staffRoles = roles.filter((r) => r.name !== "customer");
   const m = useMutation({
     mutationFn: () => api<{ id: string; invited: boolean }>("/admin/staff", { method: "POST", body: { email: email.trim(), display_name: name.trim() || undefined, roles: sel, login, password: login === "password" ? password : undefined } }),
     onSuccess: (r) => {
       toast.success(t(r.invited ? "staff.invited" : "staff.added"));
+      if (creating) return creating.onCreated(r.id, r);
       void qc.invalidateQueries({ queryKey: ["admin", "staff"] });
       void qc.invalidateQueries({ queryKey: ["admin", "roles"] });
       setOpen(false);
@@ -35,8 +39,8 @@ export function AddStaffDialog({ roles }: { roles: Role[] }) {
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setEmail(""); setName(""); setLogin("invite"); setPassword(""); setSel([]); setError(null); } }}>
-      <DialogTrigger asChild><Button><UserPlusIcon aria-hidden />{t("staff.add")}</Button></DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); if (o) { setEmail(""); setName(""); setLogin("invite"); setPassword(""); setSel([]); setError(null); } }}>
+      {!creating && <DialogTrigger asChild><Button><UserPlusIcon aria-hidden />{t("staff.add")}</Button></DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
           <DialogHeader><DialogTitle>{t("staff.add")}</DialogTitle><DialogDescription>{t("staff.add_help")}</DialogDescription></DialogHeader>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FileTextIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,8 @@ import { CustomerPicker } from "@/components/admin/CustomerPicker";
 import { DataTable } from "@/components/DataTable";
 import { FormError } from "@/components/Field";
 import { QuoteBody, QuoteStatus } from "@/pages/client/billing/Quotes";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
 import type { Quote, QuoteItem } from "@/lib/p2";
@@ -32,14 +35,18 @@ function NewQuote({ onDone }: { onDone: () => void }) {
   const [valid, setValid] = useState(inDays(30));
   const [items, setItems] = useState<QuoteItem[]>([line()]);
   const [error, setError] = useState<string | null>(null);
+  const draft = useDialogDraft("quote:new", open, { customer, currency, subject, notes, valid, items }, (v) => {
+    setCustomer(v.customer); setCurrency(v.currency); setSubject(v.subject); setNotes(v.notes); setValid(v.valid); setItems(v.items);
+  });
+  const reset = () => { setCustomer(""); setCurrency("EUR"); setSubject(""); setNotes(""); setValid(inDays(30)); setItems([line()]); setError(null); };
   const save = useMutation({
     mutationFn: () => api("/admin/quotes", { method: "POST", body: { customer_id: customer, currency, subject, notes, valid_until: valid, items } }),
-    onSuccess: () => { setOpen(false); setItems([line()]); setSubject(""); setNotes(""); onDone(); },
+    onSuccess: () => { draft.clear(); setOpen(false); onDone(); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const setItem = (i: number, k: keyof QuoteItem, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) reset(); }}>
       <DialogTrigger asChild><Button size="sm"><PlusIcon aria-hidden />{t("quotes.new")}</Button></DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{t("quotes.new")}</DialogTitle></DialogHeader>
@@ -66,18 +73,19 @@ function NewQuote({ onDone }: { onDone: () => void }) {
             <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setItems((xs) => [...xs, line()])}><PlusIcon aria-hidden />{t("quotes.add_line")}</Button>
           </div>
           <div className="grid gap-2"><Label htmlFor="q-notes">{t("quotes.notes")}</Label><Textarea id="q-notes" value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
-          <DialogFooter><Button type="submit" disabled={save.isPending || !customer}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending || !customer}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-function ViewQuote({ q }: { q: Quote }) {
+/** With `onClose` it starts open and has no button. */
+function ViewQuote({ q, onClose }: { q: Quote; onClose?: () => void }) {
   const { t } = useI18n();
   return (
-    <Dialog>
-      <DialogTrigger asChild><Button size="sm" variant="outline">{t("common.open")}</Button></DialogTrigger>
+    <Dialog {...(onClose && { open: true, onOpenChange: onClose })}>
+      {!onClose && <DialogTrigger asChild><Button size="sm" variant="outline">{t("common.open")}</Button></DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle className="flex items-center gap-2">{q.number} <QuoteStatus status={q.status} /></DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">{q.customer_email} · {q.subject}</p>
@@ -92,12 +100,17 @@ export function AdminQuotesPage() {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "quotes"] });
+  // `?view=<id>` opens one quote, whichever page of the list it is on: global search links here.
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view");
+  const viewed = useQuery({ queryKey: ["admin", "quotes", "one", view], queryFn: () => api<Quote>(`/admin/quotes/${encodeURIComponent(view ?? "")}`), enabled: !!view });
   const onError = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const send = useMutation({ mutationFn: (id: string) => api(`/admin/quotes/${id}/send`, { method: "POST" }), onSuccess: refresh, onError });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/quotes/${id}`, { method: "DELETE" }), onSuccess: refresh, onError });
   return (
     <div className="flex flex-col gap-3">
       <FormError message={error} />
+      {view && viewed.data && <ViewQuote q={viewed.data} onClose={() => setParams({}, { replace: true })} />}
       <DataTable<Quote> title={t("quotes.title")} path="/admin/quotes" queryKey={["admin", "quotes"]} toolbar={<NewQuote onDone={refresh} />} emptyIcon={FileTextIcon} emptyTitle={t("quotes.empty")}
         columns={[
           { header: t("billing.number"), primary: true, cell: (q) => <span className="font-medium">{q.number}</span> },

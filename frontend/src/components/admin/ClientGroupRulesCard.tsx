@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { useI18n } from "@/lib/i18n";
 
 interface Rule { id: string; group_id: string; priority: number; kind: string; value: string; enabled: boolean }
@@ -21,6 +22,7 @@ export function ClientGroupRulesCard({ groups }: { groups: Group[] }) {
   const qc = useQueryClient();
   const onErr = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const q = useQuery({ queryKey: ["admin", "client-group-rules"], queryFn: () => api<{ items: Rule[]; kinds: string[] }>("/admin/client-group-rules") });
+  const createGroup = useQuickCreate("clientGroup");
   const [groupId, setGroupId] = useState("");
   const [kind, setKind] = useState("email_domain");
   const [value, setValue] = useState("");
@@ -49,7 +51,7 @@ export function ClientGroupRulesCard({ groups }: { groups: Group[] }) {
             <Label>{t("group_rules.group")}</Label>
             <Select value={groupId} onValueChange={setGroupId}>
               <SelectTrigger className="w-full"><SelectValue placeholder="-" /></SelectTrigger>
-              <SelectContent>{groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
+              <SelectContent create={createGroup}>{groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="flex flex-col gap-2">

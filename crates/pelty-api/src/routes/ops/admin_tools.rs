@@ -46,20 +46,27 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Deserialize, utoipa::IntoParams)]
 pub struct SearchQ {
+    #[serde(default)]
     pub q: String,
+    /// Search only this record type. `q` may then be empty to list its newest records.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
 }
 
-/// Global search across clients, invoices, services, tickets, domains, orders.
+/// Global search over every record type the staff member may read.
 #[utoipa::path(get, path = "/api/v1/admin/search", params(SearchQ), responses((status = 200), (status = 403), (status = 422)))]
 pub async fn search(
     State(s): State<AppState>,
-    RequirePermission(_u, _): RequirePermission<perms::CustomersManage>,
+    RequirePermission(u, _): RequirePermission<perms::AdminAccess>,
     Query(q): Query<SearchQ>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(at::search(&s.pool, &q.q, 6).await?))
+    let can = |p: &str| u.permits(p, &axum::http::Method::GET);
+    Ok(Json(
+        at::search(&s.pool, &q.q, q.kind.as_deref(), can).await?,
+    ))
 }
 
-/// Client-area search over the caller's own invoices, services, tickets, domains, plus public KB.
+/// Client-area search over the caller's own records, plus public KB.
 #[utoipa::path(get, path = "/api/v1/client/search", params(SearchQ), responses((status = 200), (status = 401), (status = 422)))]
 pub async fn client_search(
     State(s): State<AppState>,
@@ -67,7 +74,9 @@ pub async fn client_search(
     Query(q): Query<SearchQ>,
 ) -> ApiResult<Json<Value>> {
     let cid = crate::routes::customers::customer_of(&s, &u).await?;
-    Ok(Json(at::client_search(&s.pool, cid, &q.q, 6).await?))
+    Ok(Json(
+        at::client_search(&s.pool, cid, &q.q, q.kind.as_deref()).await?,
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/system-health", responses((status = 200), (status = 403)))]

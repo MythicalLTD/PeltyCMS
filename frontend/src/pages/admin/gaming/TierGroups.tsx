@@ -15,7 +15,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { useI18n } from "@/lib/i18n";
 import { CREDIT_MODES, MAX_TIERS, moveTier, tierBody, tierDraft, tierValid, type TierDraft, type TierGroup } from "@/lib/tiers";
 import { useCatalog } from "@/pages/store/Store";
@@ -27,13 +30,15 @@ export function AdminTierGroupsPage() {
   const q = useQuery({ queryKey: ["admin", "tier-groups"], queryFn: () => api<{ items: TierGroup[] }>("/admin/tier-groups") });
   const catalog = useCatalog();
   const [edit, setEdit] = useState<{ id: string | null; d: TierDraft } | null>(null);
+  const draft = useDialogDraft(`tier-group:${edit?.id ?? "new"}`, !!edit, edit, setEdit);
+  const createProduct = useCreateDialog("product");
   const [add, setAdd] = useState("");
   const [del, setDel] = useState<TierGroup | null>(null);
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin", "tier-groups"] }); void qc.invalidateQueries({ queryKey: ["public", "tier-upgrades"] }); };
   const save = useMutation({
     mutationFn: ({ id, d }: { id: string | null; d: TierDraft }) => api<TierGroup>(id ? `/admin/tier-groups/${id}` : "/admin/tier-groups", { method: id ? "PUT" : "POST", body: tierBody(d) }),
-    onSuccess: () => { setEdit(null); refresh(); toast.success(t("market.saved")); },
+    onSuccess: () => { draft.clear(); setEdit(null); refresh(); toast.success(t("market.saved")); },
     onError: fail,
   });
   const remove = useMutation({ mutationFn: (id: string) => api(`/admin/tier-groups/${id}`, { method: "DELETE" }), onSuccess: refresh, onError: fail });
@@ -99,9 +104,9 @@ export function AdminTierGroupsPage() {
                     </li>
                   ))}
                 </ol>
-                {edit.d.product_ids.length < MAX_TIERS && addable.length > 0 && (
+                {edit.d.product_ids.length < MAX_TIERS && (addable.length > 0 || createProduct) && (
                   <div className="flex gap-2">
-                    <div className="flex-1"><SelectField id="tg-add" label={t("tiers.add_tier")} value={add} onChange={setAdd} options={addable.map((p) => ({ value: p.id, label: p.name }))} /></div>
+                    <div className="flex-1"><SelectField id="tg-add" label={t("tiers.add_tier")} value={add} onChange={setAdd} options={addable.map((p) => ({ value: p.id, label: p.name }))} create={createProduct} /></div>
                     <Button type="button" variant="outline" className="self-end" disabled={!add} onClick={() => { set({ product_ids: [...edit.d.product_ids, add] }); setAdd(""); }}><PlusIcon aria-hidden />{t("common.add")}</Button>
                   </div>
                 )}
@@ -115,7 +120,7 @@ export function AdminTierGroupsPage() {
               {!tierValid(edit.d) && <p role="alert" className="text-sm text-destructive">{t("error.tier_group_invalid")}</p>}
             </form>
           )}
-          <DialogFooter><Button type="submit" form="tier-form" disabled={!edit || !tierValid(edit.d) || save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="tier-form" disabled={!edit || !tierValid(edit.d) || save.isPending}>{t("common.save")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <AlertDialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>

@@ -16,6 +16,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -108,10 +110,11 @@ function IssueDialog({ issue, onDone }: { issue?: NetworkIssue; onDone: () => vo
   const [open, setOpen] = useState(false);
   const init = () => ({ title: issue?.title ?? "", description: issue?.description ?? "", component: issue?.component ?? "", kind: issue?.kind ?? "outage", priority: issue?.priority ?? "medium", status: issue?.status ?? "investigating", starts_at: toLocalInput(issue?.starts_at ?? null), ends_at: toLocalInput(issue?.ends_at ?? null) });
   const [f, setF] = useState(init);
+  const draft = useDialogDraft(`incident:${issue?.id ?? "new"}`, open, f, setF);
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: () => api(issue ? `/admin/network-issues/${issue.id}` : "/admin/network-issues", { method: issue ? "PUT" : "POST", body: { ...f, starts_at: fromLocalInput(f.starts_at), ends_at: fromLocalInput(f.ends_at) } }),
-    onSuccess: () => { setOpen(false); setError(null); onDone(); },
+    onSuccess: () => { draft.clear(); setOpen(false); setError(null); onDone(); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
@@ -133,7 +136,7 @@ function IssueDialog({ issue, onDone }: { issue?: NetworkIssue; onDone: () => vo
             <div className="grid gap-2"><Label htmlFor="ni-end">{t("netstatus.ends_at")}</Label><Input id="ni-end" type="datetime-local" value={f.ends_at} onChange={(e) => setF({ ...f, ends_at: e.target.value })} /></div>
           </div>
           <div className="grid gap-2"><Label htmlFor="ni-desc">{t("billing.description")}</Label><Textarea id="ni-desc" rows={4} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

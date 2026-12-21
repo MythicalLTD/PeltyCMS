@@ -45,7 +45,7 @@ export function ClientAccountActions({ customerId, closed }: { customerId: strin
         <DialogTrigger asChild><Button size="sm" variant="outline"><ArrowsMergeIcon />{t("client_actions.merge")}</Button></DialogTrigger>
         <DialogContent>
           <DialogHeader><DialogTitle>{t("client_actions.merge")}</DialogTitle><DialogDescription>{t("client_actions.merge_hint")}</DialogDescription></DialogHeader>
-          <CustomerPicker value={into} onChange={setInto} />
+          <CustomerPicker existingOnly value={into} onChange={setInto} />
           <DialogFooter><Button variant="destructive" disabled={!into || into === customerId || busy} onClick={() => void merge()}>{t("client_actions.merge_confirm")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

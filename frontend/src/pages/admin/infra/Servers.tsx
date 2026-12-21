@@ -14,6 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ListPage } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
+import type { SelectCreate } from "@/components/ui/create";
+import { reloadFirst } from "@/lib/admin/createDialog";
 import { formatDate } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
 import { ConfirmAction } from "@/components/ConfirmAction";
@@ -82,12 +87,13 @@ function errText(e: unknown, t: (k: "error.internal") => string, tCode: (c: stri
   return t("error.internal");
 }
 
-function ServerDialog({ initial, onDone, trigger }: { initial?: Server; onDone: () => void; trigger: React.ReactNode }) {
+/** Without a `trigger` it is open from the start, for adding a server of one module from another dialog. */
+function ServerDialog({ initial, module: fixedModule = "", onDone, onClose, trigger }: { initial?: Server; module?: string; onDone: (s: Server) => void | Promise<void>; onClose?: () => void; trigger?: React.ReactNode }) {
   const { t, tCode } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!trigger);
   const { data: mods } = useModules(open);
   const [name, setName] = useState("");
-  const [module, setModule] = useState("");
+  const [module, setModule] = useState(fixedModule);
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [enabled, setEnabled] = useState(true);
@@ -100,17 +106,21 @@ function ServerDialog({ initial, onDone, trigger }: { initial?: Server; onDone: 
     setEnabled(initial?.enabled ?? true); setMax(initial?.max_services ? String(initial.max_services) : ""); setError(null);
     setCfg(Object.fromEntries(Object.entries(initial?.config ?? {}).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)])));
   };
+  // The API key and module config stay out of the draft: both can hold credentials.
+  const draft = useDialogDraft(`server:${initial?.id ?? `new${fixedModule}`}`, open, { name, module, baseUrl, enabled, max }, (v) => {
+    setName(v.name); setModule(v.module); setBaseUrl(v.baseUrl); setEnabled(v.enabled); setMax(v.max);
+  });
   const save = useMutation({
     mutationFn: () => {
       const body = { name, module, base_url: baseUrl, api_key: apiKey || undefined, enabled, max_services: max ? Number(max) : null, config: toConfig(fields, cfg) };
-      return api(initial ? `/admin/servers/${initial.id}` : "/admin/servers", { method: initial ? "PUT" : "POST", body });
+      return api<Server>(initial ? `/admin/servers/${initial.id}` : "/admin/servers", { method: initial ? "PUT" : "POST", body });
     },
-    onSuccess: () => { setOpen(false); onDone(); },
+    onSuccess: (s) => { draft.clear(); setOpen(false); void onDone(s); },
     onError: (e) => setError(errText(e, t, tCode)),
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) reset(); }}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) reset(); else onClose?.(); }}>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{initial ? t("servers.edit") : t("servers.new")}</DialogTitle></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -134,7 +144,7 @@ function ServerDialog({ initial, onDone, trigger }: { initial?: Server; onDone: 
             <Label htmlFor="sv-en">{t("servers.enabled")}</Label>
             <Switch id="sv-en" checked={enabled} onCheckedChange={setEnabled} />
           </div>
-          <DialogFooter><Button type="submit" disabled={save.isPending || !module}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending || !module}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -196,6 +206,12 @@ export function ProductModuleDialog({ productId, productName, onDone }: { produc
   const [server, setServer] = useState("");
   const [group, setGroup] = useState("");
   const { data: groups } = useServerGroups(open);
+  const qc = useQueryClient();
+  const createGroup = useQuickCreate("serverGroup");
+  const createServer: SelectCreate = {
+    label: t("servers.new"),
+    dialog: (p) => <ServerDialog module={module} onClose={p.onClose} onDone={(s) => { setModule(s.module); return reloadFirst(qc, [["admin", "servers"]], p).onCreated(s.id); }} />,
+  };
   const [cfg, setCfg] = useState<Values>({});
   const [error, setError] = useState<string | null>(null);
   const fields = mods?.items.find((m) => m.id === module)?.product_fields ?? [];
@@ -236,7 +252,7 @@ export function ProductModuleDialog({ productId, productName, onDone }: { produc
             <div className="grid gap-2"><Label>{t("provisioning.server")}</Label>
               <Select value={server || "none"} onValueChange={(v) => setServer(v === "none" ? "" : v)} disabled={!module}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent create={createServer}>
                   <SelectItem value="none">{t("provisioning.no_server")}</SelectItem>
                   {usable.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
                 </SelectContent>
@@ -244,7 +260,7 @@ export function ProductModuleDialog({ productId, productName, onDone }: { produc
             <div className="grid gap-2 sm:col-span-2"><Label>{t("server_groups.product_label")}</Label>
               <Select value={group || "none"} onValueChange={(v) => setGroup(v === "none" ? "" : v)} disabled={!module}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent create={createGroup}>
                   <SelectItem value="none">{t("server_groups.none")}</SelectItem>
                   {(groups?.items ?? []).map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
                 </SelectContent>

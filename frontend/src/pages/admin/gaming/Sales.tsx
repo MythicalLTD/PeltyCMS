@@ -16,6 +16,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { fromLocalInput, toLocalInput, type Sale } from "@/lib/sales";
@@ -51,6 +53,7 @@ export function AdminSalesPage() {
   const q = useQuery({ queryKey: ["admin", "sales"], queryFn: () => api<{ items: Sale[] }>("/admin/sales") });
   const catalog = useCatalog();
   const [edit, setEdit] = useState<{ id: string | null; f: Form } | null>(null);
+  const draft = useDialogDraft(`sale:${edit?.id ?? "new"}`, !!edit, edit, setEdit);
   const [del, setDel] = useState<Sale | null>(null);
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin", "sales"] }); void qc.invalidateQueries({ queryKey: ["public", "sales"] }); };
@@ -59,7 +62,7 @@ export function AdminSalesPage() {
       method: id ? "PUT" : "POST",
       body: { name: f.name.trim(), percent: f.percent, product_ids: f.product_ids, group_ids: f.group_ids, starts_at: fromLocalInput(f.starts), ends_at: fromLocalInput(f.ends), enabled: f.enabled },
     }),
-    onSuccess: () => { setEdit(null); refresh(); toast.success(t("market.saved")); },
+    onSuccess: () => { draft.clear(); setEdit(null); refresh(); toast.success(t("market.saved")); },
     onError: fail,
   });
   const remove = useMutation({ mutationFn: (id: string) => api(`/admin/sales/${id}`, { method: "DELETE" }), onSuccess: refresh, onError: fail });
@@ -121,7 +124,7 @@ export function AdminSalesPage() {
               {!saleFormValid(edit.f) && <p role="alert" className="text-sm text-destructive">{t("error.sale_invalid")}</p>}
             </form>
           )}
-          <DialogFooter><Button type="submit" form="sale-form" disabled={!edit || !saleFormValid(edit.f) || save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="sale-form" disabled={!edit || !saleFormValid(edit.f) || save.isPending}>{t("common.save")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <AlertDialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Replaceable } from "@/components/plugin-ui/AddonSlots";
 import { PlayIcon, PlusIcon, StarIcon, TrashIcon } from "@phosphor-icons/react";
 import { Link } from "react-router";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { formatDateTime } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,10 @@ import { PageHeader } from "@/components/PageHeader";
 import { ListCard } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { FormError } from "@/components/Field";
+import type { CreateDialogProps } from "@/components/ui/create";
 import { api, ApiError } from "@/lib/api";
+import { useCreateDialog } from "@/lib/admin/createDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { useI18n } from "@/lib/i18n";
 import { ContactTab, MailboxesTab, SpamTab } from "@/pages/admin/support/SupportExt";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
@@ -43,27 +48,29 @@ function useDeps() {
 
 function DeptSelect({ value, onChange, anyLabel }: { value: string | null; onChange: (v: string | null) => void; anyLabel: string }) {
   const deps = useDeps();
+  const createDepartment = useQuickCreate("department");
   return (
     <Select value={opt(value)} onValueChange={(v) => onChange(unopt(v))}>
       <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value={NONE}>{anyLabel}</SelectItem>{deps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+      <SelectContent create={createDepartment}><SelectItem value={NONE}>{anyLabel}</SelectItem>{deps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
 
-function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: () => void; trigger: React.ReactNode }) {
+export function CannedDialog({ initial, onDone, trigger, creating }: { initial?: Canned; onDone?: () => void; trigger?: React.ReactNode; creating?: CreateDialogProps }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const blank = { title: "", body: "", department_id: null as string | null };
+  const [open, setOpen] = useState(!!creating);
+  const blank = { title: creating?.name ?? "", body: "", department_id: null as string | null };
   const [d, setD] = useState(initial ?? blank);
   const { error, setError, onError } = useErr();
+  const draft = useDialogDraft(`canned:${initial?.id ?? "new"}`, open, d, setD);
   const save = useMutation({
-    mutationFn: () => api(initial ? `/admin/ticket-canned/${initial.id}` : "/admin/ticket-canned", { method: initial ? "PUT" : "POST", body: d }),
-    onSuccess: () => { setOpen(false); setError(null); onDone(); }, onError,
+    mutationFn: () => api<{ id: string }>(initial ? `/admin/ticket-canned/${initial.id}` : "/admin/ticket-canned", { method: initial ? "PUT" : "POST", body: d }),
+    onSuccess: (r) => { draft.clear(); if (creating) return creating.onCreated(r.id); setOpen(false); setError(null); onDone?.(); }, onError,
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ?? blank); }}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); if (o) setD(initial ?? blank); }}>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{initial ? t("support.canned_edit") : t("support.canned_new")}</DialogTitle></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -71,7 +78,7 @@ function CannedDialog({ initial, onDone, trigger }: { initial?: Canned; onDone: 
           <div className="grid gap-2"><Label htmlFor="cn-t">{t("support.title_field")}</Label><Input id="cn-t" required maxLength={150} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></div>
           <div className="grid gap-2"><Label>{t("tickets.department")}</Label><DeptSelect value={d.department_id} onChange={(v) => setD({ ...d, department_id: v })} anyLabel={t("support.all_departments")} /></div>
           <div className="grid gap-2"><Label htmlFor="cn-b">{t("tickets.message")}</Label><Textarea id="cn-b" required rows={6} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} /></div>
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -114,10 +121,12 @@ function RuleDialog({ initial, onDone, trigger }: { initial?: Rule; onDone: () =
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<RuleDraft>(initial ?? blankRule);
   const { error, setError, onError } = useErr();
+  const createStaff = useCreateDialog("staff");
   const { data: staff } = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: Staff[] }>("/admin/ticket-staff"), enabled: open });
+  const draft = useDialogDraft(`escalation:${initial?.id ?? "new"}`, open, d, setD);
   const save = useMutation({
     mutationFn: () => api(initial ? `/admin/ticket-escalations/${initial.id}` : "/admin/ticket-escalations", { method: initial ? "PUT" : "POST", body: d }),
-    onSuccess: () => { setOpen(false); setError(null); onDone(); }, onError,
+    onSuccess: () => { draft.clear(); setOpen(false); setError(null); onDone(); }, onError,
   });
   const set = <K extends keyof RuleDraft>(k: K, v: RuleDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const prio = (k: "priority" | "set_priority", any: string) => (
@@ -148,12 +157,12 @@ function RuleDialog({ initial, onDone, trigger }: { initial?: Rule; onDone: () =
             <div className="grid gap-2"><Label>{t("tickets.assignee")}</Label>
               <Select value={opt(d.assign_to)} onValueChange={(v) => set("assign_to", unopt(v))}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value={NONE}>{t("support.keep")}</SelectItem>{(staff?.items ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.display_name || u.email}</SelectItem>)}</SelectContent>
+                <SelectContent create={createStaff}><SelectItem value={NONE}>{t("support.keep")}</SelectItem>{(staff?.items ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.display_name || u.email}</SelectItem>)}</SelectContent>
               </Select></div>
             <div className="grid gap-2"><Label htmlFor="r-tag">{t("support.add_tag")}</Label><Input id="r-tag" value={d.add_tag ?? ""} onChange={(e) => set("add_tag", e.target.value || null)} /></div>
           </div>
           <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="r-act">{t("coupons.active")}</Label><Switch id="r-act" checked={d.is_active} onCheckedChange={(v) => set("is_active", v)} /></div>
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -262,22 +271,22 @@ function SlaTab() {
 const COLORS = ["default", "secondary", "destructive", "outline"] as const;
 interface StatusDraft { slug: string; name: string; color: BadgeVariant; sort_order: number; awaiting_staff: boolean }
 
-function StatusDialog({ initial, onDone, trigger }: { initial?: TicketStatusRow; onDone: () => void; trigger: React.ReactNode }) {
+export function StatusDialog({ initial, onDone, trigger, creating }: { initial?: TicketStatusRow; onDone?: () => void; trigger?: React.ReactNode; creating?: CreateDialogProps }) {
   const { t } = useI18n();
   const statuses = useTicketStatuses();
-  const [open, setOpen] = useState(false);
-  const blank: StatusDraft = { slug: "", name: "", color: "secondary", sort_order: 50, awaiting_staff: false };
+  const [open, setOpen] = useState(!!creating);
+  const blank: StatusDraft = { slug: "", name: creating?.name ?? "", color: "secondary", sort_order: 50, awaiting_staff: false };
   const [d, setD] = useState<StatusDraft>(blank);
   const { error, setError, onError } = useErr();
   const valid = (initial || statusSlugValid(d.slug)) && d.name.trim().length > 0 && d.name.trim().length <= 60;
   const save = useMutation({
     mutationFn: () => api(initial ? `/admin/ticket-statuses/${initial.slug}` : "/admin/ticket-statuses", { method: initial ? "PUT" : "POST", body: { ...d, name: d.name.trim() } }),
-    onSuccess: () => { setOpen(false); onDone(); },
+    onSuccess: () => { if (creating) return creating.onCreated(d.slug); setOpen(false); onDone?.(); },
     onError,
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setError(null); setD(initial ? { ...initial, name: initial.name || statuses.label(initial.slug) } : blank); } }}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); if (o) { setError(null); setD(initial ? { ...initial, name: initial.name || statuses.label(initial.slug) } : blank); } }}>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent>
         <DialogHeader><DialogTitle>{initial ? t("ticket_statuses.edit") : t("ticket_statuses.new")}</DialogTitle></DialogHeader>
         <form id="ts-form" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }}>

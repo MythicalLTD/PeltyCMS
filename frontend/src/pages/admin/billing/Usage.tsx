@@ -11,6 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import type { CreateDialogProps, SelectCreate } from "@/components/ui/create";
+import { useAllowed } from "@/lib/admin/allowed";
+import { reloadFirst, useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Product, type Service } from "@/lib/billing/billing";
 import { newUuid } from "@/lib/ids";
@@ -25,24 +28,25 @@ function useErr() {
   return { error, setError, fail: (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")) };
 }
 
-function MetricDialog({ products, metric }: { products: Product[]; metric?: UsageMetric }) {
+function MetricDialog({ products, metric, productId = "", creating }: { products: Pick<Product, "id" | "name">[]; metric?: UsageMetric; productId?: string; creating?: CreateDialogProps }) {
   const { t } = useI18n();
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [d, setD] = useState<MetricDraft>(metric ? { ...metric, unit_price: trimDecimal(metric.unit_price), included_quantity: trimDecimal(metric.included_quantity), source_divisor: trimDecimal(metric.source_divisor ?? "1"), source_key: metric.source_key ?? "", aggregate: metric.aggregate ?? "sum" } : EMPTY);
+  const [open, setOpen] = useState(!!creating);
+  const createProduct = useCreateDialog("product");
+  const [d, setD] = useState<MetricDraft>(metric ? { ...metric, unit_price: trimDecimal(metric.unit_price), included_quantity: trimDecimal(metric.included_quantity), source_divisor: trimDecimal(metric.source_divisor ?? "1"), source_key: metric.source_key ?? "", aggregate: metric.aggregate ?? "sum" } : { ...EMPTY, product_id: productId, name: creating?.name ?? "" });
   const e = useErr();
   const body = metricPayload(d);
   const save = useMutation({
-    mutationFn: () => api(metric ? `/admin/usage-metrics/${metric.id}` : "/admin/usage-metrics", { method: metric ? "PUT" : "POST", body }),
-    onSuccess: () => { setOpen(false); e.setError(null); if (!metric) setD(EMPTY); void qc.invalidateQueries({ queryKey: ["admin", "usage-metrics"] }); },
+    mutationFn: () => api<UsageMetric>(metric ? `/admin/usage-metrics/${metric.id}` : "/admin/usage-metrics", { method: metric ? "PUT" : "POST", body }),
+    onSuccess: (m) => { if (creating) return creating.onCreated(m.key); setOpen(false); e.setError(null); if (!metric) setD(EMPTY); void qc.invalidateQueries({ queryKey: ["admin", "usage-metrics"] }); },
     onError: e.fail,
   });
   const f = (k: keyof MetricDraft, label: string, extra: object = {}) => (
     <div className="grid gap-2"><Label htmlFor={`m-${k}`}>{label}</Label><Input id={`m-${k}`} value={String(d[k])} onChange={(ev) => setD({ ...d, [k]: ev.target.value })} {...extra} /></div>
   );
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{metric ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><PencilSimpleIcon aria-hidden /></Button> : <Button size="sm"><PlusIcon aria-hidden />{t("usage.new_metric")}</Button>}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); }}>
+      {!creating && <DialogTrigger asChild>{metric ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><PencilSimpleIcon aria-hidden /></Button> : <Button size="sm"><PlusIcon aria-hidden />{t("usage.new_metric")}</Button>}</DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{metric ? metric.name : t("usage.new_metric")}</DialogTitle><DialogDescription>{t("usage.metric_help")}</DialogDescription></DialogHeader>
         <FormError message={e.error} />
@@ -51,7 +55,7 @@ function MetricDialog({ products, metric }: { products: Product[]; metric?: Usag
             <Label htmlFor="m-product">{t("billing.product")}</Label>
             <Select value={d.product_id || undefined} onValueChange={(v) => setD({ ...d, product_id: v })}>
               <SelectTrigger id="m-product" className="w-full"><SelectValue placeholder={t("billing.product")} /></SelectTrigger>
-              <SelectContent>{products.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+              <SelectContent create={productId ? undefined : createProduct}>{products.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
@@ -174,6 +178,10 @@ export function ServiceUsageDialog({ service, admin }: { service: Service; admin
   const { data } = useQuery({ queryKey: key, queryFn: () => api<{ items: UsagePeriod[] }>(base), enabled: open });
   const { data: metrics } = useQuery({ queryKey: ["admin", "usage-metrics"], queryFn: () => api<{ items: UsageMetric[] }>("/admin/usage-metrics"), enabled: open && !!admin });
   const mine = (metrics?.items ?? []).filter((m) => m.product_id === service.product_id && m.active);
+  const createMetric: SelectCreate | undefined = useAllowed("catalog.manage") ? {
+    label: t("usage.new_metric"),
+    dialog: (p) => <MetricDialog products={[{ id: service.product_id, name: service.product_name }]} productId={service.product_id} creating={reloadFirst(qc, [["admin", "usage-metrics"]], p)} />,
+  } : undefined;
   const rec = useMutation({
     mutationFn: () => api(base, { method: "POST", body: { metric, quantity: qty.trim(), idempotency_key: newUuid() } }),
     onSuccess: () => { setQty(""); e.setError(null); void qc.invalidateQueries({ queryKey: key }); },
@@ -185,12 +193,12 @@ export function ServiceUsageDialog({ service, admin }: { service: Service; admin
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{t("usage.usage")} · {service.product_name}</DialogTitle><DialogDescription>{t("usage.billed_at_end")}</DialogDescription></DialogHeader>
         <FormError message={e.error} />
-        {admin && mine.length > 0 && (
+        {admin && (mine.length > 0 || createMetric) && (
           <div className="grid gap-2 *:min-w-0 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
             <div className="grid gap-2"><Label htmlFor="u-metric">{t("usage.metric")}</Label>
               <Select value={metric || undefined} onValueChange={setMetric}>
                 <SelectTrigger id="u-metric" className="w-full"><SelectValue placeholder={t("usage.metric")} /></SelectTrigger>
-                <SelectContent>{mine.map((m) => <SelectItem key={m.id} value={m.key}>{m.name} ({m.unit})</SelectItem>)}</SelectContent>
+                <SelectContent create={createMetric}>{mine.map((m) => <SelectItem key={m.id} value={m.key}>{m.name} ({m.unit})</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-2"><Label htmlFor="u-qty">{t("usage.quantity")}</Label><Input id="u-qty" inputMode="decimal" value={qty} onChange={(ev) => setQty(ev.target.value)} /></div>

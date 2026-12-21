@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { couponBody, couponDraft, couponPreview, couponValid, toggle, type CouponDraft, type CreatorCoupon } from "@/lib/creatorTools";
 import { useI18n } from "@/lib/i18n";
 import type { Listing } from "@/lib/marketplace";
@@ -44,12 +46,13 @@ export function CreatorCoupons() {
   const q = useQuery({ queryKey: ["client", "creator", "coupons"], queryFn: () => api<{ items: CreatorCoupon[]; prefix: string }>("/client/creator/coupons") });
   const listings = useQuery({ queryKey: ["client", "creator", "listings"], queryFn: () => api<{ items: Listing[] }>("/client/creator/listings") });
   const [d, setD] = useState<CouponDraft | null>(null);
+  const draft = useDialogDraft(`creator-code:${d?.id ?? "new"}`, !!d, d, setD);
   const prefix = q.data?.prefix ?? "";
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const refresh = () => void qc.invalidateQueries({ queryKey: ["client", "creator", "coupons"] });
   const save = useMutation({
     mutationFn: (x: CouponDraft) => api(x.id ? `/client/creator/coupons/${x.id}` : "/client/creator/coupons", { method: x.id ? "PUT" : "POST", body: couponBody(x) }),
-    onSuccess: () => { setD(null); refresh(); toast.success(t("ctools.code_saved")); },
+    onSuccess: () => { draft.clear(); setD(null); refresh(); toast.success(t("ctools.code_saved")); },
     onError: fail,
   });
   const remove = useMutation({
@@ -108,7 +111,7 @@ export function CreatorCoupons() {
               <div className="flex items-center gap-2"><Switch id="ct-active" checked={d.active} onCheckedChange={(v) => setD({ ...d, active: v })} /><Label htmlFor="ct-active">{t("ctools.active")}</Label></div>
             </form>
           )}
-          <DialogFooter><Button type="submit" form="ct-coupon" disabled={!d || !couponValid(d, prefix) || save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="ct-coupon" disabled={!d || !couponValid(d, prefix) || save.isPending}>{t("common.save")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

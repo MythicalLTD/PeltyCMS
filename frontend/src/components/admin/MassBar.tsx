@@ -5,6 +5,7 @@ import { CheckSquareIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { SelectCreate } from "@/components/ui/create";
 import type { Column } from "@/components/ResponsiveTable";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -37,6 +38,7 @@ export interface MassAction {
   label: string;
   /** When set, a second picker chooses the value sent with the action. */
   options?: { value: string; label: string }[];
+  create?: SelectCreate;
   /** Build the request body (defaults to `{ids, action, value}`). */
   body?: (ids: string[], value: string | null) => unknown;
   /** Overrides the action name sent to the API. */
@@ -81,7 +83,7 @@ export function MassBar({ sel, endpoint, actions, invalidate, extra }: {
       {act?.options && (
         <Select value={value ?? ""} onValueChange={setValue}>
           <SelectTrigger className="w-full sm:w-48" aria-label={t("mass.value")}><SelectValue placeholder={t("mass.value")} /></SelectTrigger>
-          <SelectContent>{act.options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
+          <SelectContent create={act.create}>{act.options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
         </Select>
       )}
       <Button size="sm" disabled={!act || (!!act.options && value === null) || run.isPending} onClick={() => run.mutate()}>{t("mass.apply")}</Button>

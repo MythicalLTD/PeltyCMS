@@ -9,7 +9,8 @@ describe("admin tools", () => {
   });
   it("hrefs", () => {
     expect(searchHref("invoices", { id: "1" })).toBe("/admin/invoices/1");
-    expect(searchHref("customers", { id: "1", email: "a@b.c" })).toBe("/admin/customers/1");
+    expect(searchHref("customers", { id: "1" })).toBe("/admin/customers/1");
+    expect(searchHref("products", { id: "1" })).toBe("/admin/products?edit=1");
   });
   it("overall status", () => {
     expect(overallStatus([{ key: "a", status: "ok" }])).toBe("ok");

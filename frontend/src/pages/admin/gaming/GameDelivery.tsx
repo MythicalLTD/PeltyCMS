@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { DELIVERY_STATUSES, DELIVERY_TRIGGERS, deliveryQueueQuery, unknownPlaceholders, type GameCommand, type GameDelivery, type GameServer } from "@/lib/gaming";
 import { useI18n } from "@/lib/i18n";
@@ -123,6 +124,8 @@ function Queue() {
 function Commands() {
   const { t } = useI18n();
   const fail = useFail();
+  const createProduct = useCreateDialog("product");
+  const createServer = useCreateDialog("gameServer");
   const [scope, setScope] = useState(GLOBAL);
   const products = useQuery({ queryKey: ["admin", "catalog", "products"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/products") });
   const servers = useQuery({ queryKey: ["admin", "game-servers"], queryFn: () => api<{ items: GameServer[] }>("/admin/game/servers") });
@@ -150,7 +153,7 @@ function Commands() {
     <div className="flex flex-col gap-4">
       <div className="w-72">
         <SelectField id="gd-scope" label={t("game.delivery.scope")} value={scope} onChange={setScope}
-          options={[{ value: GLOBAL, label: t("game.delivery.global") }, ...(products.data?.items ?? []).map((p) => ({ value: p.id, label: p.name }))]} />
+          options={[{ value: GLOBAL, label: t("game.delivery.global") }, ...(products.data?.items ?? []).map((p) => ({ value: p.id, label: p.name }))]} create={createProduct} />
       </div>
       <Card>
         <CardHeader>
@@ -165,7 +168,7 @@ function Commands() {
               <div key={i} className="grid gap-2 rounded-md border p-3 md:grid-cols-[10rem_12rem_1fr_auto]" data-command-row>
                 <SelectField id={`gd-tr-${i}`} label={t("game.delivery.trigger")} value={r.trigger} onChange={(v) => patch(i, { trigger: v })}
                   options={DELIVERY_TRIGGERS.map((x) => ({ value: x, label: t(`game.trigger.${x}` as TranslationKey) }))} />
-                <SelectField id={`gd-sv-${i}`} label={t("game.delivery.server")} value={r.server_id ?? ALL} onChange={(v) => patch(i, { server_id: v === ALL ? null : v })}
+                <SelectField id={`gd-sv-${i}`} create={createServer} label={t("game.delivery.server")} value={r.server_id ?? ALL} onChange={(v) => patch(i, { server_id: v === ALL ? null : v })}
                   options={[{ value: ALL, label: t("game.delivery.all_servers") }, ...(servers.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
                 <div className="grid gap-2">
                   <Label htmlFor={`gd-cmd-${i}`}>{t("game.delivery.command")}</Label>
@@ -196,6 +199,7 @@ function RconTest() {
   const servers = useQuery({ queryKey: ["admin", "game-servers"], queryFn: () => api<{ items: GameServer[] }>("/admin/game/servers") });
   const rcon = (servers.data?.items ?? []).filter((s) => s.transport === "rcon");
   const [id, setId] = useState("");
+  const createServer = useCreateDialog("gameServer");
   const [cmd, setCmd] = useState("list");
   const [out, setOut] = useState<{ ok: boolean; response?: string; error?: string } | null>(null);
   const run = useMutation({ mutationFn: () => api<{ ok: boolean; response?: string; error?: string }>(`/admin/game/delivery/servers/${id}/test`, { method: "POST", body: { command: cmd } }), onSuccess: setOut, onError: fail });
@@ -203,7 +207,7 @@ function RconTest() {
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 pt-6">
-        <SelectField id="gd-test-server" label={t("game.delivery.server")} value={id} onChange={setId} options={rcon.map((s) => ({ value: s.id, label: s.name }))} />
+        <SelectField id="gd-test-server" create={createServer} label={t("game.delivery.server")} value={id} onChange={setId} options={rcon.map((s) => ({ value: s.id, label: s.name }))} />
         <Field id="gd-test-cmd" label={t("game.delivery.command")} className="font-mono" value={cmd} onChange={(e) => setCmd(e.target.value)} />
         <Button className="self-start" disabled={!id || !cmd.trim() || run.isPending} onClick={() => run.mutate()}><PlayIcon aria-hidden />{t("game.delivery.send")}</Button>
         {out && <pre data-testid="rcon-output" className={`whitespace-pre-wrap rounded bg-muted p-3 font-mono text-xs ${out.ok ? "" : "text-destructive"}`}>{out.ok ? out.response || t("game.delivery.no_output") : out.error}</pre>}

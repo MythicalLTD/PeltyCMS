@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@/lib/i18n";
-import { ProductDialog, slugify } from "./ProductDialog";
+import { slugify } from "@/lib/slug";
+import { ProductDialog } from "./ProductDialog";
+
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
+Element.prototype.scrollIntoView ??= () => {};
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("slugify", () => {
@@ -14,11 +18,13 @@ describe("slugify", () => {
 describe("ProductDialog", () => {
   it("creates a new group, then the product, then saves its prices", async () => {
     const calls: { method: string; url: string; body: unknown }[] = [];
+    const groups: { id: string; name: string }[] = [];
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       if (method !== "GET") calls.push({ method, url: u, body: init?.body ? JSON.parse(String(init.body)) : null });
       if (u.endsWith("/i18n")) return new Response(JSON.stringify({ languages: [] }), { status: 200 });
-      if (u.endsWith("/admin/catalog/groups") && method === "POST") return new Response(JSON.stringify({ id: "g1" }), { status: 200 });
+      if (u.endsWith("/admin/catalog/groups") && method === "POST") { groups.push({ id: "g1", name: "Cloud" }); return new Response(JSON.stringify({ id: "g1" }), { status: 200 }); }
+      if (u.endsWith("/admin/catalog/groups")) return new Response(JSON.stringify({ items: groups }), { status: 200 });
       if (u.endsWith("/admin/catalog/products") && method === "POST") return new Response(JSON.stringify({ id: "p1" }), { status: 200 });
       if (u.endsWith("/currencies")) return new Response(JSON.stringify({ items: [{ code: "EUR" }] }), { status: 200 });
       return new Response(JSON.stringify({ items: [] }), { status: 200 });
@@ -26,7 +32,11 @@ describe("ProductDialog", () => {
     render(<QueryClientProvider client={new QueryClient()}><I18nProvider><ProductDialog /></I18nProvider></QueryClientProvider>);
     fireEvent.click(await screen.findByRole("button"));
     fireEvent.change(await screen.findByLabelText(/^name/i), { target: { value: "VPS Small" } });
-    fireEvent.change(document.getElementById("pd-newgroup")!, { target: { value: "Cloud" } });
+    fireEvent.click(document.getElementById("pd-group")!);
+    fireEvent.click(await screen.findByRole("button", { name: "New product group" }));
+    fireEvent.change(await screen.findByLabelText("New product group", { selector: "input" }), { target: { value: "Cloud" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(document.getElementById("pd-group")!.textContent).toBe("Cloud"));
     await waitFor(() => expect((screen.getByText(/add price/i).closest("button") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByText(/add price/i));
     fireEvent.change(document.getElementById("pd-a0")!, { target: { value: "9.99" } });

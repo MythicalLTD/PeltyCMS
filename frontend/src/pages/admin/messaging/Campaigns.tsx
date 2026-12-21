@@ -14,6 +14,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useDialogDraft } from "@/lib/drafts";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
+import { DraftNotice } from "@/components/DraftNotice";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -94,9 +97,11 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
   const count = useMutation({ mutationFn: (s: Segment) => api<{ recipients: number }>("/admin/campaigns/preview", { method: "POST", body: cleanSegment(s) }) });
   const { mutate: recount } = count;
   useEffect(() => { if (open) recount(seg); }, [open, seg, recount]);
+  const createGroup = useQuickCreate("clientGroup");
+  const draft = useDialogDraft(`campaign:${c?.id ?? (mergeIds?.length ? "selection" : "new")}`, open, { name, subject, body, seg }, (v) => { setName(v.name); setSubject(v.subject); setBody(v.body); setSeg(v.seg); });
   const save = useMutation({
     mutationFn: () => api(c ? `/admin/campaigns/${c.id}` : "/admin/campaigns", { method: c ? "PUT" : "POST", body: { name, subject, body, segment: cleanSegment(seg) } }),
-    onSuccess: () => { setOpen(false); onDone?.(); void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
+    onSuccess: () => { draft.clear(); setOpen(false); onDone?.(); void qc.invalidateQueries({ queryKey: ["admin", "campaigns"] }); },
   });
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) onDone?.(); if (o) { setName(c?.name ?? ""); setSubject(c?.subject ?? ""); setBody(c?.body ?? ""); setSeg({ ...emptySegment(), ...c?.segment }); save.reset(); } }}>
@@ -125,7 +130,7 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
                 <Label>{t("campaign.group")}</Label>
                 <Select value={seg.client_group_id ?? "any"} onValueChange={(v) => setSeg({ ...seg, client_group_id: v === "any" ? null : v })}>
                   <SelectTrigger aria-label={t("campaign.group")}><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="any">{t("campaign.any")}</SelectItem>{(groups.data?.items ?? []).map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
+                  <SelectContent create={createGroup}><SelectItem value="any">{t("campaign.any")}</SelectItem>{(groups.data?.items ?? []).map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="grid gap-1.5"><Label htmlFor="cmp-country">{t("campaign.country")}</Label><Input id="cmp-country" maxLength={2} placeholder="RO" value={seg.country ?? ""} onChange={(e) => setSeg({ ...seg, country: e.target.value })} /></div>
@@ -136,7 +141,7 @@ function CampaignDialog({ c, mergeIds, onDone }: { c?: Campaign; mergeIds?: stri
           </fieldset>
         </div>
         <FormError message={errMsg(save.error ?? count.error, tCode)} />
-        <DialogFooter><Button disabled={!name.trim() || !subject.trim() || !body.trim() || (seg.statuses.length === 0 && !seg.customer_ids?.length) || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={draft} /><Button disabled={!name.trim() || !subject.trim() || !body.trim() || (seg.statuses.length === 0 && !seg.customer_ids?.length) || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

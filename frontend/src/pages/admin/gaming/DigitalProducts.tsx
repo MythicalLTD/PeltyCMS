@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { activationLabel, DEFAULT_DIGITAL, fileSize, type DigitalProductRow, type DigitalSettings, type DigitalVersion, type Grant, type License } from "@/lib/digital";
 import { useI18n } from "@/lib/i18n";
@@ -55,11 +56,12 @@ function Products() {
   const catalog = useQuery({ queryKey: ["admin", "catalog", "products"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/products") });
   const [open, setOpen] = useState<string | null>(null);
   const [pick, setPick] = useState("");
+  const createProduct = useCreateDialog("product");
   const candidates = (catalog.data?.items ?? []).filter((p) => !list.data?.items.some((d) => d.product_id === p.id));
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-2">
-        <div className="w-72"><SelectField id="dg-pick" label={t("digital.make_digital")} value={pick} onChange={setPick} options={candidates.map((p) => ({ value: p.id, label: p.name }))} /></div>
+        <div className="w-72"><SelectField id="dg-pick" label={t("digital.make_digital")} value={pick} onChange={setPick} options={candidates.map((p) => ({ value: p.id, label: p.name }))} create={createProduct} /></div>
         <Button disabled={!pick} onClick={() => setOpen(pick)}><PlusIcon aria-hidden />{t("digital.configure")}</Button>
       </div>
       {list.isError && !list.data ? <LoadError retry={() => void list.refetch()} /> : !list.data ? <Skeleton className="h-32 w-full" /> : list.data.items.length === 0 ? <EmptyState title={t("digital.empty")} /> : (

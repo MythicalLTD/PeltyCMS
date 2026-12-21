@@ -5,8 +5,9 @@ import { UploadSimpleIcon, TrashIcon } from "@phosphor-icons/react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/account/UserAvatar";
-import { api, ApiError, type Me } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { announceAvatar } from "@/lib/avatarSync";
 import { useI18n } from "@/lib/i18n";
 
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -24,7 +25,7 @@ export function ProfilePictureCard() {
   const { data: me } = useMe();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
-  const setVersion = (v: number | null) => qc.setQueryData<Me>(["me"], (old) => (old ? { ...old, avatar_version: v } : old));
+  const setVersion = (v: number | null) => { if (me) announceAvatar(qc, me.id, v); };
   const fail = (e: unknown) => toast.error(tCode(e instanceof ApiError ? e.code : "error.internal"));
   const upload = useMutation({
     mutationFn: (f: File) => api<{ avatar_version: number }>("/auth/avatar", { method: "PUT", raw: f }),

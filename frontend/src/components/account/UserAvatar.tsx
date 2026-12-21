@@ -14,7 +14,7 @@ export function initials(name?: string | null, email?: string | null): string {
 }
 
 /**
- * Uploaded picture, or a generated face when the user has none (no Gravatar).
+ * Uploaded picture, or a generated animal when the user has none (no Gravatar).
  * Initials show while an upload loads or fails, and for entries with no account (e.g. "System").
  */
 export function UserAvatar({ userId, version, name, email, size = "default", className }: {

@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "@/components/Field";
+import { CreateButton } from "@/components/ui/create";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, type Product } from "@/lib/billing/billing";
 import { fileSize, type Download } from "@/lib/p2";
@@ -23,6 +25,7 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const createProduct = useCreateDialog("product");
   const [products, setProducts] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const { data } = useQuery({ queryKey: ["admin", "products"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products"), enabled: open });
@@ -55,7 +58,8 @@ function UploadDialog({ onDone }: { onDone: () => void }) {
                 <label key={p.id} className="flex items-center gap-2 text-sm">
                   <Checkbox checked={products.includes(p.id)} onCheckedChange={(v) => setProducts((xs) => (v ? [...xs, p.id] : xs.filter((x) => x !== p.id)))} />{p.name}
                 </label>))}
-            </div></div>
+            </div>
+            <CreateButton create={createProduct} ids={(data?.items ?? []).map((p) => p.id)} onCreated={(id) => setProducts((xs) => [...xs, id])} /></div>
           <DialogFooter><Button type="submit" disabled={up.isPending}>{t("downloads.upload")}</Button></DialogFooter>
         </form>
       </DialogContent>

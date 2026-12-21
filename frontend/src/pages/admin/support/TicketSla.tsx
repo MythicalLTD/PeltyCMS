@@ -12,7 +12,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ListCard } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { FormError } from "@/components/Field";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { api, ApiError } from "@/lib/api";
+import { useCreateDialog } from "@/lib/admin/createDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { useI18n } from "@/lib/i18n";
 import {
   blankSlaPolicy, minutes, minutesInput, minutesUntil, PRIORITIES, slaPolicyValid, slaSpecificity, slaStateVariant,
@@ -34,12 +38,15 @@ function PolicyDialog({ initial, trigger }: { initial?: SlaPolicy; trigger: Reac
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
   const { deps, staff } = useLists();
+  const createDepartment = useQuickCreate("department");
+  const createStaff = useCreateDialog("staff");
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<SlaPolicyDraft>(initial ?? blankSlaPolicy);
   const [error, setError] = useState<string | null>(null);
+  const draft = useDialogDraft(`sla:${initial?.id ?? "new"}`, open, d, setD);
   const save = useMutation({
     mutationFn: () => api(initial ? `/admin/ticket-sla/policies/${initial.id}` : "/admin/ticket-sla/policies", { method: initial ? "PUT" : "POST", body: d }),
-    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[1]).startsWith("ticket-") }); },
+    onSuccess: () => { draft.clear(); setOpen(false); void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[1]).startsWith("ticket-") }); },
     onError: (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const set = <K extends keyof SlaPolicyDraft>(k: K, v: SlaPolicyDraft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -50,7 +57,7 @@ function PolicyDialog({ initial, trigger }: { initial?: SlaPolicy; trigger: Reac
     return (
       <Select value={opt(d[k])} onValueChange={(v) => set(k, unopt(v))}>
         <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-        <SelectContent><SelectItem value={NONE}>{any}</SelectItem>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent>
+        <SelectContent create={k === "escalate_to" ? createStaff : k.endsWith("department") || k === "department_id" ? createDepartment : undefined}><SelectItem value={NONE}>{any}</SelectItem>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent>
       </Select>
     );
   };
@@ -83,7 +90,7 @@ function PolicyDialog({ initial, trigger }: { initial?: SlaPolicy; trigger: Reac
             <div className="grid gap-2"><Label>{t("support.move_department")}</Label>{pick("escalate_department", t("support.keep"))}</div>
           </div>
         </form>
-        <DialogFooter><Button type="submit" form="sla-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="sla-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

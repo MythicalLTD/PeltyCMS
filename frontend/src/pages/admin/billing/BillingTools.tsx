@@ -179,7 +179,7 @@ function InvoicesTab() {
                 <Label htmlFor="b-ref">{t("bulk.reference")}</Label>
                 <Input id="b-ref" value={ref} onChange={(e) => setRef(e.target.value)} />
               </div>
-              <DialogFooter><Button disabled={m.isPending} onClick={() => m.mutate("mark_paid")}>{t("common.confirm")}</Button></DialogFooter>
+              <DialogFooter data-save-shortcut="off"><Button disabled={m.isPending} onClick={() => m.mutate("mark_paid")}>{t("common.confirm")}</Button></DialogFooter>
             </DialogContent>
           </Dialog>
           <Button size="sm" variant="outline" disabled={!sel.length || m.isPending} onClick={() => m.mutate("remind")}><BellRingingIcon /> {t("bulk.remind")}</Button>
@@ -309,7 +309,7 @@ export function MassPayButton() {
             {res.results.filter((r) => !r.ok).map((r) => <p key={r.id} className="text-xs text-muted-foreground">{r.id.slice(0, 8)} · {tCode(r.error ?? "error.unknown")}</p>)}
           </output>
         )}
-        <DialogFooter><Button disabled={!sel.length || m.isPending} onClick={() => m.mutate()}>{t("masspay.pay")}</Button></DialogFooter>
+        <DialogFooter data-save-shortcut="off"><Button disabled={!sel.length || m.isPending} onClick={() => m.mutate()}>{t("masspay.pay")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

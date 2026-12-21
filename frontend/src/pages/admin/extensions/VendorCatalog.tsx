@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
@@ -34,6 +35,7 @@ function PriceDialog({ item, mode }: { item: VendorItem; mode: "import" | "marku
   const [name, setName] = useState(item.name);
   const [group, setGroup] = useState("");
   const groups = useQuery({ queryKey: ["admin", "catalog", "groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/groups"), enabled: open && mode === "import" });
+  const createGroup = useQuickCreate("productGroup");
   const preview = salePrice(item.cost, mk);
   const run = useMutation({
     mutationFn: () =>
@@ -60,7 +62,7 @@ function PriceDialog({ item, mode }: { item: VendorItem; mode: "import" | "marku
                 <Label htmlFor="vi-group">{t("vendor.group")}</Label>
                 <Select value={group || undefined} onValueChange={setGroup}>
                   <SelectTrigger id="vi-group" className="w-full"><SelectValue placeholder={t("vendor.group")} /></SelectTrigger>
-                  <SelectContent>{(groups.data?.items ?? []).map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
+                  <SelectContent create={createGroup}>{(groups.data?.items ?? []).map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </>

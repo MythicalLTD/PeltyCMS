@@ -44,40 +44,145 @@ async fn arr(pool: &PgPool, sql: &str, q: &str, limit: i64) -> AppResult<Value> 
     Ok(v.unwrap_or_else(|| json!([])))
 }
 
-/// Case-insensitive search across the main admin entities (max `limit` per group).
-pub async fn search(pool: &PgPool, q: &str, limit: i64) -> AppResult<Value> {
+/// One searchable admin record type: its result key, the permission that lets
+/// staff see it, and a query taking the pattern ($1) and the row limit ($2).
+pub struct SearchGroup {
+    pub key: &'static str,
+    pub permission: &'static str,
+    sql: &'static str,
+}
+
+/// A hit on the record's own number, name or subject ranks above one on its client.
+pub const SEARCH_GROUPS: [SearchGroup; 9] = [
+    SearchGroup {
+        key: "customers",
+        permission: "customers.manage",
+        sql: "SELECT id, trim(first_name||' '||last_name) AS name, organization, email::text AS email, status, owner_user_id,
+                (SELECT u.avatar_version FROM users u WHERE u.id = customers.owner_user_id) AS owner_avatar_version
+            FROM customers
+            WHERE email::text ILIKE $1 OR first_name||' '||last_name ILIKE $1 OR organization ILIKE $1 OR phone ILIKE $1 OR id::text ILIKE $1
+            ORDER BY created_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "invoices",
+        permission: "invoices.manage",
+        sql: "SELECT i.id, i.number, i.status, i.total::text AS total, i.currency, c.email::text AS customer
+            FROM invoices i JOIN customers c ON c.id=i.customer_id
+            WHERE i.number ILIKE $1 OR i.id::text ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY COALESCE(i.number ILIKE $1, false) DESC, i.created_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "services",
+        permission: "services.manage",
+        sql: "SELECT s.id, p.name AS product, s.status, c.email::text AS customer
+            FROM services s JOIN products p ON p.id=s.product_id JOIN customers c ON c.id=s.customer_id
+            WHERE p.name ILIKE $1 OR s.id::text ILIKE $1 OR s.remote_id ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY s.created_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "tickets",
+        permission: "tickets.manage",
+        sql: "SELECT t.id, t.number, t.subject, t.status, c.email::text AS customer
+            FROM tickets t JOIN customers c ON c.id=t.customer_id
+            WHERE t.subject ILIKE $1 OR t.number::text ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY (t.subject ILIKE $1 OR t.number::text ILIKE $1) DESC, t.last_reply_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "domains",
+        permission: "services.manage",
+        sql: "SELECT d.id, d.name, d.status, d.expires_on, c.email::text AS customer
+            FROM domains d JOIN customers c ON c.id=d.customer_id
+            WHERE d.name ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY (d.name ILIKE $1) DESC, d.created_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "orders",
+        permission: "orders.manage",
+        sql: "SELECT o.id, o.number, o.status, o.total::text AS total, o.currency, c.email::text AS customer
+            FROM orders o JOIN customers c ON c.id=o.customer_id
+            WHERE o.number::text ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY (o.number::text ILIKE $1) DESC, o.created_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "products",
+        permission: "catalog.manage",
+        sql: "SELECT p.id, p.name, p.slug, p.status, g.name AS group_name
+            FROM products p JOIN product_groups g ON g.id=p.group_id
+            WHERE p.name ILIKE $1 OR p.slug ILIKE $1 OR p.id::text ILIKE $1
+            ORDER BY p.sort_order, p.name LIMIT $2",
+    },
+    SearchGroup {
+        key: "quotes",
+        permission: "quotes.manage",
+        sql: "SELECT q.id, q.number, q.subject, q.status, c.email::text AS customer
+            FROM quotes q JOIN customers c ON c.id=q.customer_id
+            WHERE q.number ILIKE $1 OR q.subject ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY (q.number ILIKE $1 OR q.subject ILIKE $1) DESC, q.created_at DESC LIMIT $2",
+    },
+    SearchGroup {
+        key: "projects",
+        permission: "todos.manage",
+        sql: "SELECT p.id, p.title, p.status, c.email::text AS customer
+            FROM projects p LEFT JOIN customers c ON c.id=p.customer_id
+            WHERE p.title ILIKE $1 OR c.email::text ILIKE $1 OR c.first_name||' '||c.last_name ILIKE $1 OR c.organization ILIKE $1
+            ORDER BY (p.title ILIKE $1) DESC, p.updated_at DESC LIMIT $2",
+    },
+];
+
+/// Rows per type: a short taste of each, or a longer list once one type is picked.
+const PER_GROUP: i64 = 6;
+const ONE_GROUP: i64 = 30;
+
+/// Validated query: the escaped LIKE pattern and the type word it spells, if any.
+/// With a type picked the query may be empty, which lists that type's newest records.
+fn search_term(q: &str, one_type: bool) -> AppResult<(String, Option<&'static str>)> {
     let q = q.trim();
-    if q.chars().count() < 2 || q.len() > 100 {
+    if q.len() > 100 || (!one_type && q.chars().count() < 2) {
+        return Err(AppError::Validation("error.search_query"));
+    }
+    // "#1001" searches by number.
+    let term = q.trim_start_matches('#').trim();
+    if term.is_empty() && !one_type {
         return Err(AppError::Validation("error.search_query"));
     }
     let like = format!(
         "%{}%",
-        q.replace('\\', "\\\\")
+        term.replace('\\', "\\\\")
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let customers = arr(pool, "SELECT json_agg(r) FROM (SELECT id, trim(first_name||' '||last_name) AS name, organization, email::text AS email, status FROM customers
-        WHERE email::text ILIKE $1 OR first_name||' '||last_name ILIKE $1 OR organization ILIKE $1 OR phone ILIKE $1 OR id::text = $1
-        ORDER BY created_at DESC LIMIT $2) r", &like, limit).await?;
-    let invoices = arr(pool, "SELECT json_agg(r) FROM (SELECT i.id, i.number, i.status, i.total::text AS total, i.currency, c.email::text AS customer FROM invoices i JOIN customers c ON c.id=i.customer_id
-        WHERE i.number ILIKE $1 OR i.id::text ILIKE $1 ORDER BY i.created_at DESC LIMIT $2) r", &like, limit).await?;
-    let services = arr(pool, "SELECT json_agg(r) FROM (SELECT s.id, p.name AS product, s.status, c.email::text AS customer FROM services s JOIN products p ON p.id=s.product_id JOIN customers c ON c.id=s.customer_id
-        WHERE p.name ILIKE $1 OR s.id::text ILIKE $1 OR c.email::text ILIKE $1 ORDER BY s.created_at DESC LIMIT $2) r", &like, limit).await?;
-    let tickets = arr(pool, "SELECT json_agg(r) FROM (SELECT t.id, t.number, t.subject, t.status FROM tickets t
-        WHERE t.subject ILIKE $1 OR t.number::text ILIKE $1 ORDER BY t.last_reply_at DESC LIMIT $2) r", &like, limit).await?;
-    let domains = arr(
-        pool,
-        "SELECT json_agg(r) FROM (SELECT d.id, d.name, d.status, d.expires_on FROM domains d
-        WHERE d.name ILIKE $1 ORDER BY d.created_at DESC LIMIT $2) r",
-        &like,
-        limit,
-    )
-    .await?;
-    let orders = arr(pool, "SELECT json_agg(r) FROM (SELECT o.id, o.number, o.status, o.total::text AS total, o.currency FROM orders o JOIN customers c ON c.id=o.customer_id
-        WHERE o.number::text ILIKE $1 OR c.email::text ILIKE $1 ORDER BY o.created_at DESC LIMIT $2) r", &like, limit).await?;
-    Ok(
-        json!({ "customers": customers, "invoices": invoices, "services": services, "tickets": tickets, "domains": domains, "orders": orders }),
-    )
+    Ok((like, keyword_group(term)))
+}
+
+/// Case-insensitive search across the main admin entities. Types the caller may
+/// not read stay empty; `only` narrows the search to a single type.
+pub async fn search(
+    pool: &PgPool,
+    q: &str,
+    only: Option<&str>,
+    allowed: impl Fn(&str) -> bool,
+) -> AppResult<Value> {
+    if only.is_some_and(|k| SEARCH_GROUPS.iter().all(|g| g.key != k)) {
+        return Err(AppError::Validation("error.search_query"));
+    }
+    let (like, word) = search_term(q, only.is_some())?;
+    let limit = if only.is_some() { ONE_GROUP } else { PER_GROUP };
+    let mut out = serde_json::Map::new();
+    for g in &SEARCH_GROUPS {
+        let rows = if only.is_none_or(|k| k == g.key) && allowed(g.permission) {
+            let like = if word == Some(g.key) {
+                "%"
+            } else {
+                like.as_str()
+            };
+            let sql = format!("SELECT json_agg(r) FROM ({}) r", g.sql);
+            arr(pool, &sql, like, limit).await?
+        } else {
+            json!([])
+        };
+        out.insert(g.key.into(), rows);
+    }
+    Ok(Value::Object(out))
 }
 
 async fn arr_c(pool: &PgPool, sql: &str, q: &str, cid: uuid::Uuid, limit: i64) -> AppResult<Value> {
@@ -105,55 +210,72 @@ fn keyword_group(term: &str) -> Option<&'static str> {
         Some("services")
     } else if is(&["domain", "domains", "domeniu", "domenii"]) {
         Some("domains")
+    } else if is(&[
+        "client",
+        "clients",
+        "customer",
+        "customers",
+        "clienti",
+        "clienți",
+    ]) {
+        Some("customers")
+    } else if is(&["order", "orders", "comanda", "comandă", "comenzi"]) {
+        Some("orders")
+    } else if is(&["product", "products", "produs", "produse"]) {
+        Some("products")
+    } else if is(&["quote", "quotes", "oferta", "ofertă", "oferte"]) {
+        Some("quotes")
+    } else if is(&["project", "projects", "proiect", "proiecte"]) {
+        Some("projects")
     } else {
         None
     }
 }
+
+const CLIENT_SEARCH_GROUPS: [(&str, &str); 6] = [
+    ("invoices", "SELECT i.id, i.number, i.status, i.total::text AS total, i.currency FROM invoices i
+        WHERE i.customer_id = $3 AND i.status <> 'draft' AND (i.number ILIKE $1 OR i.id::text ILIKE $1) ORDER BY i.created_at DESC LIMIT $2"),
+    ("services", "SELECT s.id, p.name AS product, s.status FROM services s JOIN products p ON p.id=s.product_id
+        WHERE s.customer_id = $3 AND (p.name ILIKE $1 OR s.id::text ILIKE $1) ORDER BY s.created_at DESC LIMIT $2"),
+    ("tickets", "SELECT t.id, t.number, t.subject, t.status FROM tickets t
+        WHERE t.customer_id = $3 AND (t.subject ILIKE $1 OR t.number::text ILIKE $1) ORDER BY t.last_reply_at DESC LIMIT $2"),
+    ("domains", "SELECT d.id, d.name, d.status FROM domains d
+        WHERE d.customer_id = $3 AND d.name ILIKE $1 ORDER BY d.created_at DESC LIMIT $2"),
+    ("quotes", "SELECT q.id, q.number, q.subject, q.status FROM quotes q
+        WHERE q.customer_id = $3 AND q.status <> 'draft' AND (q.number ILIKE $1 OR q.subject ILIKE $1) ORDER BY q.created_at DESC LIMIT $2"),
+    // Public articles; the customer id is bound for every query, so it has to appear.
+    ("kb", "SELECT a.id, a.slug, a.title FROM kb_articles a
+        WHERE a.is_published AND $3::uuid IS NOT NULL AND (a.title ILIKE $1 OR a.body ILIKE $1) ORDER BY (a.title ILIKE $1) DESC, a.views DESC LIMIT $2"),
+];
 
 /// Client-area search, strictly scoped to one customer's own records (KB is public).
 pub async fn client_search(
     pool: &PgPool,
     cid: uuid::Uuid,
     q: &str,
-    limit: i64,
+    only: Option<&str>,
 ) -> AppResult<Value> {
-    let q = q.trim();
-    if q.chars().count() < 2 || q.len() > 100 {
+    if only.is_some_and(|k| CLIENT_SEARCH_GROUPS.iter().all(|(key, _)| *key != k)) {
         return Err(AppError::Validation("error.search_query"));
     }
-    // "#1001" searches by number; a bare type word ("ticket", "facturi") lists recent records of that type.
-    let term = q.trim_start_matches('#').trim();
-    if term.is_empty() {
-        return Err(AppError::Validation("error.search_query"));
+    let (like, word) = search_term(q, only.is_some())?;
+    let limit = if only.is_some() { ONE_GROUP } else { PER_GROUP };
+    let mut out = serde_json::Map::new();
+    for (key, sql) in CLIENT_SEARCH_GROUPS {
+        let rows = if only.is_none_or(|k| k == key) {
+            let like = if word == Some(key) {
+                "%"
+            } else {
+                like.as_str()
+            };
+            let sql = format!("SELECT json_agg(r) FROM ({sql}) r");
+            arr_c(pool, &sql, like, cid, limit).await?
+        } else {
+            json!([])
+        };
+        out.insert(key.into(), rows);
     }
-    let like = format!(
-        "%{}%",
-        term.replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    );
-    let kw = keyword_group(term);
-    let pick = |g: &str| if kw == Some(g) { "%" } else { like.as_str() };
-    let invoices = arr_c(pool, "SELECT json_agg(r) FROM (SELECT i.id, i.number, i.status, i.total::text AS total, i.currency FROM invoices i
-        WHERE i.customer_id = $3 AND i.status <> 'draft' AND (i.number ILIKE $1 OR i.id::text ILIKE $1) ORDER BY i.created_at DESC LIMIT $2) r", pick("invoices"), cid, limit).await?;
-    let services = arr_c(pool, "SELECT json_agg(r) FROM (SELECT s.id, p.name AS product, s.status FROM services s JOIN products p ON p.id=s.product_id
-        WHERE s.customer_id = $3 AND (p.name ILIKE $1 OR s.id::text ILIKE $1) ORDER BY s.created_at DESC LIMIT $2) r", pick("services"), cid, limit).await?;
-    let tickets = arr_c(pool, "SELECT json_agg(r) FROM (SELECT t.id, t.number, t.subject, t.status FROM tickets t
-        WHERE t.customer_id = $3 AND (t.subject ILIKE $1 OR t.number::text ILIKE $1) ORDER BY t.last_reply_at DESC LIMIT $2) r", pick("tickets"), cid, limit).await?;
-    let domains = arr_c(
-        pool,
-        "SELECT json_agg(r) FROM (SELECT d.id, d.name, d.status FROM domains d
-        WHERE d.customer_id = $3 AND d.name ILIKE $1 ORDER BY d.created_at DESC LIMIT $2) r",
-        pick("domains"),
-        cid,
-        limit,
-    )
-    .await?;
-    let kb = arr(pool, "SELECT json_agg(r) FROM (SELECT a.id, a.slug, a.title FROM kb_articles a
-        WHERE a.is_published AND (a.title ILIKE $1 OR a.body ILIKE $1) ORDER BY a.views DESC LIMIT $2) r", &like, limit).await?;
-    Ok(
-        json!({ "invoices": invoices, "services": services, "tickets": tickets, "domains": domains, "kb": kb }),
-    )
+    Ok(Value::Object(out))
 }
 
 /// Database-backed health checks (WHMCS "System Health").

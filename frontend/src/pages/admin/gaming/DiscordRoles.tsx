@@ -10,11 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/SelectField";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { isSnowflake, parseRoleIds, type DiscordRoleJob, type DiscordRolesConfig } from "@/lib/discordRoles";
 import { formatDateTime } from "@/lib/format";
@@ -35,6 +36,7 @@ export function AdminDiscordRolesPage() {
   const [guild, setGuild] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [product, setProduct] = useState("");
+  const createProduct = useCreateDialog("product");
   const [roles, setRoles] = useState("");
   const [removeOnExpiry, setRemoveOnExpiry] = useState(true);
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
@@ -93,13 +95,7 @@ export function AdminDiscordRolesPage() {
         </CardHeader>
         <CardContent className="grid gap-4">
           <form className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-end" onSubmit={(e) => { e.preventDefault(); if (product && parsed) saveRule.mutate({ product, role_ids: parsed, remove_on_expiry: removeOnExpiry }); }}>
-            <div className="grid gap-2">
-              <Label htmlFor="dr-product">{t("discord_roles.product")}</Label>
-              <NativeSelect id="dr-product" value={product} onChange={(e) => setProduct(e.target.value)}>
-                <option value="">—</option>
-                {(catalog.data?.products ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </NativeSelect>
-            </div>
+            <SelectField id="dr-product" label={t("discord_roles.product")} value={product} onChange={setProduct} options={(catalog.data?.products ?? []).map((p) => ({ value: p.id, label: p.name }))} create={createProduct} />
             <div className="grid gap-2">
               <Label htmlFor="dr-roles">{t("discord_roles.role_ids")}</Label>
               <Textarea id="dr-roles" rows={1} className="font-mono" value={roles} onChange={(e) => setRoles(e.target.value)} aria-invalid={roles !== "" && !parsed} />

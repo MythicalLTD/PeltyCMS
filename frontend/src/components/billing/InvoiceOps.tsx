@@ -205,7 +205,7 @@ export function InvoiceActions({
             {cands.isSuccess && rows.length < 2 && <p className="text-sm text-muted-foreground">{t("invoice_ops.nothing_to_merge")}</p>}
           </div>
           <FormError message={err(merge.error)} />
-          <DialogFooter><Button disabled={!mergeValid(sel, rows) || merge.isPending} onClick={() => merge.mutate()}>{t("invoice_ops.merge_n", { n: String(sel.length) })}</Button></DialogFooter>
+          <DialogFooter data-save-shortcut="off"><Button disabled={!mergeValid(sel, rows) || merge.isPending} onClick={() => merge.mutate()}>{t("invoice_ops.merge_n", { n: String(sel.length) })}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -222,7 +222,7 @@ export function InvoiceActions({
             ))}
           </div>
           <FormError message={err(split.error)} />
-          <DialogFooter><Button disabled={!splitValid(lines, items.length) || split.isPending} onClick={() => split.mutate()}>{t("invoice_ops.split")}</Button></DialogFooter>
+          <DialogFooter data-save-shortcut="off"><Button disabled={!splitValid(lines, items.length) || split.isPending} onClick={() => split.mutate()}>{t("invoice_ops.split")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

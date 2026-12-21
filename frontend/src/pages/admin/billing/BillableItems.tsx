@@ -16,6 +16,9 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { renewable } from "@/components/billing/RenewNowButton";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney, type InvoiceDetail, type Product, type Service } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
@@ -92,12 +95,12 @@ export function LineEditor({ lines, onChange, showTax }: { lines: LineDraft[]; o
 
 const emptyLine = (): LineDraft => ({ description: "", quantity: "1", unit_price: "", tax_rate: "" });
 
-/** Manual invoice for a client: services, catalog lines, or free-form (WHMCS-style). */
-export function CreateInvoiceDialog() {
+/** Manual invoice for a client: services, catalog lines, or free-form (WHMCS-style). With `onClose` it starts open and has no button. */
+export function CreateInvoiceDialog({ onClose }: { onClose?: () => void }) {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const nav = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!onClose);
   const [cust, setCust] = useState<{ id: string; currency: string }>({ id: "", currency: "EUR" });
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()]);
   const [fin, setFin] = useState(true);
@@ -105,6 +108,8 @@ export function CreateInvoiceDialog() {
   const [adminNotes, setAdminNotes] = useState("");
   const [clientNotes, setClientNotes] = useState("");
   const [productId, setProductId] = useState("");
+  const createProduct = useCreateDialog("product");
+  const createCurrency = useCreateDialog("currency");
   const items = linesPayload(lines);
   const dueOk = !fin || (/^\d+$/.test(dueDays.trim()) && Number(dueDays) >= 0 && Number(dueDays) <= 365);
   const currencies = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies"), enabled: open });
@@ -126,6 +131,9 @@ export function CreateInvoiceDialog() {
     setCust({ id: "", currency: "EUR" }); setLines([emptyLine()]); setFin(true); setDueDays("7");
     setAdminNotes(""); setClientNotes(""); setProductId("");
   };
+  const draft = useDialogDraft("invoice:new", open, { cust, lines, fin, dueDays, adminNotes, clientNotes }, (v) => {
+    setCust(v.cust); setLines(v.lines); setFin(v.fin); setDueDays(v.dueDays); setAdminNotes(v.adminNotes); setClientNotes(v.clientNotes);
+  });
   const pushLine = (next: LineDraft) => {
     const blank = lines.length === 1 && !lines[0]!.description && !lines[0]!.unit_price;
     setLines(blank ? [next] : [...lines, next]);
@@ -144,18 +152,20 @@ export function CreateInvoiceDialog() {
       },
     }),
     onSuccess: (r) => {
-      setOpen(false); reset();
+      draft.clear(); setOpen(false); reset();
       void qc.invalidateQueries({ queryKey: ["admin", "invoices"] });
       void nav(`/admin/invoices/${r.invoice.id}`);
+      onClose?.();
     },
   });
   const renew = useMutation({
     mutationFn: (id: string) => api<{ invoice_id: string }>(`/admin/services/${id}/renew-now`, { method: "POST" }),
     onSuccess: (r) => {
       toast.success(t("renew.created"));
-      setOpen(false); reset();
+      draft.clear(); setOpen(false); reset();
       void qc.invalidateQueries({ queryKey: ["admin"] });
       void nav(`/admin/invoices/${r.invoice_id}`);
+      onClose?.();
     },
     onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
@@ -164,9 +174,10 @@ export function CreateInvoiceDialog() {
     onSuccess: (r) => {
       if (!r.invoice_id) { toast.message(t("billable.uninvoiced")); return; }
       toast.success(t("billable.invoice_now"));
-      setOpen(false); reset();
+      draft.clear(); setOpen(false); reset();
       void qc.invalidateQueries({ queryKey: ["admin"] });
       void nav(`/admin/invoices/${r.invoice_id}`);
+      onClose?.();
     },
     onError: (e) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
@@ -187,8 +198,8 @@ export function CreateInvoiceDialog() {
     if (s.currency && s.currency !== cust.currency) setCust({ ...cust, currency: s.currency });
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { reset(); m.reset(); } }}>
-      <DialogTrigger asChild><Button size="sm"><PlusIcon aria-hidden />{t("billable.create_invoice")}</Button></DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (onClose) return onClose(); setOpen(o); if (!o) { reset(); m.reset(); } }}>
+      {!onClose && <DialogTrigger asChild><Button size="sm"><PlusIcon aria-hidden />{t("billable.create_invoice")}</Button></DialogTrigger>}
       <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="border-b px-6 py-4">
           <DialogTitle>{t("billable.create_invoice")}</DialogTitle>
@@ -207,7 +218,7 @@ export function CreateInvoiceDialog() {
                   <Label htmlFor="inv-cur">{t("billing.currency")}</Label>
                   <Select value={cust.currency} onValueChange={(currency) => setCust({ ...cust, currency })}>
                     <SelectTrigger id="inv-cur" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
+                    <SelectContent create={createCurrency}>
                       {(currencies.data?.items ?? [{ code: cust.currency }]).map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}
                     </SelectContent>
                   </Select>
@@ -260,10 +271,10 @@ export function CreateInvoiceDialog() {
                     <h3 className="text-sm font-medium">{t("billing.lines")}</h3>
                     <p className="text-sm text-muted-foreground">{t("billable.custom_lines_hint")}</p>
                   </div>
-                  {priced.length > 0 && (
-                    <Select value={productId || undefined} onValueChange={addProduct}>
+                  {(priced.length > 0 || createProduct) && (
+                    <Select value={productId} onValueChange={addProduct}>
                       <SelectTrigger className="h-9 w-56" aria-label={t("billable.add_product")}><SelectValue placeholder={t("billable.add_product")} /></SelectTrigger>
-                      <SelectContent>
+                      <SelectContent create={createProduct}>
                         {priced.map((p) => {
                           const price = fromPrice(p.prices, cust.currency)!;
                           return <SelectItem key={p.id} value={p.id}>{p.name} · {formatMoney(price.amount, cust.currency, lang)}</SelectItem>;
@@ -295,7 +306,7 @@ export function CreateInvoiceDialog() {
           )}
           <FormError message={errMsg(m.error, tCode)} />
         </div>
-        <DialogFooter className="border-t px-6 py-4">
+        <DialogFooter className="border-t px-6 py-4"><DraftNotice draft={draft} />
           <Button disabled={!cust.id || !items || !dueOk || m.isPending} onClick={() => m.mutate()}>
             {fin ? t("billable.issue") : t("billable.save_draft")}
           </Button>

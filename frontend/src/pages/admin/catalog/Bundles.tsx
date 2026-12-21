@@ -14,6 +14,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/billing/billing";
 import type { Bundle, Recommendations } from "@/lib/store/cart";
@@ -35,13 +38,15 @@ function BundleDialog({ products, bundle }: { products: Product[]; bundle?: Bund
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const createProduct = useCreateDialog("product");
   const init = (): Draft => bundle ? { name: bundle.name, description: bundle.description, active: bundle.active, discount_percent: String(Number(bundle.discount_percent)), items: bundle.items.map((i) => ({ product_id: i.product_id, cycle: i.cycle })) } : EMPTY;
   const [d, setD] = useState<Draft>(init);
   const e = useErr();
   const valid = d.name.trim() !== "" && d.items.length >= 2 && d.items.every((i) => i.product_id && i.cycle) && new Set(d.items.map((i) => i.product_id)).size === d.items.length && /^\d{1,3}(\.\d{1,2})?$/.test(d.discount_percent) && Number(d.discount_percent) <= 100;
+  const draft = useDialogDraft(`bundle:${bundle?.id ?? "new"}`, open, d, setD);
   const save = useMutation({
     mutationFn: () => api(bundle ? `/admin/bundles/${bundle.id}` : "/admin/bundles", { method: bundle ? "PUT" : "POST", body: { ...d, name: d.name.trim() } }),
-    onSuccess: () => { setOpen(false); e.setError(null); void qc.invalidateQueries({ queryKey: ["admin", "bundles"] }); },
+    onSuccess: () => { draft.clear(); setOpen(false); e.setError(null); void qc.invalidateQueries({ queryKey: ["admin", "bundles"] }); },
     onError: e.fail,
   });
   const setItem = (n: number, v: Partial<Draft["items"][number]>) => setD((x) => ({ ...x, items: x.items.map((it, j) => (j === n ? { ...it, ...v } : it)) }));
@@ -66,7 +71,7 @@ function BundleDialog({ products, bundle }: { products: Product[]; bundle?: Bund
                 <div key={n} className="grid grid-cols-[1fr_8rem_auto] gap-2">
                   <Select value={it.product_id} onValueChange={(v) => setItem(n, { product_id: v, cycle: cyclesOf(products.find((x) => x.id === v))[0] ?? "" })}>
                     <SelectTrigger className="w-full min-w-0" aria-label={t("billing.product")}><SelectValue placeholder={t("billing.product")} /></SelectTrigger>
-                    <SelectContent>{products.map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+                    <SelectContent create={createProduct}>{products.map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
                   </Select>
                   <Select value={it.cycle} onValueChange={(v) => setItem(n, { cycle: v })} disabled={!p}>
                     <SelectTrigger className="w-full" aria-label={t("billing.cycle")}><SelectValue /></SelectTrigger>
@@ -79,7 +84,7 @@ function BundleDialog({ products, bundle }: { products: Product[]; bundle?: Bund
             <Button type="button" size="sm" variant="outline" className="self-start" disabled={d.items.length >= 10} onClick={() => setD({ ...d, items: [...d.items, { product_id: "", cycle: "" }] })}><PlusIcon aria-hidden />{t("bundles.add_item")}</Button>
           </div>
         </form>
-        <DialogFooter><Button type="submit" form="bundle-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="bundle-form" disabled={!valid || save.isPending}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -87,6 +92,7 @@ function BundleDialog({ products, bundle }: { products: Product[]; bundle?: Bund
 
 function Picker({ label, value, onChange, options }: { label: string; value: string[]; onChange: (v: string[]) => void; options: Product[] }) {
   const { t } = useI18n();
+  const createProduct = useCreateDialog("product");
   const left = options.filter((p) => !value.includes(p.id));
   return (
     <div className="grid gap-2">
@@ -95,10 +101,10 @@ function Picker({ label, value, onChange, options }: { label: string; value: str
         {value.map((id) => <Badge key={id} variant="secondary" className="gap-1">{options.find((p) => p.id === id)?.name ?? "-"}<button type="button" aria-label={t("cart.remove")} onClick={() => onChange(value.filter((x) => x !== id))}><XIcon aria-hidden /></button></Badge>)}
         {value.length === 0 && <span className="text-sm text-muted-foreground">{t("recs.none")}</span>}
       </div>
-      {value.length < 6 && left.length > 0 && (
+      {value.length < 6 && (left.length > 0 || createProduct) && (
         <Select value="" onValueChange={(v) => onChange([...value, v])}>
           <SelectTrigger className="w-full" aria-label={label}><SelectValue placeholder={t("recs.add")} /></SelectTrigger>
-          <SelectContent>{left.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+          <SelectContent create={createProduct}>{left.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
         </Select>
       )}
     </div>

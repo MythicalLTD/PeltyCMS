@@ -4,6 +4,8 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { lazy, Suspense, type ReactNode } from "react";
 import { isStaff, useMe } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { useAvatarSync } from "@/lib/avatarSync";
+import { useSaveShortcut } from "@/lib/saveShortcut";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { ClientLayout } from "@/layouts/ClientLayout";
 import { SiteLayout, StoreContent } from "@/layouts/SiteLayout";
@@ -241,6 +243,8 @@ function LocaleSync() {
 }
 
 export function App() {
+  useSaveShortcut();
+  useAvatarSync();
   return (
     <>
     <LocaleSync />

@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import type { CreateDialogProps } from "@/components/ui/create";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -46,20 +47,23 @@ export function example(rate: string, exponent: number) {
 
 const errMsg = (e: unknown, tCode: (k: string) => string) => (e ? (e instanceof ApiError ? tCode(e.code) : String(e)) : null);
 
-function CurrencyDialog({ c }: { c?: Currency }) {
+export function CurrencyDialog({ c, creating }: { c?: Currency; creating?: CreateDialogProps }) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const init: CurrencyDraft = c ? { code: c.code, exponent: String(c.exponent), enabled: c.enabled, rate: String(Number(c.rate)), prefix: c.prefix, suffix: c.suffix, decimal_sep: c.decimal_sep ?? ".", thousands_sep: c.thousands_sep ?? ",", auto_update: c.auto_update ?? true } : { code: "", exponent: "2", enabled: true, rate: "1", prefix: "", suffix: "", decimal_sep: ".", thousands_sep: ",", auto_update: true };
+  const [open, setOpen] = useState(!!creating);
+  const init: CurrencyDraft = c ? { code: c.code, exponent: String(c.exponent), enabled: c.enabled, rate: String(Number(c.rate)), prefix: c.prefix, suffix: c.suffix, decimal_sep: c.decimal_sep ?? ".", thousands_sep: c.thousands_sep ?? ",", auto_update: c.auto_update ?? true } : { code: /^[a-z]{3}$/i.test(creating?.name ?? "") ? creating!.name.toUpperCase() : "", exponent: "2", enabled: true, rate: "1", prefix: "", suffix: "", decimal_sep: ".", thousands_sep: ",", auto_update: true };
   const [d, setD] = useState<CurrencyDraft>(init);
   const body = currencyPayload(d, !c);
   const m = useMutation({
     mutationFn: () => api(c ? `/admin/currencies/${c.code}` : "/admin/currencies", { method: c ? "PUT" : "POST", body }),
-    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: ["admin", "currencies"] }); void qc.invalidateQueries({ queryKey: ["currencies"] }); },
+    onSuccess: () => {
+      if (creating) return creating.onCreated(d.code.trim().toUpperCase());
+      setOpen(false); void qc.invalidateQueries({ queryKey: ["admin", "currencies"] }); void qc.invalidateQueries({ queryKey: ["currencies"] });
+    },
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setD(init); m.reset(); } }}>
-      <DialogTrigger asChild>{c ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><NotePencilIcon aria-hidden /></Button> : <Button><PlusIcon aria-hidden />{t("currency.add")}</Button>}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); if (o) { setD(init); m.reset(); } }}>
+      {!creating && <DialogTrigger asChild>{c ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><NotePencilIcon aria-hidden /></Button> : <Button><PlusIcon aria-hidden />{t("currency.add")}</Button>}</DialogTrigger>}
       <DialogContent>
         <DialogHeader><DialogTitle>{c ? c.code : t("currency.add")}</DialogTitle>{c?.is_default && <DialogDescription>{t("currency.default_locked")}</DialogDescription>}</DialogHeader>
         <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">

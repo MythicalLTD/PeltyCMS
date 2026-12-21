@@ -2,6 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { useCreateDialog } from "@/lib/admin/createDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -116,6 +119,7 @@ export function LiveChatSuggest({
     queryKey: ["admin", "products", "chat-suggest"],
     queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/products"),
   });
+  const createProduct = useCreateDialog("product");
   const [productId, setProductId] = useState("");
   const [pagePath, setPagePath] = useState("/store");
   const [busy, setBusy] = useState(false);
@@ -137,10 +141,10 @@ export function LiveChatSuggest({
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
         <label className="flex min-w-[10rem] flex-1 flex-col gap-1 text-sm">
           <span>{t("chat.suggest_product")}</span>
-          <NativeSelect value={productId} onChange={(e) => setProductId(e.target.value)} disabled={busy}>
-            <option value="">{t("chat.suggest_product_pick")}</option>
-            {(products.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </NativeSelect>
+          <Select value={productId} onValueChange={setProductId} disabled={busy}>
+            <SelectTrigger className="w-full" aria-label={t("chat.suggest_product")}><SelectValue placeholder={t("chat.suggest_product_pick")} /></SelectTrigger>
+            <SelectContent create={createProduct}>{(products.data?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+          </Select>
         </label>
         <Button
           type="button"
@@ -181,6 +185,8 @@ export function LiveChatActions({ session, onChanged }: { session: ChatSession; 
   const { t, tCode } = useI18n();
   const staff = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: { id: string; display_name: string; email: string }[] }>("/admin/ticket-staff") });
   const departments = useQuery({ queryKey: ["admin", "chat-departments"], queryFn: () => api<{ items: { id: string; name: string; is_active: boolean }[] }>("/admin/ticket-departments") });
+  const createStaff = useCreateDialog("staff");
+  const createDepartment = useQuickCreate("department");
   const [customer, setCustomer] = useState(""); const [department, setDepartment] = useState(session.department_id ?? "");
   const [subject, setSubject] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [ticket, setTicket] = useState(session.ticket_id);
@@ -188,14 +194,18 @@ export function LiveChatActions({ session, onChanged }: { session: ChatSession; 
   return <div className="flex flex-col gap-2 border-t pt-3">
     <label className="flex flex-col gap-1 text-sm">
       <span>{t("chat.assignment")}</span>
-      <NativeSelect disabled={busy || session.status !== "open"} value={session.assigned_to ?? ""} onChange={(e) => void run(async () => { await api(`/admin/chats/${session.id}/assignment`, { method: "PUT", body: { assigned_to: e.target.value || null } }); })}>
-        <option value="">{t("chat.unassigned")}</option>{staff.data?.items.map((u) => <option key={u.id} value={u.id}>{u.display_name || u.email}</option>)}
-      </NativeSelect>
+      <Select disabled={busy || session.status !== "open"} value={session.assigned_to ?? "none"} onValueChange={(v) => void run(async () => { await api(`/admin/chats/${session.id}/assignment`, { method: "PUT", body: { assigned_to: v === "none" ? null : v } }); })}>
+        <SelectTrigger className="w-full" aria-label={t("chat.assignment")}><SelectValue /></SelectTrigger>
+        <SelectContent create={createStaff}><SelectItem value="none">{t("chat.unassigned")}</SelectItem>{staff.data?.items.map((u) => <SelectItem key={u.id} value={u.id}>{u.display_name || u.email}</SelectItem>)}</SelectContent>
+      </Select>
     </label>
     {ticket ? <Link to={`/admin/tickets/${ticket}`}>{t("chat.view_ticket")}</Link> : <details><summary>{t("chat.convert")}</summary><div className="flex flex-col gap-2 py-2">
       <p className="text-sm text-muted-foreground">{t("chat.convert_hint")}</p><CustomerPicker value={customer} onChange={setCustomer} />
       <Input aria-label={t("chat.ticket_subject")} placeholder={t("chat.ticket_subject")} value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
-      <NativeSelect aria-label={t("chat.department")} value={department} onChange={(e) => setDepartment(e.target.value)}><option value="">{t("chat.department")}</option>{departments.data?.items.filter((d) => d.is_active).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</NativeSelect>
+      <Select value={department} onValueChange={setDepartment}>
+        <SelectTrigger className="w-full" aria-label={t("chat.department")}><SelectValue placeholder={t("chat.department")} /></SelectTrigger>
+        <SelectContent create={createDepartment}>{departments.data?.items.filter((d) => d.is_active).map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+      </Select>
       <Button disabled={busy || !customer || !department || !subject.trim()} onClick={() => void run(async () => { const r = await api<{ ticket_id: string }>(`/admin/chats/${session.id}/ticket`, { method: "POST", body: { customer_id: customer, department_id: department, subject } }); setTicket(r.ticket_id); })}>{t("chat.convert")}</Button>
     </div></details>}{error && <p role="alert">{error}</p>}
   </div>;

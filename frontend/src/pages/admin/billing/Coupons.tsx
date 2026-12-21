@@ -12,6 +12,11 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormError } from "@/components/Field";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
+import { CreateButton } from "@/components/ui/create";
+import { useCreateDialog } from "@/lib/admin/createDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, type Product } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
@@ -46,13 +51,16 @@ function CouponDialog({ initial, onDone, trigger }: { initial?: Coupon; onDone: 
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<Draft>(initial ?? blank);
   const [error, setError] = useState<string | null>(null);
+  const createProduct = useCreateDialog("product");
+  const createGroup = useQuickCreate("clientGroup");
   const { data: products } = useQuery({ queryKey: ["admin", "products"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products"), enabled: open });
   const { data: groups } = useQuery({ queryKey: ["admin", "client-groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/client-groups"), enabled: open });
   const [tlds, setTlds] = useState("");
   const [customers, setCustomers] = useState("");
+  const draft = useDialogDraft(`coupon:${initial?.id ?? "new"}`, open, { d, tlds, customers }, (v) => { setD(v.d); setTlds(v.tlds); setCustomers(v.customers); });
   const save = useMutation({
     mutationFn: () => api(initial ? `/admin/coupons/${initial.id}` : "/admin/coupons", { method: initial ? "PUT" : "POST", body: toPayload({ ...d, tlds: tldList(tlds), customer_ids: splitList(customers) }) }),
-    onSuccess: () => { setOpen(false); setError(null); onDone(); },
+    onSuccess: () => { draft.clear(); setOpen(false); setError(null); onDone(); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -115,6 +123,7 @@ function CouponDialog({ initial, onDone, trigger }: { initial?: Coupon; onDone: 
                 </label>
               ))}
             </div>
+            <CreateButton create={createGroup} ids={(groups?.items ?? []).map((g) => g.id)} onCreated={(id) => set("client_group_ids", [...d.client_group_ids, id])} />
           </div>
           <div className="grid gap-2"><Label htmlFor="c-cust">{t("coupons.customers")}</Label>
             <Input id="c-cust" className="font-mono" value={customers} onChange={(e) => setCustomers(e.target.value)} />
@@ -142,12 +151,13 @@ function CouponDialog({ initial, onDone, trigger }: { initial?: Coupon; onDone: 
                 </label>
               ))}
             </div>
+            <CreateButton create={createProduct} ids={(products?.items ?? []).map((p) => p.id)} onCreated={(id) => set("product_ids", [...d.product_ids, id])} />
           </div>
           <div className="flex items-center justify-between rounded-md border p-3">
             <Label htmlFor="c-act">{t("coupons.active")}</Label>
             <Switch id="c-act" checked={d.active} onCheckedChange={(v) => set("active", v)} />
           </div>
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

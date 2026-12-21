@@ -16,6 +16,7 @@ import { ListCard } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { FormError } from "@/components/Field";
 import { api, ApiError } from "@/lib/api";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { defaultPort, formatMinutes, PIPE_PROTOCOLS, SPAM_KINDS, type ContactMessage, type DeptSettings, type PipeProtocol, type SpamKind, type SpamRule, type TimeEntry } from "@/lib/support/supportExt";
@@ -156,6 +157,7 @@ function ConvertDialog({ msg, onDone }: { msg: ContactMessage; onDone: () => voi
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [dep, setDep] = useState("");
+  const createDepartment = useQuickCreate("department");
   const deps = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/ticket-departments"), enabled: open }).data?.items ?? [];
   const { error, onError } = useErr();
   const go = useMutation({ mutationFn: () => api<{ number: number }>(`/admin/contact-messages/${msg.id}/ticket`, { method: "POST", body: { department_id: dep } }), onSuccess: (r) => { setOpen(false); toast.success(t("support_ext.converted", { n: r.number })); onDone(); }, onError });
@@ -166,7 +168,7 @@ function ConvertDialog({ msg, onDone }: { msg: ContactMessage; onDone: () => voi
         <DialogHeader><DialogTitle>{t("support_ext.to_ticket")}</DialogTitle></DialogHeader>
         <Select value={dep} onValueChange={setDep}>
           <SelectTrigger className="w-full" aria-label={t("support_ext.department")}><SelectValue placeholder={t("support_ext.department")} /></SelectTrigger>
-          <SelectContent>{deps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+          <SelectContent create={createDepartment}>{deps.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
         </Select>
         <FormError message={error} />
         <DialogFooter><Button disabled={!dep || go.isPending} onClick={() => go.mutate()}>{t("support_ext.to_ticket")}</Button></DialogFooter>

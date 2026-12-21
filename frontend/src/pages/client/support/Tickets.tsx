@@ -5,6 +5,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ArrowLeftIcon, BookOpenIcon, LifebuoyIcon, PlusIcon, StarIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -79,14 +81,15 @@ function OpenTicketDialog() {
   const [d, setD] = useState({ department_id: "", subject: "", body: "", priority: "medium" });
   const [files, setFiles] = useState<PendingAttachment[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const draft = useDialogDraft("my-ticket", open, d, setD);
   const { data: deps } = useQuery({ queryKey: ["client", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/client/ticket-departments"), enabled: open });
   const save = useMutation({
     mutationFn: () => api<TicketDetail>("/client/tickets", { method: "POST", body: { ...d, attachment_ids: files.map((f) => f.id) } }),
-    onSuccess: (r) => { setOpen(false); setFiles([]); nav(`/tickets/${r.ticket.id}`); },
+    onSuccess: (r) => { draft.clear(); setOpen(false); setFiles([]); nav(`/tickets/${r.ticket.id}`); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setD({ department_id: "", subject: "", body: "", priority: "medium" }); setFiles([]); setError(null); } }}>
       <DialogTrigger asChild><Button><PlusIcon aria-hidden />{t("tickets.new")}</Button></DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{t("tickets.new")}</DialogTitle></DialogHeader>
@@ -111,7 +114,7 @@ function OpenTicketDialog() {
           <KbSuggestions subject={d.subject} body={d.body} />
           <TicketAttachments files={files} onChange={setFiles} disabled={save.isPending} />
           <Captcha form="ticket" signedIn />
-          <DialogFooter><Button type="submit" disabled={save.isPending || !d.department_id}>{t("tickets.submit")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending || !d.department_id}>{t("tickets.submit")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

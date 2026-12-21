@@ -1,6 +1,7 @@
 import { ListPage } from "@/components/ListPage";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductDialog } from "@/pages/admin/catalog/ProductDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { CreateClientDialog } from "@/pages/admin/clients/CreateClientDialog";
 import { RenewNowButton } from "@/components/billing/RenewNowButton";
 import { invoiceLabel } from "@/lib/billing/billing";
@@ -21,7 +22,7 @@ import { UserAvatar } from "@/components/account/UserAvatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCrumb } from "@/lib/crumb";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DataTable } from "@/components/DataTable";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -98,6 +99,7 @@ export function AdminCustomersPage() {
   const sel = useSelection();
   const nav = useNavigate();
   const groups = useQuery({ queryKey: ["admin", "client-groups"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/client-groups") });
+  const createGroup = useQuickCreate("clientGroup");
   const merge = () => { sessionStorage.setItem(MERGE_KEY, JSON.stringify(sel.ids)); void nav("/admin/campaigns"); };
   return (
     <div className="flex flex-col gap-3">
@@ -105,7 +107,7 @@ export function AdminCustomersPage() {
       extra={<Button size="sm" variant="outline" onClick={merge}>{t("mass.mail_merge")}</Button>}
       actions={[
         { key: "set_status", label: t("mass.set_status"), options: ["active", "inactive", "closed"].map((v) => ({ value: v, label: tCode(`status.${v}`) })) },
-        { key: "set_group", label: t("mass.set_group"), options: [{ value: "__none", label: t("mass.no_group") }, ...(groups.data?.items ?? []).map((g) => ({ value: g.id, label: g.name }))] },
+        { key: "set_group", label: t("mass.set_group"), create: createGroup, options: [{ value: "__none", label: t("mass.no_group") }, ...(groups.data?.items ?? []).map((g) => ({ value: g.id, label: g.name }))] },
       ]} />
     <DataTable<Customer>
       title={t("billing.customers")} path={path} queryKey={["admin", "customers", q]}
@@ -130,7 +132,12 @@ export function AdminProductsPage() {
   const { t, tCode, lang } = useI18n();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["admin", "products"], queryFn: () => api<{ items: Product[] }>("/admin/catalog/products") });
+  const [params, setParams] = useSearchParams();
+  // `?edit=<id>` opens one product: global search links here.
+  const editing = data?.items.find((p) => p.id === params.get("edit"));
   return (
+    <>
+      {editing && <ProductDialog key={editing.id} product={editing} onClose={() => setParams({}, { replace: true })} />}
       <ListPage<Product>
         title={t("billing.products")} actions={<ProductDialog />} emptyIcon={PackageIcon} emptyTitle={t("products.empty")} emptyDescription={t("products.empty_help")}
         rows={data?.items} rowKey={(p) => p.id} loading={isLoading}
@@ -142,6 +149,7 @@ export function AdminProductsPage() {
           { header: "", cell: (p) => <div className="flex flex-wrap justify-end gap-2"><ProductDialog product={p} /><ProductOptionsDialog productId={p.id} productName={p.name} options={p.options ?? []} prices={p.prices} /><ProductCheckoutFieldsDialog productId={p.id} productName={p.name} /><ProductBillingDialog productId={p.id} productName={p.name} /><ProductStockDialog productId={p.id} productName={p.name} value={p} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /><ProductModuleDialog productId={p.id} productName={p.name} onDone={() => void qc.invalidateQueries({ queryKey: ["admin", "products"] })} /></div> },
         ]}
       />
+    </>
   );
 }
 

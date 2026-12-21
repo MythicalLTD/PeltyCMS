@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
@@ -137,12 +138,13 @@ function StoreProductsTab() {
   const catalog = useQuery({ queryKey: ["admin", "catalog", "products"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/products") });
   const [open, setOpen] = useState<string | null>(null);
   const [pick, setPick] = useState("");
+  const createProduct = useCreateDialog("product");
   const candidates = (catalog.data?.items ?? []).filter((p) => !list.data?.items.some((d) => d.product_id === p.id));
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">{t("gift.store_hint")}</p>
       <div className="flex flex-wrap items-end gap-2">
-        <div className="w-72"><SelectField id="gcp-pick" label={t("gift.make_product")} value={pick} onChange={setPick} options={candidates.map((p) => ({ value: p.id, label: p.name }))} /></div>
+        <div className="w-72"><SelectField id="gcp-pick" label={t("gift.make_product")} value={pick} onChange={setPick} options={candidates.map((p) => ({ value: p.id, label: p.name }))} create={createProduct} /></div>
         <Button disabled={!pick} onClick={() => setOpen(pick)}><PlusIcon aria-hidden />{t("gift.configure")}</Button>
       </div>
       {list.isError && !list.data ? <LoadError retry={() => void list.refetch()} /> : !list.data ? <Skeleton className="h-32 w-full" /> : list.data.items.length === 0 ? <EmptyState title={t("gift.store_empty")} /> : (

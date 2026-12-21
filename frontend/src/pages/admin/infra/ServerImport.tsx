@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { FormError } from "@/components/Field";
 import { EmptyState } from "@/components/EmptyState";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
@@ -26,6 +27,7 @@ export function ServerImportDialog({ serverId, serverName }: { serverId: string;
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [d, setD] = useState<ImportDraft>({ customer_id: "", product_id: "", cycle: "monthly", recurring_amount: "0.00", next_due_date: "", suspended: false });
+  const createProduct = useCreateDialog("product");
   const [results, setResults] = useState<ImportResult[] | null>(null);
   const key = ["admin", "servers", serverId, "accounts"];
   const acc = useQuery({ queryKey: key, queryFn: () => api<{ items: RemoteAccount[] }>(`/admin/servers/${serverId}/accounts`), enabled: open, retry: false });
@@ -65,7 +67,7 @@ export function ServerImportDialog({ serverId, serverName }: { serverId: string;
               <Label htmlFor="imp-product">{t("billing.product")}</Label>
               <Select value={d.product_id || undefined} onValueChange={(v) => setD({ ...d, product_id: v })}>
                 <SelectTrigger id="imp-product" className="w-full"><SelectValue placeholder={t("billing.product")} /></SelectTrigger>
-                <SelectContent>{(prods?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+                <SelectContent create={createProduct}>{(prods?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-2">

@@ -14,6 +14,11 @@ import { ListCard } from "@/components/ListPage";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { FormError } from "@/components/Field";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
+import { useCreateDialog } from "@/lib/admin/createDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
+import type { CreateDialogProps, SelectCreate } from "@/components/ui/create";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -38,44 +43,49 @@ function useLists(enabled = true) {
   return { deps, staff };
 }
 
-function macroSelect(value: string | null, onChange: (v: string | null) => void, any: string, items: { id: string; name: string }[]) {
+function macroSelect(value: string | null, onChange: (v: string | null) => void, any: string, items: { id: string; name: string }[], create?: SelectCreate) {
   return (
     <Select value={opt(value)} onValueChange={(v) => onChange(unopt(v))}>
       <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value={NONE}>{any}</SelectItem>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent>
+      <SelectContent create={create}><SelectItem value={NONE}>{any}</SelectItem>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
 
-function MacroDialog({ initial, trigger }: { initial?: TicketMacro; trigger: React.ReactNode }) {
+export function MacroDialog({ initial, trigger, creating }: { initial?: TicketMacro; trigger?: React.ReactNode; creating?: CreateDialogProps }) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
   const statuses = useTicketStatuses();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!creating);
   const { deps, staff } = useLists(open);
-  const [d, setD] = useState<MacroDraft>(initial ?? blankMacro);
+  const [d, setD] = useState<MacroDraft>(initial ?? { ...blankMacro, name: creating?.name ?? "" });
   const [tags, setTags] = useState("");
   const { error, setError, onError } = useErr();
   const draft = { ...d, add_tags: parseTags(tags) };
+  const createDepartment = useQuickCreate("department");
+  const createStatus = useCreateDialog("ticketStatus");
+  const createStaff = useCreateDialog("staff");
+  const unsent = useDialogDraft(`macro:${initial?.id ?? "new"}`, open, { d, tags }, (v) => { setD(v.d); setTags(v.tags); });
   const save = useMutation({
-    mutationFn: () => api(initial ? `/admin/ticket-macros/${initial.id}` : "/admin/ticket-macros", { method: initial ? "PUT" : "POST", body: draft }),
-    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: KEY }); }, onError,
+    mutationFn: () => api<TicketMacro>(initial ? `/admin/ticket-macros/${initial.id}` : "/admin/ticket-macros", { method: initial ? "PUT" : "POST", body: draft }),
+    onSuccess: (m) => { unsent.clear(); if (creating) return creating.onCreated(m.id); setOpen(false); void qc.invalidateQueries({ queryKey: KEY }); }, onError,
   });
   const set = <K extends keyof MacroDraft>(k: K, v: MacroDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const staffItems = staff.map((u) => ({ id: u.id, name: u.display_name || u.email }));
   return (
     <Dialog open={open} onOpenChange={(o) => {
+      if (creating) return creating.onClose();
       setOpen(o);
       if (o) { setError(null); setD(initial ? { ...initial } : blankMacro); setTags((initial?.add_tags ?? []).join(", ")); }
     }}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{initial ? t("macros.edit") : t("macros.new")}</DialogTitle></DialogHeader>
         <form id="macro-form" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (macroValid(draft)) save.mutate(); }}>
           <FormError message={error} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-2"><Label htmlFor="m-name">{t("macros.name")}</Label><Input id="m-name" maxLength={100} value={d.name} onChange={(e) => set("name", e.target.value)} /></div>
-            <div className="grid gap-2"><Label>{t("tickets.department")}</Label>{macroSelect(d.department_id, (v) => set("department_id", v), t("support.all_departments"), deps)}</div>
+            <div className="grid gap-2"><Label>{t("tickets.department")}</Label>{macroSelect(d.department_id, (v) => set("department_id", v), t("support.all_departments"), deps, createDepartment)}</div>
           </div>
           <div className="grid gap-2"><Label htmlFor="m-desc">{t("macros.description")}</Label><Input id="m-desc" maxLength={500} value={d.description} onChange={(e) => set("description", e.target.value)} /></div>
           <div className="grid gap-2"><Label htmlFor="m-body">{t("macros.reply")}</Label>
@@ -83,20 +93,20 @@ function MacroDialog({ initial, trigger }: { initial?: TicketMacro; trigger: Rea
             <p className="text-xs text-muted-foreground">{t("macros.placeholders")} {MACRO_PLACEHOLDERS.map((p) => <code key={p} className="mr-1">{`{${p}}`}</code>)}</p>
             <Label className="flex items-center gap-2"><Switch checked={d.reply_internal} onCheckedChange={(v) => set("reply_internal", v)} />{t("tickets.internal_note")}</Label></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="grid gap-2"><Label>{t("macros.set_status")}</Label>{macroSelect(d.set_status, (v) => set("set_status", v), t("support.keep"), statuses.items.map((s) => ({ id: s.slug, name: statuses.label(s.slug) })))}</div>
+            <div className="grid gap-2"><Label>{t("macros.set_status")}</Label>{macroSelect(d.set_status, (v) => set("set_status", v), t("support.keep"), statuses.items.map((s) => ({ id: s.slug, name: statuses.label(s.slug) })), createStatus)}</div>
             <div className="grid gap-2"><Label>{t("support.set_priority")}</Label>{macroSelect(d.set_priority, (v) => set("set_priority", v), t("support.keep"), PRIORITIES.map((p) => ({ id: p, name: tCode(`tickets.priority.${p}`) })))}</div>
             <div className="grid gap-2"><Label>{t("tickets.assignee")}</Label>
               <Select value={d.assign_mode} onValueChange={(v) => set("assign_mode", v as AssignMode)}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{(["keep", "self", "user", "unassign"] as const).map((m) => <SelectItem key={m} value={m}>{t(`macros.assign.${m}`)}</SelectItem>)}</SelectContent>
               </Select>
-              {d.assign_mode === "user" && macroSelect(d.assign_to, (v) => set("assign_to", v), t("macros.pick_staff"), staffItems)}</div>
-            <div className="grid gap-2"><Label>{t("support.move_department")}</Label>{macroSelect(d.set_department, (v) => set("set_department", v), t("support.keep"), deps)}</div>
+              {d.assign_mode === "user" && macroSelect(d.assign_to, (v) => set("assign_to", v), t("macros.pick_staff"), staffItems, createStaff)}</div>
+            <div className="grid gap-2"><Label>{t("support.move_department")}</Label>{macroSelect(d.set_department, (v) => set("set_department", v), t("support.keep"), deps, createDepartment)}</div>
           </div>
           <div className="grid gap-2"><Label htmlFor="m-tags">{t("support.add_tag")}</Label><Input id="m-tags" placeholder={t("tickets.tags_hint")} value={tags} onChange={(e) => setTags(e.target.value)} /></div>
           <div className="flex items-center justify-between rounded-md border p-3"><Label htmlFor="m-act">{t("coupons.active")}</Label><Switch id="m-act" checked={d.is_active} onCheckedChange={(v) => set("is_active", v)} /></div>
         </form>
-        <DialogFooter><Button type="submit" form="macro-form" disabled={!macroValid(draft) || save.isPending}>{t("common.save")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={unsent} /><Button type="submit" form="macro-form" disabled={!macroValid(draft) || save.isPending}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -138,16 +148,17 @@ export function TicketMacroButton({ ticketId, departmentId, onApplied }: { ticke
   const [body, setBody] = useState("");
   const { error, setError, onError } = useErr();
   const { data } = useQuery({ queryKey: ["admin", "ticket-macros", "for", ticketId, departmentId], queryFn: () => api<{ items: OfferedMacro[] }>(`/admin/tickets/${ticketId}/macros`) });
+  const createMacro = useCreateDialog("macro");
   const apply = useMutation({
     mutationFn: (m: OfferedMacro) => api<TicketDetail>(`/admin/tickets/${ticketId}/macros/${m.id}`, { method: "POST", body: m.reply_body ? { body } : {} }),
     onSuccess: (d) => { setPicked(null); onApplied(d); }, onError,
   });
-  if (!data?.items.length) return null;
+  if (!data || (!data.items.length && !createMacro)) return null;
   return (
     <>
       <Select value="" onValueChange={(v) => { const m = data.items.find((x) => x.id === v); if (m) { setError(null); setBody(m.rendered_body); setPicked(m); } }}>
         <SelectTrigger className="w-full sm:w-56" aria-label={t("macros.run")}><LightningIcon aria-hidden /><SelectValue placeholder={t("macros.run")} /></SelectTrigger>
-        <SelectContent>{data.items.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+        <SelectContent create={createMacro}>{data.items.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
       </Select>
       <Dialog open={!!picked} onOpenChange={(o) => { if (!o) setPicked(null); }}>
         <DialogContent className="sm:max-w-lg">

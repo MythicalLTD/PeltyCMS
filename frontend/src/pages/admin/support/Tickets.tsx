@@ -27,12 +27,15 @@ import { useI18n } from "@/lib/i18n";
 import { useTicketStatuses } from "@/components/support/TicketStatuses";
 import { TicketTimeCard, TicketWatchersCard } from "@/pages/admin/support/SupportExt";
 import { TicketSlaBadges } from "@/pages/admin/support/TicketSla";
+import { useCreateDialog } from "@/lib/admin/createDialog";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
 import { TicketMacroButton } from "@/pages/admin/support/TicketMacros";
 import { TicketAttachments, type PendingAttachment } from "@/components/support/TicketAttachments";
 import { parseTags, PRIORITIES, type Canned, type Department, type Staff, type Ticket, type TicketDetail } from "@/lib/support/support";
 
 export function AdminTicketsPage() {
   const statuses = useTicketStatuses();
+  const createStatus = useCreateDialog("ticketStatus");
   const { t, tCode, lang } = useI18n();
   const sel = useSelection();
   const [status, setStatus] = useState("active");
@@ -45,7 +48,7 @@ export function AdminTicketsPage() {
   return (
     <div className="flex flex-col gap-3">
       <MassBar sel={sel} endpoint="/admin/mass/tickets" invalidate={["admin", "tickets"]} actions={[
-        { key: "set_status", label: t("mass.set_status"), options: statuses.items.map((s) => ({ value: s.slug, label: statuses.label(s.slug) })) },
+        { key: "set_status", label: t("mass.set_status"), create: createStatus, options: statuses.items.map((s) => ({ value: s.slug, label: statuses.label(s.slug) })) },
         { key: "set_priority", label: t("mass.set_priority"), options: PRIORITIES.map((p) => ({ value: p, label: tCode(`tickets.priority.${p}`) })) },
         { key: "unassign", action: "assign", label: t("mass.unassign"), body: (ids) => ({ ids, action: "assign", value: null }) },
       ]} />
@@ -100,6 +103,10 @@ export function AdminTicketPage() {
   const { data: deps } = useQuery({ queryKey: ["admin", "ticket-departments"], queryFn: () => api<{ items: Department[] }>("/admin/ticket-departments") });
   const { data: staff } = useQuery({ queryKey: ["admin", "ticket-staff"], queryFn: () => api<{ items: Staff[] }>("/admin/ticket-staff") });
   const dep = data?.ticket.department_id;
+  const createCanned = useCreateDialog("cannedReply");
+  const createStatus = useCreateDialog("ticketStatus");
+  const createDepartment = useQuickCreate("department");
+  const createStaff = useCreateDialog("staff");
   const { data: canned } = useQuery({ queryKey: ["admin", "ticket-canned", dep], queryFn: () => api<{ items: Canned[] }>(`/admin/ticket-canned?department_id=${dep}`), enabled: !!dep });
   const onErr = (e: unknown) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const done = (r?: TicketDetail) => { setError(null); if (r?.ticket) qc.setQueryData(key, r); else void qc.invalidateQueries({ queryKey: key }); };
@@ -153,10 +160,10 @@ export function AdminTicketPage() {
               <CardHeader><CardTitle>{internal ? t("tickets.add_note") : t("tickets.reply")}</CardTitle></CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  {(canned?.items.length ?? 0) > 0 && (
-                    <Select value="" onValueChange={(v) => { const c = canned?.items.find((x) => x.id === v); if (c) setBody((b) => (b ? `${b}\n\n${c.body}` : c.body)); }}>
+                  {canned && (canned.items.length > 0 || createCanned) && (
+                    <Select value="" onValueChange={(v) => { const c = canned.items.find((x) => x.id === v); if (c) setBody((b) => (b ? `${b}\n\n${c.body}` : c.body)); }}>
                       <SelectTrigger className="w-full sm:w-64"><SelectValue placeholder={t("tickets.insert_canned")} /></SelectTrigger>
-                      <SelectContent>{canned?.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
+                      <SelectContent create={createCanned}>{canned.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
                     </Select>
                   )}
                   <TicketMacroButton ticketId={tk.id} departmentId={tk.department_id} onApplied={done} />
@@ -180,7 +187,7 @@ export function AdminTicketPage() {
               <div className="grid gap-2"><Label>{t("billing.status")}</Label>
                 <Select value={tk.status} onValueChange={(v) => patch.mutate({ status: v })}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{statuses.items.map((s) => <SelectItem key={s.slug} value={s.slug}>{statuses.label(s.slug)}</SelectItem>)}</SelectContent>
+                  <SelectContent create={createStatus}>{statuses.items.map((s) => <SelectItem key={s.slug} value={s.slug}>{statuses.label(s.slug)}</SelectItem>)}</SelectContent>
                 </Select></div>
               <div className="grid gap-2"><Label>{t("tickets.priority_label")}</Label>
                 <Select value={tk.priority} onValueChange={(v) => patch.mutate({ priority: v })}>
@@ -190,12 +197,12 @@ export function AdminTicketPage() {
               <div className="grid gap-2"><Label>{t("tickets.department")}</Label>
                 <Select value={tk.department_id} onValueChange={(v) => patch.mutate({ department_id: v })}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{(deps?.items ?? []).map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+                  <SelectContent create={createDepartment}>{(deps?.items ?? []).map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
                 </Select></div>
               <div className="grid gap-2"><Label>{t("tickets.assignee")}</Label>
                 <Select value={tk.assigned_to ?? "none"} onValueChange={(v) => patch.mutate({ assigned_to: v === "none" ? null : v })}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
+                  <SelectContent create={createStaff}>
                     <SelectItem value="none">{t("tickets.unassigned")}</SelectItem>
                     {(staff?.items ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.display_name || u.email}</SelectItem>)}
                   </SelectContent>

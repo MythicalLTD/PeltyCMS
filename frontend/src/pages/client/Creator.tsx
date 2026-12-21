@@ -24,6 +24,8 @@ import { ListingAnalytics } from "@/components/creator/ListingAnalytics";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { creatorNet, creatorSlug, type Creator, type Dashboard, type LedgerEntry, type Listing } from "@/lib/marketplace";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
@@ -164,7 +166,8 @@ function Listings({ commission, closed }: { commission: string; closed: boolean 
   const groups = { data: catalog.data ? { items: catalog.data.groups } : undefined };
   const refresh = () => void qc.invalidateQueries({ queryKey: ["client", "creator"] });
   const [draft, setDraft] = useState<ListingDraft | null>(null);
-  const create = useMutation({ mutationFn: () => api("/client/creator/listings", { method: "POST", body: draft }), onSuccess: () => { setDraft(null); refresh(); toast.success(t("creator.submitted")); }, onError: fail });
+  const unsent = useDialogDraft("creator-listing:new", !!draft, draft, setDraft);
+  const create = useMutation({ mutationFn: () => api("/client/creator/listings", { method: "POST", body: draft }), onSuccess: () => { unsent.clear(); setDraft(null); refresh(); toast.success(t("creator.submitted")); }, onError: fail });
   const listed = useMutation({ mutationFn: ({ id, on }: { id: string; on: boolean }) => api(`/client/creator/listings/${id}/listed`, { method: "POST", body: { listed: on } }), onSuccess: refresh, onError: fail });
   const [up, setUp] = useState<{ id: string; version: string; changelog: string; file: File | null } | null>(null);
   const [gallery, setGallery] = useState<{ id: string; name: string } | null>(null);
@@ -215,7 +218,7 @@ function Listings({ commission, closed }: { commission: string; closed: boolean 
               {d.price && <p className="text-sm text-muted-foreground">{t("creator.you_get", { amount: creatorNet(d.price, commission), currency: d.currency })}</p>}
             </form>
           )}
-          <DialogFooter><Button type="submit" form="cr-listing" disabled={create.isPending}>{t("creator.submit")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={unsent} /><Button type="submit" form="cr-listing" disabled={create.isPending}>{t("creator.submit")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <ListingAnalytics productId={stats?.id ?? null} name={stats?.name ?? ""} onClose={() => setStats(null)} />

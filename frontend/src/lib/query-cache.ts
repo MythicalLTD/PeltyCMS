@@ -14,6 +14,7 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 import { persistQueryClientRestore, persistQueryClientSubscribe, type Persister } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { del, get, set } from "idb-keyval";
+import { clearDrafts } from "./draft-storage";
 
 const LAST_USER = "pelty-cache-user";
 const PREFIX = "pelty-cache:";
@@ -47,6 +48,11 @@ function lastUser(): string | null {
   }
 }
 
+/** Whose data this browser holds; null when nobody is signed in. */
+export function cacheUser(): string | null {
+  return active?.user ?? lastUser();
+}
+
 /** Restore the last signed-in user's cache before the first render. */
 export async function restoreCache(qc: QueryClient): Promise<void> {
   const user = lastUser();
@@ -78,6 +84,7 @@ export async function bindCache(qc: QueryClient, userId: string | null): Promise
     }
     return;
   }
+  clearDrafts(userId);
   try {
     localStorage.setItem(LAST_USER, userId);
   } catch {
@@ -92,6 +99,7 @@ export async function clearCache(): Promise<void> {
   const u = active?.user ?? lastUser();
   active?.stop();
   active = null;
+  clearDrafts();
   try {
     localStorage.removeItem(LAST_USER);
   } catch {

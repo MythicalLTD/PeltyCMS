@@ -44,7 +44,7 @@ async fn client_search_is_scoped_to_own_records() {
     .await;
     assert_eq!(ra.status, StatusCode::OK, "{:?}", ra.body);
     assert_eq!(ra.body["tickets"].as_array().unwrap().len(), 1);
-    for k in ["invoices", "services", "tickets", "domains", "kb"] {
+    for k in ["invoices", "services", "tickets", "domains", "quotes", "kb"] {
         assert!(ra.body[k].is_array(), "{k}");
     }
 
@@ -62,6 +62,26 @@ async fn client_search_is_scoped_to_own_records() {
         "leak: {:?}",
         rb.body
     );
+    // Listing one type without a query is scoped too.
+    let mine = call(
+        &app,
+        "GET",
+        "/api/v1/client/search?type=tickets",
+        None,
+        &a.h(),
+    )
+    .await;
+    assert_eq!(mine.status, StatusCode::OK, "{:?}", mine.body);
+    assert_eq!(mine.body["tickets"].as_array().unwrap().len(), 1);
+    let theirs = call(
+        &app,
+        "GET",
+        "/api/v1/client/search?type=tickets",
+        None,
+        &b.h(),
+    )
+    .await;
+    assert!(theirs.body["tickets"].as_array().unwrap().is_empty());
     // Wildcards are escaped: a bare "%%" must not dump other customers' data.
     let w = call(&app, "GET", "/api/v1/client/search?q=%25%25", None, &b.h()).await;
     assert!(w.body["tickets"].as_array().unwrap().is_empty());

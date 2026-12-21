@@ -14,6 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { useI18n } from "@/lib/i18n";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { ClientGroupRulesCard } from "@/components/admin/ClientGroupRulesCard";
@@ -75,7 +77,8 @@ export function AdminClientGroupsPage() {
   const { data, isLoading } = useQuery({ queryKey: ["admin", "client-groups"], queryFn: () => api<{ items: Group[]; colors: string[] }>("/admin/client-groups") });
   const [edit, setEdit] = useState<{ id?: string; d: Draft } | null>(null);
   const [members, setMembers] = useState<Group | null>(null);
-  const save = useMut(() => setEdit(null));
+  const draft = useDialogDraft(`client-group:${edit?.id ?? "new"}`, !!edit, edit, setEdit);
+  const save = useMut(() => { if (edit) draft.clear(); setEdit(null); });
   const open = (g?: Group) => { save.reset(); setEdit({ id: g?.id, d: { name: g?.name ?? "", color: g?.color ?? "slate", discount_percent: g?.discount_percent ?? "0", late_fee_exempt: g?.late_fee_exempt ?? false, description: g?.description ?? "" } }); };
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setEdit((x) => (x ? { ...x, d: { ...x.d, [k]: v } } : x));
   const submit = (e: FormEvent) => { e.preventDefault(); if (edit) save.run(edit.id ? `/admin/client-groups/${edit.id}` : "/admin/client-groups", edit.id ? "PUT" : "POST", edit.d); };
@@ -123,7 +126,7 @@ export function AdminClientGroupsPage() {
                 <Label htmlFor="g-late">{t("groups.late_fee_exempt")}</Label>
               </div>
               <FormError message={save.error} />
-              <DialogFooter><Button type="submit" disabled={save.pending}>{t("common.save")}</Button></DialogFooter>
+              <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.pending}>{t("common.save")}</Button></DialogFooter>
             </form>
           )}
         </DialogContent>

@@ -3247,16 +3247,19 @@ name = "pelty-addon-gateway-crypto"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "crc32fast",
  "hex",
  "hmac",
  "pelty-addon-sdk",
  "pelty-core",
  "pelty-payments",
+ "rsa",
  "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "time",
 ]
 
 [[package]]
@@ -3264,16 +3267,19 @@ name = "pelty-addon-gateway-custom"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "crc32fast",
  "hex",
  "hmac",
  "pelty-addon-sdk",
  "pelty-core",
  "pelty-payments",
+ "rsa",
  "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "time",
 ]
 
 [[package]]
@@ -3290,6 +3296,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "time",
 ]
 
 [[package]]
@@ -3297,16 +3304,19 @@ name = "pelty-addon-gateway-manual"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "crc32fast",
  "hex",
  "hmac",
  "pelty-addon-sdk",
  "pelty-core",
  "pelty-payments",
+ "rsa",
  "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "time",
 ]
 
 [[package]]
@@ -3314,16 +3324,19 @@ name = "pelty-addon-gateway-mollie"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "crc32fast",
  "hex",
  "hmac",
  "pelty-addon-sdk",
  "pelty-core",
  "pelty-payments",
+ "rsa",
  "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "time",
 ]
 
 [[package]]

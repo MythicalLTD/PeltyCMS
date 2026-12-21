@@ -1,17 +1,8 @@
 /** Admin tools: global search, system health, My Notes, notification rules. */
-export interface SearchResults {
-  customers: { id: string; name: string; organization: string; email: string; status: string }[];
-  invoices: { id: string; number: string | null; status: string; total: string; currency: string; customer: string }[];
-  services: { id: string; product: string; status: string; customer: string }[];
-  tickets: { id: string; number: number; subject: string; status: string }[];
-  domains: { id: string; name: string; status: string; expires_on: string | null }[];
-  orders: { id: string; number: number; status: string; total: string; currency: string }[];
-}
-export type SearchGroup = keyof SearchResults;
-export const SEARCH_GROUPS: SearchGroup[] = ["customers", "invoices", "services", "tickets", "domains", "orders"];
+export type SearchGroup = "customers" | "invoices" | "services" | "tickets" | "domains" | "orders" | "products" | "quotes" | "projects";
 
 /** Admin route a search hit opens. */
-export function searchHref(group: SearchGroup, hit: { id: string; email?: string; product?: string }): string {
+export function searchHref(group: SearchGroup, hit: { id: string }): string {
   switch (group) {
     case "customers": return `/admin/customers/${hit.id}`;
     case "invoices": return `/admin/invoices/${hit.id}`;
@@ -19,6 +10,9 @@ export function searchHref(group: SearchGroup, hit: { id: string; email?: string
     case "tickets": return `/admin/tickets/${hit.id}`;
     case "domains": return `/admin/domains/${hit.id}`;
     case "orders": return `/admin/orders/${hit.id}`;
+    case "products": return `/admin/products?edit=${encodeURIComponent(hit.id)}`;
+    case "quotes": return `/admin/quotes?view=${encodeURIComponent(hit.id)}`;
+    case "projects": return `/admin/projects/${hit.id}`;
   }
 }
 

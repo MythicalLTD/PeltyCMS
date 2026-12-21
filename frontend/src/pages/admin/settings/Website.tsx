@@ -21,6 +21,8 @@ import { ImageUrlField, isImageFieldName } from "@/components/admin/ImageUrlFiel
 import { JOIN_CODE, parseJoinCode } from "@/lib/store/game";
 import { PUBLIC_MODES, resolveMode, type PublicModeSetting } from "@/lib/publicMode";
 import { useModules } from "@/lib/modules";
+import { CreateButton } from "@/components/ui/create";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -209,6 +211,7 @@ interface CatalogLite { products: { id: string; name: string; prices: { currency
 /** Ordered product picker for the products block (order = card order). */
 function ProductPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { t } = useI18n();
+  const createProduct = useCreateDialog("product");
   const q = useQuery({ queryKey: ["catalog"], queryFn: () => api<CatalogLite>("/catalog") });
   const all = q.data?.products ?? [];
   return (
@@ -231,6 +234,7 @@ function ProductPicker({ value, onChange }: { value: string[]; onChange: (v: str
           <button key={x.id} type="button" className="flex items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-muted" onClick={() => onChange([...value, x.id])}><PlusIcon size={14} />{x.name}</button>
         ))}
       </div>
+      <CreateButton create={createProduct} ids={all.map((x) => x.id)} onCreated={(id) => onChange([...value, id])} />
     </div>
   );
 }

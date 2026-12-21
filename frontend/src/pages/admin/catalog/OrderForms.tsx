@@ -13,6 +13,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ListPage } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
+import { CreateButton, type CreateDialogProps, type SelectCreate } from "@/components/ui/create";
+import { reloadFirst, useCreateDialog } from "@/lib/admin/createDialog";
+import { slugify } from "@/lib/slug";
 import { api, ApiError } from "@/lib/api";
 import type { Product } from "@/lib/billing/billing";
 import { useI18n } from "@/lib/i18n";
@@ -26,7 +32,7 @@ function useErr() {
   return (e: unknown) => (e instanceof ApiError ? tCode(e.code) : t("error.internal"));
 }
 
-function Picks({ label, items, value, onChange }: { label: string; items: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+function Picks({ label, items, value, onChange, create }: { create?: SelectCreate; label: string; items: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div className="grid gap-2">
       <Label>{label}</Label>
@@ -37,26 +43,30 @@ function Picks({ label, items, value, onChange }: { label: string; items: { id: 
           </label>
         ))}
       </div>
+      <CreateButton create={create} ids={items.map((i) => i.id)} onCreated={(id) => onChange([...value, id])} />
     </div>
   );
 }
 
-function FormDialog({ initial, meta, products, onDone, trigger }: { initial?: OrderForm; meta: ListResp; products: Product[]; onDone: () => void; trigger: React.ReactNode }) {
+function FormDialog({ initial, meta, products, onDone, trigger, creating }: { initial?: OrderForm; meta: ListResp; products: Product[]; onDone?: () => void; trigger?: React.ReactNode; creating?: CreateDialogProps }) {
   const { t, tCode } = useI18n();
   const errText = useErr();
-  const [open, setOpen] = useState(false);
-  const [d, setD] = useState<FormDraft>(initial ?? blankForm);
+  const [open, setOpen] = useState(!!creating);
+  const createProduct = useCreateDialog("product");
+  const createGroup = useQuickCreate("productGroup");
+  const [d, setD] = useState<FormDraft>(initial ?? { ...blankForm, name: creating?.name ?? "", slug: slugify(creating?.name ?? "") });
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof FormDraft>(k: K, v: FormDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const setField = (i: number, patch: Partial<FormDraft["fields"][number]>) => set("fields", d.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const draft = useDialogDraft(`order-form:${initial?.id ?? "new"}`, open, d, setD);
   const save = useMutation({
-    mutationFn: () => api(initial ? `/admin/order-forms/${initial.id}` : "/admin/order-forms", { method: initial ? "PUT" : "POST", body: formPayload(d) }),
-    onSuccess: () => { setOpen(false); setError(null); onDone(); },
+    mutationFn: () => api<OrderForm>(initial ? `/admin/order-forms/${initial.id}` : "/admin/order-forms", { method: initial ? "PUT" : "POST", body: formPayload(d) }),
+    onSuccess: (f) => { draft.clear(); if (creating) return creating.onCreated(f.id); setOpen(false); setError(null); onDone?.(); },
     onError: (e) => setError(errText(e)),
   });
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setD(initial ?? blankForm); setError(null); } }}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); if (o) { setD(initial ?? blankForm); setError(null); } }}>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{initial ? t("order_forms.edit") : t("order_forms.new")}</DialogTitle></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -83,8 +93,8 @@ function FormDialog({ initial, meta, products, onDone, trigger }: { initial?: Or
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Picks label={t("order_forms.products")} items={products} value={d.product_ids} onChange={(v) => set("product_ids", v)} />
-            <Picks label={t("order_forms.groups")} items={meta.groups} value={d.group_ids} onChange={(v) => set("group_ids", v)} />
+            <Picks label={t("order_forms.products")} items={products} value={d.product_ids} onChange={(v) => set("product_ids", v)} create={createProduct} />
+            <Picks label={t("order_forms.groups")} items={meta.groups} value={d.group_ids} onChange={(v) => set("group_ids", v)} create={createGroup} />
           </div>
           <div className="grid gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -111,15 +121,17 @@ function FormDialog({ initial, meta, products, onDone, trigger }: { initial?: Or
             <Label htmlFor="of-act">{t("coupons.active")}</Label>
             <Switch id="of-act" checked={d.active} onCheckedChange={(v) => set("active", v)} />
           </div>
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-function GroupTemplates({ meta, onDone }: { meta: ListResp; onDone: () => void }) {
+function GroupTemplates({ meta, products, onDone }: { meta: ListResp; products: Product[]; onDone: () => void }) {
   const { t } = useI18n();
+  const qc = useQueryClient();
+  const createForm: SelectCreate = { label: t("order_forms.new"), dialog: (p) => <FormDialog meta={meta} products={products} creating={reloadFirst(qc, [KEY], p)} /> };
   const errText = useErr();
   const [error, setError] = useState<string | null>(null);
   const put = useMutation({
@@ -137,7 +149,7 @@ function GroupTemplates({ meta, onDone }: { meta: ListResp; onDone: () => void }
             <span className="text-sm font-medium">{g.name}</span>
             <Select value={g.order_form_id ?? "default"} onValueChange={(v) => put.mutate({ id: g.id, form: v === "default" ? null : v })}>
               <SelectTrigger className="w-full sm:w-64" aria-label={g.name}><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent create={createForm}>
                 <SelectItem value="default">{t("order_forms.default_template")}</SelectItem>
                 {meta.items.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
               </SelectContent>
@@ -154,6 +166,7 @@ const CYCLES = ["monthly", "quarterly", "semiannual", "annual", "biennial", "tri
 function FreeDomainCard({ products }: { products: Product[] }) {
   const { t, tCode } = useI18n();
   const errText = useErr();
+  const createProduct = useCreateDialog("product");
   const [pid, setPid] = useState<string>("");
   const [d, setD] = useState<FreeDomain | null>(null);
   const [tlds, setTlds] = useState("");
@@ -174,7 +187,7 @@ function FreeDomainCard({ products }: { products: Product[] }) {
       <CardContent className="grid gap-3">
         <Select value={pid} onValueChange={(v) => { setPid(v); load.mutate(v); }}>
           <SelectTrigger className="w-full sm:w-72" aria-label={t("free_domain.product")}><SelectValue placeholder={t("free_domain.product")} /></SelectTrigger>
-          <SelectContent>{products.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+          <SelectContent create={createProduct}>{products.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
         </Select>
         {msg && (msg.ok ? <p className="text-sm text-muted-foreground">{msg.text}</p> : <FormError message={msg.text} />)}
         {d && (
@@ -234,7 +247,7 @@ export function AdminOrderFormsPage() {
       ]}
     >
       <FormError message={error} />
-      {data && data.groups.length > 0 && <GroupTemplates meta={data} onDone={refresh} />}
+      {data && data.groups.length > 0 && <GroupTemplates meta={data} products={plist} onDone={refresh} />}
       <FreeDomainCard products={plist} />
     </ListPage>
   );

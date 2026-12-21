@@ -14,6 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { bundleValid, type BundleDraft, type CreatorBundle } from "@/lib/creatorTools";
 import { useI18n } from "@/lib/i18n";
 import type { Listing } from "@/lib/marketplace";
@@ -27,11 +29,12 @@ export function CreatorBundles() {
   const q = useQuery({ queryKey: ["client", "creator", "bundles"], queryFn: () => api<{ items: CreatorBundle[] }>("/client/creator/bundles") });
   const listings = useQuery({ queryKey: ["client", "creator", "listings"], queryFn: () => api<{ items: Listing[] }>("/client/creator/listings") });
   const [d, setD] = useState<BundleDraft | null>(null);
+  const draft = useDialogDraft(`creator-bundle:${d?.id ?? "new"}`, !!d, d, setD);
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? tCode(e.code) : t("error.internal"));
   const refresh = () => void qc.invalidateQueries({ queryKey: ["client", "creator", "bundles"] });
   const save = useMutation({
     mutationFn: (x: BundleDraft) => api(x.id ? `/client/creator/bundles/${x.id}` : "/client/creator/bundles", { method: x.id ? "PUT" : "POST", body: { name: x.name.trim(), description: x.description.trim(), discount_percent: x.discount_percent.trim(), active: x.active, product_ids: x.product_ids } }),
-    onSuccess: () => { setD(null); refresh(); toast.success(t("ctools.bundle_saved")); },
+    onSuccess: () => { draft.clear(); setD(null); refresh(); toast.success(t("ctools.bundle_saved")); },
     onError: fail,
   });
   const remove = useMutation({ mutationFn: (id: string) => api(`/client/creator/bundles/${id}`, { method: "DELETE" }), onSuccess: refresh, onError: fail });
@@ -72,7 +75,7 @@ export function CreatorBundles() {
               <div className="flex items-center gap-2"><Switch id="ctb-active" checked={d.active} onCheckedChange={(v) => setD({ ...d, active: v })} /><Label htmlFor="ctb-active">{t("ctools.active")}</Label></div>
             </form>
           )}
-          <DialogFooter><Button type="submit" form="ct-bundle" disabled={!d || !bundleValid(d) || save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" form="ct-bundle" disabled={!d || !bundleValid(d) || save.isPending}>{t("common.save")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

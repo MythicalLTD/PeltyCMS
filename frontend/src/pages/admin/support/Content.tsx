@@ -14,6 +14,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useDialogDraft } from "@/lib/drafts";
+import { useQuickCreate } from "@/lib/admin/quickCreate";
+import { DraftNotice } from "@/components/DraftNotice";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -60,7 +63,8 @@ function AnnouncementsTab() {
   const { t, lang } = useI18n();
   const { data, isLoading } = useQuery({ queryKey: ["admin", "announcements"], queryFn: () => api<{ items: Announcement[] }>("/admin/announcements?per_page=100") });
   const [edit, setEdit] = useState<{ id?: string; d: Draft } | null>(null);
-  const save = useSave(["admin", "announcements"], () => setEdit(null));
+  const draft = useDialogDraft(`announcement:${edit?.id ?? "new"}`, !!edit, edit, setEdit);
+  const save = useSave(["admin", "announcements"], () => { if (edit) draft.clear(); setEdit(null); });
   const open = (a?: Announcement) => { save.reset(); setEdit({ id: a?.id, d: { title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -102,7 +106,7 @@ function AnnouncementsTab() {
                 <PublishSwitch value={Boolean(edit.d.is_published)} onChange={(v) => set("is_published", v)} />
               </div>
               <FormError message={save.error} />
-              <DialogFooter><Button type="submit" disabled={save.pending}>{t("common.save")}</Button></DialogFooter>
+              <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.pending}>{t("common.save")}</Button></DialogFooter>
             </form>
           )}
         </DialogContent>
@@ -138,7 +142,9 @@ function KbTab() {
   const [cat, setCat] = useState<{ id?: string; d: Draft } | null>(null);
   const [art, setArt] = useState<{ id?: string; d: Draft } | null>(null);
   const saveCat = useSave(["admin", "kb"], () => setCat(null));
-  const saveArt = useSave(["admin", "kb"], () => setArt(null));
+  const draft = useDialogDraft(`article:${art?.id ?? "new"}`, !!art, art, setArt);
+  const saveArt = useSave(["admin", "kb"], () => { if (art) draft.clear(); setArt(null); });
+  const createCategory = useQuickCreate("kbCategory");
   const catName = (id: string) => cats.data?.items.find((c) => c.id === id)?.name ?? "-";
   const openArt = (a?: KbArticle) => { saveArt.reset(); setArt({ id: a?.id, d: { category_id: a?.category_id ?? cats.data?.items[0]?.id ?? "", slug: a?.slug ?? "", title: a?.title ?? "", body: a?.body ?? "", locale: a?.locale ?? "", is_published: a?.is_published ?? false } }); };
   const openCat = (c?: KbCategory) => { saveCat.reset(); setCat({ id: c?.id, d: { slug: c?.slug ?? "", name: c?.name ?? "", description: c?.description ?? "" } }); };
@@ -168,7 +174,7 @@ function KbTab() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle>{t("content.articles")}</CardTitle>
-            <Button size="sm" onClick={() => openArt()} disabled={!cats.data?.items.length}><PlusIcon aria-hidden />{t("content.new_article")}</Button>
+            <Button size="sm" onClick={() => openArt()}><PlusIcon aria-hidden />{t("content.new_article")}</Button>
           </CardHeader>
         </Card>
         <ListCard<KbArticle>
@@ -209,8 +215,8 @@ function KbTab() {
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="art-cat">{t("content.category")}</Label>
                   <Select value={String(art.d.category_id)} onValueChange={(v) => setA("category_id", v)}>
-                    <SelectTrigger id="art-cat" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{cats.data?.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                    <SelectTrigger id="art-cat" className="w-full"><SelectValue placeholder={t("content.category")} /></SelectTrigger>
+                    <SelectContent create={createCategory}>{cats.data?.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
               </div>
@@ -223,7 +229,7 @@ function KbTab() {
                 <PublishSwitch value={Boolean(art.d.is_published)} onChange={(v) => setA("is_published", v)} />
               </div>
               <FormError message={saveArt.error} />
-              <DialogFooter><Button type="submit" disabled={saveArt.pending}>{t("common.save")}</Button></DialogFooter>
+              <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={saveArt.pending || !art.d.category_id}>{t("common.save")}</Button></DialogFooter>
             </form>
           )}
         </DialogContent>

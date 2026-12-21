@@ -9,24 +9,28 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { CreateDialogProps } from "@/components/ui/create";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { useI18n } from "@/lib/i18n";
 import { emptyEntity, entityPayload, formatNumber, type EntityDraft, type LegalEntity } from "@/lib/billing/legalEntities";
 
 const errMsg = (e: unknown, tCode: (k: string) => string) => (e ? (e instanceof ApiError ? tCode(e.code) : String(e)) : null);
 
-function EntityDialog({ e }: { e?: LegalEntity }) {
+export function EntityDialog({ e, creating }: { e?: LegalEntity; creating?: CreateDialogProps }) {
   const { t, tCode } = useI18n();
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const init: EntityDraft = e ? { ...e, due_days: e.due_days === null ? "" : String(e.due_days) } : emptyEntity;
+  const [open, setOpen] = useState(!!creating);
+  const init: EntityDraft = e ? { ...e, due_days: e.due_days === null ? "" : String(e.due_days) } : { ...emptyEntity, name: creating?.name ?? "" };
   const [d, setD] = useState<EntityDraft>(init);
+  const draft = useDialogDraft(`legal-entity:${e?.id ?? "new"}`, open, d, setD);
   const [utcYear] = useState(() => new Date().getUTCFullYear());
   const body = entityPayload(d);
   const preview = formatNumber(d.number_format || emptyEntity.number_format, d.invoice_prefix || "INV", utcYear, 1);
   const m = useMutation({
-    mutationFn: () => api(e ? `/admin/legal-entities/${e.id}` : "/admin/legal-entities", { method: e ? "PUT" : "POST", body }),
-    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: ["admin", "legal-entities"] }); },
+    mutationFn: () => api<LegalEntity>(e ? `/admin/legal-entities/${e.id}` : "/admin/legal-entities", { method: e ? "PUT" : "POST", body }),
+    onSuccess: (saved) => { draft.clear(); if (creating) return creating.onCreated(saved.id, saved); setOpen(false); void qc.invalidateQueries({ queryKey: ["admin", "legal-entities"] }); },
   });
   const field = (k: keyof EntityDraft, label: string, extra: { max?: number; mono?: boolean } = {}) => (
     <div className="grid gap-1.5">
@@ -41,8 +45,8 @@ function EntityDialog({ e }: { e?: LegalEntity }) {
     </div>
   );
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setD(init); m.reset(); } }}>
-      <DialogTrigger asChild>{e ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><NotePencilIcon aria-hidden /></Button> : <Button><PlusIcon aria-hidden />{t("entity.add")}</Button>}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(o) => { if (creating) return creating.onClose(); setOpen(o); if (o) { setD(init); m.reset(); } }}>
+      {!creating && <DialogTrigger asChild>{e ? <Button size="icon" variant="ghost" aria-label={t("common.edit")}><NotePencilIcon aria-hidden /></Button> : <Button><PlusIcon aria-hidden />{t("entity.add")}</Button>}</DialogTrigger>}
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{e ? e.name : t("entity.add")}</DialogTitle><DialogDescription>{t("entity.dialog_hint")}</DialogDescription></DialogHeader>
         <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
@@ -67,7 +71,7 @@ function EntityDialog({ e }: { e?: LegalEntity }) {
           {area("terms", t("entity.terms"))}
         </div>
         <FormError message={errMsg(m.error, tCode)} />
-        <DialogFooter><Button disabled={!body || m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button></DialogFooter>
+        <DialogFooter><DraftNotice draft={draft} /><Button disabled={!body || m.isPending} onClick={() => m.mutate()}>{t("common.save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

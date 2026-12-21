@@ -37,6 +37,9 @@ async fn global_search_health_notes_and_rules() {
         "tickets",
         "domains",
         "orders",
+        "products",
+        "quotes",
+        "projects",
     ] {
         assert!(r.body[k].is_array(), "{k}");
     }
@@ -297,4 +300,80 @@ async fn global_search_health_notes_and_rules() {
         .status,
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn global_search_types_and_permissions() {
+    let (app, st) = app().await;
+    let admin = sess(&app, &st, "admin").await;
+    let tag = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+    let mail = format!("gs-{tag}@example.test");
+    let c = call(
+        &app,
+        "POST",
+        "/api/v1/admin/customers",
+        Some(json!({"email": mail, "first_name": "Glo", "last_name": tag})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(c.status, StatusCode::OK, "{:?}", c.body);
+    let pr = call(
+        &app,
+        "POST",
+        "/api/v1/admin/projects",
+        Some(json!({"title": "Move site", "customer_id": c.body["id"]})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(pr.status, StatusCode::OK, "{:?}", pr.body);
+    let get = async |s: &Sess, query: &str| {
+        call(
+            &app,
+            "GET",
+            &format!("/api/v1/admin/search?{query}"),
+            None,
+            &s.h(),
+        )
+        .await
+    };
+    let has = |v: &serde_json::Value, k: &str, id: &serde_json::Value| {
+        v[k].as_array().unwrap().iter().any(|x| x["id"] == *id)
+    };
+
+    // A client's e-mail also finds the records that belong to them.
+    let all = get(&admin, &format!("q={mail}")).await;
+    assert!(has(&all.body, "customers", &c.body["id"]), "{:?}", all.body);
+    assert!(has(&all.body, "projects", &pr.body["id"]), "{:?}", all.body);
+
+    // One type: the others stay empty, and an empty query lists the newest.
+    let one = get(&admin, "type=projects").await;
+    assert_eq!(one.status, StatusCode::OK, "{:?}", one.body);
+    assert!(has(&one.body, "projects", &pr.body["id"]), "{:?}", one.body);
+    assert!(one.body["customers"].as_array().unwrap().is_empty());
+    for bad in ["q=", "q=%23%23", "q=ab&type=users"] {
+        assert_eq!(
+            get(&admin, bad).await.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}"
+        );
+    }
+
+    // Staff only get the types they may read.
+    let role = format!("search_{tag}");
+    let r = call(
+        &app,
+        "POST",
+        "/api/v1/admin/roles",
+        Some(json!({"name": role, "permissions": ["admin.access", "customers.read"]})),
+        &admin.h(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let limited = sess(&app, &st, &role).await;
+    let l = get(&limited, &format!("q={mail}")).await;
+    assert_eq!(l.status, StatusCode::OK, "{:?}", l.body);
+    assert!(has(&l.body, "customers", &c.body["id"]));
+    assert!(l.body["projects"].as_array().unwrap().is_empty());
+    let l = get(&limited, "type=projects").await;
+    assert!(l.body["projects"].as_array().unwrap().is_empty());
 }

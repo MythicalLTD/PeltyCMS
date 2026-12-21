@@ -38,7 +38,7 @@ import { currencyPayload, type Currency } from "@/pages/admin/billing/Currencies
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n-core";
 import { requiredProgress, type Wizard } from "@/pages/admin/settings/GettingStarted";
-import { slugify } from "@/pages/admin/catalog/ProductDialog";
+import { slugify } from "@/lib/slug";
 import { cn } from "@/lib/utils";
 
 const WIZARD_KEY = ["admin", "setup-wizard"];

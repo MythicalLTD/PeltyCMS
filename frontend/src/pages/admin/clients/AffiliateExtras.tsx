@@ -14,7 +14,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { ImageUrlField } from "@/components/admin/ImageUrlField";
 import { ListCard } from "@/components/ListPage";
 import { FormError } from "@/components/Field";
+import { useCreateDialog } from "@/lib/admin/createDialog";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { formatMoney } from "@/lib/billing/billing";
 import type { Material, ProductRate, Tier } from "@/lib/admin/affiliateExtras";
 import { useI18n } from "@/lib/i18n";
@@ -36,6 +39,8 @@ function useSave<B>(path: (b: B) => string, method: (b: B) => string, done: () =
 function RateDialog() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const createProduct = useCreateDialog("product");
+  const createCurrency = useCreateDialog("currency");
   const [d, setD] = useState({ product_id: "", kind: "percent", value: "10", currency: "EUR" });
   const { data: products } = useQuery({ queryKey: ["admin", "products", "all"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/catalog/products"), enabled: open });
   const { data: currencies } = useQuery({ queryKey: ["currencies"], queryFn: () => api<{ items: { code: string }[] }>("/currencies"), enabled: open });
@@ -49,7 +54,7 @@ function RateDialog() {
           <div className="flex flex-col gap-1.5"><Label>{t("billing.product")}</Label>
             <Select value={d.product_id} onValueChange={(v) => setD({ ...d, product_id: v })}>
               <SelectTrigger className="w-full"><SelectValue placeholder={t("billing.product")} /></SelectTrigger>
-              <SelectContent>{(products?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
+              <SelectContent create={createProduct}>{(products?.items ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -64,7 +69,7 @@ function RateDialog() {
               <div className="flex flex-col gap-1.5"><Label>{t("billing.currency")}</Label>
                 <Select value={d.currency} onValueChange={(v) => setD({ ...d, currency: v })}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{(currencies?.items ?? []).map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}</SelectContent>
+                  <SelectContent create={createCurrency}>{(currencies?.items ?? []).map((c) => <SelectItem key={c.code} value={c.code}>{c.code}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             )}
@@ -133,7 +138,8 @@ function MaterialDialog({ initial }: { initial?: Material }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<MaterialDraft>(blankMaterial);
-  const save = useSave<MaterialDraft>(() => initial ? `/admin/affiliates/materials/${initial.id}` : "/admin/affiliates/materials", () => initial ? "PUT" : "POST", () => setOpen(false));
+  const draft = useDialogDraft(`affiliate-material:${initial?.id ?? "new"}`, open, d, setD);
+  const save = useSave<MaterialDraft>(() => initial ? `/admin/affiliates/materials/${initial.id}` : "/admin/affiliates/materials", () => initial ? "PUT" : "POST", () => { draft.clear(); setOpen(false); });
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setD(initial ? { kind: initial.kind, title: initial.title, body: initial.body, image_url: initial.image_url, sort_order: initial.sort_order, active: initial.active } : blankMaterial); }}>
       <DialogTrigger asChild>{initial ? <Button size="sm" variant="outline">{t("common.edit")}</Button> : <Button size="sm"><PlusIcon aria-hidden />{t("affiliate.add_material")}</Button>}</DialogTrigger>
@@ -161,7 +167,7 @@ function MaterialDialog({ initial }: { initial?: Material }) {
           <div className="flex flex-col gap-1.5"><Label htmlFor="m-b">{t("affiliate.material_body")}</Label><Textarea id="m-b" rows={4} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} /><p className="text-xs text-muted-foreground">{t("affiliate.material_body_help")}</p></div>
           <div className="flex items-center gap-2"><Switch id="m-a" checked={d.active} onCheckedChange={(v) => setD({ ...d, active: v })} /><Label htmlFor="m-a">{t("affiliate.material_active")}</Label></div>
           <FormError message={save.error} />
-          <DialogFooter><Button type="submit" disabled={!d.title.trim() || save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={!d.title.trim() || save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -20,6 +20,8 @@ import { FormError } from "@/components/Field";
 import { AdminRegistrantCard, RegistrantSettingsCard } from "@/components/domains/RegistrantVerification";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { api, ApiError } from "@/lib/api";
+import { useDialogDraft } from "@/lib/drafts";
+import { DraftNotice } from "@/components/DraftNotice";
 import { formatMoney } from "@/lib/billing/billing";
 import { formatDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -37,11 +39,12 @@ function TldDialog({ initial, trigger }: { initial?: Tld; trigger: React.ReactNo
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<Tld>(initial ?? EMPTY);
+  const draft = useDialogDraft(`tld:${initial ? `${initial.tld}:${initial.currency}` : "new"}`, open, d, setD);
   const [error, setError] = useState<string | null>(null);
   const { data: regs } = useQuery({ queryKey: ["admin", "registrars"], queryFn: () => api<{ items: { id: string; name: string }[] }>("/admin/registrars"), enabled: open });
   const save = useMutation({
     mutationFn: () => api<Tld>("/admin/tlds", { method: "PUT", body: d }),
-    onSuccess: () => { setOpen(false); qc.invalidateQueries({ queryKey: ["admin", "tlds"] }); },
+    onSuccess: () => { draft.clear(); setOpen(false); qc.invalidateQueries({ queryKey: ["admin", "tlds"] }); },
     onError: (e) => setError(e instanceof ApiError ? tCode(e.code) : t("error.internal")),
   });
   const num = (k: keyof Tld) => (
@@ -80,7 +83,7 @@ function TldDialog({ initial, trigger }: { initial?: Tld; trigger: React.ReactNo
           </div>
           <div className="flex items-center gap-2"><Switch id="tld-act" checked={d.active} onCheckedChange={(v) => setD({ ...d, active: v })} /><Label htmlFor="tld-act">{t("domains.field.active")}</Label></div>
           <div className="flex items-center gap-2"><Switch id="tld-epp" checked={d.epp_required} onCheckedChange={(v) => setD({ ...d, epp_required: v })} /><Label htmlFor="tld-epp">{t("domains.field.epp_required")}</Label></div>
-          <DialogFooter><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
+          <DialogFooter><DraftNotice draft={draft} /><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
